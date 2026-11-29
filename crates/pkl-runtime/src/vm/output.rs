@@ -318,6 +318,32 @@ pub(super) fn builtin_members(
     };
     let empty = objects.len();
     objects.push(Vec::new());
+    let (file_output, files, output_value) =
+        build_file_and_module_output_members(&mut d, objects, empty);
+    let (render, extension, base_renderer, pcf_renderer) =
+        build_base_and_pcf_renderer_members(&mut d);
+    let (relative_path, json_renderer, directive, value_renderer, bytes_renderer) =
+        build_json_directive_and_relative_members(&mut d, &extension);
+    BTreeMap::from([
+        (MODULE, vec![output_value, relative_path]),
+        (CONVERT_PROPERTY, vec![render]),
+        (FILE_OUTPUT, file_output),
+        (MODULE_OUTPUT, vec![files]),
+        (BASE_RENDERER, base_renderer),
+        (VALUE_RENDERER, value_renderer),
+        (BYTES_RENDERER, bytes_renderer),
+        (JSON_RENDERER, json_renderer),
+        (RENDER_DIRECTIVE, directive),
+        (PCF_RENDERER, pcf_renderer),
+    ])
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn build_file_and_module_output_members(
+    d: &mut Definitions<'_>,
+    objects: &mut Vec<Vec<Member>>,
+    empty: usize,
+) -> (Vec<Member>, Member, Member) {
     let instantiate = |id| {
         vec![
             Instruction::BuiltinClass(Box::new(builtins::ty(id))),
@@ -778,6 +804,13 @@ pub(super) fn builtin_members(
     );
     d.metadata.push(bm);
     objects.push(vec![m, r, t, b]);
+    (vec![value, renderer, text, bytes], files, output_value)
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn build_base_and_pcf_renderer_members(
+    d: &mut Definitions<'_>,
+) -> (Member, Member, Vec<Member>, Vec<Member>) {
     let mapping = || {
         vec![
             Instruction::BeginCollection {
@@ -945,6 +978,19 @@ pub(super) fn builtin_members(
         "renderValue",
         Instruction::RenderPcf { document: false },
     );
+    (
+        render,
+        extension.clone(),
+        vec![converters, transformers, extension],
+        vec![ext, indent, omit, custom, document, render_value],
+    )
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn build_json_directive_and_relative_members(
+    d: &mut Definitions<'_>,
+    extension: &Member,
+) -> (Member, Vec<Member>, Vec<Member>, Vec<Member>, Vec<Member>) {
     let json_indent = d.member(
         "JsonRenderer",
         "indent",
@@ -1054,36 +1100,19 @@ pub(super) fn builtin_members(
     let value_render_value = d.abstract_method("ValueRenderer", "renderValue");
     let bytes_render_document = d.abstract_method("BytesRenderer", "renderDocument");
     let bytes_render_value = d.abstract_method("BytesRenderer", "renderValue");
-    BTreeMap::from([
-        (MODULE, vec![output_value, relative_path]),
-        (CONVERT_PROPERTY, vec![render]),
-        (FILE_OUTPUT, vec![value, renderer, text, bytes]),
-        (MODULE_OUTPUT, vec![files]),
-        (BASE_RENDERER, vec![converters, transformers, extension]),
-        (
-            VALUE_RENDERER,
-            vec![value_render_document, value_render_value],
-        ),
-        (
-            BYTES_RENDERER,
-            vec![bytes_render_document, bytes_render_value],
-        ),
-        (
-            JSON_RENDERER,
-            vec![
-                json_extension,
-                json_indent,
-                json_omit,
-                json_document,
-                json_value,
-            ],
-        ),
-        (RENDER_DIRECTIVE, vec![directive_text, directive_bytes]),
-        (
-            PCF_RENDERER,
-            vec![ext, indent, omit, custom, document, render_value],
-        ),
-    ])
+    (
+        relative_path,
+        vec![
+            json_extension,
+            json_indent,
+            json_omit,
+            json_document,
+            json_value,
+        ],
+        vec![directive_text, directive_bytes],
+        vec![value_render_document, value_render_value],
+        vec![bytes_render_document, bytes_render_value],
+    )
 }
 
 impl Vm {

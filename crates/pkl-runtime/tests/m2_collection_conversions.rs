@@ -139,7 +139,7 @@ Expected 0 function arguments but got 1.
 
 1997 | external function toMap(): Map<String, unknown>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Typed.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1997)
+at pkl.base#Typed.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1997)
 
 1 | typedBase.toMap(1)
     ^^^^^^^^^^^^^^^^^^
@@ -223,7 +223,7 @@ Expected 0 function arguments but got 1.
 
 1997 | external function toMap(): Map<String, unknown>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Typed.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1997)
+at pkl.base#Typed.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1997)
 
 1 | module.toMap(1)
     ^^^^^^^^^^^^^^^
@@ -297,7 +297,7 @@ Expected 0 function arguments but got 1.
 
 2018 | external function length(): Int
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.length (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2018)
+at pkl.base#Dynamic.length (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2018)
 
 1 | dynamicMixed.length(1)
     ^^^^^^^^^^^^^^^^^^^^^^
@@ -437,7 +437,7 @@ Expected 0 function arguments but got 1.
 
 2037 | external function toList(): List<unknown>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.toList (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2037)
+at pkl.base#Dynamic.toList (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2037)
 
 1 | dynamicMixed.toList(1)
     ^^^^^^^^^^^^^^^^^^^^^^
@@ -453,7 +453,7 @@ Expected 0 function arguments but got 1.
 
 2034 | external function toMap(): Map<unknown, unknown>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2034)
+at pkl.base#Dynamic.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2034)
 
 1 | dynamicMixed.toMap(1)
     ^^^^^^^^^^^^^^^^^^^^^
@@ -737,7 +737,7 @@ Expected 0 function arguments but got 1.
 
 2306 | external function toMap(): Map<Key, Value>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Mapping.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2306)
+at pkl.base#Mapping.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2306)
 
 1 | mappingBase.toMap(1)
     ^^^^^^^^^^^^^^^^^^^^
@@ -935,7 +935,7 @@ Expected 0 function arguments but got 1.
 
 2240 | external function toList(): List<Element>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Listing.toList (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2240)
+at pkl.base#Listing.toList (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2240)
 
 1 | listingBase.toList(1)
     ^^^^^^^^^^^^^^^^^^^^^
@@ -951,7 +951,7 @@ Expected 0 function arguments but got 1.
 
 2243 | external function toSet(): Set<Element>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Listing.toSet (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2243)
+at pkl.base#Listing.toSet (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2243)
 
 1 | listingBase.toSet(1)
     ^^^^^^^^^^^^^^^^^^^^
@@ -1018,7 +1018,7 @@ Expected 0 function arguments but got 1.
 
 3652 | external function toMap(): Map
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Map.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3652)
+at pkl.base#Map.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3652)
 
 1 | Map().toMap(1)
     ^^^^^^^^^^^^^^
@@ -1061,7 +1061,7 @@ Expected 0 function arguments but got 1.
 
 3373 | external function toList(): List<Element>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.toList (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3373)
+at pkl.base#List.toList (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3373)
 
 1 | List().toList(1)
     ^^^^^^^^^^^^^^^^
@@ -1089,7 +1089,7 @@ Expected 0 function arguments but got 1.
 
 3536 | external function toSet(): Set<Element>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Set.toSet (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3536)
+at pkl.base#Set.toSet (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3536)
 
 1 | Set().toSet(1)
     ^^^^^^^^^^^^^^
@@ -1205,7 +1205,7 @@ Expected 2 function arguments but got 0.
 
 3377 | external function toMap<Key, Value>(
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3377)
+at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3377)
 
 1 | List(1).toMap()
     ^^^^^^^^^^^^^^^
@@ -1221,7 +1221,7 @@ Expected 2 function arguments but got 1.
 
 3377 | external function toMap<Key, Value>(
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3377)
+at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3377)
 
 1 | List(1).toMap((x) -> x)
     ^^^^^^^^^^^^^^^^^^^^^^^
@@ -1237,7 +1237,7 @@ Expected 2 function arguments but got 3.
 
 3377 | external function toMap<Key, Value>(
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3377)
+at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3377)
 
 1 | List(1).toMap((x) -> x, (x) -> x, 1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1254,7 +1254,7 @@ Value: 1
 
 3378 | keyExtractor: (Element) -> Key,
                      ^^^^^^^^^^^^^^^^
-at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3378)
+at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3378)
 
 1 | List().toMap(1, (x) -> x)
     ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1271,7 +1271,7 @@ Value: 1
 
 3379 | valueExtractor: (Element) -> Value,
                        ^^^^^^^^^^^^^^^^^^
-at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3379)
+at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3379)
 
 1 | List().toMap((x) -> x, 1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1288,7 +1288,7 @@ Value: new Function2 {}
 
 3378 | keyExtractor: (Element) -> Key,
                      ^^^^^^^^^^^^^^^^
-at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3378)
+at pkl.base#List.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3378)
 
 1 | List(1).toMap((a,b) -> a, (x) -> x)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1351,7 +1351,7 @@ Value: 1
 
 3539 | keyExtractor: (Element) -> Key,
                      ^^^^^^^^^^^^^^^^
-at pkl.base#Set.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3539)
+at pkl.base#Set.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3539)
 
 1 | Set().toMap(1, (x) -> x)
     ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1368,7 +1368,7 @@ Value: 1
 
 3540 | valueExtractor: (Element) -> Value,
                        ^^^^^^^^^^^^^^^^^^
-at pkl.base#Set.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3540)
+at pkl.base#Set.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3540)
 
 1 | Set().toMap((x) -> x, 1)
     ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1385,7 +1385,7 @@ Value: new Function2 {}
 
 3540 | valueExtractor: (Element) -> Value,
                        ^^^^^^^^^^^^^^^^^^
-at pkl.base#Set.toMap (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3540)
+at pkl.base#Set.toMap (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3540)
 
 1 | Set(1).toMap((x) -> x, (a,b) -> a)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1443,7 +1443,7 @@ Expected 0 function arguments but got 1.
 
 3382 | external function toListing(): Listing<Element>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.toListing (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3382)
+at pkl.base#List.toListing (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3382)
 
 1 | List(1).toListing(1)
     ^^^^^^^^^^^^^^^^^^^^
@@ -1459,7 +1459,7 @@ Expected 0 function arguments but got 1.
 
 3384 | external function toDynamic(): Dynamic
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.toDynamic (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3384)
+at pkl.base#List.toDynamic (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3384)
 
 1 | List(1).toDynamic(1)
     ^^^^^^^^^^^^^^^^^^^^
@@ -1511,7 +1511,7 @@ Expected 0 function arguments but got 1.
 
 3543 | external function toListing(): Listing<Element>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Set.toListing (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3543)
+at pkl.base#Set.toListing (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3543)
 
 1 | Set(1).toListing(1)
     ^^^^^^^^^^^^^^^^^^^
@@ -1527,7 +1527,7 @@ Expected 0 function arguments but got 1.
 
 3545 | external function toDynamic(): Dynamic
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Set.toDynamic (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3545)
+at pkl.base#Set.toDynamic (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3545)
 
 1 | Set(1).toDynamic(1)
     ^^^^^^^^^^^^^^^^^^^
@@ -1591,7 +1591,7 @@ Expected 0 function arguments but got 1.
 
 3679 | external function toMapping(): Mapping<Key, Value>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Map.toMapping (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3679)
+at pkl.base#Map.toMapping (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3679)
 
 1 | Map().toMapping(1)
     ^^^^^^^^^^^^^^^^^^
@@ -1607,7 +1607,7 @@ Expected 0 function arguments but got 1.
 
 3655 | external function toDynamic(): Dynamic
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Map.toDynamic (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3655)
+at pkl.base#Map.toDynamic (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3655)
 
 1 | Map().toDynamic(1)
     ^^^^^^^^^^^^^^^^^^
@@ -1647,7 +1647,7 @@ Expected 0 function arguments but got 1.
 
 1994 | external function toDynamic(): Dynamic
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Typed.toDynamic (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1994)
+at pkl.base#Typed.toDynamic (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1994)
 
 1 | typedBase.toDynamic(1)
     ^^^^^^^^^^^^^^^^^^^^^^
@@ -1798,7 +1798,7 @@ Value: 1
 
 2060 | external function toTyped<Type>(clazz: Class<Type>): Type(this is Typed)
                                               ^^^^^^^^^^^
-at pkl.base#Dynamic.toTyped (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2060)
+at pkl.base#Dynamic.toTyped (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2060)
 
 1 | new Dynamic {}.toTyped(1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1814,7 +1814,7 @@ Expected 1 function arguments but got 0.
 
 2060 | external function toTyped<Type>(clazz: Class<Type>): Type(this is Typed)
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.toTyped (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2060)
+at pkl.base#Dynamic.toTyped (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2060)
 
 1 | new Dynamic {}.toTyped()
     ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1927,7 +1927,7 @@ Value: 1
 
 3676 | external function toTyped<Type>(clazz: Class<Type>): Type(this is Typed)
                                               ^^^^^^^^^^^
-at pkl.base#Map.toTyped (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3676)
+at pkl.base#Map.toTyped (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3676)
 
 1 | Map().toTyped(1)
     ^^^^^^^^^^^^^^^^
@@ -1943,7 +1943,7 @@ Expected 1 function arguments but got 0.
 
 3676 | external function toTyped<Type>(clazz: Class<Type>): Type(this is Typed)
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Map.toTyped (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3676)
+at pkl.base#Map.toTyped (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3676)
 
 1 | Map().toTyped()
     ^^^^^^^^^^^^^^^
@@ -2041,7 +2041,7 @@ Expected 1 function arguments but got 0.
 
 3466 | external function add<Other>(element: Other): Set<Element | Other>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Set.add (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3466)
+at pkl.base#Set.add (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3466)
 
 1 | Set().add()
     ^^^^^^^^^^^
@@ -2057,7 +2057,7 @@ Expected 1 function arguments but got 2.
 
 3466 | external function add<Other>(element: Other): Set<Element | Other>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Set.add (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3466)
+at pkl.base#Set.add (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3466)
 
 1 | Set().add(1,2)
     ^^^^^^^^^^^^^^
@@ -2167,7 +2167,7 @@ Value: -128
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 "########,
         ),
         (
@@ -2215,7 +2215,7 @@ Value: -128
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | (new Listing<UInt8> { for (b in Bytes(128,255)) { b } }).toList()
                                                       ^

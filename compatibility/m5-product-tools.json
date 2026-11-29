@@ -1,14 +1,14 @@
 {
   "baseline": {
     "checkout": "external/pkl",
-    "revision": "e51fb2f91774265666f94980ec630db794a4db2d",
-    "source_url_template": "https://github.com/apple/pkl/blob/e51fb2f91774265666f94980ec630db794a4db2d/{path}#L{line}",
+    "revision": "9ed02459c136435a50ea32619c33258c149cf95f",
+    "source_url_template": "https://github.com/apple/pkl/blob/9ed02459c136435a50ea32619c33258c149cf95f/{path}#L{line}",
     "url": "https://github.com/apple/pkl.git",
-    "version": "0.32.0"
+    "version": "0.32.1"
   },
   "counts": {
     "corpus_formatter_snippet_cases": 30,
-    "excluded_2026_11_20_java_api": 8239,
+    "excluded_2026_11_20_java_api": 8243,
     "excluded_2026_11_20_kotlin_api": 597,
     "functional_stdlib_items": 121,
     "inventory_cli_argument_total": 6,
@@ -436,10 +436,10 @@
       "codegen_cli_options": 19,
       "excluded_corpus_jvm_test_files": 58,
       "java_api_by_scope": {
-        "internal-source-candidate": 5190,
+        "internal-source-candidate": 5194,
         "source-candidate": 3049
       },
-      "java_api_total": 8239,
+      "java_api_total": 8243,
       "jvm_binding_spec_headings": 73,
       "jvm_spi_resources": 2,
       "kotlin_api_by_scope": {
@@ -874,7 +874,7 @@
         },
         {
           "path": "crates/pkl-cli/src/help.rs",
-          "sha256": "e6040963ca9c7732c94cd874d257060ad91306bcd205c77decd893485be9fd2e",
+          "sha256": "83fc5f51e4616312d80dc8cc8c42844440a161921a9a84853591585b3d4c5ea1",
           "symbol": "HELP_ROOT"
         },
         {
@@ -944,17 +944,17 @@
         },
         {
           "path": "crates/pkl-cli/src/help.rs",
-          "sha256": "e6040963ca9c7732c94cd874d257060ad91306bcd205c77decd893485be9fd2e",
+          "sha256": "83fc5f51e4616312d80dc8cc8c42844440a161921a9a84853591585b3d4c5ea1",
           "symbol": "COMPLETION_BASH"
         },
         {
           "path": "crates/pkl-cli/src/help.rs",
-          "sha256": "e6040963ca9c7732c94cd874d257060ad91306bcd205c77decd893485be9fd2e",
+          "sha256": "83fc5f51e4616312d80dc8cc8c42844440a161921a9a84853591585b3d4c5ea1",
           "symbol": "COMPLETION_ZSH"
         },
         {
           "path": "crates/pkl-cli/src/help.rs",
-          "sha256": "e6040963ca9c7732c94cd874d257060ad91306bcd205c77decd893485be9fd2e",
+          "sha256": "83fc5f51e4616312d80dc8cc8c42844440a161921a9a84853591585b3d4c5ea1",
           "symbol": "COMPLETION_FISH"
         }
       ],
@@ -1089,18 +1089,18 @@
         "m5:pkldoc:help-color-truecolor",
         "m5:pkldoc:eval-error-color-always"
       ],
-      "description": "`pkldoc` deferred external/pkl/stdlib/doc-package-info.pkl (`importUri = \"pkl:/\"`), non-test-mode 0.32.0 release links, `--migrate` from v1 docsite, `--help`/`--version`, and CLI validation errors",
+      "description": "`pkldoc` deferred external/pkl/stdlib/doc-package-info.pkl (`importUri = \"pkl:/\"`), non-test-mode 0.32.1 release links, `--migrate` from v1 docsite, `--help`/`--version`, and CLI validation errors",
       "dynamic_mode": null,
       "expected_dynamic_count": null,
       "implementation_links": [
         {
           "path": "crates/pkl-doc/src/cli.rs",
-          "sha256": "1b1a61ee5045f73870d4d6d7cad39db7563f9ccff0eaf0d9893e1c376e2bc554",
+          "sha256": "1e76ea28ac990eb42b7da1b7622c3bc8f57450a2e6298d4d7bfdd53c1dac1eda",
           "symbol": "CliDocGenerator"
         },
         {
           "path": "crates/pkl-doc/src/cli.rs",
-          "sha256": "1b1a61ee5045f73870d4d6d7cad39db7563f9ccff0eaf0d9893e1c376e2bc554",
+          "sha256": "1e76ea28ac990eb42b7da1b7622c3bc8f57450a2e6298d4d7bfdd53c1dac1eda",
           "symbol": "pkldoc_version_info"
         },
         {
@@ -1142,7 +1142,7 @@
         },
         {
           "path": "crates/pkl-doc/src/assets.rs",
-          "sha256": "11519c500499b70e9bab41196020f7ffae52924c32d257a17a282319afdd6383",
+          "sha256": "574e66663eea0a2b791927c74a6899e42f19f9c047f8c8f48521ab7f004d9fd4",
           "symbol": "write_all_static_resources"
         },
         {
@@ -1347,10 +1347,10 @@
   "schema_version": 1,
   "scope": "Complete M5 Product APIs & Tools manifest: Rust public evaluator API, full product `pkl` CLI (eval/test/run/shell-completion/project/download-package/analyze/--help/--version), `pkl repl` (pipe + POSIX PTY), `pkl server` (MessagePack 0x20-0x32), `pkl format` (30 corpus goldens + CLI + V1/V2), and standalone `pkldoc` (HTML/JSON/symlinks/17 static web assets/stdlib doc-package-info.pkl). 2026-11-20 JVM/codegen exclusions are preserved as census-only items. Freshness checks never claim runtime compatibility passes (`coverage_gate: null`).",
   "sources": {
-    "compatibility/corpus.json": "0e95da22f965dede398f1a1f136703ba913d588aa51c1fb871cd97a11c84a0dd",
-    "compatibility/inventory.json": "a9b21752adad9a269a54854c0dd298256757be88ad95c1388e30d7c78e407070",
-    "compatibility/m5-mappings.json": "3c710cc11b1fecf9483c9b21f32b5ce7ad4b4e91754ce24097d93ca51379ae62",
-    "tests/fixtures/m5/cases.json": "607700e7759cd1bc659407034fbbb32c4fa05ce0902ea1f098aea4de9c95af95",
+    "compatibility/corpus.json": "5c09bfbfddac63c2e708709f0918740813319e6939385d10ff222d136c554cf8",
+    "compatibility/inventory.json": "880ee56577758e57f883bfb8e66d6a9276a5f8a44ed888cb23a5c9eea2882d13",
+    "compatibility/m5-mappings.json": "cf3c54891c4ae5b2926d99ce484b6646544e61771884a3f12e91776cf1bc17d1",
+    "tests/fixtures/m5/cases.json": "a80b4955917b210ec9768e414cabd32112f8c1196e9e4dfef713ba9865a0ef4d",
     "tools/java/M5ApiOracleProbe.java": "4cf720f83fd162a1be4e9db62796a35caac0cb5c10cdd99e63529ea435993bab",
     "tools/m5_pkldoc_tree.py": "c788df66c0b3ad52d89f9b331ef657f6ad1012b8d9e11b6123494199d266f060",
     "tools/m5_repl_driver.py": "ed39a7d586f68084d186706b58cd89143317a0ed394ebfa2243eec22016afb05",

@@ -1,5 +1,7 @@
 //! Full Java expression-string channels for authored standard-module controls.
 //! Uses the actual native development module Host plus shared glob semantics.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "../examples/support/module_host.rs"]
 mod module_host;
 use pkl_runtime::{glob, probe::SourceProbe, value::PklString};
@@ -30,12 +32,12 @@ fn text(folder: &Path, name: &str) -> String {
     String::from_utf8(bytes(folder, name)).unwrap()
 }
 fn same(folder: &Path, stem: &str, actual: &[u16]) -> bool {
-    bytes(folder, &format!("{stem}.code-units.bin"))
+    historical_0_32_0::project_utf16be_bytes(&bytes(folder, &format!("{stem}.code-units.bin")))
         == actual
             .iter()
             .flat_map(|unit| unit.to_be_bytes())
             .collect::<Vec<_>>()
-        && bytes(folder, &format!("{stem}.bin"))
+        && historical_0_32_0::project_utf8(&bytes(folder, &format!("{stem}.bin")))
             == PklString::from_utf16(actual.to_vec())
                 .to_java_utf8()
                 .as_bytes()

@@ -1,4 +1,6 @@
 //! Two unchanged Stage67 Java CLI originals with complete stdout/stderr comparison.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -87,7 +89,8 @@ fn check(original: Original<'_>) {
         original.name
     );
     assert_eq!(
-        result.stderr, original.stderr,
+        result.stderr,
+        historical_0_32_0::project_utf8(original.stderr),
         "{} complete stderr bytes",
         original.name
     );

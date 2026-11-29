@@ -1,4 +1,6 @@
 //! Twenty-three unchanged upstream YAML renderer modules bound to complete Stage67 Java CLI bytes.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::evaluation::frontend::{
@@ -101,7 +103,9 @@ fn check(label: &str, source: &str, uri: &str, exit: i32, stdout: &[u8], stderr:
             fs::write(out.join("stderr.bin"), &result.stderr).unwrap();
             fs::write(out.join("exit.txt"), format!("{}\n", result.exit_code)).unwrap();
         }
-        let exact = result.exit_code == exit && result.stdout == stdout && result.stderr == stderr;
+        let exact = result.exit_code == exit
+            && result.stdout == stdout
+            && result.stderr == historical_0_32_0::project_utf8(stderr);
         eprintln!(
             "yaml-original label={label} repeat={repeat} exact_match={exact} exit={}",
             result.exit_code

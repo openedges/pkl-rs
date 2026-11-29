@@ -73,7 +73,7 @@ DEFAULT_PKLDOC_BIN = "pkldoc"
 DEFAULT_API_PROBE_PACKAGE = "pkl-lang"
 DEFAULT_API_PROBE_EXAMPLE = "pkl_m5_api_probe"
 
-NATIVE_VERSION_RE = re.compile(rb"^(Pkl|pkldoc) 0\.32\.0 \(([^,]+), Java [^\)]+\)\n$")
+NATIVE_VERSION_RE = re.compile(rb"^(Pkl|pkldoc) 0\.32\.1 \(([^,]+), Java [^\)]+\)\n$")
 PKLDOC_WROTE_FILE_RE = re.compile(rb"^Wrote file file:[^\r\n]+$")
 PKLDOC_LOADING_PKG_RE = re.compile(rb"^Loading package data for file:[^\r\n]+$")
 PKLDOC_MIGRATED_RE = re.compile(rb"^Migrated ([0-9]+) packages \(([^\r\n]+)\)$")
@@ -325,7 +325,7 @@ def check_native_version_contract(expected: dict, actual: dict) -> list[str]:
         return diffs
     tool_name, os_part = m.group(1), m.group(2)
     rust_tool_name = b"pkl-rs" if tool_name == b"Pkl" else b"pkldoc-rs"
-    expected_native_stdout = rust_tool_name + b" 0.32.0 (" + os_part + b", native)\n"
+    expected_native_stdout = rust_tool_name + b" 0.32.1 (" + os_part + b", native)\n"
     if actual["exit_code"] != 0:
         diffs.append("exit_code")
     if actual["stderr"] != b"":

@@ -1,6 +1,8 @@
 //! Explicit-URI Java expression-string captures for semver authored controls.
 //! The string adapter compares complete UTF-8 bytes and reconstructed UTF-16
 //! code units; this corpus does not claim lossless unpaired-surrogate transport.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::evaluation::{EvaluationOptions, scalar_expression_with_options};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,13 +50,16 @@ fn check_text(
         .flat_map(u16::to_be_bytes)
         .collect::<Vec<_>>();
     check_bytes(
-        &bytes(folder, &format!("{stem}.bin")),
+        &historical_0_32_0::project_utf8(&bytes(folder, &format!("{stem}.bin"))),
         actual.as_bytes(),
         &format!("{case}/{mode}/{stem} UTF-8"),
         mismatches,
     );
     check_bytes(
-        &bytes(folder, &format!("{stem}.code-units.bin")),
+        &historical_0_32_0::project_utf16be_bytes(&bytes(
+            folder,
+            &format!("{stem}.code-units.bin"),
+        )),
         &actual_units,
         &format!("{case}/{mode}/{stem} UTF-16"),
         mismatches,

@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Expected value of type `pkl.reflect#Type`, but got type `Int`.
+Value: 1
+
+152 | external const function FunctionType(parameterTypes: List<Type>, returnType: Type): FunctionType
+                                                                ^^^^
+at pkl.reflect#FunctionType (https://github.com/apple/pkl/blob/0.32.1/stdlib/reflect.pkl#L152)
+
+1 | (reflect.FunctionType(List(1),reflect.intType)).toString()
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

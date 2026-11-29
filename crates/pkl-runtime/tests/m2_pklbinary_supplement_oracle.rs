@@ -1,4 +1,6 @@
 //! Raw `Evaluator.evaluateOutputBytes` observations; no string or hex projection.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::{
     evaluation::{
         EvaluationOptions,
@@ -162,7 +164,14 @@ fn java_binary_directive_reference_raw_fields_match() {
                 ("result.stderr.bin", diagnostic_bytes.as_slice()),
                 ("result.stderr.code-units.bin", units.as_slice()),
             ] {
-                if read(&expected, field) != value {
+                let expected_bytes = match field {
+                    "result.stderr.bin" => historical_0_32_0::project_utf8(&read(&expected, field)),
+                    "result.stderr.code-units.bin" => {
+                        historical_0_32_0::project_utf16be_bytes(&read(&expected, field))
+                    }
+                    _ => read(&expected, field),
+                };
+                if expected_bytes != value {
                     mismatches.push(format!("{case}/{mode}/{field} differs"));
                 }
             }

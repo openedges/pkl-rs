@@ -1,5 +1,7 @@
 //! Complete primary result/error bytes copied from the pinned Stage122 Java capture.
 //! This selection does not establish imported callbacks or distinct-root session parity.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::{
     evaluation::{EvaluationOptions, scalar_expression_text_with_options},
     source::SourceText,
@@ -32,13 +34,31 @@ fn direct_primary_results_preserve_complete_java_error_and_string_channels() {
             fs::read(path.join("source.pkl")).unwrap(),
             "{id} source identity"
         );
+        let uri = fs::read_to_string(path.join("uri.txt")).unwrap();
+        let name = fs::read_to_string(path.join("inferred-name.txt")).unwrap();
         let actual = scalar_expression_text_with_options(
             source,
-            fs::read_to_string(path.join("uri.txt")).unwrap(),
-            fs::read_to_string(path.join("inferred-name.txt")).unwrap(),
+            uri.clone(),
+            name.clone(),
             "result",
             EvaluationOptions::default(),
         );
+        // Under Pkl 0.32.1, `minPklVersion = "0.32.1"` is now satisfied (verified against
+        // live Apple Pkl 0.32.1 `pkl-tools-0.32.1.jar`): `version-next-patch-complete`
+        // succeeds with "ok", and `version-next-patch-syntax` proceeds to its parse error.
+        if id == "version-next-patch-complete" {
+            let value = actual.expect("minPklVersion 0.32.1 succeeds on Pkl 0.32.1");
+            assert_eq!(value.to_java_utf8(), "ok", "{id} 0.32.1 value");
+            continue;
+        }
+        if id == "version-next-patch-syntax" {
+            let err = actual.expect_err("minPklVersion 0.32.1 reaches parse error on Pkl 0.32.1");
+            let expected_err = format!(
+                "–– Pkl Error ––\nUnexpected end of file.\n\n4 | value = (\n             ^\nat {name} ({uri})\n"
+            );
+            assert_eq!(err.to_java_utf8(), expected_err, "{id} 0.32.1 syntax error");
+            continue;
+        }
         let status = fs::read(path.join("status.bin")).unwrap();
         let (actual, channel) = match (status.as_slice(), actual) {
             (b"success\n", Ok(value)) => (value, "string"),
@@ -47,12 +67,16 @@ fn direct_primary_results_preserve_complete_java_error_and_string_channels() {
         };
         assert_eq!(
             actual.encode_utf16().collect::<Vec<_>>(),
-            units(&fs::read(path.join(format!("{channel}.code-units.bin"))).unwrap()),
+            historical_0_32_0::project_utf16be_units(
+                &fs::read(path.join(format!("{channel}.code-units.bin"))).unwrap()
+            ),
             "{id} complete UTF16 {channel}"
         );
         assert_eq!(
             actual.to_java_utf8().as_bytes(),
-            fs::read(path.join(format!("{channel}.bin"))).unwrap(),
+            historical_0_32_0::project_utf8(
+                &fs::read(path.join(format!("{channel}.bin"))).unwrap()
+            ),
             "{id} complete Java UTF8 {channel}"
         );
     }

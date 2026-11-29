@@ -6,6 +6,41 @@ This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.32.1] — 2026-11-29
+
+Compatibility baseline upgrade targeting **Apple Pkl `0.32.1`** across all workspace crates (`0.32.1`), `pkl`/`pkldoc` binaries, `@openedges/pkl-wasm`, and `@openedges/pkl-napi`.
+
+### Compatibility Baseline
+
+- Upgraded reference submodules, locks, embedded stdlib modules, and pinned SHA-256 oracles to **Apple Pkl `0.32.1`**:
+  - `external/pkl` @ `9ed02459c136435a50ea32619c33258c149cf95f` (`0.32.1`)
+  - `external/pkl-pantry` @ `b16ea3a87d64bfea636a46bd36ab05aa1d441018`
+  - All 23 embedded `pkl:*` standard library modules under `crates/pkl-runtime/src/stdlib/`
+  - Official Maven Central `org.pkl-lang:pkl-tools:0.32.1` (`sha256: 31a8ea7e...59067`) and Official Apple Pkl `0.32.1` `native-image` executables (`pkl-macos-aarch64` `99,267,360 B`, `pkldoc-macos-aarch64` `99,250,152 B`) in [oracle.lock.json](oracle.lock.json).
+  - Updated all workspace crate versions, `Cargo.lock`, npm manifests (`@openedges/pkl-wasm`, `@openedges/pkl-napi`), CLI/runtime version banners (`pkl-rs 0.32.1`, `pkldoc-rs 0.32.1`, `User-Agent: pkl-rs/0.32.1`), and all 12 compatibility manifests in lockstep (`tools/check_release_version.py --tag v0.32.1` PASS).
+
+### Fixed (Apple Pkl `0.32.1` Upstream Fixes & CI Portability)
+
+- **Object Body Parameters in Eager Generators (upstream `apple/pkl#1788` / `ae781122`, `crates/pkl-runtime/src/resolver.rs`)**: Kept enclosing `Scope::ObjectParameters` visible when skipping the object scope during eager `for`/`when` generator resolution so object body parameters resolve identically to Pkl `0.32.1` (matching upstream `forGeneratorObjectBodyParam.pkl` and `whenGeneratorObjectBodyParam.pkl`).
+- **Expression Evaluation Access to Module Local Members & Imports (upstream `apple/pkl#1760` / `0237938b`, `crates/pkl-runtime/src/{resolver.rs,evaluation/session.rs,vm/modules.rs,repl/highlight.rs,java_exception/provenance.rs}`)**: Exposed the target module's non-method local properties, local classes/type aliases, and imports to `-x` / `evaluateExpression` / REPL text expressions (matching upstream `replTextPreamble.pkl`), aligned REPL `--color=always` error trailing-newline stripping with upstream `StackTraceRenderer`, updated `VmUtils.java` foreign-exception provenance line numbers, and captured live `0.32.1` Java oracle deltas in `tests/fixtures/m2-0.32.1-session-locals-oracle/` without mutating frozen `0.32.0` fixture archives.
+- **HTTP Redirect Resource Closure (upstream `apple/pkl#1749` / `fedafc47`, `crates/pkl-runtime/src/host/http.rs`, `crates/pkl-host-native/src/http.rs`)**: Released and closed intermediate `3xx` redirect responses immediately without draining or buffering redirect bodies before following `Location`.
+- **Windows `pkl-napi` Event-Loop & Cleanup Test Stability (`packages/pkl-napi/test/run.mjs`, `tests/fixtures/m6/runners/case_executor.mjs`)**: Replaced `setInterval(..., 5)` (subject to Windows 15.6 ms timer quantization on fast worker completions) with a deterministic `setImmediate` event-loop turn counter and Windows `rmSync` retry handling so `win32-x64` release checks stay reliable.
+
+### Performance
+
+- **V8 Liftoff Startup Outlining (`crates/pkl-runtime/src/{vm.rs,vm/typecheck.rs,vm/output.rs,parser.rs,resolver.rs}`, `packages/pkl-wasm/src/runtime.mjs`)**: Outlined additional giant cold/startup helpers (`poll_fast_run` cold arms, `step_type` sub-handlers, `collect_frame_roots` pending-run branches, `output::builtin_members` sub-builders, `force_key_mode_value` slow parent walk, `expression_machine_step` object builder, `Resolver::visit_expression`) under `#[cfg_attr(target_arch = "wasm32", inline(never))]` and cleared `initPromise` after initialization. This cut `wasm-node-typed-conversion` peak RSS by ~6 MiB (`178.8 → 172.2–174.7 MiB`, **`0.933x` vs. Temurin 21** in `m7-bench` / **`0.973x`** in `m7-js`) while keeping `pkl_wasm_bg.wasm` at **`5,701,000 B` raw / `1,966,645 B` (`1.876 MiB`) gzip-9** (`<= 2.50 MiB` budget) and zero impact on native targets.
+
+### Verification Summary (Local macOS `arm64`, Pinned `rustc 1.98.1`, Final `0.32.1` Source)
+
+- **Atomic Sealed M7 Release Bundle (`target/ga-0.32.1/sealed-v2`, local verification — not hosted CI)**:
+  - **Benchmarks (`m7-bench/bench`, `--profile full --baseline both`, `--verify-strict` Exit `0`)**:
+    - **15 / 15 PASS** vs. SHA-256 pinned Official Apple Pkl `0.32.1` `native-image` (**`0.068x–0.900x` time**, **`0.121x–0.555x` peak RSS**, 100% raw-byte parity; `pkldoc-single-package:cold-cli` `0.900x` time / `0.530x` RSS).
+    - **34 / 34 PASS** vs. live pinned Eclipse Adoptium Temurin `21.0.13.1+2-LTS` (**`0.012x–0.896x` time**, **`0.036x–0.933x` non-browser peak RSS**, including `import-graph:persistent` `1.01 us` [`0.268x` / `0.050x`], `import-graph:fresh-evaluator` `193.98 us` [`0.843x` / `0.068x`], `stdlib-collections:fresh-evaluator` `103.43 us` [`0.376x` / `0.057x`], and `wasm-node-typed-conversion` `7.87 us` [`0.234x` / `0.933x`]).
+    - **18 / 18 PASS** vs. archived M0 GraalVM CE `25.0.1` Core-6 (**`0.009x–0.945x` time**, **`0.016x–0.062x` RSS**; `import-graph:persistent` `0.931x`, `import-graph:fresh-evaluator` `0.857x`).
+  - **3-Browser JS/Wasm Analysis (`m7-js/js-analysis`, `--profile full`)**: **10 / 10 PASS** across `napi-node` (`0.237x`/`0.483x`, RSS `0.386x`/`0.818x`), `wasm-node` (`0.533x`/`0.236x`, RSS `0.544x`/`0.973x`), `chromium` (`0.445x`/`0.233x`), `firefox` (`0.591x`/`0.407x`), and `webkit` (`0.355x`/`0.188x`) + 3-browser functional smoke PASS (`pkl_wasm_bg.wasm` `1.876 MiB` gzip-9, `4.81 MiB` linear memory on `typed-conversion`).
+  - **Stability & Compatibility**: **18 / 18 bounded** memory reclamation soak (`m7-soak/soak-all`, `--verify-strict` Exit `0`, all 6 Wasm linear memory `second_half_delta == 0`), **215 / 215 PASS** seeded differential fuzz (`m7-fuzz/fuzz`, `--verify-strict` Exit `0`), **M6 `80/80` + `6/6` `capability-blocked` + 3-browser smoke** (`sealed-v2/m6`), **M5 `153/153`** (`sealed/m5`), **M4 `429/429`** all 5 lanes & 29 Pantry packages (`compat-m2-m6/m4`), **M3 `118/118`** + `1,781` stdlib probe (`compat-m2-m6/m3`), **M2 full corpus (`4,578` ready cases: `0` Rust mismatches**, including all `960` upstream `0.32.1` `LanguageSnippetTests`, `package-project-eval`, `language-jvm-classpath-output`, `m2_class_lifecycle`, `m2_identifier_tables`; `4` Java `0.32.1` `oracle-error`s: known `error-cycle` + 3 upstream `0.32.1` `PklBugException`s on `token-stage97-{true,false,null}-identifier-classes` where Rust succeeds), full Rust workspace tests (`pkl_0_32_1_compatibility` `9/9`, `cli_parity` `12/12`, `pkl-host-native` `18/18`, all 130+ test binaries), `384/384` Node platform tests, `535/535` active Python tests, 12/12 manifests, `@openedges/pkl-wasm@0.32.1`, `@openedges/pkl-napi@0.32.1` + `pack-install`, `cargo xtask verify`, `fmt`, and `clippy` (workspace + `wasm32`).
+  - **Unified Local Gate (`m7_manifest.py --local-checkpoint`)**: **Exit `0`** (`target/ga-0.32.1/sealed-v2/release-audit-local.json`: `integrity_passed: true`, `local_strict_gates_passed: true`, verified `darwin-arm64`, `browser-chromium`, `browser-firefox`, `browser-webkit`). Global audit (`release-audit-global.json`) reports honest `release_ready: false` with only the 7 cross-OS hosted-CI targets remaining for `.github/workflows/release.yml` on tag `v0.32.1`.
+
 ## [0.32.0] — 2026-11-28
 
 First general-availability (GA) release targeting **Apple Pkl `0.32.0`** across all 4 distribution channels (GitHub Releases, npm `@openedges/pkl-wasm` & `@openedges/pkl-napi`, crates.io `pkl-lang` + 7 workspace crates, and Homebrew `openedges/homebrew-tap`).

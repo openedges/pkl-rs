@@ -110,7 +110,7 @@ impl FrameTransformer {
         if self == Self::Default {
             let units: Vec<_> = frame.module_uri.encode_utf16().collect();
             if let Some(module) = units.strip_prefix(&[112, 107, 108, 58]) {
-                let mut uri: Vec<_> = "https://github.com/apple/pkl/blob/0.32.0/stdlib/"
+                let mut uri: Vec<_> = "https://github.com/apple/pkl/blob/0.32.1/stdlib/"
                     .encode_utf16()
                     .collect();
                 uri.extend_from_slice(module);

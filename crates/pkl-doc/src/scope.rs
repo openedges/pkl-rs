@@ -14,11 +14,11 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-pub const PKL_VERSION: &str = "0.32.0";
+pub const PKL_VERSION: &str = "0.32.1";
 pub const PACKAGE_INDEX_HOMEPAGE: &str = "https://pkl-lang.org/package-docs/";
 pub const STDLIB_SOURCE_CODE_HOMEPAGE: &str = "https://github.com/apple/pkl/";
 pub const STDLIB_SOURCE_CODE_URL_SCHEME: &str =
-    "https://github.com/apple/pkl/blob/0.32.0/stdlib%{path}#L%{line}-L%{endLine}";
+    "https://github.com/apple/pkl/blob/0.32.1/stdlib%{path}#L%{line}-L%{endLine}";
 
 pub fn stdlib_package_page_url(version: &str) -> String {
     format!("{PACKAGE_INDEX_HOMEPAGE}pkl/{version}/")

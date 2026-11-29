@@ -1116,7 +1116,12 @@ impl Vm {
             entry
         } else {
             let parsed_owned;
-            let module: &crate::syntax::Module = match &declaration.syntax {
+            let module: &crate::syntax::Module = match declaration
+                .build
+                .as_ref()
+                .map(|build| &build.module)
+                .or(declaration.syntax.as_ref())
+            {
                 Some(syntax) => syntax,
                 None => {
                     parsed_owned = crate::parser::parse_module_for_evaluation(&source.text)

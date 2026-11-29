@@ -617,8 +617,8 @@ output {
             && cli_stderr
                 .contains("TypeNode$ListingOrMappingTypeNode.doEagerCheck(TypeNode.java:1865)")
             && cli_stderr
-                .contains("https://github.com/apple/pkl/blob/0.32.0/stdlib/protobuf.pkl#L44")
-            && cli_stderr.contains("https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L135")
+                .contains("https://github.com/apple/pkl/blob/0.32.1/stdlib/protobuf.pkl#L44")
+            && cli_stderr.contains("https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L135")
             && cli_stderr
                 .contains("org.pkl.core.EvaluatorImpl.evaluateOutputBytes(EvaluatorImpl.java:167)")
             && cli_stderr.contains("org.pkl.cli.CliEvaluator.writeOutput(CliEvaluator.kt:205)")

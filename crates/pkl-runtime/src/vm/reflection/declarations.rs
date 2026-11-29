@@ -1842,7 +1842,7 @@ output {
         };
         assert_eq!(
             String::from_utf8(bytes.to_vec()).unwrap(),
-            "https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L993|https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1582|custom://transformed"
+            "https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L993|https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1582|custom://transformed"
         );
         assert_eq!(host_transformed_uris, vec!["file:///reflect-loc-test.pkl"]);
         session.close();

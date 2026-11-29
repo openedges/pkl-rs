@@ -1,4 +1,6 @@
 //! Pinned Java ModuleInfo values/errors. JVM internal/version and API continuity gaps stay explicit.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -20,10 +22,7 @@ fn text(path: &Path, name: &str) -> String {
     fs::read_to_string(path.join(name)).unwrap()
 }
 fn units(path: &Path, name: &str) -> Vec<u16> {
-    let bytes = raw(path, name);
-    let (pairs, remainder) = bytes.as_chunks::<2>();
-    assert!(remainder.is_empty());
-    pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect()
+    historical_0_32_0::project_utf16be_units(&raw(path, name))
 }
 fn compare(actual: &[u16], path: &Path, stem: &str) {
     assert_eq!(
@@ -36,7 +35,7 @@ fn compare(actual: &[u16], path: &Path, stem: &str) {
         PklString::from_utf16(actual.to_vec())
             .to_java_utf8()
             .as_bytes(),
-        raw(path, &format!("{stem}.bin")),
+        historical_0_32_0::project_utf8(&raw(path, &format!("{stem}.bin"))),
         "{} {stem}",
         path.display()
     );

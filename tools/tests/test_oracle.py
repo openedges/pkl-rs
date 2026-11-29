@@ -404,6 +404,38 @@ class OracleTests(unittest.TestCase):
             with self.assertRaisesRegex(oracle.OracleError, "runtime version check failed"):
                 oracle.ensure_native_image_oracle(self.root, fetch=False, target="Darwin-arm64")
 
+    def test_verify_sources_checks_staged_gitlink(self):
+        rev = "9ed02459c136435a50ea32619c33258c149cf95f"
+        lock = {
+            "version": "0.32.1",
+            "source": {
+                "path": "external/pkl",
+                "url": "https://github.com/apple/pkl.git",
+                "revision": rev,
+                "metadata_sha256": {},
+            },
+        }
+        (self.root / "references.lock").write_text(
+            f"baseline.pkl=0.32.1\npkl.path=external/pkl\npkl.revision={rev}\n"
+            f"pkl.version=0.32.1\npkl.url=https://github.com/apple/pkl.git\n",
+            encoding="utf-8",
+        )
+        ok_runs = [
+            subprocess.CompletedProcess([], 0, f"{rev}\n".encode(), b""),
+            subprocess.CompletedProcess([], 0, f"160000 {rev} 0\texternal/pkl\n".encode(), b""),
+            subprocess.CompletedProcess([], 0, b"", b""),
+        ]
+        with patch.object(oracle, "_run", side_effect=ok_runs):
+            oracle.verify_sources(self.root, lock)
+
+        bad_runs = [
+            subprocess.CompletedProcess([], 0, f"{rev}\n".encode(), b""),
+            subprocess.CompletedProcess([], 0, b"160000 e51fb2f91774265666f94980ec630db794a4db2d 0\texternal/pkl\n", b""),
+        ]
+        with patch.object(oracle, "_run", side_effect=bad_runs):
+            with self.assertRaisesRegex(oracle.OracleError, "gitlink disagrees"):
+                oracle.verify_sources(self.root, lock)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1365,7 +1365,7 @@ Expected 2 function arguments but got 0.
 
 2931 | external const function IntSeq(start: Int, end: Int): IntSeq
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2931)
+at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2931)
 
 1 | IntSeq()
     ^^^^^^^^
@@ -1381,7 +1381,7 @@ Expected 2 function arguments but got 1.
 
 2931 | external const function IntSeq(start: Int, end: Int): IntSeq
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2931)
+at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2931)
 
 1 | IntSeq(1)
     ^^^^^^^^^
@@ -1397,7 +1397,7 @@ Expected 2 function arguments but got 3.
 
 2931 | external const function IntSeq(start: Int, end: Int): IntSeq
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2931)
+at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2931)
 
 1 | IntSeq(1,2,3)
     ^^^^^^^^^^^^^
@@ -1414,7 +1414,7 @@ Value: "1"
 
 2931 | external const function IntSeq(start: Int, end: Int): IntSeq
                                              ^^^
-at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2931)
+at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2931)
 
 1 | IntSeq("1",2)
     ^^^^^^^^^^^^^
@@ -1431,7 +1431,7 @@ Value: "2"
 
 2931 | external const function IntSeq(start: Int, end: Int): IntSeq
                                                        ^^^
-at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2931)
+at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2931)
 
 1 | IntSeq(1,"2")
     ^^^^^^^^^^^^^
@@ -1447,7 +1447,7 @@ Expected value of type `Int`, but got `null`.
 
 2931 | external const function IntSeq(start: Int, end: Int): IntSeq
                                              ^^^
-at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2931)
+at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2931)
 
 1 | IntSeq(null,2)
     ^^^^^^^^^^^^^^
@@ -1488,7 +1488,7 @@ Value: 0
 
 3020 | external function step(newValue: Int(isNonZero)): IntSeq
                                             ^^^^^^^^^
-at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3020)
+at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3020)
 
 1 | IntSeq(1,3).step(0)
     ^^^^^^^^^^^^^^^^^^^
@@ -1505,7 +1505,7 @@ Value: "2"
 
 3020 | external function step(newValue: Int(isNonZero)): IntSeq
                                         ^^^
-at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3020)
+at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3020)
 
 1 | IntSeq(1,3).step("2")
     ^^^^^^^^^^^^^^^^^^^^^
@@ -1521,7 +1521,7 @@ Expected value of type `Int`, but got `null`.
 
 3020 | external function step(newValue: Int(isNonZero)): IntSeq
                                         ^^^
-at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3020)
+at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3020)
 
 1 | IntSeq(1,3).step(null)
     ^^^^^^^^^^^^^^^^^^^^^^
@@ -1537,7 +1537,7 @@ Expected 1 function arguments but got 0.
 
 3020 | external function step(newValue: Int(isNonZero)): IntSeq
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3020)
+at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3020)
 
 1 | IntSeq(1,3).step()
     ^^^^^^^^^^^^^^^^^^
@@ -1553,7 +1553,7 @@ Expected 1 function arguments but got 2.
 
 3020 | external function step(newValue: Int(isNonZero)): IntSeq
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3020)
+at pkl.base#IntSeq.step (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3020)
 
 1 | IntSeq(1,3).step(1,2)
     ^^^^^^^^^^^^^^^^^^^^^
@@ -1581,7 +1581,7 @@ Expected 1 function arguments but got 0.
 
 3033 | external function map<Result>(mapper: (Int) -> Result): List<Result>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.map (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3033)
+at pkl.base#IntSeq.map (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3033)
 
 1 | IntSeq(1,3).map()
     ^^^^^^^^^^^^^^^^^
@@ -1598,7 +1598,7 @@ Value: 1
 
 3033 | external function map<Result>(mapper: (Int) -> Result): List<Result>
                                              ^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.map (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3033)
+at pkl.base#IntSeq.map (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3033)
 
 1 | IntSeq(1,3).map(1)
     ^^^^^^^^^^^^^^^^^^
@@ -1615,7 +1615,7 @@ Value: new Function2 {}
 
 3033 | external function map<Result>(mapper: (Int) -> Result): List<Result>
                                              ^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.map (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3033)
+at pkl.base#IntSeq.map (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3033)
 
 1 | IntSeq(1,3).map((a,b) -> a+b)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1632,7 +1632,7 @@ Value: new Function2 {}
 
 3033 | external function map<Result>(mapper: (Int) -> Result): List<Result>
                                              ^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.map (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3033)
+at pkl.base#IntSeq.map (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3033)
 
 1 | IntSeq(3,1).map((a,b) -> a+b)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1664,7 +1664,7 @@ Expected 2 function arguments but got 1.
 
 3023 | external function fold<Result>(initial: Result, operator: (Result, Int) -> Result): Result
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3023)
+at pkl.base#IntSeq.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3023)
 
 1 | IntSeq(1,3).fold(0)
     ^^^^^^^^^^^^^^^^^^^
@@ -1681,7 +1681,7 @@ Value: 1
 
 3023 | external function fold<Result>(initial: Result, operator: (Result, Int) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3023)
+at pkl.base#IntSeq.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3023)
 
 1 | IntSeq(1,3).fold(0,1)
     ^^^^^^^^^^^^^^^^^^^^^
@@ -1698,7 +1698,7 @@ Value: new Function1 {}
 
 3023 | external function fold<Result>(initial: Result, operator: (Result, Int) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3023)
+at pkl.base#IntSeq.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3023)
 
 1 | IntSeq(1,3).fold(0,(a)->a)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1715,7 +1715,7 @@ Value: new Function1 {}
 
 3023 | external function fold<Result>(initial: Result, operator: (Result, Int) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3023)
+at pkl.base#IntSeq.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3023)
 
 1 | IntSeq(3,1).fold(0,(a)->a)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1753,7 +1753,7 @@ Expected 0 function arguments but got 1.
 
 3036 | external function toList(): List<Int>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.toList (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3036)
+at pkl.base#IntSeq.toList (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3036)
 
 1 | IntSeq(1,3).toList(1)
     ^^^^^^^^^^^^^^^^^^^^^
@@ -1769,7 +1769,7 @@ Expected 0 function arguments but got 1.
 
 3039 | external function toListing(): Listing<Int>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#IntSeq.toListing (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3039)
+at pkl.base#IntSeq.toListing (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3039)
 
 1 | IntSeq(1,3).toListing(1)
     ^^^^^^^^^^^^^^^^^^^^^^^^

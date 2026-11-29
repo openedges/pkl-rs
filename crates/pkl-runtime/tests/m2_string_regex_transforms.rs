@@ -1,4 +1,6 @@
 //! Pinned Java full result and Logger UTF-8/UTF-16BE comparisons in recorded query order.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
@@ -12,13 +14,11 @@ struct Row {
     logs: &'static [[RawField; 5]],
 }
 fn units(raw: &[u8]) -> Vec<u16> {
-    let (pairs, tail) = raw.as_chunks::<2>();
-    assert!(tail.is_empty());
-    pairs.iter().map(|p| u16::from_be_bytes(*p)).collect()
+    historical_0_32_0::project_utf16be_units(raw)
 }
 fn matches(raw: RawField, actual: &[u16]) -> bool {
     units(raw.1) == actual
-        && raw.0
+        && historical_0_32_0::project_utf8(raw.0)
             == PklString::from_utf16(actual.to_vec())
                 .to_java_utf8()
                 .as_bytes()

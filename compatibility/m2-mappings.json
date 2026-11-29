@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline": {
-    "revision": "e51fb2f91774265666f94980ec630db794a4db2d",
-    "version": "0.32.0"
+    "revision": "9ed02459c136435a50ea32619c33258c149cf95f",
+    "version": "0.32.1"
   },
   "requirements": [
     {
@@ -18150,7 +18150,7 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/comments.pkl"
         ]
       },
-      "scope": "Top-level Pkl 0.32.0 Advanced Topics language specification across parsing, resolution, and evaluation.",
+      "scope": "Top-level Pkl 0.32.1 Advanced Topics language specification across parsing, resolution, and evaluation.",
       "remaining": []
     },
     {
@@ -20494,7 +20494,7 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/comments.pkl"
         ]
       },
-      "scope": "Top-level Pkl 0.32.0 Language Reference language specification across parsing, resolution, and evaluation.",
+      "scope": "Top-level Pkl 0.32.1 Language Reference language specification across parsing, resolution, and evaluation.",
       "remaining": []
     },
     {

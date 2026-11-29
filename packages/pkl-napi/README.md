@@ -1,6 +1,6 @@
 # `@openedges/pkl-napi`
 
-Node.js N-API native bindings for the pure-Rust **Apple Pkl `0.32.0`** engine (`pkl-runtime`, `pkl-host-native`, `pkl-lang`, and `pkl-formatter`) with zero Java runtime dependency.
+Node.js N-API native bindings for the pure-Rust **Apple Pkl `0.32.1`** engine (`pkl-runtime`, `pkl-host-native`, `pkl-lang`, and `pkl-formatter`) with zero Java runtime dependency.
 
 ## Installation
 
@@ -64,7 +64,7 @@ main();
 
 ## Compatibility & Versioning
 
-Version `0.32.0` tracks the **Apple Pkl `0.32.0`** compatibility baseline (`PKL_VERSION === "0.32.0"`). See the [pkl-rs Versioning Guide](https://github.com/openedges/pkl-rs/blob/main/docs/versioning.md).
+Version `0.32.1` tracks the **Apple Pkl `0.32.1`** compatibility baseline (`PKL_VERSION === "0.32.1"`). See the [pkl-rs Versioning Guide](https://github.com/openedges/pkl-rs/blob/main/docs/versioning.md).
 
 ## License & Trademarks
 

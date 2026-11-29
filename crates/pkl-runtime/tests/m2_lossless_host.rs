@@ -1,4 +1,6 @@
 //! Actual pinned Java SPI failures and producer diagnostics, with exact units.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -11,13 +13,7 @@ fn raw(root: &Path, name: &str) -> Vec<u8> {
     fs::read(root.join(name)).unwrap()
 }
 fn units(root: &Path, name: &str) -> Vec<u16> {
-    let data = raw(root, name);
-    let (chunks, rest) = data.as_chunks::<2>();
-    assert!(rest.is_empty());
-    chunks
-        .iter()
-        .map(|pair| u16::from_be_bytes(*pair))
-        .collect()
+    historical_0_32_0::project_utf16be_units(&raw(root, name))
 }
 fn compare(actual: &[u16], root: &Path, stem: &str) {
     assert_eq!(
@@ -30,7 +26,7 @@ fn compare(actual: &[u16], root: &Path, stem: &str) {
         PklString::from_utf16(actual.to_vec())
             .to_java_utf8()
             .as_bytes(),
-        raw(root, &format!("{stem}.bin")),
+        historical_0_32_0::project_utf8(&raw(root, &format!("{stem}.bin"))),
         "{stem}"
     );
 }

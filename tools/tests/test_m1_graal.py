@@ -80,8 +80,8 @@ class GraalEvidenceTests(unittest.TestCase):
         environment = {"PATH": "/bin:/usr/bin", "HOME": "/controlled/home", "TMPDIR": "/controlled/tmp",
                        "TMP": "/controlled/tmp", "TEMP": "/controlled/tmp", "LC_ALL": "C", "LANG": "C",
                        "TZ": "UTC", "TERM": "dumb", "NO_COLOR": "1", "COLUMNS": "80"}
-        metadata = {"profile": "performance", "version": "0.32.0", "source": lock["source"],
-                    "artifact": "/pinned/pkl-tools-0.32.0.jar", "artifact_sha256": lock["artifact"]["sha256"],
+        metadata = {"profile": "performance", "version": lock["version"], "source": lock["source"],
+                    "artifact": f"/pinned/{lock['artifact']['filename']}", "artifact_sha256": lock["artifact"]["sha256"],
                     "artifact_url": lock["artifact"]["url"], "lock_sha256": m1_graal.oracle.sha256(self.root / "sources/oracle.lock.json"),
                     "java": "/pinned/java", "environment": environment,
                     "jdk": {"distribution": distribution, "properties": lock["performance_jdk"]["properties"],

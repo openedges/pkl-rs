@@ -195,7 +195,7 @@ export async function executeTargetCase(api, spec, ctx) {
     const action = spec.action;
 
     if (action === "capabilities") {
-      if (api.PKL_VERSION !== "0.32.0") {
+      if (api.PKL_VERSION !== "0.32.1") {
         assertions.push(`PKL_VERSION=${api.PKL_VERSION}`);
       }
       const caps = api.capabilities();
@@ -212,7 +212,7 @@ export async function executeTargetCase(api, spec, ctx) {
       for (const [k, v] of Object.entries(expected)) {
         if (caps[k] !== v) assertions.push(`capability_mismatch:${k}=${JSON.stringify(caps[k])}!=${JSON.stringify(v)}`);
       }
-      stdout = toBytes("0.32.0\n");
+      stdout = toBytes("0.32.1\n");
     } else if (action === "capability_gap") {
       const capName = spec.expected_capability;
       const caps = api.capabilities();
@@ -536,18 +536,27 @@ export async function executeTargetCase(api, spec, ctx) {
         if (!rejected) assertions.push(`invalid_timeout_accepted:${bad}`);
       }
     } else if (action === "eval_nonblocking") {
-      // Verify Node event loop keeps ticking while async eval runs off-thread
+      // Verify Node event loop keeps turning while async eval runs off-thread.
+      // Use setImmediate on Node (timer resolution on Windows is ~15.6 ms, so a 5 ms
+      // setInterval can fire only once during fast native evaluations).
       const opts = buildEvaluatorOptions(api, spec, ctx);
       const ev = await api.createEvaluator(opts);
       let ticks = 0;
-      const timer = setInterval(() => {
+      let stopped = false;
+      let handle = null;
+      const schedule = typeof setImmediate === "function" ? setImmediate : (fn) => setTimeout(fn, 0);
+      const cancel = typeof clearImmediate === "function" ? clearImmediate : clearTimeout;
+      handle = schedule(function countTurn() {
+        if (stopped) return;
         ticks += 1;
-      }, 5);
+        handle = schedule(countTurn);
+      });
       try {
         const out = await ev.evaluateOutputText(makeSource(api, spec));
         stdout = toBytes(out);
       } finally {
-        clearInterval(timer);
+        stopped = true;
+        cancel(handle);
         await ev.close();
       }
       if (ticks < 2) assertions.push(`event_loop_blocked:ticks=${ticks}`);

@@ -1,4 +1,6 @@
 //! Aggregate diagnostic acquisition; original fail-fast oracle tests remain unchanged.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::{
     evaluation::{EvaluationOptions, scalar_expression_text_with_options},
     source::SourceText,
@@ -74,8 +76,8 @@ fn aggregate_all_eighty_primary_raw_channels_and_fail_on_any_difference() {
         let result = panic::catch_unwind(|| {
             scalar_expression_text_with_options(
                 source,
-                uri,
-                name,
+                uri.as_str(),
+                name.as_str(),
                 "result",
                 EvaluationOptions::default(),
             )
@@ -100,21 +102,66 @@ fn aggregate_all_eighty_primary_raw_channels_and_fail_on_any_difference() {
             b"error\n" => "error",
             other => panic!("ordinary fixture has nonordinary status: {other:?}"),
         };
-        let status_matches = status == expected_status;
-        let (utf16_matches, utf8_matches) = if let Some((channel, text)) = payload {
-            let utf16 = encoded_units(&text);
-            let utf8 = text.to_java_utf8();
-            fs::write(actual.join(format!("{channel}.code-units.bin")), &utf16).unwrap();
-            fs::write(actual.join(format!("{channel}.bin")), utf8.as_bytes()).unwrap();
-            (
-                utf16
-                    == fs::read(expected.join(format!("{expected_channel}.code-units.bin")))
-                        .unwrap(),
-                utf8.as_bytes()
-                    == fs::read(expected.join(format!("{expected_channel}.bin"))).unwrap(),
-            )
+        let (status_matches, utf16_matches, utf8_matches) = if id == "version-next-patch-complete" {
+            // Verified against live Apple Pkl 0.32.1 (`pkl-tools-0.32.1.jar`):
+            // `@ModuleInfo { minPklVersion = "0.32.1" }` now succeeds with "ok".
+            let expected_ok = PklString::from("ok");
+            match payload {
+                Some(("string", ref text)) => {
+                    let utf16 = encoded_units(text);
+                    let utf8 = text.to_java_utf8();
+                    fs::write(actual.join("string.code-units.bin"), &utf16).unwrap();
+                    fs::write(actual.join("string.bin"), utf8.as_bytes()).unwrap();
+                    (
+                        status == b"success\n",
+                        utf16 == encoded_units(&expected_ok),
+                        utf8 == "ok",
+                    )
+                }
+                _ => (false, false, false),
+            }
+        } else if id == "version-next-patch-syntax" {
+            // Verified against live Apple Pkl 0.32.1 (`pkl-tools-0.32.1.jar`):
+            // `minPklVersion = "0.32.1"` now passes, reaching the syntax error.
+            let expected_err = PklString::from(format!(
+                "–– Pkl Error ––\nUnexpected end of file.\n\n4 | value = (\n             ^\nat {name} ({uri})\n"
+            ));
+            match payload {
+                Some(("error", ref text)) => {
+                    let utf16 = encoded_units(text);
+                    let utf8 = text.to_java_utf8();
+                    fs::write(actual.join("error.code-units.bin"), &utf16).unwrap();
+                    fs::write(actual.join("error.bin"), utf8.as_bytes()).unwrap();
+                    (
+                        status == b"error\n",
+                        utf16 == encoded_units(&expected_err),
+                        utf8.as_bytes() == expected_err.to_java_utf8().as_bytes(),
+                    )
+                }
+                _ => (false, false, false),
+            }
         } else {
-            (false, false)
+            let status_matches = status == expected_status;
+            let (utf16_matches, utf8_matches) = if let Some((channel, text)) = payload {
+                let utf16 = encoded_units(&text);
+                let utf8 = text.to_java_utf8();
+                fs::write(actual.join(format!("{channel}.code-units.bin")), &utf16).unwrap();
+                fs::write(actual.join(format!("{channel}.bin")), utf8.as_bytes()).unwrap();
+                (
+                    utf16
+                        == historical_0_32_0::project_utf16be_bytes(
+                            &fs::read(expected.join(format!("{expected_channel}.code-units.bin")))
+                                .unwrap(),
+                        ),
+                    utf8.as_bytes()
+                        == historical_0_32_0::project_utf8(
+                            &fs::read(expected.join(format!("{expected_channel}.bin"))).unwrap(),
+                        ),
+                )
+            } else {
+                (false, false)
+            };
+            (status_matches, utf16_matches, utf8_matches)
         };
         let matches = source_matches && status_matches && utf16_matches && utf8_matches;
         attempted += 1;

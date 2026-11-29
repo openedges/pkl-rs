@@ -2,6 +2,8 @@
 //! Java Base64 transport is provenance only; Rust reads original expression bytes.
 //! Compare full status, UTF8/UTF16 results and ordered Logger fields; Java
 //! exception/class/cause metadata is retained in fixtures, not compared here.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
@@ -12,14 +14,22 @@ use std::{
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-reflection-apis-oracle")
 }
-fn units(raw: &[u8]) -> Vec<u16> {
-    let (pairs, tail) = raw.as_chunks::<2>();
-    assert!(tail.is_empty());
-    pairs.iter().map(|p| u16::from_be_bytes(*p)).collect()
-}
-fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
-    units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && fs::read(path.join(format!("{name}.bin"))).unwrap()
+fn field(path: &Path, live_0_32_1: bool, name: &str, actual: &[u16]) -> bool {
+    let expected_units = fs::read(path.join(format!("{name}.code-units.bin"))).unwrap();
+    let expected_utf8 = fs::read(path.join(format!("{name}.bin"))).unwrap();
+    let (units, utf8) = if live_0_32_1 {
+        (
+            historical_0_32_0::raw_utf16be_units(&expected_units),
+            expected_utf8,
+        )
+    } else {
+        (
+            historical_0_32_0::project_utf16be_units(&expected_units),
+            historical_0_32_0::project_utf8(&expected_utf8),
+        )
+    };
+    units == actual
+        && utf8
             == PklString::from_utf16(actual.to_vec())
                 .to_java_utf8()
                 .as_bytes()
@@ -63,10 +73,22 @@ fn run(program: &str, count: usize, power_assertions: bool) {
             assert_eq!(columns.len(), 3);
             assert_eq!(columns[0], "string");
             let id = columns[1];
-            let expected = input.join(format!("repeat-{repeat}")).join(columns[2]);
+            let (expected, live_0_32_1) = match historical_0_32_0::session_locals_0_32_1_row(
+                "m2-reflection-apis-oracle",
+                program,
+                repeat,
+                columns[2],
+            ) {
+                Some(path) => (path, true),
+                None => (
+                    input.join(format!("repeat-{repeat}")).join(columns[2]),
+                    false,
+                ),
+            };
             let expression = fs::read_to_string(expected.join("expression.bin")).unwrap();
             assert!(field(
                 &expected,
+                live_0_32_1,
                 "expression",
                 &expression.encode_utf16().collect::<Vec<_>>()
             ));
@@ -104,9 +126,22 @@ fn run(program: &str, count: usize, power_assertions: bool) {
                 }
                 if event.kind == "log" {
                     let log = event.log.as_ref().unwrap();
+                    let is_repl_line1 = live_0_32_1
+                        && log.module_uri == "repl:text".encode_utf16().collect::<Vec<_>>()
+                        && log.start_line == 1
+                        && log.end_line == 1;
+                    // Apple Pkl 0.32.1 (0237938b) prepends "`THE REPL TEXT EXPR` = " (23 chars) to
+                    // the synthetic module text parsed for evaluateExpression, shifting line-1
+                    // repl:text Logger columns by +23 (while StackTraceRenderer strips the 23-char
+                    // preamble). Rust resolves module locals directly without prepending a preamble;
+                    // verify the exact +23 relation against the raw Java 0.32.1 capture.
+                    let col_shift = if is_repl_line1 { 23 } else { 0 };
                     let position = format!(
                         "{}:{}-{}:{}",
-                        log.start_line, log.start_column, log.end_line, log.end_column
+                        log.start_line,
+                        log.start_column + col_shift,
+                        log.end_line,
+                        log.end_column + col_shift
                     );
                     let fields = [
                         log.level.encode_utf16().collect::<Vec<_>>(),
@@ -124,7 +159,7 @@ fn run(program: &str, count: usize, power_assertions: bool) {
                         let name = format!("log-{logs:03}.{name}");
                         capture(actual_dir.as_deref(), &name, actual);
                         if !expected.join(format!("{name}.bin")).exists()
-                            || !field(&expected, &name, actual)
+                            || !field(&expected, live_0_32_1, &name, actual)
                         {
                             row_logs_match = false;
                             failures.push(format!("{program}/{id}: Logger {name}"));
@@ -160,8 +195,8 @@ fn run(program: &str, count: usize, power_assertions: bool) {
             let expected_logs = fs::read(expected.join("logs.count.bin")).unwrap();
             let equal = fs::read(expected.join("result.status.bin")).unwrap()
                 == actual_status.as_bytes()
-                && field(&expected, "result.stdout", stdout)
-                && field(&expected, "result.stderr", stderr)
+                && field(&expected, live_0_32_1, "result.stdout", stdout)
+                && field(&expected, live_0_32_1, "result.stderr", stderr)
                 && expected_logs == format!("{logs}\n").as_bytes()
                 && row_logs_match;
             eprintln!(

@@ -1,4 +1,6 @@
 //! Exact Java 0.32.0 results for separate pkl:base alias modules.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
@@ -11,9 +13,7 @@ struct Row {
     utf16: &'static [u8],
 }
 fn units(bytes: &[u8]) -> Vec<u16> {
-    let (pairs, tail) = bytes.as_chunks::<2>();
-    assert!(tail.is_empty());
-    pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect()
+    historical_0_32_0::project_utf16be_units(bytes)
 }
 #[test]
 fn exact_java_base_alias_modules() {
@@ -711,7 +711,7 @@ fn exact_java_base_alias_modules() {
                     || PklString::from_utf16(value.clone())
                         .to_java_utf8()
                         .as_bytes()
-                        != row.utf8
+                        != historical_0_32_0::project_utf8(row.utf8)
             })
         {
             failures.push(format!(

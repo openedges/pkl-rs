@@ -1,4 +1,6 @@
 //! Full Java error bytes retain the logical declaration owner and source section.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use std::sync::Arc;
 
 use pkl_runtime::parser::parse_module;
@@ -17,7 +19,9 @@ fn builtin_constraint_keeps_its_logical_module_owner() {
     .unwrap_err();
     assert_eq!(
         actual.as_bytes(),
-        include_bytes!("../../../tests/fixtures/m2-reference-frame-owner/java.stderr.bin")
+        historical_0_32_0::project_utf8(include_bytes!(
+            "../../../tests/fixtures/m2-reference-frame-owner/java.stderr.bin"
+        ))
     );
 }
 

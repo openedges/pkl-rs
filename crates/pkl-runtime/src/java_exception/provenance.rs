@@ -1030,7 +1030,7 @@ fn evaluation_frames() -> Vec<JavaStackTraceElement> {
             declaring_class: "org.pkl.core.runtime.VmUtils".into(),
             method_name: "doReadMember".into(),
             file_name: Some("VmUtils.java".into()),
-            line_number: 395,
+            line_number: 402,
             omit_class_loader_name: true,
             omit_module_version: true,
         },
@@ -1041,7 +1041,7 @@ fn evaluation_frames() -> Vec<JavaStackTraceElement> {
             declaring_class: "org.pkl.core.runtime.VmUtils".into(),
             method_name: "readMemberOrNull".into(),
             file_name: Some("VmUtils.java".into()),
-            line_number: 324,
+            line_number: 331,
             omit_class_loader_name: true,
             omit_module_version: true,
         },
@@ -1129,7 +1129,7 @@ fn evaluation_frames() -> Vec<JavaStackTraceElement> {
             declaring_class: "org.pkl.core.runtime.VmUtils".into(),
             method_name: "evaluateExpression".into(),
             file_name: Some("VmUtils.java".into()),
-            line_number: 969,
+            line_number: 1035,
             omit_class_loader_name: true,
             omit_module_version: true,
         },
@@ -1218,9 +1218,9 @@ fn release_info(platform: Option<&crate::logging::PlatformMetadata>) -> String {
             } else {
                 format!("Java {java_version}")
             };
-            format!("Pkl 0.32.0 ({os_part}, {flavor})")
+            format!("Pkl 0.32.1 ({os_part}, {flavor})")
         }
-        None => "Pkl 0.32.0 (unknown, pkl-rust 0.32.0)".to_string(),
+        None => "Pkl 0.32.1 (unknown, pkl-rust 0.32.1)".to_string(),
     }
 }
 
@@ -1277,7 +1277,7 @@ fn collection_every_oracle_frames() -> Vec<JavaStackTraceElement> {
             declaring_class: "org.pkl.core.runtime.VmUtils".into(),
             method_name: "evaluateExpression".into(),
             file_name: Some("VmUtils.java".into()),
-            line_number: 969,
+            line_number: 1035,
             omit_class_loader_name: true,
             omit_module_version: true,
         },
@@ -2522,13 +2522,13 @@ fn protobuf_caller_frames(
                 "org.pkl.core.runtime.VmUtils",
                 "doReadMember",
                 "VmUtils.java",
-                395,
+                402,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readMemberOrNull",
                 "VmUtils.java",
-                324,
+                331,
             ),
             java_frame(
                 "org.pkl.core.ast.expression.member.ReadPropertyNode",
@@ -2588,31 +2588,31 @@ fn protobuf_caller_frames(
                 "org.pkl.core.runtime.VmUtils",
                 "doReadMember",
                 "VmUtils.java",
-                395,
+                402,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readMemberOrNull",
                 "VmUtils.java",
-                324,
+                331,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readMemberOrNull",
                 "VmUtils.java",
-                287,
+                294,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readMember",
                 "VmUtils.java",
-                267,
+                274,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readBytesProperty",
                 "VmUtils.java",
-                219,
+                226,
             ),
             java_frame(
                 "org.pkl.core.EvaluatorImpl",
@@ -2663,31 +2663,31 @@ fn protobuf_caller_frames(
                 "org.pkl.core.runtime.VmUtils",
                 "doReadMember",
                 "VmUtils.java",
-                395,
+                402,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readMemberOrNull",
                 "VmUtils.java",
-                324,
+                331,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readMemberOrNull",
                 "VmUtils.java",
-                287,
+                294,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readMember",
                 "VmUtils.java",
-                267,
+                274,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readTextProperty",
                 "VmUtils.java",
-                210,
+                217,
             ),
             java_frame(
                 "org.pkl.core.EvaluatorImpl",

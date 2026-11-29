@@ -55,7 +55,7 @@ class M5ManifestTests(unittest.TestCase):
         self.assertEqual(c["inventory_resource_dispositions"]["excluded-jvm-spi"], 2)
         self.assertEqual(c["stdlib_doc_package_info_items"], 8)
         self.assertEqual(c["corpus_formatter_snippet_cases"], 30)
-        self.assertEqual(c["excluded_2026_11_20_java_api"], 8239)
+        self.assertEqual(c["excluded_2026_11_20_java_api"], 8243)
         self.assertEqual(c["excluded_2026_11_20_kotlin_api"], 597)
         self.assertEqual(c["m5_dynamic_formatter_snippet_cases"], 30)
         self.assertEqual(c["m5_total_5lane_cases"], c["m5_static_cases"] + 30)
@@ -113,7 +113,7 @@ class M5ManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             rep_dir = Path(td) / "rep"
             rep_dir.mkdir()
-            oracle_stub = {"exact_jdk_lock_match": True, "version": "0.32.0"}
+            oracle_stub = {"exact_jdk_lock_match": True, "version": "0.32.1"}
             compat.write_json(rep_dir / "oracle.json", oracle_stub)
             (rep_dir / "cases.snapshot.json").write_bytes((ROOT / m5_manifest.M5_CASES_PATH).read_bytes())
             compat.write_json(rep_dir / "dynamic-cases.snapshot.json", {"schema_version": 1, "cases": dyn_cases})
@@ -124,7 +124,7 @@ class M5ManifestTests(unittest.TestCase):
                 cdir = compat.case_directory(c["id"])
                 folder = rep_dir / "cases" / cdir
                 raw = {
-                    "stdout": b"Pkl 0.32.0 (macOS 27.2, Java 21.0.13.1)\n" if c.get("comparison_mode") == "native-version" else b"ok\n",
+                    "stdout": b"Pkl 0.32.1 (macOS 27.2, Java 21.0.13.1)\n" if c.get("comparison_mode") == "native-version" else b"ok\n",
                     "stderr": b"",
                     "exit_code": c["expected_exit"][0],
                     "files": {},
@@ -155,7 +155,7 @@ class M5ManifestTests(unittest.TestCase):
             }
             report = {
                 "schema_version": 1,
-                "baseline": "0.32.0",
+                "baseline": "0.32.1",
                 "mode": "java-only-oracle-recording",
                 "cases_manifest_sha256": m5_differential.digest((rep_dir / "cases.snapshot.json").read_bytes()),
                 "dynamic_cases_sha256": m5_differential.digest((rep_dir / "dynamic-cases.snapshot.json").read_bytes()),

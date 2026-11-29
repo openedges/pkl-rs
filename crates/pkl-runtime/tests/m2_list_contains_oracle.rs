@@ -1,4 +1,6 @@
 //! Twenty contains/hash queries from pinned Pkl 0.32.0 Java; complete UTF8/UTF16 results and Logger fields.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{modules::ModuleRequestKind, probe::SourceProbe, value::PklString};
@@ -9,14 +11,22 @@ use std::{
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-list-contains-oracle")
 }
-fn units(raw: &[u8]) -> Vec<u16> {
-    let (pairs, tail) = raw.as_chunks::<2>();
-    assert!(tail.is_empty());
-    pairs.iter().map(|p| u16::from_be_bytes(*p)).collect()
-}
-fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
-    units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && fs::read(path.join(format!("{name}.bin"))).unwrap()
+fn field(path: &Path, live_0_32_1: bool, name: &str, actual: &[u16]) -> bool {
+    let expected_units = fs::read(path.join(format!("{name}.code-units.bin"))).unwrap();
+    let expected_utf8 = fs::read(path.join(format!("{name}.bin"))).unwrap();
+    let (units, utf8) = if live_0_32_1 {
+        (
+            historical_0_32_0::raw_utf16be_units(&expected_units),
+            expected_utf8,
+        )
+    } else {
+        (
+            historical_0_32_0::project_utf16be_units(&expected_units),
+            historical_0_32_0::project_utf8(&expected_utf8),
+        )
+    };
+    units == actual
+        && utf8
             == PklString::from_utf16(actual.to_vec())
                 .to_java_utf8()
                 .as_bytes()
@@ -56,7 +66,16 @@ fn run(program: &str) {
             assert_eq!(columns[0], "string");
             let id = columns[1];
             let expression = columns[2];
-            let expected = input.join("repeat-0").join(format!("{index:03}-{id}"));
+            let row_dir = format!("{index:03}-{id}");
+            let (expected, live_0_32_1) = match historical_0_32_0::session_locals_0_32_1_row(
+                "m2-list-contains-oracle",
+                program,
+                repeat,
+                &row_dir,
+            ) {
+                Some(path) => (path, true),
+                None => (input.join("repeat-0").join(&row_dir), false),
+            };
             assert_eq!(
                 fs::read(expected.join("expression.bin")).unwrap(),
                 expression.as_bytes()
@@ -150,7 +169,7 @@ fn run(program: &str) {
                         let name = format!("log-{logs:03}.{name}");
                         capture(actual_dir.as_deref(), &name, actual);
                         if !expected.join(format!("{name}.bin")).exists()
-                            || !field(&expected, &name, actual)
+                            || !field(&expected, live_0_32_1, &name, actual)
                         {
                             row_logs_match = false;
                             failures.push(format!("{program}/{id}: Logger {name}"));
@@ -190,8 +209,8 @@ fn run(program: &str) {
                 .unwrap();
             let equal = fs::read(expected.join("result.status.bin")).unwrap()
                 == actual_status.as_bytes()
-                && field(&expected, "result.stdout", stdout)
-                && field(&expected, "result.stderr", stderr)
+                && field(&expected, live_0_32_1, "result.stdout", stdout)
+                && field(&expected, live_0_32_1, "result.stderr", stderr)
                 && logs == expected_logs
                 && row_logs_match;
             eprintln!(

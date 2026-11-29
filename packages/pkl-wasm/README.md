@@ -1,6 +1,6 @@
 # `@openedges/pkl-wasm`
 
-WebAssembly distribution of the pure-Rust **Apple Pkl `0.32.0`** evaluation engine and code formatter (`pkl-runtime` + `pkl-formatter`), targeting modern browsers (ESM) and Node.js with zero Java runtime dependency.
+WebAssembly distribution of the pure-Rust **Apple Pkl `0.32.1`** evaluation engine and code formatter (`pkl-runtime` + `pkl-formatter`), targeting modern browsers (ESM) and Node.js with zero Java runtime dependency.
 
 ## Installation
 
@@ -14,7 +14,7 @@ npm install @openedges/pkl-wasm
 
 ## Features
 
-- Full Pkl `0.32.0` evaluation engine: all 23 `pkl:*` stdlib modules, all 542 builtins, and all 9 output renderers (`pcf`, `json`, `yaml`, `xml`, `properties`, `plist`, `jsonnet`, `textproto`, `pkl-binary`).
+- Full Pkl `0.32.1` evaluation engine: all 23 `pkl:*` stdlib modules, all 542 builtins, and all 9 output renderers (`pcf`, `json`, `yaml`, `xml`, `properties`, `plist`, `jsonnet`, `textproto`, `pkl-binary`).
 - Pure-Wasm `VirtualFileSystem` with lexical `rootDir` confinement, directory listing, globbing, and `file:///` URI mounting.
 - Cooperative async Host suspension/resumption supporting custom async `moduleReaders`, `resourceReaders`, `httpFetch`, `packageTransport` (with strict SHA-256 verification and pure-Rust ZIP DEFLATE decompression), `securityManager`, `logger`, and `frameTransformer`.
 - Stateful `createRepl()`, static `analyzeImportGraph()`, `evaluateSchema()`, `evaluateTest()`, `format()`, and lossless `decodePklBinary()`.
@@ -65,7 +65,7 @@ WebAssembly runs in a sandbox without direct OS filesystem access, raw TCP/TLS s
 
 ## Compatibility & Versioning
 
-Version `0.32.0` tracks the **Apple Pkl `0.32.0`** compatibility baseline (`PKL_VERSION === "0.32.0"`). See the [pkl-rs Versioning Guide](https://github.com/openedges/pkl-rs/blob/main/docs/versioning.md).
+Version `0.32.1` tracks the **Apple Pkl `0.32.1`** compatibility baseline (`PKL_VERSION === "0.32.1"`). See the [pkl-rs Versioning Guide](https://github.com/openedges/pkl-rs/blob/main/docs/versioning.md).
 
 ## License & Trademarks
 

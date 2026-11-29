@@ -1,4 +1,6 @@
 //! Two unchanged upstream power-assertion modules; complete recorded Java CLI stdout/stderr.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -55,7 +57,8 @@ fn check(name: &str, source: &str, uri: &str, stdout: &[u8], stderr: &[u8]) {
             "{name} complete stdout, attempt {attempt}"
         );
         assert_eq!(
-            result.stderr, stderr,
+            result.stderr,
+            historical_0_32_0::project_utf8(stderr),
             "{name} complete stderr, attempt {attempt}"
         );
     }

@@ -100,10 +100,15 @@ visible=7
         assert_eq!(event.value.unwrap(), expected);
     }
     assert_eq!(requests, 1);
+    // Updated for Apple Pkl 0.32.1 (#1760 / 0237938b): module imports are now
+    // visible in session expressions (bound to the cached imported module).
     probe.start_path(3, 0, None).unwrap();
-    let hidden = next(&mut probe);
-    assert_eq!(hidden.kind, "error");
-    assert_eq!(hidden.disposition, Some("language-error"));
+    let exposed_import = next(&mut probe);
+    assert_eq!(exposed_import.kind, "value");
+    assert_eq!(
+        String::from_utf16(&exposed_import.value.unwrap()).unwrap(),
+        "new ModuleClass { value = 9 }"
+    );
     probe.close();
     assert_eq!(probe.collect().slots, 0);
 }

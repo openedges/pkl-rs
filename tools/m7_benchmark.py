@@ -106,11 +106,11 @@ NATIVE_IMAGE_ELIGIBLE_FAMILIES = frozenset(
 )
 VALID_BASELINES = ("both", "native-image", "jvm")
 NATIVE_IMAGE_API_NA_REASON = (
-    "Official Apple Pkl 0.32.0 native-image only ships CLI executables (pkl, pkldoc) "
+    "Official Apple Pkl 0.32.1 native-image only ships CLI executables (pkl, pkldoc) "
     "and has no embeddable Java/JS/Wasm API."
 )
 REPL_JLINE_STDERR_NOTE = (
-    'Official Apple Pkl 0.32.0 native-image pkl repl reads System.getProperty("user.home")/.pkl/repl-history '
+    'Official Apple Pkl 0.32.1 native-image pkl repl reads System.getProperty("user.home")/.pkl/repl-history '
     "via JLine and may emit benign JLine history log lines to stderr; Rust pkl repl remains strictly "
     'verified for stderr == b"" and 100% raw-byte stdout parity.'
 )
@@ -212,7 +212,7 @@ def validate_native_image_lock(root: Path = ROOT) -> dict[str, Any]:
     if not lock_path.is_file():
         raise ValueError(f"missing oracle.lock.json at {lock_path}")
     lock = json.loads(lock_path.read_bytes())
-    if lock.get("schema") != 1 or lock.get("version") != "0.32.0":
+    if lock.get("schema") != 1 or lock.get("version") != "0.32.1":
         raise ValueError("oracle.lock.json schema/version mismatch")
     native_cfg = lock.get("native_image")
     if not isinstance(native_cfg, dict):
@@ -250,7 +250,7 @@ def validate_native_image_lock(root: Path = ROOT) -> dict[str, Any]:
 def is_benign_jline_repl_stderr(stderr_bytes: bytes) -> bool:
     """Return True iff `stderr_bytes` is empty or contains solely benign JLine history log lines.
 
-    Official Apple Pkl 0.32.0 native-image `pkl repl` resolves `System.getProperty("user.home")`
+    Official Apple Pkl 0.32.1 native-image `pkl repl` resolves `System.getProperty("user.home")`
     from the OS user record rather than `$HOME`, so JLine may log benign history messages
     (`INFO: History file ...` or `WARNING: Failed to load/save history` with `repl-history`
     `DefaultHistory` stack traces). Any Pkl diagnostic or non-JLine error is rejected.
@@ -301,7 +301,7 @@ def is_benign_jline_repl_stderr(stderr_bytes: bytes) -> bool:
 def load_contract(root: Path = ROOT) -> dict[str, Any]:
     path = root / WORKLOADS_PATH
     contract = json.loads(path.read_bytes())
-    if contract.get("schema_version") != 1 or contract.get("baseline") != "0.32.0":
+    if contract.get("schema_version") != 1 or contract.get("baseline") != "0.32.1":
         raise ValueError("unknown M7 benchmark contract schema_version or baseline")
     targets = contract.get("target_ratios", {})
     t_max = targets.get("execution_time_max")
@@ -1363,7 +1363,7 @@ def _run_cold_cli_pair(
             "elapsed_ns": n_time,
             "peak_rss_bytes": n_rss,
             "samples": native_samples,
-            "memory_boundary": "Whole Official Apple Pkl 0.32.0 native-image cold CLI process via os.wait4 ru_maxrss",
+            "memory_boundary": "Whole Official Apple Pkl 0.32.1 native-image cold CLI process via os.wait4 ru_maxrss",
         }
         if allow_native_jline_stderr and ni_pf_err is not None:
             native_block["stderr_policy"] = "jline-history-log-recorded"
@@ -1719,7 +1719,7 @@ def _run_output_files_workload(
             "elapsed_ns": n_time,
             "peak_rss_bytes": n_rss,
             "samples": native_samples,
-            "memory_boundary": "Whole Official Apple Pkl 0.32.0 native-image cold CLI process via os.wait4 ru_maxrss",
+            "memory_boundary": "Whole Official Apple Pkl 0.32.1 native-image cold CLI process via os.wait4 ru_maxrss",
         }
         vs_native = evaluate_ratio_verdict(
             r_time["median"],
@@ -1883,7 +1883,7 @@ def _run_pkldoc_workload(
             "elapsed_ns": n_time,
             "peak_rss_bytes": n_rss,
             "samples": native_samples,
-            "memory_boundary": "Whole Official Apple Pkl 0.32.0 native-image pkldoc process via os.wait4 ru_maxrss",
+            "memory_boundary": "Whole Official Apple Pkl 0.32.1 native-image pkldoc process via os.wait4 ru_maxrss",
         }
         vs_native = evaluate_ratio_verdict(
             r_time["median"],
@@ -2211,7 +2211,7 @@ def _run_server_workload(
             "fork_median_operation_ns": n_op,
             "fork_peak_rss_bytes": n_rss,
             "runs": native_runs,
-            "memory_boundary": "Whole Official Apple Pkl 0.32.0 native-image pkl server process via os.wait4 ru_maxrss",
+            "memory_boundary": "Whole Official Apple Pkl 0.32.1 native-image pkl server process via os.wait4 ru_maxrss",
         }
         vs_native = evaluate_ratio_verdict(
             r_op["median"],
@@ -3111,7 +3111,7 @@ def run_suite(
             "recursive_optimization": m0_ref.get("recursive_optimization"),
             "provenance_note": (
                 "Archived optimizing GraalVM CE 25.0.1 baseline from M0 (reports/m0/benchmarks.json), "
-                "strictly separated from live Official Apple Pkl 0.32.0 native-image and "
+                "strictly separated from live Official Apple Pkl 0.32.1 native-image and "
                 "Eclipse Adoptium Temurin 21.0.13.1+2-LTS head-to-head runs."
             ),
         },
@@ -3155,7 +3155,7 @@ def verify_report(
     if not report_path.is_file():
         raise ValueError(f"missing report.json in {directory}")
     report = json.loads(report_path.read_bytes())
-    if report.get("schema_version") != 1 or report.get("baseline") != "0.32.0":
+    if report.get("schema_version") != 1 or report.get("baseline") != "0.32.1":
         raise ValueError("unknown M7 benchmark report schema_version or baseline")
 
     # 1. Verify sealed evidence integrity
@@ -3189,15 +3189,15 @@ def verify_report(
         oracle_meta = report.get("oracle")
         if not isinstance(oracle_meta, dict) or not oracle_meta.get("exact_jdk_lock_match", False):
             raise ValueError("report oracle does not have exact_jdk_lock_match == true")
-        if oracle_meta.get("version") != "0.32.0":
-            raise ValueError("report oracle version != 0.32.0")
+        if oracle_meta.get("version") != "0.32.1":
+            raise ValueError("report oracle version != 0.32.1")
 
     if expect_native or report.get("native_image_oracle") is not None:
         ni_oracle = report.get("native_image_oracle")
         if not isinstance(ni_oracle, dict) or not ni_oracle.get("exact_native_image_lock_match", False):
             raise ValueError("report native_image_oracle does not have exact_native_image_lock_match == true")
-        if ni_oracle.get("version") != "0.32.0":
-            raise ValueError("report native_image_oracle version != 0.32.0")
+        if ni_oracle.get("version") != "0.32.1":
+            raise ValueError("report native_image_oracle version != 0.32.1")
         ni_target = ni_oracle.get("target")
         dists = native_lock["distributions"]
         if ni_target not in dists:
@@ -3610,7 +3610,7 @@ def verify_report(
             if r["id"] in expected_native_ids:
                 vni = r.get("vs_official_native_image")
                 if not isinstance(vni, dict):
-                    failures.append(f"{r['id']}: missing required Official Apple Pkl 0.32.0 native-image comparison")
+                    failures.append(f"{r['id']}: missing required Official Apple Pkl 0.32.1 native-image comparison")
                 elif vni["verdict"] != "pass":
                     failures.append(
                         f"{r['id']}: vs_official_native_image={vni['verdict']} "
@@ -3689,7 +3689,7 @@ def format_markdown_summary(report: dict[str, Any]) -> str:
     counts = report.get("counts", {})
     if counts.get("vs_official_native_image_compared"):
         lines.append(
-            f"- Official Apple Pkl 0.32.0 native-image verdicts ({counts['vs_official_native_image_compared']} CLI/server/pkldoc): "
+            f"- Official Apple Pkl 0.32.1 native-image verdicts ({counts['vs_official_native_image_compared']} CLI/server/pkldoc): "
             f"`{json.dumps(counts['vs_official_native_image_verdicts'], sort_keys=True)}`"
         )
     if counts.get("vs_live_temurin_21_verdicts"):

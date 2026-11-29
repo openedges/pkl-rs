@@ -1,6 +1,8 @@
 //! Set API queries from pinned Pkl 0.32.0 Java.
 //! Compare full status, UTF8/UTF16 results and ordered Logger fields; Java
 //! exception/class/cause metadata is retained in fixtures, not compared here.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{logging::PlatformMetadata, probe::SourceProbe, value::PklString};
@@ -12,13 +14,11 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-set-apis-oracle")
 }
 fn units(raw: &[u8]) -> Vec<u16> {
-    let (pairs, tail) = raw.as_chunks::<2>();
-    assert!(tail.is_empty());
-    pairs.iter().map(|p| u16::from_be_bytes(*p)).collect()
+    historical_0_32_0::project_utf16be_units(raw)
 }
 fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
     units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && fs::read(path.join(format!("{name}.bin"))).unwrap()
+        && historical_0_32_0::project_utf8(&fs::read(path.join(format!("{name}.bin"))).unwrap())
             == PklString::from_utf16(actual.to_vec())
                 .to_java_utf8()
                 .as_bytes()
@@ -320,7 +320,8 @@ fn java_foreign_entry_internal_protocol_remains_required() {
             field(&expected, "result.stdout", stdout),
             "{id} stdout mismatch"
         );
-        let expected_stderr = fs::read(expected.join("result.stderr.bin")).unwrap();
+        let expected_stderr =
+            historical_0_32_0::project_utf8(&fs::read(expected.join("result.stderr.bin")).unwrap());
         let actual_stderr_bytes = pkl_runtime::value::PklString::from_utf16(stderr.to_vec())
             .to_java_utf8()
             .into_bytes();

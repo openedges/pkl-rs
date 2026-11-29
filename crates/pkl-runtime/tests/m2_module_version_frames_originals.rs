@@ -1,5 +1,7 @@
 //! Stage67 Java CLI authority for three unchanged upstream version-check originals.
 //! Proposed test only: this target-only draft has not been compiled or executed.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -146,7 +148,8 @@ fn original_import_amends_extends_version_errors_match_complete_java_cli_bytes()
             original.label
         );
         assert_eq!(
-            actual.stderr, original.java_stderr,
+            actual.stderr,
+            historical_0_32_0::project_utf8(original.java_stderr),
             "{} complete stderr",
             original.label
         );

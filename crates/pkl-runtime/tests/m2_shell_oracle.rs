@@ -1,4 +1,6 @@
 //! Explicit-logger Java shell observations; full raw fields, no cross-channel ordering claim.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::{
     evaluation::{
         EvaluationOptions,
@@ -43,7 +45,14 @@ fn utf8(folder: &Path, name: &str) -> String {
     String::from_utf8(read(folder, name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 fn bytes(folder: &Path, name: &str, actual: &[u8], label: &str, failures: &mut Vec<String>) {
-    let expected = read(folder, name);
+    let raw = read(folder, name);
+    let expected = if name.ends_with(".code-units.bin") {
+        historical_0_32_0::project_utf16be_bytes(&raw)
+    } else if name.ends_with(".bin") {
+        historical_0_32_0::project_utf8(&raw)
+    } else {
+        raw
+    };
     if expected != actual {
         failures.push(format!(
             "{label}/{name}: expected {expected:?}; actual {actual:?}"

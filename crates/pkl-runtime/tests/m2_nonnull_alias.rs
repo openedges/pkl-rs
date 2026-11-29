@@ -1,4 +1,6 @@
 //! Full Java NonNull constraint diagnostics, including source frames and retries.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -188,9 +190,8 @@ fn nonnull_constraints_match_java_after_gc_and_retry() {
     ];
     let mut failures = Vec::new();
     for row in rows {
-        let (pairs, tail) = row.utf16.as_chunks::<2>();
-        assert!(tail.is_empty(), "{}: complete Java UTF-16", row.id);
-        let expected: Vec<_> = pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect();
+        let expected = historical_0_32_0::project_utf16be_units(row.utf16);
+        let expected_utf8 = historical_0_32_0::project_utf8(row.utf8);
         let mut probe = SourceProbe::new_module_evaluator("compact", true, false, false).unwrap();
         for attempt in 0..2 {
             probe
@@ -231,7 +232,7 @@ fn nonnull_constraints_match_java_after_gc_and_retry() {
                         || PklString::from_utf16(units.clone())
                             .to_java_utf8()
                             .as_bytes()
-                            != row.utf8
+                            != expected_utf8
                 })
             {
                 failures.push(format!(
@@ -510,9 +511,8 @@ fn qualified_builtin_alias_identity_and_order_match_java_after_retry() {
     ];
     let mut failures = Vec::new();
     for row in rows {
-        let (pairs, tail) = row.utf16.as_chunks::<2>();
-        assert!(tail.is_empty(), "{}: complete Java UTF-16", row.id);
-        let expected: Vec<_> = pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect();
+        let expected = historical_0_32_0::project_utf16be_units(row.utf16);
+        let expected_utf8 = historical_0_32_0::project_utf8(row.utf8);
         let mut probe = SourceProbe::new_module_evaluator("compact", true, false, false).unwrap();
         for attempt in 0..2 {
             probe
@@ -553,7 +553,7 @@ fn qualified_builtin_alias_identity_and_order_match_java_after_retry() {
                         || PklString::from_utf16(units.clone())
                             .to_java_utf8()
                             .as_bytes()
-                            != row.utf8
+                            != expected_utf8
                 })
             {
                 failures.push(format!(

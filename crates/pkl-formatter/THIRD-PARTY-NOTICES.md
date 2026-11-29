@@ -8,9 +8,9 @@ In addition to original code authored by the `pkl-rs` contributors, source and b
 
 ---
 
-## 1. Embedded Apple Pkl 0.32.0 Sources and Assets
+## 1. Embedded Apple Pkl 0.32.1 Sources and Assets
 
-- **Project**: [Apple Pkl](https://github.com/apple/pkl) (`0.32.0`, commit `e51fb2f91774265666f94980ec630db794a4db2d`)
+- **Project**: [Apple Pkl](https://github.com/apple/pkl) (`0.32.1`, commit `9ed02459c136435a50ea32619c33258c149cf95f`)
 - **License**: Apache License, Version 2.0
 - **Copyright**: Copyright © 2024–2026 Apple Inc. and the Pkl project authors
 - **Included / adapted components**:
@@ -25,7 +25,7 @@ In addition to original code authored by the `pkl-rs` contributors, source and b
     - `crates/pkl-runtime/src/vm/yaml_parser/backend/resolve.rs`
   - Functional `pkldoc` web resources under `crates/pkl-doc/assets/`: `styles/pkldoc.css`, `scripts/pkldoc.js`, `scripts/search-worker.js`, and fonts listed in Section 5. *(All four icon files under `crates/pkl-doc/assets/images/` are original `pkl-rs` Apache-2.0 artwork, not Apple Pkl logos.)*
   - `crates/pkl-cli/assets/completion_{bash,zsh,fish}.*`: Shell-completion scripts generated via [Clikt](https://github.com/ajalt/clikt) (Copyright © 2018 AJ Alt, Apache License 2.0).
-  - `crates/pkl-host-native/assets/PklCARoots.pem`: Bundled CA root certificate bundle matching Apple Pkl `0.32.0`.
+  - `crates/pkl-host-native/assets/PklCARoots.pem`: Bundled CA root certificate bundle matching Apple Pkl `0.32.1`.
 
 Upstream reference checkouts (`external/pkl`, `external/pkl-pantry`) are development/verification submodules and are not distributed inside prebuilt binary or npm release packages.
 
@@ -66,7 +66,7 @@ granted, provided that this notice is preserved.
 
 ## 5. Third-Party Web Assets Bundled in `pkldoc`
 
-The standalone `pkldoc` binary embeds static resources required to generate Pkl `0.32.0`-compatible HTML documentation sites (`crates/pkl-doc/assets/`):
+The standalone `pkldoc` binary embeds static resources required to generate Pkl `0.32.1`-compatible HTML documentation sites (`crates/pkl-doc/assets/`):
 
 ### `scroll-into-view-if-needed` (`scroll-into-view.min.js`)
 
@@ -348,4 +348,4 @@ cargo metadata --format-version 1 --locked
 ## 8. Historical Test Fixtures (Development Repository Only)
 
 - `tests/fixtures/rev1/`: Imported regression fixtures retaining original `LICENSE` (Apache-2.0) and `NOTICE` (OPENEDGES Technology Inc., originally recorded in 2025 as `OpenEdges Inc.`; Apple Inc. and Pkl project authors 2024–2025).
-- `tests/fixtures/`: Compatibility verification fixtures derived from Apple Pkl `0.32.0` (Apache-2.0). Test fixtures are excluded from binary and npm release packages.
+- `tests/fixtures/`: Compatibility verification fixtures derived from Apple Pkl `0.32.1` (Apache-2.0). Test fixtures are excluded from binary and npm release packages.

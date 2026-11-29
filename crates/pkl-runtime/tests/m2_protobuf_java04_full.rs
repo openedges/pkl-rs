@@ -4,6 +4,8 @@
 //! Those slots are not ignored; the separate strict test is ignored by default.
 //! Default workspace checks the completed-reference development contract.
 //! The named ignored strict gate remains an unmet full-completion requirement.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::{
     logging::PlatformMetadata,
     modules::{ModuleCompletion, ModuleKey, ModuleKeyKind, ModuleRequestKind, default_completion},
@@ -466,12 +468,19 @@ fn native(input: &Path, power: bool) -> Observation {
     result
 }
 fn compare(expected: &Path, name: &str, actual: &[u8], row: &str, failures: &mut Vec<String>) {
-    let reference = match fs::read(expected.join(name)) {
+    let raw = match fs::read(expected.join(name)) {
         Ok(reference) => reference,
         Err(error) => {
             failures.push(format!("{row}: absent expected field {name}: {error}"));
             return;
         }
+    };
+    let reference = if name.ends_with(".code-units.bin") {
+        historical_0_32_0::project_utf16be_bytes(&raw)
+    } else if name.ends_with(".bin") {
+        historical_0_32_0::project_utf8(&raw)
+    } else {
+        raw
     };
     if reference != actual {
         failures.push(format!(
@@ -833,7 +842,7 @@ fn same_length_raw_diagnostic_mutation_is_rejected() {
     let expected = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/m2-protobuf-java04-full/mapping-type-float/off");
     let name = "result.stderr.code-units.bin";
-    let mut mutant = bytes(&expected, name);
+    let mut mutant = historical_0_32_0::project_utf16be_bytes(&bytes(&expected, name));
     assert!(!mutant.is_empty());
     let mut failures = Vec::new();
     compare(

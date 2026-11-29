@@ -1,3 +1,5 @@
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -623,7 +625,9 @@ fn original_unicode_primary_uri_keeps_the_complete_java_output_error() {
     assert!(result.stdout.is_empty());
     assert_eq!(
         result.stderr,
-        include_bytes!("../../../tests/fixtures/m2-module-uri/original-unicode-error/error.bin")
+        historical_0_32_0::project_utf8(include_bytes!(
+            "../../../tests/fixtures/m2-module-uri/original-unicode-error/error.bin"
+        ))
     );
 }
 

@@ -1292,7 +1292,7 @@ Value: 1
 
 2225 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Listing.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2225)
+at pkl.base#Listing.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2225)
 
 1 | (new Listing {}).fold(7, 1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1309,7 +1309,7 @@ Value: new Function0 {}
 
 2225 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Listing.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2225)
+at pkl.base#Listing.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2225)
 
 1 | (new Listing {}).fold(7, () -> 1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1326,7 +1326,7 @@ Value: new Function1 {}
 
 2225 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Listing.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2225)
+at pkl.base#Listing.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2225)
 
 1 | (new Listing {}).fold(7, (x) -> x)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,23 +1,23 @@
 {
   "schema": 1,
   "baseline": {
-    "version": "0.32.0",
+    "version": "0.32.1",
     "url": "https://github.com/apple/pkl.git",
-    "revision": "e51fb2f91774265666f94980ec630db794a4db2d",
+    "revision": "9ed02459c136435a50ea32619c33258c149cf95f",
     "checkout": "external/pkl",
-    "source_url_template": "https://github.com/apple/pkl/blob/e51fb2f91774265666f94980ec630db794a4db2d/{path}#L{line}"
+    "source_url_template": "https://github.com/apple/pkl/blob/9ed02459c136435a50ea32619c33258c149cf95f/{path}#L{line}"
   },
   "contract": "docs/inventory.md",
   "status": "source inventory; no implementation or semantic compatibility coverage",
   "counts": {
     "sources": 985,
-    "items": 11624,
+    "items": 11628,
     "by_category": {
       "builtin": 542,
       "cli_argument": 6,
       "cli_command": 17,
       "cli_option": 86,
-      "java_api": 8239,
+      "java_api": 8243,
       "kotlin_api": 597,
       "language_parser": 137,
       "language_token": 109,
@@ -53,7 +53,7 @@
       "public": 1201
     },
     "api_by_scope": {
-      "internal-source-candidate": 5190,
+      "internal-source-candidate": 5194,
       "source-candidate": 3646
     },
     "external_members": 542,
@@ -159,7 +159,7 @@
     },
     {
       "path": "build-logic/src/main/kotlin/PklPublishing.kt",
-      "sha256": "cae9a4c7b07263bdfa75bb64fead2f9e6a60d6a47d78bcef18febc5e450494a9",
+      "sha256": "30682645ce1781a3b345fc74255042ff7d3e38cdca6d1ddf670c7c7271228c26",
       "module": "build-logic",
       "item_counts": {
         "kotlin_api": 3
@@ -183,19 +183,19 @@
     },
     {
       "path": "build-logic/src/main/kotlin/pklAllProjects.gradle.kts",
-      "sha256": "db8fcfd4cf6abb81a9c4cb34151d18c259dcadbe9ab0aa8706a18d625bb96b7c",
+      "sha256": "da318f24d6d3bf4660c0e0dfc8ba8c5bfec3ea93619d258600bd60862c045b07",
       "module": "build-logic",
       "item_counts": {}
     },
     {
       "path": "build-logic/src/main/kotlin/pklFatJar.gradle.kts",
-      "sha256": "4abef078fa563269c9cce3817d19111fc584cd5c639ece8b116c81fa251b5a33",
+      "sha256": "ab9121ab1f02d0fd86482d8df570d63975158a7dfe37d6ea5e587fb62a14a0e0",
       "module": "build-logic",
       "item_counts": {}
     },
     {
       "path": "build-logic/src/main/kotlin/pklGraalVm.gradle.kts",
-      "sha256": "cd777df1f1a381649b87593c2d232457138260a9a9df8db617809ef627fef3a5",
+      "sha256": "5d4fbffa0e52afe00c45fffc69281741e6c96a58296af4b320b541e57429b8a2",
       "module": "build-logic",
       "item_counts": {}
     },
@@ -207,7 +207,7 @@
     },
     {
       "path": "build-logic/src/main/kotlin/pklHtmlValidator.gradle.kts",
-      "sha256": "4875c6c942a1544fc2775f9dbe1fefff2d1245a863a60a0bd74ba7c63c83950b",
+      "sha256": "90380551c055e824f956fbb78a0d2dc37346ca61403de838781e0cef767ff1d7",
       "module": "build-logic",
       "item_counts": {}
     },
@@ -219,7 +219,7 @@
     },
     {
       "path": "build-logic/src/main/kotlin/pklJavaExecutable.gradle.kts",
-      "sha256": "2df81d02461837767467d4dc361624a3a50b0851e08025a64bef2916d866bf5b",
+      "sha256": "1db3e8a6c5c2160c2daba065de87b73263ad08d17cc41d95d5cbaa3a981889f9",
       "module": "build-logic",
       "item_counts": {}
     },
@@ -249,13 +249,13 @@
     },
     {
       "path": "build-logic/src/main/kotlin/pklNativeExecutable.gradle.kts",
-      "sha256": "598640490da9bf612b450a0c9a18a556a1a1607953fd378532482a344be82d83",
+      "sha256": "062462d55e25c48bf26cd9710dd3bee2d8d79bca40df61da28eb6d7013870c59",
       "module": "build-logic",
       "item_counts": {}
     },
     {
       "path": "build-logic/src/main/kotlin/pklNativeLifecycle.gradle.kts",
-      "sha256": "9936910e1823e7e05113e85f2274ce3417fc768ed53939e16fb37705bbb50572",
+      "sha256": "8a965b49fa814a6319c5c1cd3aa56bc15d1beb2a6178899bc6c92fce98ec501e",
       "module": "build-logic",
       "item_counts": {}
     },
@@ -267,7 +267,7 @@
     },
     {
       "path": "build-logic/src/main/kotlin/pklSpotlessFormat.gradle.kts",
-      "sha256": "504207bcf9526c580f29f87e106320c4a1887ea50dd25ab6ea98deb2a1410e96",
+      "sha256": "230a16b37293792971ff5d90e07fcc91f815aaa8848c6dfdd8753acc2ce28d53",
       "module": "build-logic",
       "item_counts": {}
     },
@@ -2267,7 +2267,7 @@
     },
     {
       "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-      "sha256": "3457f5fbf22819b7ec8707f72f3f29b2fc8fb51eeac793980999a8b44f678bb2",
+      "sha256": "83202ed61e8dd67fadd69c33c8ce92daaab4dcee9b6c3388e68768ecbda4f69d",
       "module": "pkl-core",
       "item_counts": {
         "java_api": 99
@@ -3787,7 +3787,7 @@
     },
     {
       "path": "pkl-core/src/main/java/org/pkl/core/http/RequestRewritingClient.java",
-      "sha256": "7804dd726d997970b3250db2286017392f2932e867e69e2773a73cfe933fd942",
+      "sha256": "d9e4f1fc46b0b85bd9bc9d578653adbc563175c1af7f2652cbfac5dff513f9cb",
       "module": "pkl-core",
       "item_counts": {}
     },
@@ -4151,7 +4151,7 @@
     },
     {
       "path": "pkl-core/src/main/java/org/pkl/core/repl/ReplServer.java",
-      "sha256": "b147f03642fbb31f10f2758c196e0dc04289e6b09f704a01d2b2b1059eec44c8",
+      "sha256": "1bed917b123302e7422a203984c604eb5e1bc4318118773a9add7f31e841a411",
       "module": "pkl-core",
       "item_counts": {
         "java_api": 4
@@ -4463,7 +4463,7 @@
     },
     {
       "path": "pkl-core/src/main/java/org/pkl/core/runtime/StackTraceRenderer.java",
-      "sha256": "907d6fdf5de211af1e7a7c1444337bc79d5fed53b9ba7df791b0103f5cb1864f",
+      "sha256": "7d78f1932dced31bc7e3003385b24a26192103b598ebbd2d92fb00fed8223108",
       "module": "pkl-core",
       "item_counts": {
         "java_api": 3
@@ -4567,10 +4567,10 @@
     },
     {
       "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-      "sha256": "c4ec0b9cb58e5db8f4b6ba0df68d7766eec166dd53bf002f462cce08c862a3dd",
+      "sha256": "04b8dfff08792c6ee04e9c1ffd8c2e43cca31638aa18a03ccfb99d9f4c33999c",
       "module": "pkl-core",
       "item_counts": {
-        "java_api": 23
+        "java_api": 25
       }
     },
     {
@@ -4583,7 +4583,7 @@
     },
     {
       "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmExceptionRenderer.java",
-      "sha256": "6294099b26f0447ba9b28339d8c9303991825957bb78874e536546e80b7f9007",
+      "sha256": "95b2c44ca343837d84178cf70bfbcaa0809f0c56666a1b3751f4eeccfae3c4bf",
       "module": "pkl-core",
       "item_counts": {
         "java_api": 3
@@ -4623,7 +4623,7 @@
     },
     {
       "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmLanguage.java",
-      "sha256": "2c626089bd189c6932a9ed15ad8ec0b253ed7de1b27d163808d1e66b2e833ae5",
+      "sha256": "de12937101fae06678ff968f9b688dbdea835f93089544a4ff936fb69cee0db8",
       "module": "pkl-core",
       "item_counts": {
         "java_api": 8
@@ -4799,10 +4799,10 @@
     },
     {
       "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-      "sha256": "17a5b4a3750ec5ebf9a1bc8ed930cd6165f072ca97ce9d37f4f4043ac8fcce2a",
+      "sha256": "819b81b75452e87d90c95416bfb06e8932d48463042ccbb0c3b95a45102e0306",
       "module": "pkl-core",
       "item_counts": {
-        "java_api": 81
+        "java_api": 83
       }
     },
     {
@@ -7420,7 +7420,7 @@
     },
     {
       "path": "stdlib/Benchmark.pkl",
-      "sha256": "e6fafff491907e8280bd2b6cd2afc02e559121d70104516bdc58df024ee411ff",
+      "sha256": "f2efccfc5d6301d500691f9cb2804ea713f938167bb7ef10620d8f6054b9c194",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 38
@@ -7428,7 +7428,7 @@
     },
     {
       "path": "stdlib/Command.pkl",
-      "sha256": "d1e25e106a054f1c7d4616f297d45fcd186dcecd3d7ca04b9e2b0f17548f426d",
+      "sha256": "4709d08c16882aa6080d2a1f4d1d8b11320e84184bd3bc7a5e1d8addf82ed245",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 35
@@ -7436,7 +7436,7 @@
     },
     {
       "path": "stdlib/DocPackageInfo.pkl",
-      "sha256": "c4136e0eca4665b16a5823245599a8aed74dc3db3d666efecd7ff29a2a723229",
+      "sha256": "0fb099a82aed291176af221e5f8ed5064706bf6a97af4337cc4d967f0367eb2b",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 23
@@ -7444,7 +7444,7 @@
     },
     {
       "path": "stdlib/DocsiteInfo.pkl",
-      "sha256": "4dc01b84063a16069c4ad9f318d2435401d0446f66ecdb52393e183f84731fe7",
+      "sha256": "96bd7accc7d46891335493b185c3bba28fbe1472d707cc1ca19fb8969e6c960b",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 5
@@ -7452,7 +7452,7 @@
     },
     {
       "path": "stdlib/EvaluatorSettings.pkl",
-      "sha256": "a3ec14e3ffacb9e719bd8b1cf721bc939217f548b287ac8c716d2389bd196e2f",
+      "sha256": "91d822ec01ea5b64f2def7afe0296aa424cfed2cc52643e5143cf717a27a6c3f",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 41
@@ -7460,7 +7460,7 @@
     },
     {
       "path": "stdlib/Project.pkl",
-      "sha256": "e7d59723943637ec73d9849e7a6cd42e21f13ec417fe48abfc6c10b10987b006",
+      "sha256": "b7d7373cc0a49f0cfcc5bfad00de1b67c648e63a8098aab486302d9f78c93588",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 39
@@ -7468,7 +7468,7 @@
     },
     {
       "path": "stdlib/analyze.pkl",
-      "sha256": "5d062bb62551f23868622e1455211633379ca9f6246dec8b956b421df7eddc3c",
+      "sha256": "61ebb72c95303c89e4d37b219345df7c40b51e122b04df90e71064d1875f6f89",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 7
@@ -7476,7 +7476,7 @@
     },
     {
       "path": "stdlib/base.pkl",
-      "sha256": "fddb53666b6e37bc5b70e2d7a2864730c1eab2a4edd90b5c2defefcfdd0b57fb",
+      "sha256": "471ca9a159483a52aa5d243324f8e093f3616e3abb7d6fdbf49b8a6ab8fa18c6",
       "module": "stdlib",
       "item_counts": {
         "renderer": 5,
@@ -7493,7 +7493,7 @@
     },
     {
       "path": "stdlib/json.pkl",
-      "sha256": "f0ad1b0a3f1261786418569be6ca3fdbb5a7941131bdc7e9db80429d325b4d3c",
+      "sha256": "f95a9387e35191916007614ba8082e55d355a4585657e3c3dd9e7335aecadef1",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 9
@@ -7501,7 +7501,7 @@
     },
     {
       "path": "stdlib/jsonnet.pkl",
-      "sha256": "32e6e99c147af79d35622c2666c3df18c22a0bd9aee643f15de3f643397433e3",
+      "sha256": "9272c1647c7e2ae7afe949aabccd62c829b686551a7f06dba2b365155fc59f00",
       "module": "stdlib",
       "item_counts": {
         "renderer": 1,
@@ -7510,7 +7510,7 @@
     },
     {
       "path": "stdlib/math.pkl",
-      "sha256": "fe43271ada6193a0de0612ae2ead8b6adfee14b2ce1fd0dc5e8fa3e20f703440",
+      "sha256": "6ed2c41b7dfd3fc1b682498ea46ee20969ad631cc7cdbc8b87df9f6baa3b0507",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 36
@@ -7518,7 +7518,7 @@
     },
     {
       "path": "stdlib/pklbinary.pkl",
-      "sha256": "ebbbc8799c7966c33649253e49477701a0b755dbbfb455822717dccf9962f032",
+      "sha256": "0c312f4cb5a655f7ea2fe736a57f8beee3f71d0ec3e0b60f8b157acfb50f1432",
       "module": "stdlib",
       "item_counts": {
         "renderer": 1,
@@ -7527,7 +7527,7 @@
     },
     {
       "path": "stdlib/platform.pkl",
-      "sha256": "cb0bf6d6cf1ffb75984daf0884b4832b1ea1813bde4195b3b1a3fcf19143df33",
+      "sha256": "3b4bc0f16c77e32e47b548b1edd0e7bfd325ba26e517cab082aff70d3d683f35",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 21
@@ -7535,7 +7535,7 @@
     },
     {
       "path": "stdlib/protobuf.pkl",
-      "sha256": "129efdfe821fb01629c0118904038f84d80f0f2690351a1c045cd1cc02e6f4aa",
+      "sha256": "93a4f4046db25a1c590b22100684fc8e4e18a34604b0a7614aa8a3a3ca00d72c",
       "module": "stdlib",
       "item_counts": {
         "renderer": 1,
@@ -7544,7 +7544,7 @@
     },
     {
       "path": "stdlib/ref.pkl",
-      "sha256": "aefca000fc62f11a4bdefe81ac2afc517c2d07214b35e3d10dd8ce3d40f86a12",
+      "sha256": "163e57f86256763bd0b999f3412e67f231d631d09d53e5ee63c2d78d544f8ee4",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 14
@@ -7552,7 +7552,7 @@
     },
     {
       "path": "stdlib/reflect.pkl",
-      "sha256": "4555cda897a771a555e3f15d294a7f03774fd8d4602d9891117803505fb1f6eb",
+      "sha256": "53279385dfdbaa7fb38d5b4fd1bac76500befe651c1289e601ba17392e86f215",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 112
@@ -7560,7 +7560,7 @@
     },
     {
       "path": "stdlib/release.pkl",
-      "sha256": "4853d440279207f02a15b399716e40a7b15565d32a2a353b0a2243a0524fbfa4",
+      "sha256": "25ffea4015e7de7793bcef90527ebc712c76fa84ec484ff39c8b60b9594d9121",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 15
@@ -7568,7 +7568,7 @@
     },
     {
       "path": "stdlib/semver.pkl",
-      "sha256": "fbcc1f29f268977a15546b1d0fa5d20168f9dc82ddc1ac14eb969a8f63db14fb",
+      "sha256": "5b387b94b01de2a8bcda2a39bf0e53d6492b5e70eb84f4cb920539cf0323b407",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 24
@@ -7576,7 +7576,7 @@
     },
     {
       "path": "stdlib/settings.pkl",
-      "sha256": "2758878d31f3bb4fae8586957e723b2339d48c6c92c0989024c4ed24e4538c15",
+      "sha256": "0d65cecbfea7bcf1f9d9342ccd305c16f8617f9fa8fbad2142a4243166204353",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 12
@@ -7584,7 +7584,7 @@
     },
     {
       "path": "stdlib/shell.pkl",
-      "sha256": "f55430550a1b847048cf76b1a5d05920ceb48e80a1b39783eb39e57a5478b379",
+      "sha256": "79f2aa3c320ff5c270842b1740be3538d60e01d0f7d87951b7adc8e616181919",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 2
@@ -7592,7 +7592,7 @@
     },
     {
       "path": "stdlib/test.pkl",
-      "sha256": "c98633bf4b4b90032efefcab676515161d5dd75c3759ad013ee7bfb856d8aea4",
+      "sha256": "e3d590b783962cce7a0375fffacaf3ec143a32eec34677ca3cac85da8c5e0a4c",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 5
@@ -7600,7 +7600,7 @@
     },
     {
       "path": "stdlib/xml.pkl",
-      "sha256": "cfa80a5c930e155d47bab5e620171ca69d0f9066ead07f509b48991550290a29",
+      "sha256": "8db1b814f47101f33c589ef226007f04e074e1e7e0f98245061f3e9fcd76cc46",
       "module": "stdlib",
       "item_counts": {
         "renderer": 1,
@@ -7609,7 +7609,7 @@
     },
     {
       "path": "stdlib/yaml.pkl",
-      "sha256": "6cb1698a3be225b05c8a2c1ccbb3c86f38a0c681f16b797c6e105d6b24f6ecbc",
+      "sha256": "0eb504593891b75108979b9c109497929f0731570178c333ca492752a426e4cd",
       "module": "stdlib",
       "item_counts": {
         "stdlib": 12
@@ -51711,7 +51711,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 1061
+        "line": 1068
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.AnnotationScope.AnnotationScope",
       "kind": "constructor",
@@ -51732,7 +51732,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 1060
+        "line": 1067
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.AnnotationScope",
       "kind": "class",
@@ -51753,7 +51753,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 978
+        "line": 985
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ClassScope.ClassScope",
       "kind": "constructor",
@@ -51774,7 +51774,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 1005
+        "line": 1012
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ClassScope.doResolveMethod",
       "kind": "method",
@@ -51795,7 +51795,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 997
+        "line": 1004
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ClassScope.doResolveProperty",
       "kind": "method",
@@ -51816,7 +51816,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 975
+        "line": 982
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ClassScope",
       "kind": "class",
@@ -51837,7 +51837,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 1048
+        "line": 1055
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.CustomThisScope.CustomThisScope",
       "kind": "constructor",
@@ -51858,7 +51858,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 1039
+        "line": 1046
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.CustomThisScope",
       "kind": "class",
@@ -51879,7 +51879,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 827
+        "line": 834
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.EagerGeneratorScope",
       "kind": "class",
@@ -51900,7 +51900,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 962
+        "line": 969
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.EntryOrElementScope.EntryOrElementScope",
       "kind": "constructor",
@@ -51921,7 +51921,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 961
+        "line": 968
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.EntryOrElementScope",
       "kind": "class",
@@ -51942,7 +51942,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 899
+        "line": 906
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ForGeneratorScope.ForGeneratorScope",
       "kind": "constructor",
@@ -51963,7 +51963,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 935
+        "line": 942
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ForGeneratorScope.doResolveMethod",
       "kind": "method",
@@ -51984,7 +51984,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 924
+        "line": 931
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ForGeneratorScope.doResolveProperty",
       "kind": "method",
@@ -52005,7 +52005,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 917
+        "line": 924
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ForGeneratorScope.getNextEntryName",
       "kind": "method",
@@ -52026,7 +52026,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 858
+        "line": 865
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ForGeneratorScope",
       "kind": "class",
@@ -52047,7 +52047,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 750
+        "line": 757
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LambdaScope.LambdaScope",
       "kind": "constructor",
@@ -52068,7 +52068,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 771
+        "line": 778
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LambdaScope.doResolveMethod",
       "kind": "method",
@@ -52089,7 +52089,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 766
+        "line": 773
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LambdaScope.doResolveProperty",
       "kind": "method",
@@ -52110,7 +52110,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 747
+        "line": 754
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LambdaScope",
       "kind": "class",
@@ -52131,7 +52131,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 778
+        "line": 785
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LetExpressionScope.LET_BINDING_SLOT",
       "kind": "field",
@@ -52152,7 +52152,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 796
+        "line": 803
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LetExpressionScope.LetExpressionScope",
       "kind": "constructor",
@@ -52173,7 +52173,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 820
+        "line": 827
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LetExpressionScope.doResolveMethod",
       "kind": "method",
@@ -52194,7 +52194,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 809
+        "line": 816
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LetExpressionScope.doResolveProperty",
       "kind": "method",
@@ -52215,7 +52215,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 777
+        "line": 784
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LetExpressionScope",
       "kind": "class",
@@ -52236,7 +52236,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 565
+        "line": 572
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LexicalScope.doResolveMethod",
       "kind": "method",
@@ -52257,7 +52257,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 563
+        "line": 570
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LexicalScope.doResolveProperty",
       "kind": "method",
@@ -52278,7 +52278,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 562
+        "line": 569
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.LexicalScope",
       "kind": "interface",
@@ -52364,7 +52364,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 741
+        "line": 748
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.MethodScope.doResolveMethod",
       "kind": "method",
@@ -52385,7 +52385,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 736
+        "line": 743
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.MethodScope.doResolveProperty",
       "kind": "method",
@@ -52406,7 +52406,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 713
+        "line": 720
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.MethodScope",
       "kind": "class",
@@ -52427,7 +52427,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 677
+        "line": 684
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ModuleScope.ModuleScope",
       "kind": "constructor",
@@ -52448,7 +52448,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 704
+        "line": 711
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ModuleScope.doResolveMethod",
       "kind": "method",
@@ -52469,7 +52469,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 695
+        "line": 702
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ModuleScope.doResolveProperty",
       "kind": "method",
@@ -52490,7 +52490,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 691
+        "line": 698
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ModuleScope.setModifiers",
       "kind": "method",
@@ -52511,7 +52511,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 671
+        "line": 678
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ModuleScope",
       "kind": "class",
@@ -52532,7 +52532,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 629
+        "line": 636
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ObjectScope.doResolveMethod",
       "kind": "method",
@@ -52553,7 +52553,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 610
+        "line": 617
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ObjectScope.doResolveProperty",
       "kind": "method",
@@ -52574,7 +52574,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 606
+        "line": 613
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ObjectScope.hasParams",
       "kind": "method",
@@ -52595,7 +52595,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 568
+        "line": 575
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.ObjectScope",
       "kind": "class",
@@ -52616,7 +52616,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 942
+        "line": 949
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.PropertyScope.PropertyScope",
       "kind": "constructor",
@@ -52637,7 +52637,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 941
+        "line": 948
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.PropertyScope",
       "kind": "class",
@@ -53372,7 +53372,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 1015
+        "line": 1022
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.TypeAliasScope.TypeAliasScope",
       "kind": "constructor",
@@ -53393,7 +53393,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 1014
+        "line": 1021
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.TypeAliasScope",
       "kind": "class",
@@ -53414,7 +53414,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 642
+        "line": 649
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.TypeParameterizableScope.TypeParameterizableScope",
       "kind": "constructor",
@@ -53435,7 +53435,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 662
+        "line": 669
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.TypeParameterizableScope.getTypeParameter",
       "kind": "method",
@@ -53456,7 +53456,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/ast/builder/SymbolTable.java",
-        "line": 639
+        "line": 646
       },
       "symbol": "org.pkl.core.ast.builder.SymbolTable.TypeParameterizableScope",
       "kind": "class",
@@ -98006,7 +98006,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/repl/ReplServer.java",
-        "line": 81
+        "line": 80
       },
       "symbol": "org.pkl.core.repl.ReplServer.ReplServer",
       "kind": "constructor",
@@ -98027,7 +98027,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/repl/ReplServer.java",
-        "line": 164
+        "line": 163
       },
       "symbol": "org.pkl.core.repl.ReplServer.close",
       "kind": "method",
@@ -98048,7 +98048,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/repl/ReplServer.java",
-        "line": 136
+        "line": 135
       },
       "symbol": "org.pkl.core.repl.ReplServer.handleRequest",
       "kind": "method",
@@ -98069,7 +98069,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/repl/ReplServer.java",
-        "line": 65
+        "line": 64
       },
       "symbol": "org.pkl.core.repl.ReplServer",
       "kind": "class",
@@ -106158,7 +106158,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/StackTraceRenderer.java",
-        "line": 31
+        "line": 33
       },
       "symbol": "org.pkl.core.runtime.StackTraceRenderer.StackTraceRenderer",
       "kind": "constructor",
@@ -106175,11 +106175,11 @@
       "api_scope": "internal-source-candidate"
     },
     {
-      "id": "java_api:pkl-core/src/main/java/org/pkl/core/runtime/StackTraceRenderer.java:org.pkl.core.runtime.StackTraceRenderer.render:2dabfa167c66",
+      "id": "java_api:pkl-core/src/main/java/org/pkl/core/runtime/StackTraceRenderer.java:org.pkl.core.runtime.StackTraceRenderer.render:a75a245874ca",
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/StackTraceRenderer.java",
-        "line": 35
+        "line": 37
       },
       "symbol": "org.pkl.core.runtime.StackTraceRenderer.render",
       "kind": "method",
@@ -106191,7 +106191,7 @@
         "state": "unmapped",
         "case_ids": []
       },
-      "signature": "public void render( List<StackFrame> frames, String hint, BiConsumer<AnsiStringBuilder, Boolean> hintBuilder, AnsiStringBuilder out)",
+      "signature": "public void render( List<StackFrame> frames, String hint, BiConsumer<AnsiStringBuilder, Boolean> hintBuilder, AnsiStringBuilder out, boolean forExpressionInput)",
       "module": "pkl-core",
       "api_scope": "internal-source-candidate"
     },
@@ -110778,7 +110778,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 119
+        "line": 129
       },
       "symbol": "org.pkl.core.runtime.VmException.Kind.BUG",
       "kind": "enum-constant",
@@ -110799,7 +110799,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 116
+        "line": 126
       },
       "symbol": "org.pkl.core.runtime.VmException.Kind.EVAL_ERROR",
       "kind": "enum-constant",
@@ -110820,7 +110820,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 117
+        "line": 127
       },
       "symbol": "org.pkl.core.runtime.VmException.Kind.UNDEFINED_VALUE",
       "kind": "enum-constant",
@@ -110841,7 +110841,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 118
+        "line": 128
       },
       "symbol": "org.pkl.core.runtime.VmException.Kind.WRAPPED",
       "kind": "enum-constant",
@@ -110862,7 +110862,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 115
+        "line": 125
       },
       "symbol": "org.pkl.core.runtime.VmException.Kind",
       "kind": "enum",
@@ -110883,7 +110883,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 122
+        "line": 132
       },
       "symbol": "org.pkl.core.runtime.VmException.ProgramValue.name",
       "kind": "record-component",
@@ -110905,7 +110905,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 125
+        "line": 135
       },
       "symbol": "org.pkl.core.runtime.VmException.ProgramValue.toString",
       "kind": "method",
@@ -110926,7 +110926,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 122
+        "line": 132
       },
       "symbol": "org.pkl.core.runtime.VmException.ProgramValue.value",
       "kind": "record-component",
@@ -110948,7 +110948,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 122
+        "line": 132
       },
       "symbol": "org.pkl.core.runtime.VmException.ProgramValue",
       "kind": "record",
@@ -110969,7 +110969,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 41
+        "line": 42
       },
       "symbol": "org.pkl.core.runtime.VmException.VmException",
       "kind": "constructor",
@@ -110990,7 +110990,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 107
+        "line": 109
       },
       "symbol": "org.pkl.core.runtime.VmException.getHintBuilder",
       "kind": "method",
@@ -111011,7 +111011,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 91
+        "line": 93
       },
       "symbol": "org.pkl.core.runtime.VmException.getInsertedStackFrames",
       "kind": "method",
@@ -111032,7 +111032,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 99
+        "line": 101
       },
       "symbol": "org.pkl.core.runtime.VmException.getLeadingStackFrames",
       "kind": "method",
@@ -111053,7 +111053,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 83
+        "line": 85
       },
       "symbol": "org.pkl.core.runtime.VmException.getMemberName",
       "kind": "method",
@@ -111074,7 +111074,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 71
+        "line": 73
       },
       "symbol": "org.pkl.core.runtime.VmException.getMessageArguments",
       "kind": "method",
@@ -111095,7 +111095,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 103
+        "line": 105
       },
       "symbol": "org.pkl.core.runtime.VmException.getMessageBuilder",
       "kind": "method",
@@ -111116,7 +111116,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 75
+        "line": 77
       },
       "symbol": "org.pkl.core.runtime.VmException.getProgramValues",
       "kind": "method",
@@ -111137,7 +111137,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 79
+        "line": 81
       },
       "symbol": "org.pkl.core.runtime.VmException.getSourceSection",
       "kind": "method",
@@ -111179,7 +111179,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 67
+        "line": 69
       },
       "symbol": "org.pkl.core.runtime.VmException.isExternalMessage",
       "kind": "method",
@@ -111196,11 +111196,53 @@
       "api_scope": "internal-source-candidate"
     },
     {
+      "id": "java_api:pkl-core/src/main/java/org/pkl/core/runtime/VmException.java:org.pkl.core.runtime.VmException.isForExpressionInput:43da9c6574bc",
+      "category": "java_api",
+      "source": {
+        "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
+        "line": 121
+      },
+      "symbol": "org.pkl.core.runtime.VmException.isForExpressionInput",
+      "kind": "method",
+      "implementation": {
+        "state": "unimplemented",
+        "links": []
+      },
+      "tests": {
+        "state": "unmapped",
+        "case_ids": []
+      },
+      "signature": "public boolean isForExpressionInput()",
+      "module": "pkl-core",
+      "api_scope": "internal-source-candidate"
+    },
+    {
+      "id": "java_api:pkl-core/src/main/java/org/pkl/core/runtime/VmException.java:org.pkl.core.runtime.VmException.setForExpressionInput:d0accbbfa7b0",
+      "category": "java_api",
+      "source": {
+        "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
+        "line": 117
+      },
+      "symbol": "org.pkl.core.runtime.VmException.setForExpressionInput",
+      "kind": "method",
+      "implementation": {
+        "state": "unimplemented",
+        "links": []
+      },
+      "tests": {
+        "state": "unmapped",
+        "case_ids": []
+      },
+      "signature": "public void setForExpressionInput(boolean forExpressionInput)",
+      "module": "pkl-core",
+      "api_scope": "internal-source-candidate"
+    },
+    {
       "id": "java_api:pkl-core/src/main/java/org/pkl/core/runtime/VmException.java:org.pkl.core.runtime.VmException.setHint:8aa6d840bf4f",
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 111
+        "line": 113
       },
       "symbol": "org.pkl.core.runtime.VmException.setHint",
       "kind": "method",
@@ -111221,7 +111263,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmException.java",
-        "line": 132
+        "line": 142
       },
       "symbol": "org.pkl.core.runtime.VmException.toPklException",
       "kind": "method",
@@ -122158,11 +122200,32 @@
       "api_scope": "internal-source-candidate"
     },
     {
+      "id": "java_api:pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java:org.pkl.core.runtime.VmUtils.EXPRESSION_PREAMBLE:a5041282ab2f",
+      "category": "java_api",
+      "source": {
+        "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
+        "line": 98
+      },
+      "symbol": "org.pkl.core.runtime.VmUtils.EXPRESSION_PREAMBLE",
+      "kind": "field",
+      "implementation": {
+        "state": "unimplemented",
+        "links": []
+      },
+      "tests": {
+        "state": "unmapped",
+        "case_ids": []
+      },
+      "signature": "public static final String EXPRESSION_PREAMBLE =",
+      "module": "pkl-core",
+      "api_scope": "internal-source-candidate"
+    },
+    {
       "id": "java_api:pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java:org.pkl.core.runtime.VmUtils.REPL_TEXT:a4abaabbc42f",
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 72
+        "line": 75
       },
       "symbol": "org.pkl.core.runtime.VmUtils.REPL_TEXT",
       "kind": "field",
@@ -122183,7 +122246,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 74
+        "line": 77
       },
       "symbol": "org.pkl.core.runtime.VmUtils.REPL_TEXT_URI",
       "kind": "field",
@@ -122204,7 +122267,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 70
+        "line": 73
       },
       "symbol": "org.pkl.core.runtime.VmUtils.SKIP_TYPECHECK_MARKER",
       "kind": "field",
@@ -122225,7 +122288,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 543
+        "line": 550
       },
       "symbol": "org.pkl.core.runtime.VmUtils.appendToBuilder",
       "kind": "method",
@@ -122242,11 +122305,32 @@
       "api_scope": "internal-source-candidate"
     },
     {
+      "id": "java_api:pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java:org.pkl.core.runtime.VmUtils.buildSyntheticModuleText:434cb19906a5",
+      "category": "java_api",
+      "source": {
+        "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
+        "line": 949
+      },
+      "symbol": "org.pkl.core.runtime.VmUtils.buildSyntheticModuleText",
+      "kind": "method",
+      "implementation": {
+        "state": "unimplemented",
+        "links": []
+      },
+      "tests": {
+        "state": "unmapped",
+        "case_ids": []
+      },
+      "signature": "public static Pair<String, org.pkl.parser.syntax.Node> buildSyntheticModuleText( org.pkl.parser.syntax.Node syntaxNode, VmTyped module, String srcText)",
+      "module": "pkl-core",
+      "api_scope": "internal-source-candidate"
+    },
+    {
       "id": "java_api:pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java:org.pkl.core.runtime.VmUtils.builderToString:a19c7a2c900b",
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 548
+        "line": 555
       },
       "symbol": "org.pkl.core.runtime.VmUtils.builderToString",
       "kind": "method",
@@ -122267,7 +122351,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 1002
+        "line": 1072
       },
       "symbol": "org.pkl.core.runtime.VmUtils.checkAmends",
       "kind": "method",
@@ -122288,7 +122372,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 1010
+        "line": 1080
       },
       "symbol": "org.pkl.core.runtime.VmUtils.checkAmends",
       "kind": "method",
@@ -122309,7 +122393,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 843
+        "line": 850
       },
       "symbol": "org.pkl.core.runtime.VmUtils.checkIsInstantiable",
       "kind": "method",
@@ -122330,7 +122414,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 553
+        "line": 560
       },
       "symbol": "org.pkl.core.runtime.VmUtils.checkPositive",
       "kind": "method",
@@ -122351,7 +122435,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 683
+        "line": 690
       },
       "symbol": "org.pkl.core.runtime.VmUtils.codePointOffsetFromEndToCharOffset",
       "kind": "method",
@@ -122372,7 +122456,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 656
+        "line": 663
       },
       "symbol": "org.pkl.core.runtime.VmUtils.codePointOffsetToCharOffset",
       "kind": "method",
@@ -122393,7 +122477,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 660
+        "line": 667
       },
       "symbol": "org.pkl.core.runtime.VmUtils.codePointOffsetToCharOffset",
       "kind": "method",
@@ -122414,7 +122498,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 862
+        "line": 869
       },
       "symbol": "org.pkl.core.runtime.VmUtils.compilePattern",
       "kind": "method",
@@ -122435,7 +122519,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 996
+        "line": 1066
       },
       "symbol": "org.pkl.core.runtime.VmUtils.concat",
       "kind": "method",
@@ -122456,7 +122540,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 407
+        "line": 414
       },
       "symbol": "org.pkl.core.runtime.VmUtils.copyLocals",
       "kind": "method",
@@ -122477,7 +122561,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 118
+        "line": 125
       },
       "symbol": "org.pkl.core.runtime.VmUtils.countLeadingWhitespace",
       "kind": "method",
@@ -122498,7 +122582,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 538
+        "line": 545
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createBuilder",
       "kind": "method",
@@ -122519,7 +122603,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 106
+        "line": 113
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createContext",
       "kind": "method",
@@ -122540,7 +122624,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 701
+        "line": 708
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createDecimalFormat",
       "kind": "method",
@@ -122561,7 +122645,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 101
+        "line": 108
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createEmptyMaterializedFrame",
       "kind": "method",
@@ -122582,7 +122666,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 786
+        "line": 793
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createLocalObjectProperty",
       "kind": "method",
@@ -122603,7 +122687,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 752
+        "line": 759
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createObjectProperty",
       "kind": "method",
@@ -122624,7 +122708,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 572
+        "line": 579
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createSource",
       "kind": "method",
@@ -122645,7 +122729,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 905
+        "line": 912
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createStackFrame",
       "kind": "method",
@@ -122666,7 +122750,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 739
+        "line": 746
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createSyntheticObjectElement",
       "kind": "method",
@@ -122687,7 +122771,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 725
+        "line": 732
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createSyntheticObjectEntry",
       "kind": "method",
@@ -122708,7 +122792,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 711
+        "line": 718
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createSyntheticObjectProperty",
       "kind": "method",
@@ -122729,7 +122813,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 480
+        "line": 487
       },
       "symbol": "org.pkl.core.runtime.VmUtils.createThisNode",
       "kind": "method",
@@ -122750,7 +122834,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 334
+        "line": 341
       },
       "symbol": "org.pkl.core.runtime.VmUtils.doReadMember",
       "kind": "method",
@@ -122771,7 +122855,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 294
+        "line": 301
       },
       "symbol": "org.pkl.core.runtime.VmUtils.doReadMember",
       "kind": "method",
@@ -122792,7 +122876,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 637
+        "line": 644
       },
       "symbol": "org.pkl.core.runtime.VmUtils.evaluateAnnotations",
       "kind": "method",
@@ -122813,7 +122897,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 644
+        "line": 651
       },
       "symbol": "org.pkl.core.runtime.VmUtils.evaluateAnnotations",
       "kind": "method",
@@ -122834,7 +122918,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 933
+        "line": 988
       },
       "symbol": "org.pkl.core.runtime.VmUtils.evaluateExpression",
       "kind": "method",
@@ -122855,7 +122939,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 630
+        "line": 637
       },
       "symbol": "org.pkl.core.runtime.VmUtils.exportAnnotations",
       "kind": "method",
@@ -122876,7 +122960,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 624
+        "line": 631
       },
       "symbol": "org.pkl.core.runtime.VmUtils.exportAnnotations",
       "kind": "method",
@@ -122897,7 +122981,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 601
+        "line": 608
       },
       "symbol": "org.pkl.core.runtime.VmUtils.exportDocComment",
       "kind": "method",
@@ -122918,7 +123002,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 972
+        "line": 1042
       },
       "symbol": "org.pkl.core.runtime.VmUtils.findCustomThisSlot",
       "kind": "method",
@@ -122939,7 +123023,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 471
+        "line": 478
       },
       "symbol": "org.pkl.core.runtime.VmUtils.findMember",
       "kind": "method",
@@ -122960,7 +123044,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 500
+        "line": 507
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getClass",
       "kind": "method",
@@ -122981,7 +123065,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 521
+        "line": 528
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getConfigValue",
       "kind": "method",
@@ -123002,7 +123086,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 884
+        "line": 891
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getDisplayUri",
       "kind": "method",
@@ -123023,7 +123107,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 899
+        "line": 906
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getDisplayUri",
       "kind": "method",
@@ -123044,7 +123128,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 174
+        "line": 181
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getFrame",
       "kind": "method",
@@ -123065,7 +123149,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 874
+        "line": 881
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getKey",
       "kind": "method",
@@ -123086,7 +123170,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 978
+        "line": 1048
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getMapValue",
       "kind": "method",
@@ -123107,7 +123191,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 200
+        "line": 207
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getMemberKey",
       "kind": "method",
@@ -123128,7 +123212,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 204
+        "line": 211
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getModuleInfo",
       "kind": "method",
@@ -123149,7 +123233,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 490
+        "line": 497
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getNodeInfo",
       "kind": "method",
@@ -123170,7 +123254,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 146
+        "line": 153
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getObjectReceiver",
       "kind": "method",
@@ -123191,7 +123275,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 142
+        "line": 149
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getObjectReceiver",
       "kind": "method",
@@ -123212,7 +123296,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 160
+        "line": 167
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getOwner",
       "kind": "method",
@@ -123233,7 +123317,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 166
+        "line": 173
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getOwner",
       "kind": "method",
@@ -123254,7 +123338,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 155
+        "line": 162
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getOwnerOrNull",
       "kind": "method",
@@ -123275,7 +123359,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 136
+        "line": 143
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getReceiver",
       "kind": "method",
@@ -123296,7 +123380,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 170
+        "line": 177
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getReceiver",
       "kind": "method",
@@ -123317,7 +123401,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 131
+        "line": 138
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getReceiverOrNull",
       "kind": "method",
@@ -123338,7 +123422,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 150
+        "line": 157
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getTypedObjectReceiver",
       "kind": "method",
@@ -123359,7 +123443,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 879
+        "line": 886
       },
       "symbol": "org.pkl.core.runtime.VmUtils.getValue",
       "kind": "method",
@@ -123380,7 +123464,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 126
+        "line": 133
       },
       "symbol": "org.pkl.core.runtime.VmUtils.indent",
       "kind": "method",
@@ -123401,7 +123485,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 458
+        "line": 465
       },
       "symbol": "org.pkl.core.runtime.VmUtils.insertStackFrame",
       "kind": "method",
@@ -123422,7 +123506,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 485
+        "line": 492
       },
       "symbol": "org.pkl.core.runtime.VmUtils.isPcfRenderDirective",
       "kind": "method",
@@ -123443,7 +123527,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 1017
+        "line": 1087
       },
       "symbol": "org.pkl.core.runtime.VmUtils.isPklBug",
       "kind": "method",
@@ -123464,7 +123548,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 560
+        "line": 567
       },
       "symbol": "org.pkl.core.runtime.VmUtils.loadSource",
       "kind": "method",
@@ -123485,7 +123569,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 533
+        "line": 540
       },
       "symbol": "org.pkl.core.runtime.VmUtils.put",
       "kind": "method",
@@ -123506,7 +123590,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 218
+        "line": 225
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readBytesProperty",
       "kind": "method",
@@ -123527,7 +123611,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 248
+        "line": 255
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readFilesProperty",
       "kind": "method",
@@ -123548,7 +123632,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 300
+        "line": 307
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readMember",
       "kind": "method",
@@ -123569,7 +123653,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 265
+        "line": 272
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readMember",
       "kind": "method",
@@ -123590,7 +123674,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 279
+        "line": 286
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readMemberOrNull",
       "kind": "method",
@@ -123611,7 +123695,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 273
+        "line": 280
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readMemberOrNull",
       "kind": "method",
@@ -123632,7 +123716,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 285
+        "line": 292
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readMemberOrNull",
       "kind": "method",
@@ -123653,7 +123737,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 312
+        "line": 319
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readMemberOrNull",
       "kind": "method",
@@ -123674,7 +123758,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 222
+        "line": 229
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readModuleOutput",
       "kind": "method",
@@ -123695,7 +123779,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 213
+        "line": 220
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readTextProperty",
       "kind": "method",
@@ -123716,7 +123800,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 209
+        "line": 216
       },
       "symbol": "org.pkl.core.runtime.VmUtils.readTextProperty",
       "kind": "method",
@@ -123737,7 +123821,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 818
+        "line": 825
       },
       "symbol": "org.pkl.core.runtime.VmUtils.resolveParameterTypes",
       "kind": "method",
@@ -123758,7 +123842,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 991
+        "line": 1061
       },
       "symbol": "org.pkl.core.runtime.VmUtils.shouldRunTypeCheck",
       "kind": "method",
@@ -123779,7 +123863,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 580
+        "line": 587
       },
       "symbol": "org.pkl.core.runtime.VmUtils.toVmException",
       "kind": "method",
@@ -123800,7 +123884,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 593
+        "line": 600
       },
       "symbol": "org.pkl.core.runtime.VmUtils.toVmException",
       "kind": "method",
@@ -123821,7 +123905,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 529
+        "line": 536
       },
       "symbol": "org.pkl.core.runtime.VmUtils.unavailableSourceSection",
       "kind": "method",
@@ -123842,7 +123926,7 @@
       "category": "java_api",
       "source": {
         "path": "pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java",
-        "line": 68
+        "line": 71
       },
       "symbol": "org.pkl.core.runtime.VmUtils",
       "kind": "class",
@@ -198689,7 +198773,7 @@
       "category": "kotlin_api",
       "source": {
         "path": "build-logic/src/main/kotlin/PklPublishing.kt",
-        "line": 123
+        "line": 125
       },
       "symbol": "configurePklSigning",
       "kind": "fun",

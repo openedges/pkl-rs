@@ -80,7 +80,7 @@ fn version_flags_emit_honest_native_banner() {
         assert!(out.stderr.is_empty(), "stderr not empty for {flag}");
         let stdout = String::from_utf8(out.stdout).expect("utf8");
         assert!(
-            stdout.starts_with("pkl-rs 0.32.0 (") && stdout.ends_with(", native)\n"),
+            stdout.starts_with("pkl-rs 0.32.1 (") && stdout.ends_with(", native)\n"),
             "unexpected version banner for {flag}: {stdout:?}"
         );
     }
@@ -117,7 +117,7 @@ fn root_and_subcommand_help_and_unknown_subcommand() {
             "missing Usage header for {args:?}: {stdout:?}"
         );
         assert!(
-            stdout.ends_with("https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage\n"),
+            stdout.ends_with("https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage\n"),
             "missing epilog for {args:?}"
         );
     }
@@ -250,7 +250,7 @@ fn eval_color_power_assertions_trace_separator_and_stdlib() {
     ]);
     assert_eq!(doc.status.code(), Some(0));
     let doc_out = String::from_utf8(doc.stdout).unwrap();
-    assert!(doc_out.contains("name = \"pkl\"\nversion = \"0.32.0\"\n"));
+    assert!(doc_out.contains("name = \"pkl\"\nversion = \"0.32.1\"\n"));
 }
 
 #[test]
@@ -987,6 +987,103 @@ output { text = options.mode }
             );
         }
     }
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn pkl_0_32_1_eval_x_local_members_and_object_body_params() {
+    let tmp = make_temp_dir("pkl-0321");
+
+    // 1. #1760: `eval -x` resolves local properties, imports, and preserves stack traces.
+    let local_mod = tmp.join("local_mod.pkl");
+    std::fs::write(
+        &local_mod,
+        "import \"pkl:base\"\nlocal foo = 42\nlocal boom = throw(\"uh oh\")\n",
+    )
+    .unwrap();
+    let ok = run_pkl(&[
+        "eval",
+        "--no-project",
+        "--color=never",
+        "-x",
+        "foo",
+        local_mod.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        ok.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    assert_eq!(String::from_utf8(ok.stdout).unwrap(), "42");
+
+    let imp = run_pkl(&[
+        "eval",
+        "--no-project",
+        "--color=never",
+        "-x",
+        "base.IntSeq(1, 3).toList()",
+        local_mod.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        imp.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&imp.stderr)
+    );
+    assert_eq!(String::from_utf8(imp.stdout).unwrap(), "List(1, 2, 3)");
+
+    let err = run_pkl(&[
+        "eval",
+        "--no-project",
+        "--color=never",
+        "-x",
+        "boom",
+        local_mod.to_str().unwrap(),
+    ]);
+    assert_eq!(err.status.code(), Some(1));
+    let stderr = String::from_utf8(err.stderr).unwrap();
+    assert!(stderr.contains("local boom = throw(\"uh oh\")"), "{stderr}");
+    assert!(
+        stderr.contains("\n1 | boom\n    ^^^^\nat  (repl:text)\n"),
+        "{stderr}"
+    );
+
+    // 2. #1788: `for` and `when` generators resolve enclosing object body params.
+    let gen_mod = tmp.join("gen_param.pkl");
+    std::fs::write(
+        &gen_mod,
+        r#"foo = new Mapping {
+  default { key ->
+    for (idx, char in key.split("")) {
+      ["\(char)_\(idx)"] = "hi"
+    }
+    when (key is String) {
+      label = key
+    }
+  }
+  ["ab"] {}
+}
+"#,
+    )
+    .unwrap();
+    let gen_out = run_pkl(&[
+        "eval",
+        "--no-project",
+        "--color=never",
+        gen_mod.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        gen_out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&gen_out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(gen_out.stdout).unwrap(),
+        "foo {\n  [\"ab\"] {\n    [\"a_0\"] = \"hi\"\n    [\"b_1\"] = \"hi\"\n    label = \"ab\"\n  }\n}\n"
+    );
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

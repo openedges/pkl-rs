@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Expected 0 type argument(s) but got 1.
+
+1 | (reflect.intType.withTypeArgument(reflect.stringType)).toString()
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

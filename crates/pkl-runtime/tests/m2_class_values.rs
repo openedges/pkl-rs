@@ -338,37 +338,37 @@ fn ordinary_class_type_failures_preserve_complete_java_diagnostics() {
         // Java ordinary-type-constraints/outer-0 stderr SHA256 88921b03d4ca3aa44ee515a896ec9f6a8d8130c5fb2e7762fd526d72f9a01c28
         (
             "badMode.mode",
-            "–– Pkl Error ––\nExpected value of type `\"compat\"|\"1.1\"|\"1.2\"`, but got `\"1.3\"`.\n\n581 | mode: \"compat\" | \"1.1\" | \"1.2\" = \"compat\"\n            ^^^^^^^^^^^^^^^^^^^^^^^^\nat pkl.base#YamlRenderer.mode (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L581)\n\n13 | badMode = new YamlRenderer { mode = \"1.3\" }\n                                         ^^^^^\nat stage56.metadataCompletion#badMode.mode (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badMode.mode\n    ^^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nExpected value of type `\"compat\"|\"1.1\"|\"1.2\"`, but got `\"1.3\"`.\n\n581 | mode: \"compat\" | \"1.1\" | \"1.2\" = \"compat\"\n            ^^^^^^^^^^^^^^^^^^^^^^^^\nat pkl.base#YamlRenderer.mode (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L581)\n\n13 | badMode = new YamlRenderer { mode = \"1.3\" }\n                                         ^^^^^\nat stage56.metadataCompletion#badMode.mode (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badMode.mode\n    ^^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java ordinary-type-constraints/outer-2 stderr SHA256 f6dd9f0af4abdeed08a13852cc29eb5ab299c89d6c8ce229d41b10a1cabc60d4
         (
             "badIndentOne.indentWidth",
-            "–– Pkl Error ––\nType constraint `this > 1` violated.\nValue: 1\n\n584 | indentWidth: Int(this > 1) = 2\n                       ^^^^^^^^\nat pkl.base#YamlRenderer.indentWidth (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L584)\n\n14 | badIndentOne = new YamlRenderer { indentWidth = 1 }\n                                                     ^\nat stage56.metadataCompletion#badIndentOne.indentWidth (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badIndentOne.indentWidth\n    ^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nType constraint `this > 1` violated.\nValue: 1\n\n584 | indentWidth: Int(this > 1) = 2\n                       ^^^^^^^^\nat pkl.base#YamlRenderer.indentWidth (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L584)\n\n14 | badIndentOne = new YamlRenderer { indentWidth = 1 }\n                                                     ^\nat stage56.metadataCompletion#badIndentOne.indentWidth (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badIndentOne.indentWidth\n    ^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java ordinary-type-constraints/outer-3 stderr SHA256 84d54627b0c22fe00104265e3c0d8804a1f5b8ec0ca087b1247ae5a2216cfff6
         (
             "badIndentZero.indentWidth",
-            "–– Pkl Error ––\nType constraint `this > 1` violated.\nValue: 0\n\n584 | indentWidth: Int(this > 1) = 2\n                       ^^^^^^^^\nat pkl.base#YamlRenderer.indentWidth (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L584)\n\n15 | badIndentZero = new YamlRenderer { indentWidth = 0 }\n                                                      ^\nat stage56.metadataCompletion#badIndentZero.indentWidth (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badIndentZero.indentWidth\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nType constraint `this > 1` violated.\nValue: 0\n\n584 | indentWidth: Int(this > 1) = 2\n                       ^^^^^^^^\nat pkl.base#YamlRenderer.indentWidth (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L584)\n\n15 | badIndentZero = new YamlRenderer { indentWidth = 0 }\n                                                      ^\nat stage56.metadataCompletion#badIndentZero.indentWidth (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badIndentZero.indentWidth\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java ordinary-type-constraints/outer-4 stderr SHA256 4f96dc94053e2b8830440c7ebc3e909d483311dbb83f16cf55e5931a2776b2c0
         (
             "badIndentType.indentWidth",
-            "–– Pkl Error ––\nExpected value of type `Int`, but got type `String`.\nValue: \"two\"\n\n584 | indentWidth: Int(this > 1) = 2\n                   ^^^\nat pkl.base#YamlRenderer.indentWidth (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L584)\n\n16 | badIndentType = new YamlRenderer { indentWidth = \"two\" }\n                                                      ^^^^^\nat stage56.metadataCompletion#badIndentType.indentWidth (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badIndentType.indentWidth\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nExpected value of type `Int`, but got type `String`.\nValue: \"two\"\n\n584 | indentWidth: Int(this > 1) = 2\n                   ^^^\nat pkl.base#YamlRenderer.indentWidth (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L584)\n\n16 | badIndentType = new YamlRenderer { indentWidth = \"two\" }\n                                                      ^^^^^\nat stage56.metadataCompletion#badIndentType.indentWidth (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badIndentType.indentWidth\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java ordinary-type-constraints/outer-5 stderr SHA256 0f07f886bb60fb76c512c6c89eb7534e1985dbb6887bd618dfbc00e50fead53e
         (
             "badGroups.groups",
-            "–– Pkl Error ––\nExpected value of type `RegexMatch`, but got type `Int`.\nValue: 1\n\n1751 | groups: List<RegexMatch?>\n                    ^^^^^^^^^^\nat pkl.base#RegexMatch.groups (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1751)\n\n17 | badGroups = new RegexMatch { groups = List(1) }\n                                           ^^^^^^^\nat stage56.metadataCompletion#badGroups.groups (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badGroups.groups\n    ^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nExpected value of type `RegexMatch`, but got type `Int`.\nValue: 1\n\n1751 | groups: List<RegexMatch?>\n                    ^^^^^^^^^^\nat pkl.base#RegexMatch.groups (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1751)\n\n17 | badGroups = new RegexMatch { groups = List(1) }\n                                           ^^^^^^^\nat stage56.metadataCompletion#badGroups.groups (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badGroups.groups\n    ^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java ordinary-type-constraints/outer-7 stderr SHA256 61633bbbec08b315426176ffcc97d66cd0f7139f57521d95080487994524d821
         (
             "badMatchValue.toString()",
-            "–– Pkl Error ––\nExpected value of type `String`, but got type `Int`.\nValue: 1\n\n1736 | value: String\n              ^^^^^^\nat pkl.base#RegexMatch.value (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1736)\n\n18 | badMatchValue = new RegexMatch { value = 1 }\n                                              ^\nat stage56.metadataCompletion#badMatchValue.value (file:///stage56-class-metadata-completion/main.pkl)\n\n1754 | function toString(): String = value\n                                     ^^^^^\nat pkl.base#RegexMatch.toString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1754)\n\n1 | badMatchValue.toString()\n    ^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nExpected value of type `String`, but got type `Int`.\nValue: 1\n\n1736 | value: String\n              ^^^^^^\nat pkl.base#RegexMatch.value (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1736)\n\n18 | badMatchValue = new RegexMatch { value = 1 }\n                                              ^\nat stage56.metadataCompletion#badMatchValue.value (file:///stage56-class-metadata-completion/main.pkl)\n\n1754 | function toString(): String = value\n                                     ^^^^^\nat pkl.base#RegexMatch.toString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1754)\n\n1 | badMatchValue.toString()\n    ^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java ordinary-type-constraints/outer-8 stderr SHA256 0761102acaf5832ebc7e68c8d27dbc024b262aa8db4f0e19b18f165e30790afb
         (
             "badDirectiveBefore.before",
-            "–– Pkl Error ––\nExpected value of type `String`, but got type `Int`.\nValue: 1\n\n519 | before: String?\n              ^^^^^^\nat pkl.base#PcfRenderDirective.before (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L519)\n\n19 | badDirectiveBefore = new PcfRenderDirective { before = 1 }\n                                                            ^\nat stage56.metadataCompletion#badDirectiveBefore.before (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badDirectiveBefore.before\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nExpected value of type `String`, but got type `Int`.\nValue: 1\n\n519 | before: String?\n              ^^^^^^\nat pkl.base#PcfRenderDirective.before (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L519)\n\n19 | badDirectiveBefore = new PcfRenderDirective { before = 1 }\n                                                            ^\nat stage56.metadataCompletion#badDirectiveBefore.before (file:///stage56-class-metadata-completion/main.pkl)\n\n1 | badDirectiveBefore.before\n    ^^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
         ),
     ];
     let mut probe = metadata_probe(
@@ -402,7 +402,7 @@ fn ordinary_lazy_defaults_survive_undefined_member_failures() {
         (
             "directive.value",
             true,
-            "–– Pkl Error ––\nTried to read property `value` but its value is undefined.\n\n522 | value: Any\n      ^^^^^\nat pkl.base#PcfRenderDirective.value (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L522)\n\n1 | directive.value\n    ^^^^^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nTried to read property `value` but its value is undefined.\n\n522 | value: Any\n      ^^^^^\nat pkl.base#PcfRenderDirective.value (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L522)\n\n1 | directive.value\n    ^^^^^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java outer-3 stdout SHA256 74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b
         ("directive.before", false, "null"),
@@ -412,25 +412,25 @@ fn ordinary_lazy_defaults_survive_undefined_member_failures() {
         (
             "match.value",
             true,
-            "–– Pkl Error ––\nTried to read property `value` but its value is undefined.\n\n1736 | value: String\n       ^^^^^\nat pkl.base#RegexMatch.value (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1736)\n\n1 | match.value\n    ^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nTried to read property `value` but its value is undefined.\n\n1736 | value: String\n       ^^^^^\nat pkl.base#RegexMatch.value (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1736)\n\n1 | match.value\n    ^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java outer-6 stderr SHA256 79a409d9a8b2af4afb298c0f610d7a95c0ac86b2a2df4d9312f48c61d53e46d8
         (
             "match.start",
             true,
-            "–– Pkl Error ––\nTried to read property `start` but its value is undefined.\n\n1739 | start: Int\n       ^^^^^\nat pkl.base#RegexMatch.start (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1739)\n\n1 | match.start\n    ^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nTried to read property `start` but its value is undefined.\n\n1739 | start: Int\n       ^^^^^\nat pkl.base#RegexMatch.start (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1739)\n\n1 | match.start\n    ^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java outer-7 stderr SHA256 a909f673b7d373a8e2482f327753354d7347938e01061b42f514d07560056b4d
         (
             "match.end",
             true,
-            "–– Pkl Error ––\nTried to read property `end` but its value is undefined.\n\n1742 | end: Int\n       ^^^\nat pkl.base#RegexMatch.end (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1742)\n\n1 | match.end\n    ^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nTried to read property `end` but its value is undefined.\n\n1742 | end: Int\n       ^^^\nat pkl.base#RegexMatch.end (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1742)\n\n1 | match.end\n    ^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java outer-8 stderr SHA256 f349f630846af76ad9f1defac33d29c181fc66043bb1a96f459ace00f155f523
         (
             "match.toString()",
             true,
-            "–– Pkl Error ––\nTried to read property `value` but its value is undefined.\n\n1736 | value: String\n       ^^^^^\nat pkl.base#RegexMatch.value (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1736)\n\n1754 | function toString(): String = value\n                                     ^^^^^\nat pkl.base#RegexMatch.toString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1754)\n\n1 | match.toString()\n    ^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nTried to read property `value` but its value is undefined.\n\n1736 | value: String\n       ^^^^^\nat pkl.base#RegexMatch.value (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1736)\n\n1754 | function toString(): String = value\n                                     ^^^^^\nat pkl.base#RegexMatch.toString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1754)\n\n1 | match.toString()\n    ^^^^^^^^^^^^^^^^\nat  (repl:text)\n",
         ),
         // Java outer-9 stdout SHA256 5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9
         ("match.groups.length", false, "0"),

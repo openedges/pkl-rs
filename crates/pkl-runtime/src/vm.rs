@@ -3519,29 +3519,8 @@ impl Vm {
                         } else if obj.collection_kind == CollectionKind::Map
                             && !obj.has_object_collection_key
                             && matches!(&stack[len - 1], Value::String(_) | Value::Int(_))
-                            && let Ok(hash) = equality::java_hash_on_heap(heap, &stack[len - 1])
                         {
-                            let key_ref = &stack[len - 1];
-                            let mut found = None;
-                            for slot in obj.map_index().candidates(hash) {
-                                let member = &obj.collection_members[slot];
-                                if equality::same_key(heap, key_ref, &member.key) {
-                                    let ck = CacheKey {
-                                        owner: None,
-                                        name: member.name.clone(),
-                                        method: false,
-                                        entry: true,
-                                    };
-                                    if let Some(val) = obj.cache_get_completed(&ck) {
-                                        found = Some(val.clone());
-                                    }
-                                    break;
-                                }
-                            }
-                            if let Some(val) = found {
-                                stack.pop();
-                                stack.pop();
-                                stack.push_raw(val);
+                            if poll_fast_subscript_map(heap, stack, recv_id) {
                                 pc += 1;
                             } else {
                                 break;
@@ -3655,45 +3634,11 @@ impl Vm {
                         && obj.cache_slots.len() >= obj.collection_members.len()
                         && !obj.collection_members.is_empty()
                     {
-                        let order = obj.map_index().insertion_order();
-                        if order.is_empty() {
+                        if poll_fast_map_values(heap, stack, recv_id) {
+                            pc += 1;
+                        } else {
                             break;
                         }
-                        let mut values = Vec::with_capacity(order.len());
-                        let mut approx_bytes =
-                            order.len().saturating_mul(std::mem::size_of::<Value>());
-                        let mut fast_ok = true;
-                        for &idx in order {
-                            let member = &obj.collection_members[idx];
-                            let slot = &obj.cache_slots[idx];
-                            if matches!(
-                                member.key,
-                                Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
-                            ) && slot.key.entry
-                                && slot.key.owner.is_none()
-                                && !slot.key.method
-                                && slot.key.name == member.name
-                            {
-                                if let Value::String(s) = &slot.value {
-                                    approx_bytes = approx_bytes
-                                        .saturating_add(s.as_str().map_or(16, str::len));
-                                }
-                                values.push(slot.value.clone());
-                            } else {
-                                fast_ok = false;
-                                break;
-                            }
-                        }
-                        if !fast_ok {
-                            break;
-                        }
-                        heap.note_external_allocation(approx_bytes);
-                        let list_id = heap.allocate_strict_list(values);
-                        let Some(Value::Object(_)) = stack.pop() else {
-                            unreachable!()
-                        };
-                        stack.push_raw(Value::Object(list_id));
-                        pc += 1;
                     } else if obj.collection_kind == CollectionKind::Dynamic
                         && obj.reference.is_none()
                         && obj.pair.is_none()
@@ -3987,145 +3932,27 @@ impl Vm {
                     if stack.len() <= base {
                         break;
                     }
-                    let frame = frames.last().unwrap();
-                    if !frame.generator_scopes.is_empty() {
-                        break;
-                    }
-                    let owner = if let Some(o) = frame.environment.executable_owner {
-                        o
-                    } else {
-                        if cur_exec_block != block {
-                            cur_exec_block = block;
-                            cur_exec_root = executable_roots.get(&block).copied();
-                        }
-                        let Some(o) = cur_exec_root else {
-                            break;
-                        };
-                        o
-                    };
-                    let site = (block, pc);
-                    // Ultra-fast repeat hit for hot loop/lambda Int bindings.
-                    // Only valid when `ty` unconditionally accepts every `i64` (never
-                    // range-checked aliases like `Int8`/`UInt8`, constrained types, unions, etc.).
-                    if let Some((co, cb, cp, identity::SlotKind::Long, true)) = last_bind_ok
-                        && co == owner
-                        && cb == block
-                        && cp == pc
-                        && let Some(Value::Int(v)) = stack.last()
-                    {
-                        let unboxed = v.unboxed();
-                        let index = match depth {
-                            Some(d) => match frame.environment.locals.len().checked_sub(d + 1) {
-                                Some(i) => i,
-                                None => break,
-                            },
-                            None => frame.environment.locals.len(),
-                        };
-                        let Some(Value::Int(_)) = stack.pop() else {
-                            unreachable!()
-                        };
-                        let env = &mut frames.last_mut().unwrap().environment;
-                        if depth.is_some() {
-                            if let Value::Int(slot) = &mut env.locals[index] {
-                                *slot = unboxed;
-                            } else {
-                                env.locals[index] = Value::Int(unboxed);
-                            }
-                        } else {
-                            env.locals.push(Value::Int(unboxed));
-                        }
-                        env.local_owners.insert(index, (owner, site));
-                        env.copy_locals.insert(index);
-                        pc += 1;
-                        consumed += 1;
-                        continue;
-                    }
-                    let top_val = stack.last().unwrap();
-                    if fast_eval_type_in_poll(
+                    if poll_fast_bind_local(
+                        *depth,
                         ty,
-                        top_val,
-                        &frame.environment,
+                        block,
+                        pc,
+                        frames,
+                        stack,
                         heap,
-                        resolved_declarations,
                         program,
+                        executable_roots,
+                        resolved_declarations,
+                        verified_strict_collections,
                         builtin_fast_classes,
-                        None,
-                        Some(&mut *verified_strict_collections),
-                        0,
-                    ) != Some(true)
-                    {
+                        &mut cur_exec_block,
+                        &mut cur_exec_root,
+                        &mut last_bind_ok,
+                    ) {
+                        pc += 1;
+                    } else {
                         break;
                     }
-                    let index = match depth {
-                        Some(d) => match frame.environment.locals.len().checked_sub(d + 1) {
-                            Some(i) => i,
-                            None => break,
-                        },
-                        None => frame.environment.locals.len(),
-                    };
-                    let policy = identity::SlotPolicy::from_type(ty);
-                    let kind = match policy {
-                        identity::SlotPolicy::Fixed(k) => k,
-                        identity::SlotPolicy::Adaptive => {
-                            let actual = match top_val {
-                                Value::Int(_) => identity::SlotKind::Long,
-                                Value::Float(_) => identity::SlotKind::Double,
-                                Value::Bool(_) => identity::SlotKind::Boolean,
-                                _ => identity::SlotKind::Object,
-                            };
-                            if let Some((co, cb, cp, ck, _)) = last_bind_ok
-                                && co == owner
-                                && cb == block
-                                && cp == pc
-                                && (ck == actual || ck == identity::SlotKind::Object)
-                            {
-                                ck
-                            } else {
-                                match heap.local_kind(owner, site) {
-                                    Ok(Some(prev)) if prev == actual => actual,
-                                    Ok(Some(identity::SlotKind::Object)) => {
-                                        identity::SlotKind::Object
-                                    }
-                                    _ => break,
-                                }
-                            }
-                        }
-                    };
-                    let unconditional_int =
-                        kind == identity::SlotKind::Long && fast_int::is_int_accepting_type(ty);
-                    if last_bind_ok != Some((owner, block, pc, kind, unconditional_int)) {
-                        if !matches!(heap.local_kind(owner, site), Ok(Some(existing)) if existing == kind)
-                        {
-                            break;
-                        }
-                        last_bind_ok = Some((owner, block, pc, kind, unconditional_int));
-                    }
-                    let stored = match (kind, stack.last().unwrap()) {
-                        (identity::SlotKind::Long, Value::Int(v)) => {
-                            let unboxed = v.unboxed();
-                            let Some(Value::Int(_)) = stack.pop() else {
-                                unreachable!()
-                            };
-                            Value::Int(unboxed)
-                        }
-                        (identity::SlotKind::Double, Value::Float(v)) => {
-                            let unboxed = v.unboxed();
-                            let Some(Value::Float(_)) = stack.pop() else {
-                                unreachable!()
-                            };
-                            Value::Float(unboxed)
-                        }
-                        _ => stack.pop().unwrap().boxed(),
-                    };
-                    let env = &mut frames.last_mut().unwrap().environment;
-                    if depth.is_some() {
-                        env.locals[index] = stored;
-                    } else {
-                        env.locals.push(stored);
-                    }
-                    env.local_owners.insert(index, (owner, site));
-                    env.copy_locals.insert(index);
-                    pc += 1;
                 }
                 Instruction::GetMethodProperty {
                     name,
@@ -4256,81 +4083,23 @@ impl Vm {
                         break;
                     }
                     // Fast bulk pure-i64 loop for IntSeq.map / List.fold when callback is a FastIntBlock.
-                    if active_type_trackers == 0 {
-                        let cb_fn_id = frames
-                            .last()
-                            .and_then(|f| f.int_seq_run.as_ref())
-                            .and_then(|r| r.fast_int_callback());
-                        if let Some(fn_id) = cb_fn_id {
-                            let mut compiled_fast = false;
-                            if let Ok(cb_obj) = heap.get(fn_id)
-                                && cb_obj.native_function.is_none()
-                                && cb_obj.amendment.is_none()
-                                && let Some(func) = cb_obj.function.as_ref()
-                            {
-                                let cb_block = func.block;
-                                let cb_arity = func.arity;
-                                if let Some(fast_block) = fast_int_cache.get_or_compile(
-                                    cb_block,
-                                    program.builtin_block_range.end,
-                                    || {
-                                        program
-                                            .blocks
-                                            .get(cb_block)
-                                            .and_then(|c| {
-                                                fast_int::FastIntBlock::compile(c, cb_arity)
-                                            })
-                                            .map(Box::new)
-                                    },
-                                ) {
-                                    compiled_fast = true;
-                                    if fast_int::verify_fast_int_invocation(
-                                        fast_block,
-                                        cb_block,
-                                        fn_id,
-                                        cb_obj,
-                                        heap,
-                                        executable_roots,
-                                        fast_int_captured,
-                                    ) {
-                                        let frame = frames.last_mut().unwrap();
-                                        let builder = frame.builders.last().copied();
-                                        let run = frame.int_seq_run.as_mut().unwrap();
-                                        let budget = max_steps.saturating_sub(consumed);
-                                        match run.try_fast_int_bulk(
-                                            heap,
-                                            builder,
-                                            fast_block,
-                                            fast_int_captured,
-                                            budget,
-                                            fast_int_vals,
-                                            fast_int_locals,
-                                            fast_int_calls,
-                                        ) {
-                                            Ok(steps) => {
-                                                consumed = consumed.saturating_add(steps);
-                                                pc = *end;
-                                                continue;
-                                            }
-                                            Err(steps) => {
-                                                consumed = consumed.saturating_add(steps);
-                                                run.mark_fast_int_done();
-                                            }
-                                        }
-                                    } else if let Some(run) =
-                                        frames.last_mut().and_then(|f| f.int_seq_run.as_mut())
-                                    {
-                                        run.note_fast_int_unverified();
-                                    }
-                                }
-                            }
-                            if !compiled_fast
-                                && let Some(run) =
-                                    frames.last_mut().and_then(|f| f.int_seq_run.as_mut())
-                            {
-                                run.mark_fast_int_done();
-                            }
-                        }
+                    if active_type_trackers == 0
+                        && poll_fast_int_seq_bulk(
+                            frames,
+                            heap,
+                            program,
+                            executable_roots,
+                            fast_int_cache,
+                            fast_int_captured,
+                            fast_int_vals,
+                            fast_int_locals,
+                            fast_int_calls,
+                            &mut consumed,
+                            max_steps,
+                        )
+                    {
+                        pc = *end;
+                        continue;
                     }
                     let Some(run) = frames.last_mut().unwrap().int_seq_run.as_mut() else {
                         break;
@@ -4400,63 +4169,27 @@ impl Vm {
                         && stack[fn_idx + 1..]
                             .iter()
                             .all(|v| matches!(v, Value::Int(_)))
-                        && let Some(fast_block) = fast_int_cache.get_or_compile(
+                        && poll_fast_call_speculative_int(
                             target_block,
-                            program.builtin_block_range.end,
-                            || {
-                                program
-                                    .blocks
-                                    .get(target_block)
-                                    .and_then(|c| fast_int::FastIntBlock::compile(c, *arity))
-                                    .map(Box::new)
-                            },
-                        )
-                        && fast_int::verify_fast_int_invocation(
-                            fast_block,
-                            target_block,
+                            *arity,
                             id,
                             object,
+                            fn_idx,
+                            stack,
                             heap,
+                            program,
                             executable_roots,
+                            fast_int_cache,
                             fast_int_captured,
+                            fast_int_vals,
+                            fast_int_locals,
+                            fast_int_calls,
+                            &mut consumed,
+                            max_steps,
                         )
                     {
-                        let mut int_args = [0i64; 4];
-                        for (i, val) in stack[fn_idx + 1..].iter().enumerate() {
-                            if let Value::Int(n) = val {
-                                int_args[i] = n.get();
-                            }
-                        }
-                        let budget = max_steps.saturating_sub(consumed);
-                        if budget >= 2 {
-                            match fast_block.execute(
-                                fast_int_captured,
-                                &int_args[..*arity],
-                                budget,
-                                fast_int_vals,
-                                fast_int_locals,
-                                fast_int_calls,
-                            ) {
-                                Ok((res, steps)) => {
-                                    stack.truncate(fn_idx);
-                                    let out = if fast_block.returns_int {
-                                        Value::Int(crate::value_identity::Number::from(res).boxed())
-                                    } else {
-                                        Value::Bool(res != 0)
-                                    };
-                                    stack.push_raw(out);
-                                    pc += 1;
-                                    consumed = consumed.saturating_add(steps.max(1));
-                                    continue;
-                                }
-                                Err(steps) => {
-                                    // Bill aborted speculative steps, then fall through to the
-                                    // regular bytecode Call so `pc` always makes forward progress
-                                    // before the loop yields at `consumed >= max_steps`.
-                                    consumed = consumed.saturating_add(steps);
-                                }
-                            }
-                        }
+                        pc += 1;
+                        continue;
                     }
                     let target_code = if target_block == block {
                         code
@@ -4548,65 +4281,17 @@ impl Vm {
                     if !top_frame.fast_call_frame && !top_frame.is_fast_returnable() {
                         // Fast property-force return path: publish cache slot inline and stay in
                         // `poll_fast_run` without exiting to `Vm::step` / `finish_return`.
-                        let can_fast_force = frames.len() > 1
-                            && !top_frame.has_pending_run()
-                            && top_frame.is_fast_returnable_common()
-                            && top_frame.force.as_ref().is_some_and(|f| {
-                                f.inherited_types.is_empty()
-                                    && f.collection_casts.is_empty()
-                                    && !f.publishing_cache
-                                    && f.const_receiver.is_none()
-                                    && f.stolen_cast.is_none()
-                            });
-                        if !can_fast_force {
+                        let Some(caller_block) = poll_fast_return_force_publish(
+                            frames,
+                            frame_pool,
+                            stack,
+                            heap,
+                            &mut pc,
+                            &mut base,
+                            &mut consumed,
+                        ) else {
                             break;
-                        }
-                        let force = top_frame.force.as_ref().unwrap();
-                        if let Some(key) = &force.cache {
-                            if force.entry_probe.is_some()
-                                || (key.entry && key.owner.is_none())
-                                || (key.owner.is_some() && !heap.key_equalities.is_empty())
-                            {
-                                break;
-                            }
-                            let Ok(obj) = heap.get_mut(force.receiver) else {
-                                break;
-                            };
-                            if obj.cache_index.len() != obj.cache_slots.len()
-                                || !obj.cache_index.can_fast_append_no_rehash()
-                                || (!obj.cache_slots.is_empty()
-                                    && obj.cache_get_completed(key).is_some())
-                            {
-                                break;
-                            }
-                            let val = stack.last().unwrap().clone();
-                            let _ = obj.cache_index.grow_before_append();
-                            let index = obj.cache_index.push();
-                            if obj.cache_index.has_hash() {
-                                let hash = equality::string_hash(&key.name)
-                                    ^ key.owner.map_or(0, |owner| owner.index as i32);
-                                let _ = obj.cache_index.put_hash(index, hash, false);
-                            }
-                            obj.push_completed_slot(key.clone(), None, val);
-                        }
-                        let mut finished = frames.pop().unwrap();
-                        if frame_pool.len() < 64 {
-                            finished.force = None;
-                            finished.prepared_hashes = None;
-                            finished.fast_reset_for_pool();
-                            frame_pool.push(finished);
-                        }
-                        let caller = frames.last_mut().unwrap();
-                        caller.callsite_hidden = false;
-                        let caller_block = caller.block;
-                        pc = caller.pc;
-                        base = caller.base;
-                        consumed += 1;
-                        if !caller.fast_call_frame
-                            && (caller.has_pending_run() || caller.prepared_hashes.is_some())
-                        {
-                            break;
-                        }
+                        };
                         if caller_block != block {
                             let Some(caller_code) =
                                 program.blocks.get(caller_block).map(Vec::as_slice)
@@ -4633,164 +4318,26 @@ impl Vm {
                         break;
                     }
                     // In-place lambda frame reuse for hot IntSeq.map / List.fold / List.map loops!
-                    let n_frames = frames.len();
-                    if top_frame.fast_call_frame && consumed + 5 <= max_steps {
-                        let caller_block = frames[n_frames - 2].block;
-                        let caller_pc = frames[n_frames - 2].pc;
-                        let cached_hit = inplace_loop_cache.0 == block
-                            && inplace_loop_cache.1 == caller_block
-                            && inplace_loop_cache.2 == caller_pc;
-                        let loop_info = if cached_hit {
-                            Some((inplace_loop_cache.3, inplace_loop_cache.4))
-                        } else if !frames[n_frames - 2].has_pending_run()
-                            && frames[n_frames - 2].prepared_hashes.is_none()
-                        {
-                            if frames[n_frames - 2].int_seq_run.is_some()
-                                && let Some(caller_code) = program.blocks.get(caller_block)
-                                && matches!(
-                                    caller_code.get(caller_pc),
-                                    Some(Instruction::IntSeqAccept)
-                                )
-                                && let Some(Instruction::Jump(next_pc)) =
-                                    caller_code.get(caller_pc + 1)
-                                && let Some(Instruction::IntSeqNext { end }) =
-                                    caller_code.get(*next_pc)
-                                && matches!(
-                                    caller_code.get(next_pc + 1),
-                                    Some(Instruction::Call { method: false, .. })
-                                )
-                            {
-                                inplace_loop_cache = (block, caller_block, caller_pc, *end, false);
-                                Some((*end, false))
-                            } else if frames[n_frames - 2].collection_transform.is_some()
-                                && let Some(caller_code) = program.blocks.get(caller_block)
-                                && let Some(Instruction::CollectionTransformProject { next }) =
-                                    caller_code.get(caller_pc)
-                                && matches!(
-                                    caller_code.get(caller_pc + 1),
-                                    Some(Instruction::AppendStrictElement)
-                                )
-                                && matches!(
-                                    caller_code.get(caller_pc + 2),
-                                    Some(Instruction::Jump(j)) if j == next
-                                )
-                                && let Some(Instruction::CollectionTransformNext { end }) =
-                                    caller_code.get(*next)
-                                && matches!(
-                                    caller_code.get(*next + 1),
-                                    Some(Instruction::Call {
-                                        arity: 1,
-                                        method: false
-                                    })
-                                )
-                            {
-                                inplace_loop_cache = (block, caller_block, caller_pc, *end, true);
-                                Some((*end, true))
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        };
-                        if let Some((end_target, is_transform_map)) = loop_info {
-                            let result = stack.pop().unwrap();
-                            let builder = frames[n_frames - 2].builders.last().copied();
-                            if !is_transform_map {
-                                let inplace = frames[n_frames - 2]
-                                    .int_seq_run
-                                    .as_mut()
-                                    .unwrap()
-                                    .try_inplace_accept_and_next(heap, builder, result.clone());
-                                match inplace {
-                                    Some(Some((a0, opt_a1))) => {
-                                        let f = frames.last_mut().unwrap();
-                                        let cap = f.captured_locals_len;
-                                        if opt_a1.is_none() && f.environment.locals.len() == cap + 1
-                                        {
-                                            if let (Value::Int(dst), Value::Int(src)) =
-                                                (&mut f.environment.locals[cap], &a0)
-                                            {
-                                                *dst = *src;
-                                            } else {
-                                                f.environment.locals[cap] = a0;
-                                            }
-                                        } else {
-                                            f.environment.locals.truncate(cap);
-                                            f.environment.locals.push(a0);
-                                            if let Some(a1) = opt_a1 {
-                                                f.environment.locals.push(a1);
-                                            }
-                                        }
-                                        f.environment.local_owners.truncate_from(cap);
-                                        f.environment.copy_locals.clear();
-                                        pc = 0;
-                                        consumed += 4;
-                                        continue;
-                                    }
-                                    Some(None) => {
-                                        let mut finished = frames.pop().unwrap();
-                                        if frame_pool.len() < 64 {
-                                            finished.fast_reset_for_pool();
-                                            frame_pool.push(finished);
-                                        }
-                                        let caller = frames.last_mut().unwrap();
-                                        caller.callsite_hidden = false;
-                                        caller.pc = end_target;
-                                        pc = end_target;
-                                        base = caller.base;
-                                        block = caller_block;
-                                        code = program.blocks.get(caller_block).unwrap().as_slice();
-                                        consumed += 4;
-                                        continue;
-                                    }
-                                    None => {
-                                        stack.push_raw(result);
-                                    }
-                                }
-                            } else {
-                                let inplace = frames[n_frames - 2]
-                                    .collection_transform
-                                    .as_mut()
-                                    .unwrap()
-                                    .try_inplace_map_accept_and_next(heap, builder, result.clone());
-                                match inplace {
-                                    Some(Some(a0)) => {
-                                        let f = frames.last_mut().unwrap();
-                                        let cap = f.captured_locals_len;
-                                        if f.environment.locals.len() == cap + 1 {
-                                            f.environment.locals[cap] = a0;
-                                        } else {
-                                            f.environment.locals.truncate(cap);
-                                            f.environment.locals.push(a0);
-                                        }
-                                        f.environment.local_owners.truncate_from(cap);
-                                        f.environment.copy_locals.clear();
-                                        pc = 0;
-                                        consumed += 5;
-                                        continue;
-                                    }
-                                    Some(None) => {
-                                        let mut finished = frames.pop().unwrap();
-                                        if frame_pool.len() < 64 {
-                                            finished.fast_reset_for_pool();
-                                            frame_pool.push(finished);
-                                        }
-                                        let caller = frames.last_mut().unwrap();
-                                        caller.callsite_hidden = false;
-                                        caller.pc = end_target;
-                                        pc = end_target;
-                                        base = caller.base;
-                                        block = caller_block;
-                                        code = program.blocks.get(caller_block).unwrap().as_slice();
-                                        consumed += 5;
-                                        continue;
-                                    }
-                                    None => {
-                                        stack.push_raw(result);
-                                    }
-                                }
-                            }
+                    if top_frame.fast_call_frame
+                        && consumed + 5 <= max_steps
+                        && let Some(next_caller_block) = poll_fast_return_inplace(
+                            frames,
+                            frame_pool,
+                            stack,
+                            heap,
+                            program,
+                            &mut inplace_loop_cache,
+                            block,
+                            &mut pc,
+                            &mut base,
+                            &mut consumed,
+                        )
+                    {
+                        if let Some(caller_block) = next_caller_block {
+                            block = caller_block;
+                            code = program.blocks.get(caller_block).unwrap().as_slice();
                         }
+                        continue;
                     }
                     let mut finished = frames.pop().unwrap();
                     if frame_pool.len() < 64 {
@@ -5252,9 +4799,6 @@ impl Vm {
                 .and_then(|run| run.receiver)
                 .map(Value::Object),
         );
-        if let Some(run) = &frame.glob {
-            run.roots(roots);
-        }
         roots.extend(frame.builders.iter().copied().map(Value::Object));
         for scope in &frame.generator_scopes {
             scope.roots(roots);
@@ -5280,11 +4824,80 @@ impl Vm {
                 .values()
                 .map(|(owner, _)| owner.root()),
         );
+        roots.extend(frame.function_owner.map(Value::Function));
+        roots.extend(frame.amendment_arguments.iter().flatten().cloned());
+        roots.extend(
+            frame
+                .method_call_site
+                .as_ref()
+                .map(|site| site.executable.root()),
+        );
+        if frame.glob.is_some()
+            || frame.key_search.is_some()
+            || frame.collection_join.is_some()
+            || frame.mapping_lookup.is_some()
+            || frame.analysis.is_some()
+            || frame.reflection.is_some()
+            || frame.mapping_keys.is_some()
+            || frame.lazy_collection_run.is_some()
+            || frame.int_seq_run.is_some()
+            || frame.collection_addition.is_some()
+            || frame.conversion_run.is_some()
+            || frame.collection_transform.is_some()
+        {
+            Self::collect_frame_roots_pending_a(frame, roots);
+        }
+        if frame.set_order.is_some()
+            || frame.set_sequence.is_some()
+            || frame.list_ops.is_some()
+            || frame.string_transform.is_some()
+            || frame.yaml_parse.is_some()
+            || frame.json_parse.is_some()
+            || frame.pcf_render.is_some()
+            || frame.deep_force.is_some()
+            || frame.warning.is_some()
+            || frame.equality_run.is_some()
+            || frame.type_resolution.is_some()
+            || frame.generic_default.is_some()
+            || frame.type_run.is_some()
+        {
+            Self::collect_frame_roots_pending_b(frame, roots);
+        }
+        for scope in &frame.environment.scopes {
+            roots.push(Value::Object(scope.receiver));
+            roots.push(Value::Object(scope.owner));
+        }
+        if let Some(force) = &frame.force {
+            roots.push(Value::Object(force.receiver));
+            roots.push(Value::Object(force.owner));
+            roots.extend(force.entry_probe.iter().cloned());
+            if let Some(handler) = &force.stolen_cast {
+                handler.roots(roots);
+            }
+            if let Some(copy) = &force.const_receiver {
+                roots.push(Value::Object(copy.0));
+            }
+            for cast in &force.collection_casts {
+                typecheck::environment_roots(&cast.environment, roots);
+                roots.extend(cast.node.map(|node| node.0.root()));
+            }
+            roots.extend(
+                force
+                    .inherited_types
+                    .iter()
+                    .map(|(_, _, _, owner)| Value::Object(*owner)),
+            );
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn collect_frame_roots_pending_a(frame: &Frame, roots: &mut Vec<Value>) {
+        if let Some(run) = &frame.glob {
+            run.roots(roots);
+        }
         if let Some(run) = &frame.key_search {
             run.roots(roots);
         }
-        roots.extend(frame.function_owner.map(Value::Function));
-        roots.extend(frame.amendment_arguments.iter().flatten().cloned());
         if let Some(run) = &frame.collection_join {
             run.roots(roots);
         }
@@ -5315,6 +4928,10 @@ impl Vm {
         if let Some(run) = &frame.collection_transform {
             run.roots(roots);
         }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn collect_frame_roots_pending_b(frame: &Frame, roots: &mut Vec<Value>) {
         if let Some(run) = &frame.set_order {
             run.roots(roots);
         }
@@ -5339,12 +4956,6 @@ impl Vm {
         if let Some(run) = &frame.deep_force {
             run.roots(roots);
         }
-        roots.extend(
-            frame
-                .method_call_site
-                .as_ref()
-                .map(|site| site.executable.root()),
-        );
         if let Some(warning) = &frame.warning {
             warning.roots(roots);
         }
@@ -5359,31 +4970,6 @@ impl Vm {
         }
         if let Some(run) = &frame.type_run {
             run.roots(roots);
-        }
-        for scope in &frame.environment.scopes {
-            roots.push(Value::Object(scope.receiver));
-            roots.push(Value::Object(scope.owner));
-        }
-        if let Some(force) = &frame.force {
-            roots.push(Value::Object(force.receiver));
-            roots.push(Value::Object(force.owner));
-            roots.extend(force.entry_probe.iter().cloned());
-            if let Some(handler) = &force.stolen_cast {
-                handler.roots(roots);
-            }
-            if let Some(copy) = &force.const_receiver {
-                roots.push(Value::Object(copy.0));
-            }
-            for cast in &force.collection_casts {
-                typecheck::environment_roots(&cast.environment, roots);
-                roots.extend(cast.node.map(|node| node.0.root()));
-            }
-            roots.extend(
-                force
-                    .inherited_types
-                    .iter()
-                    .map(|(_, _, _, owner)| Value::Object(*owner)),
-            );
         }
     }
 
@@ -6510,126 +6096,42 @@ impl Vm {
                 }) {
                     member.clone()
                 } else {
-                    let mut visited = SmallObjectIdSet::new();
-                    visited.insert(initial_owner);
-                    visited.insert(owner);
-                    let mut current_obj = obj1;
-                    loop {
-                        owner = match current_obj.parent {
-                            Some(parent) => parent,
-                            None if method
-                                && name == "ifNonNull"
-                                && (current_obj.class_definition.is_none()
-                                    || current_obj.class_superclass_initialized) =>
-                            {
-                                self.any_method(Value::Object(receiver));
-                                return Ok(());
-                            }
-                            None if method
-                                && name == "getClass"
-                                && current_obj.class_superclass_initialized =>
-                            {
-                                let function = self
-                                    .native_reference_method(Value::Object(receiver), "getClass");
-                                self.stack.push(function);
-                                return Ok(());
-                            }
-                            None if method
-                                && name == "toString"
-                                && (current_obj.class_definition.is_none()
-                                    || current_obj.class_superclass_initialized) =>
-                            {
-                                let function = self.native_reference_method(
-                                    Value::Object(receiver),
-                                    "objectToString",
-                                );
-                                self.stack.push(function);
-                                return Ok(());
-                            }
-                            None => {
-                                if !method
-                                    && !entry
-                                    && let Some(member) =
-                                        self.collection_cached_property(receiver, &name)?
-                                {
-                                    owner = receiver;
-                                    break member;
-                                }
-                                if method
-                                    && self.conversion_method(Value::Object(receiver), &name)?
-                                {
-                                    return Ok(());
-                                }
-                                if !method
-                                    && !entry
-                                    && name == "default"
-                                    && self.object_default_member(receiver)?
-                                {
-                                    return Ok(());
-                                }
-                                let diagnostic_receiver =
-                                    if method { initial_owner } else { receiver };
-                                return Err(self.missing_member(
-                                    diagnostic_receiver,
-                                    &name,
-                                    method,
-                                )?);
-                            }
-                        };
-                        if !visited.insert(owner) {
-                            return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
+                    match self.resolve_member_slow(
+                        receiver,
+                        initial_owner,
+                        owner,
+                        &name,
+                        method,
+                        entry,
+                    )? {
+                        SlowMemberResolution::Found {
+                            owner: resolved_owner,
+                            member,
+                        } => {
+                            owner = resolved_owner;
+                            member
                         }
-                        current_obj = self.heap.get(owner)?;
-                        if let Some(member) = current_obj.members.iter().find(|member| {
-                            member.name == name
-                                && !member.local
-                                && member.method == method
-                                && member.entry == entry
-                        }) {
-                            break member.clone();
-                        }
+                        SlowMemberResolution::Pushed => return Ok(()),
                     }
                 }
             } else {
                 // Hop 0 had no parent.
-                if method
-                    && name == "ifNonNull"
-                    && (obj0.class_definition.is_none() || obj0.class_superclass_initialized)
-                {
-                    self.any_method(Value::Object(receiver));
-                    return Ok(());
-                }
-                if method && name == "getClass" && obj0.class_superclass_initialized {
-                    let function =
-                        self.native_reference_method(Value::Object(receiver), "getClass");
-                    self.stack.push(function);
-                    return Ok(());
-                }
-                if method
-                    && name == "toString"
-                    && (obj0.class_definition.is_none() || obj0.class_superclass_initialized)
-                {
-                    let function =
-                        self.native_reference_method(Value::Object(receiver), "objectToString");
-                    self.stack.push(function);
-                    return Ok(());
-                }
-                if !method
-                    && !entry
-                    && let Some(member) = self.collection_cached_property(receiver, &name)?
-                {
-                    owner = receiver;
-                    member
-                } else if (method && self.conversion_method(Value::Object(receiver), &name)?)
-                    || (!method
-                        && !entry
-                        && name == "default"
-                        && self.object_default_member(receiver)?)
-                {
-                    return Ok(());
-                } else {
-                    let diagnostic_receiver = if method { initial_owner } else { receiver };
-                    return Err(self.missing_member(diagnostic_receiver, &name, method)?);
+                match self.resolve_member_slow(
+                    receiver,
+                    initial_owner,
+                    initial_owner,
+                    &name,
+                    method,
+                    entry,
+                )? {
+                    SlowMemberResolution::Found {
+                        owner: resolved_owner,
+                        member,
+                    } => {
+                        owner = resolved_owner;
+                        member
+                    }
+                    SlowMemberResolution::Pushed => return Ok(()),
                 }
             }
         };
@@ -7010,6 +6512,92 @@ impl Vm {
         }));
         self.frames.push(frame);
         Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn resolve_member_slow(
+        &mut self,
+        receiver: ObjectId,
+        initial_owner: ObjectId,
+        mut owner: ObjectId,
+        name: &PklString,
+        method: bool,
+        entry: bool,
+    ) -> Result<SlowMemberResolution, RuntimeError> {
+        let mut visited = SmallObjectIdSet::new();
+        visited.insert(initial_owner);
+        visited.insert(owner);
+        let mut current_obj = self.heap.get(owner)?;
+        loop {
+            owner = match current_obj.parent {
+                Some(parent) => parent,
+                None if method
+                    && name == "ifNonNull"
+                    && (current_obj.class_definition.is_none()
+                        || current_obj.class_superclass_initialized) =>
+                {
+                    self.any_method(Value::Object(receiver));
+                    return Ok(SlowMemberResolution::Pushed);
+                }
+                None if method
+                    && name == "getClass"
+                    && current_obj.class_superclass_initialized =>
+                {
+                    let function =
+                        self.native_reference_method(Value::Object(receiver), "getClass");
+                    self.stack.push(function);
+                    return Ok(SlowMemberResolution::Pushed);
+                }
+                None if method
+                    && name == "toString"
+                    && (current_obj.class_definition.is_none()
+                        || current_obj.class_superclass_initialized) =>
+                {
+                    let function =
+                        self.native_reference_method(Value::Object(receiver), "objectToString");
+                    self.stack.push(function);
+                    return Ok(SlowMemberResolution::Pushed);
+                }
+                None => {
+                    if !method
+                        && !entry
+                        && let Some(member) = self.collection_cached_property(receiver, name)?
+                    {
+                        return Ok(SlowMemberResolution::Found {
+                            owner: receiver,
+                            member,
+                        });
+                    }
+                    if method && self.conversion_method(Value::Object(receiver), name)? {
+                        return Ok(SlowMemberResolution::Pushed);
+                    }
+                    if !method
+                        && !entry
+                        && name == "default"
+                        && self.object_default_member(receiver)?
+                    {
+                        return Ok(SlowMemberResolution::Pushed);
+                    }
+                    let diagnostic_receiver = if method { initial_owner } else { receiver };
+                    return Err(self.missing_member(diagnostic_receiver, name, method)?);
+                }
+            };
+            if !visited.insert(owner) {
+                return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
+            }
+            current_obj = self.heap.get(owner)?;
+            if let Some(member) = current_obj.members.iter().find(|member| {
+                member.name == *name
+                    && !member.local
+                    && member.method == method
+                    && member.entry == entry
+            }) {
+                return Ok(SlowMemberResolution::Found {
+                    owner,
+                    member: member.clone(),
+                });
+            }
+        }
     }
 
     fn try_eval_trivial_member_sync(
@@ -8993,6 +8581,115 @@ impl Vm {
         result
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_get_member_instruction(
+        &mut self,
+        name: &PklString,
+        method: bool,
+        needs_const: bool,
+    ) -> Result<(), RuntimeError> {
+        let receiver = self.pop()?;
+        if method {
+            self.retire_saturated_method_cache(&receiver, name)?;
+        }
+        if needs_const && method && name == "ifNonNull" && !matches!(receiver, Value::Object(_)) {
+            return Err(Self::non_const_method_error(name));
+        }
+        if self.any_member(&receiver, name, method)
+            || self.class_member(&receiver, name, method)?
+            || self.primitive_member(&receiver, name, method)?
+        {
+            return Ok(());
+        }
+        if method && name == "encodeToBytes" && matches!(receiver, Value::String(_)) {
+            self.string_encode_method(receiver);
+            return Ok(());
+        }
+        if method
+            && name == "join"
+            && (self.is_list(&receiver)
+                || self.is_set(&receiver)
+                || matches!(&receiver, Value::Object(id) if self.heap.get(*id)?.collection_kind == crate::heap::CollectionKind::Listing))
+        {
+            self.collection_join_method(receiver);
+            return Ok(());
+        }
+        if method && self.collection_transform_method(receiver.clone(), name) {
+            return Ok(());
+        }
+        if self.collection_projection_member(receiver.clone(), name, method)? {
+            return Ok(());
+        }
+        if method && name == "repeat" && matches!(receiver, Value::String(_)) {
+            self.string_repeat_method(receiver);
+        } else if method
+            && name == "getClass"
+            && (!matches!(receiver, Value::Object(id) if self.heap.object_class(id)?.is_some()))
+        {
+            let function = self.native_reference_method(receiver, "getClass");
+            self.stack.push(function);
+        } else if matches!(receiver, Value::Function(_)) && method && name == "apply" {
+            self.stack.push(receiver);
+        } else if method
+            && name == "toString"
+            && (receiver.as_object().is_err()
+                || self.is_map(&receiver)
+                || self.is_set(&receiver)
+                || self.is_list(&receiver))
+        {
+            let function = self.native_reference_method(receiver, "scalarToString");
+            self.stack.push(function);
+        } else if matches!(receiver, Value::Function(_)) {
+            return Err(self.function_member_error(&receiver, name, method)?);
+        } else if matches!(receiver, Value::DataSize(_)) {
+            return Err(self.data_size_member_error(name, method));
+        } else if matches!(receiver, Value::Duration(_)) {
+            return Err(self.duration_member_error(name, method));
+        } else if matches!(receiver, Value::IntSeq(_)) {
+            return Err(self.int_seq_member_error(name, method));
+        } else if matches!(receiver, Value::Bytes(_)) {
+            return Err(self.bytes_member_error(name, method));
+        } else if let Some(error) = self.scalar_member_error(&receiver, name, method) {
+            return Err(error);
+        } else {
+            let receiver = receiver.as_object()?;
+            if method
+                && self.heap.get(receiver)?.collection_kind == crate::heap::CollectionKind::Set
+                && name == "contains"
+            {
+                let function = self.native_reference_method(
+                    Value::Object(receiver),
+                    name.as_str().expect("recognized builtin method"),
+                );
+                self.stack.push(function);
+                return Ok(());
+            }
+            if method
+                && self.heap.get(receiver)?.collection_kind == crate::heap::CollectionKind::Map
+                && matches!(name.as_str(), Some("containsKey" | "getOrNull"))
+            {
+                let function = self.native_reference_method(
+                    Value::Object(receiver),
+                    name.as_str().expect("recognized builtin method"),
+                );
+                self.stack.push(function);
+                return Ok(());
+            }
+            if self.reference_member(receiver, name, method)? {
+                return Ok(());
+            }
+            if needs_const {
+                self.require_const(receiver, name, false, method)?;
+            }
+            if !method && self.collection_builtin(receiver, name)? {
+                // Builtin collection properties do not force values.
+            } else {
+                self.force(receiver, receiver, name.clone(), false, true, method)?;
+            }
+        }
+        Ok(())
+    }
+
     #[inline(never)]
     fn member_access_instruction(&mut self, instruction: Instruction) -> Result<(), RuntimeError> {
         match instruction {
@@ -9012,111 +8709,7 @@ impl Vm {
                     instruction,
                     Instruction::GetConstMember(_) | Instruction::GetConstMethod(_)
                 );
-                let receiver = self.pop()?;
-                if method {
-                    self.retire_saturated_method_cache(&receiver, name)?;
-                }
-                if needs_const
-                    && method
-                    && name == "ifNonNull"
-                    && !matches!(receiver, Value::Object(_))
-                {
-                    return Err(Self::non_const_method_error(name));
-                }
-                if self.any_member(&receiver, name, method)
-                    || self.class_member(&receiver, name, method)?
-                    || self.primitive_member(&receiver, name, method)?
-                {
-                    return Ok(());
-                }
-                if method && name == "encodeToBytes" && matches!(receiver, Value::String(_)) {
-                    self.string_encode_method(receiver);
-                    return Ok(());
-                }
-                if method
-                    && name == "join"
-                    && (self.is_list(&receiver)
-                        || self.is_set(&receiver)
-                        || matches!(&receiver, Value::Object(id) if self.heap.get(*id)?.collection_kind == crate::heap::CollectionKind::Listing))
-                {
-                    self.collection_join_method(receiver);
-                    return Ok(());
-                }
-                if method && self.collection_transform_method(receiver.clone(), name) {
-                    return Ok(());
-                }
-                if self.collection_projection_member(receiver.clone(), name, method)? {
-                    return Ok(());
-                }
-                if method && name == "repeat" && matches!(receiver, Value::String(_)) {
-                    self.string_repeat_method(receiver);
-                } else if method
-                    && name == "getClass"
-                    && (!matches!(receiver, Value::Object(id) if self.heap.object_class(id)?.is_some()))
-                {
-                    let function = self.native_reference_method(receiver, "getClass");
-                    self.stack.push(function);
-                } else if matches!(receiver, Value::Function(_)) && method && name == "apply" {
-                    self.stack.push(receiver);
-                } else if method
-                    && name == "toString"
-                    && (receiver.as_object().is_err()
-                        || self.is_map(&receiver)
-                        || self.is_set(&receiver)
-                        || self.is_list(&receiver))
-                {
-                    let function = self.native_reference_method(receiver, "scalarToString");
-                    self.stack.push(function);
-                } else if matches!(receiver, Value::Function(_)) {
-                    return Err(self.function_member_error(&receiver, name, method)?);
-                } else if matches!(receiver, Value::DataSize(_)) {
-                    return Err(self.data_size_member_error(name, method));
-                } else if matches!(receiver, Value::Duration(_)) {
-                    return Err(self.duration_member_error(name, method));
-                } else if matches!(receiver, Value::IntSeq(_)) {
-                    return Err(self.int_seq_member_error(name, method));
-                } else if matches!(receiver, Value::Bytes(_)) {
-                    return Err(self.bytes_member_error(name, method));
-                } else if let Some(error) = self.scalar_member_error(&receiver, name, method) {
-                    return Err(error);
-                } else {
-                    let receiver = receiver.as_object()?;
-                    if method
-                        && self.heap.get(receiver)?.collection_kind
-                            == crate::heap::CollectionKind::Set
-                        && name == "contains"
-                    {
-                        let function = self.native_reference_method(
-                            Value::Object(receiver),
-                            name.as_str().expect("recognized builtin method"),
-                        );
-                        self.stack.push(function);
-                        return Ok(());
-                    }
-                    if method
-                        && self.heap.get(receiver)?.collection_kind
-                            == crate::heap::CollectionKind::Map
-                        && matches!(name.as_str(), Some("containsKey" | "getOrNull"))
-                    {
-                        let function = self.native_reference_method(
-                            Value::Object(receiver),
-                            name.as_str().expect("recognized builtin method"),
-                        );
-                        self.stack.push(function);
-                        return Ok(());
-                    }
-                    if self.reference_member(receiver, name, method)? {
-                        return Ok(());
-                    }
-                    if needs_const {
-                        self.require_const(receiver, name, false, method)?;
-                    }
-                    if !method && self.collection_builtin(receiver, name)? {
-                        // Builtin collection properties do not force values.
-                    } else {
-                        self.force(receiver, receiver, name.clone(), false, true, method)?;
-                    }
-                }
+                self.step_get_member_instruction(name, method, needs_const)?;
             }
             Instruction::GetAmbiguousProperty {
                 ref name,
@@ -12868,6 +12461,646 @@ fn fast_eval_type_in_poll_slow(
             }
         }
         _ => None,
+    }
+}
+
+enum SlowMemberResolution {
+    Found { owner: ObjectId, member: Member },
+    Pushed,
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_subscript_map(
+    heap: &Heap,
+    stack: &mut identity::OperandStack,
+    recv_id: ObjectId,
+) -> bool {
+    let len = stack.len();
+    let Ok(obj) = heap.get(recv_id) else {
+        return false;
+    };
+    let Ok(hash) = equality::java_hash_on_heap(heap, &stack[len - 1]) else {
+        return false;
+    };
+    let key_ref = &stack[len - 1];
+    let mut found = None;
+    for slot in obj.map_index().candidates(hash) {
+        let member = &obj.collection_members[slot];
+        if equality::same_key(heap, key_ref, &member.key) {
+            let ck = CacheKey {
+                owner: None,
+                name: member.name.clone(),
+                method: false,
+                entry: true,
+            };
+            if let Some(val) = obj.cache_get_completed(&ck) {
+                found = Some(val.clone());
+            }
+            break;
+        }
+    }
+    if let Some(val) = found {
+        stack.pop();
+        stack.pop();
+        stack.push_raw(val);
+        true
+    } else {
+        false
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_map_values(
+    heap: &mut Heap,
+    stack: &mut identity::OperandStack,
+    recv_id: ObjectId,
+) -> bool {
+    let Ok(obj) = heap.get(recv_id) else {
+        return false;
+    };
+    let order = obj.map_index().insertion_order();
+    if order.is_empty() {
+        return false;
+    }
+    let mut values = Vec::with_capacity(order.len());
+    let mut approx_bytes = order.len().saturating_mul(std::mem::size_of::<Value>());
+    for &idx in order {
+        let member = &obj.collection_members[idx];
+        let slot = &obj.cache_slots[idx];
+        if matches!(
+            member.key,
+            Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
+        ) && slot.key.entry
+            && slot.key.owner.is_none()
+            && !slot.key.method
+            && slot.key.name == member.name
+        {
+            if let Value::String(s) = &slot.value {
+                approx_bytes = approx_bytes.saturating_add(s.as_str().map_or(16, str::len));
+            }
+            values.push(slot.value.clone());
+        } else {
+            return false;
+        }
+    }
+    heap.note_external_allocation(approx_bytes);
+    let list_id = heap.allocate_strict_list(values);
+    let Some(Value::Object(_)) = stack.pop() else {
+        unreachable!()
+    };
+    stack.push_raw(Value::Object(list_id));
+    true
+}
+
+#[allow(clippy::too_many_arguments, clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_int_seq_bulk(
+    frames: &mut [Box<Frame>],
+    heap: &mut Heap,
+    program: &Program,
+    executable_roots: &ExecutableRoots,
+    fast_int_cache: &mut FastIntCache,
+    fast_int_captured: &mut Vec<i64>,
+    fast_int_vals: &mut Vec<i64>,
+    fast_int_locals: &mut Vec<i64>,
+    fast_int_calls: &mut Vec<(u32, u32)>,
+    consumed: &mut usize,
+    max_steps: usize,
+) -> bool {
+    let cb_fn_id = frames
+        .last()
+        .and_then(|f| f.int_seq_run.as_ref())
+        .and_then(|r| r.fast_int_callback());
+    if let Some(fn_id) = cb_fn_id {
+        let mut compiled_fast = false;
+        if let Ok(cb_obj) = heap.get(fn_id)
+            && cb_obj.native_function.is_none()
+            && cb_obj.amendment.is_none()
+            && let Some(func) = cb_obj.function.as_ref()
+        {
+            let cb_block = func.block;
+            let cb_arity = func.arity;
+            if let Some(fast_block) =
+                fast_int_cache.get_or_compile(cb_block, program.builtin_block_range.end, || {
+                    program
+                        .blocks
+                        .get(cb_block)
+                        .and_then(|c| fast_int::FastIntBlock::compile(c, cb_arity))
+                        .map(Box::new)
+                })
+            {
+                compiled_fast = true;
+                if fast_int::verify_fast_int_invocation(
+                    fast_block,
+                    cb_block,
+                    fn_id,
+                    cb_obj,
+                    heap,
+                    executable_roots,
+                    fast_int_captured,
+                ) {
+                    let frame = frames.last_mut().unwrap();
+                    let builder = frame.builders.last().copied();
+                    let run = frame.int_seq_run.as_mut().unwrap();
+                    let budget = max_steps.saturating_sub(*consumed);
+                    match run.try_fast_int_bulk(
+                        heap,
+                        builder,
+                        fast_block,
+                        fast_int_captured,
+                        budget,
+                        fast_int_vals,
+                        fast_int_locals,
+                        fast_int_calls,
+                    ) {
+                        Ok(steps) => {
+                            *consumed = consumed.saturating_add(steps);
+                            return true;
+                        }
+                        Err(steps) => {
+                            *consumed = consumed.saturating_add(steps);
+                            run.mark_fast_int_done();
+                        }
+                    }
+                } else if let Some(run) = frames.last_mut().and_then(|f| f.int_seq_run.as_mut()) {
+                    run.note_fast_int_unverified();
+                }
+            }
+        }
+        if !compiled_fast && let Some(run) = frames.last_mut().and_then(|f| f.int_seq_run.as_mut())
+        {
+            run.mark_fast_int_done();
+        }
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments, clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_bind_local(
+    depth: Option<usize>,
+    ty: &TypeCheck,
+    block: usize,
+    pc: usize,
+    frames: &mut [Box<Frame>],
+    stack: &mut identity::OperandStack,
+    heap: &Heap,
+    program: &Program,
+    executable_roots: &ExecutableRoots,
+    resolved_declarations: &crate::heap::FastMap<
+        (usize, ObjectId),
+        type_resolution::DeclarationValue,
+    >,
+    verified_strict_collections: &mut crate::heap::FastMap<(ObjectId, FastStrictTypeKey), ()>,
+    builtin_fast_classes: FastBuiltinClasses,
+    cur_exec_block: &mut usize,
+    cur_exec_root: &mut Option<ExecutableOwnerId>,
+    last_bind_ok: &mut Option<(ExecutableOwnerId, usize, usize, identity::SlotKind, bool)>,
+) -> bool {
+    let frame = frames.last().unwrap();
+    if !frame.generator_scopes.is_empty() {
+        return false;
+    }
+    let owner = if let Some(o) = frame.environment.executable_owner {
+        o
+    } else {
+        if *cur_exec_block != block {
+            *cur_exec_block = block;
+            *cur_exec_root = executable_roots.get(&block).copied();
+        }
+        let Some(o) = *cur_exec_root else {
+            return false;
+        };
+        o
+    };
+    let site = (block, pc);
+    // Ultra-fast repeat hit for hot loop/lambda Int bindings.
+    // Only valid when `ty` unconditionally accepts every `i64` (never
+    // range-checked aliases like `Int8`/`UInt8`, constrained types, unions, etc.).
+    if let Some((co, cb, cp, identity::SlotKind::Long, true)) = *last_bind_ok
+        && co == owner
+        && cb == block
+        && cp == pc
+        && let Some(Value::Int(v)) = stack.last()
+    {
+        let unboxed = v.unboxed();
+        let index = match depth {
+            Some(d) => match frame.environment.locals.len().checked_sub(d + 1) {
+                Some(i) => i,
+                None => return false,
+            },
+            None => frame.environment.locals.len(),
+        };
+        let Some(Value::Int(_)) = stack.pop() else {
+            unreachable!()
+        };
+        let env = &mut frames.last_mut().unwrap().environment;
+        if depth.is_some() {
+            if let Value::Int(slot) = &mut env.locals[index] {
+                *slot = unboxed;
+            } else {
+                env.locals[index] = Value::Int(unboxed);
+            }
+        } else {
+            env.locals.push(Value::Int(unboxed));
+        }
+        env.local_owners.insert(index, (owner, site));
+        env.copy_locals.insert(index);
+        return true;
+    }
+    let top_val = stack.last().unwrap();
+    if fast_eval_type_in_poll(
+        ty,
+        top_val,
+        &frame.environment,
+        heap,
+        resolved_declarations,
+        program,
+        builtin_fast_classes,
+        None,
+        Some(verified_strict_collections),
+        0,
+    ) != Some(true)
+    {
+        return false;
+    }
+    let index = match depth {
+        Some(d) => match frame.environment.locals.len().checked_sub(d + 1) {
+            Some(i) => i,
+            None => return false,
+        },
+        None => frame.environment.locals.len(),
+    };
+    let policy = identity::SlotPolicy::from_type(ty);
+    let kind = match policy {
+        identity::SlotPolicy::Fixed(k) => k,
+        identity::SlotPolicy::Adaptive => {
+            let actual = match top_val {
+                Value::Int(_) => identity::SlotKind::Long,
+                Value::Float(_) => identity::SlotKind::Double,
+                Value::Bool(_) => identity::SlotKind::Boolean,
+                _ => identity::SlotKind::Object,
+            };
+            if let Some((co, cb, cp, ck, _)) = *last_bind_ok
+                && co == owner
+                && cb == block
+                && cp == pc
+                && (ck == actual || ck == identity::SlotKind::Object)
+            {
+                ck
+            } else {
+                match heap.local_kind(owner, site) {
+                    Ok(Some(prev)) if prev == actual => actual,
+                    Ok(Some(identity::SlotKind::Object)) => identity::SlotKind::Object,
+                    _ => return false,
+                }
+            }
+        }
+    };
+    let unconditional_int = kind == identity::SlotKind::Long && fast_int::is_int_accepting_type(ty);
+    if *last_bind_ok != Some((owner, block, pc, kind, unconditional_int)) {
+        if !matches!(heap.local_kind(owner, site), Ok(Some(existing)) if existing == kind) {
+            return false;
+        }
+        *last_bind_ok = Some((owner, block, pc, kind, unconditional_int));
+    }
+    let stored = match (kind, stack.last().unwrap()) {
+        (identity::SlotKind::Long, Value::Int(v)) => {
+            let unboxed = v.unboxed();
+            let Some(Value::Int(_)) = stack.pop() else {
+                unreachable!()
+            };
+            Value::Int(unboxed)
+        }
+        (identity::SlotKind::Double, Value::Float(v)) => {
+            let unboxed = v.unboxed();
+            let Some(Value::Float(_)) = stack.pop() else {
+                unreachable!()
+            };
+            Value::Float(unboxed)
+        }
+        _ => stack.pop().unwrap().boxed(),
+    };
+    let env = &mut frames.last_mut().unwrap().environment;
+    if depth.is_some() {
+        env.locals[index] = stored;
+    } else {
+        env.locals.push(stored);
+    }
+    env.local_owners.insert(index, (owner, site));
+    env.copy_locals.insert(index);
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_call_speculative_int(
+    target_block: usize,
+    arity: usize,
+    id: ObjectId,
+    object: &Object,
+    fn_idx: usize,
+    stack: &mut identity::OperandStack,
+    heap: &Heap,
+    program: &Program,
+    executable_roots: &ExecutableRoots,
+    fast_int_cache: &mut FastIntCache,
+    fast_int_captured: &mut Vec<i64>,
+    fast_int_vals: &mut Vec<i64>,
+    fast_int_locals: &mut Vec<i64>,
+    fast_int_calls: &mut Vec<(u32, u32)>,
+    consumed: &mut usize,
+    max_steps: usize,
+) -> bool {
+    let Some(fast_block) =
+        fast_int_cache.get_or_compile(target_block, program.builtin_block_range.end, || {
+            program
+                .blocks
+                .get(target_block)
+                .and_then(|c| fast_int::FastIntBlock::compile(c, arity))
+                .map(Box::new)
+        })
+    else {
+        return false;
+    };
+    if !fast_int::verify_fast_int_invocation(
+        fast_block,
+        target_block,
+        id,
+        object,
+        heap,
+        executable_roots,
+        fast_int_captured,
+    ) {
+        return false;
+    }
+    let mut int_args = [0i64; 4];
+    for (i, val) in stack[fn_idx + 1..].iter().enumerate() {
+        if let Value::Int(n) = val {
+            int_args[i] = n.get();
+        }
+    }
+    let budget = max_steps.saturating_sub(*consumed);
+    if budget < 2 {
+        return false;
+    }
+    match fast_block.execute(
+        fast_int_captured,
+        &int_args[..arity],
+        budget,
+        fast_int_vals,
+        fast_int_locals,
+        fast_int_calls,
+    ) {
+        Ok((res, steps)) => {
+            stack.truncate(fn_idx);
+            let out = if fast_block.returns_int {
+                Value::Int(crate::value_identity::Number::from(res).boxed())
+            } else {
+                Value::Bool(res != 0)
+            };
+            stack.push_raw(out);
+            *consumed = consumed.saturating_add(steps.max(1));
+            true
+        }
+        Err(steps) => {
+            // Bill aborted speculative steps, then fall through to the
+            // regular bytecode Call so `pc` always makes forward progress
+            // before the loop yields at `consumed >= max_steps`.
+            *consumed = consumed.saturating_add(steps);
+            false
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_return_force_publish(
+    frames: &mut Vec<Box<Frame>>,
+    frame_pool: &mut Vec<Box<Frame>>,
+    stack: &identity::OperandStack,
+    heap: &mut Heap,
+    pc: &mut usize,
+    base: &mut usize,
+    consumed: &mut usize,
+) -> Option<usize> {
+    let top_frame = frames.last().unwrap();
+    let can_fast_force = frames.len() > 1
+        && !top_frame.has_pending_run()
+        && top_frame.is_fast_returnable_common()
+        && top_frame.force.as_ref().is_some_and(|f| {
+            f.inherited_types.is_empty()
+                && f.collection_casts.is_empty()
+                && !f.publishing_cache
+                && f.const_receiver.is_none()
+                && f.stolen_cast.is_none()
+        });
+    if !can_fast_force {
+        return None;
+    }
+    let force = top_frame.force.as_ref().unwrap();
+    if let Some(key) = &force.cache {
+        if force.entry_probe.is_some()
+            || (key.entry && key.owner.is_none())
+            || (key.owner.is_some() && !heap.key_equalities.is_empty())
+        {
+            return None;
+        }
+        let Ok(obj) = heap.get_mut(force.receiver) else {
+            return None;
+        };
+        if obj.cache_index.len() != obj.cache_slots.len()
+            || !obj.cache_index.can_fast_append_no_rehash()
+            || (!obj.cache_slots.is_empty() && obj.cache_get_completed(key).is_some())
+        {
+            return None;
+        }
+        let val = stack.last().unwrap().clone();
+        let _ = obj.cache_index.grow_before_append();
+        let index = obj.cache_index.push();
+        if obj.cache_index.has_hash() {
+            let hash =
+                equality::string_hash(&key.name) ^ key.owner.map_or(0, |owner| owner.index as i32);
+            let _ = obj.cache_index.put_hash(index, hash, false);
+        }
+        obj.push_completed_slot(key.clone(), None, val);
+    }
+    let mut finished = frames.pop().unwrap();
+    if frame_pool.len() < 64 {
+        finished.force = None;
+        finished.prepared_hashes = None;
+        finished.fast_reset_for_pool();
+        frame_pool.push(finished);
+    }
+    let caller = frames.last_mut().unwrap();
+    caller.callsite_hidden = false;
+    let caller_block = caller.block;
+    *pc = caller.pc;
+    *base = caller.base;
+    *consumed += 1;
+    if !caller.fast_call_frame && (caller.has_pending_run() || caller.prepared_hashes.is_some()) {
+        return None;
+    }
+    Some(caller_block)
+}
+
+#[allow(clippy::too_many_arguments, clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_return_inplace(
+    frames: &mut Vec<Box<Frame>>,
+    frame_pool: &mut Vec<Box<Frame>>,
+    stack: &mut identity::OperandStack,
+    heap: &mut Heap,
+    program: &Program,
+    inplace_loop_cache: &mut (usize, usize, usize, usize, bool),
+    block: usize,
+    pc: &mut usize,
+    base: &mut usize,
+    consumed: &mut usize,
+) -> Option<Option<usize>> {
+    let n_frames = frames.len();
+    let caller_block = frames[n_frames - 2].block;
+    let caller_pc = frames[n_frames - 2].pc;
+    let cached_hit = inplace_loop_cache.0 == block
+        && inplace_loop_cache.1 == caller_block
+        && inplace_loop_cache.2 == caller_pc;
+    let loop_info = if cached_hit {
+        Some((inplace_loop_cache.3, inplace_loop_cache.4))
+    } else if !frames[n_frames - 2].has_pending_run()
+        && frames[n_frames - 2].prepared_hashes.is_none()
+    {
+        if frames[n_frames - 2].int_seq_run.is_some()
+            && let Some(caller_code) = program.blocks.get(caller_block)
+            && matches!(caller_code.get(caller_pc), Some(Instruction::IntSeqAccept))
+            && let Some(Instruction::Jump(next_pc)) = caller_code.get(caller_pc + 1)
+            && let Some(Instruction::IntSeqNext { end }) = caller_code.get(*next_pc)
+            && matches!(
+                caller_code.get(next_pc + 1),
+                Some(Instruction::Call { method: false, .. })
+            )
+        {
+            *inplace_loop_cache = (block, caller_block, caller_pc, *end, false);
+            Some((*end, false))
+        } else if frames[n_frames - 2].collection_transform.is_some()
+            && let Some(caller_code) = program.blocks.get(caller_block)
+            && let Some(Instruction::CollectionTransformProject { next }) =
+                caller_code.get(caller_pc)
+            && matches!(
+                caller_code.get(caller_pc + 1),
+                Some(Instruction::AppendStrictElement)
+            )
+            && matches!(caller_code.get(caller_pc + 2), Some(Instruction::Jump(j)) if j == next)
+            && let Some(Instruction::CollectionTransformNext { end }) = caller_code.get(*next)
+            && matches!(
+                caller_code.get(*next + 1),
+                Some(Instruction::Call {
+                    arity: 1,
+                    method: false
+                })
+            )
+        {
+            *inplace_loop_cache = (block, caller_block, caller_pc, *end, true);
+            Some((*end, true))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let (end_target, is_transform_map) = loop_info?;
+    let result = stack.pop().unwrap();
+    let builder = frames[n_frames - 2].builders.last().copied();
+    if !is_transform_map {
+        let inplace = frames[n_frames - 2]
+            .int_seq_run
+            .as_mut()
+            .unwrap()
+            .try_inplace_accept_and_next(heap, builder, result.clone());
+        match inplace {
+            Some(Some((a0, opt_a1))) => {
+                let f = frames.last_mut().unwrap();
+                let cap = f.captured_locals_len;
+                if opt_a1.is_none() && f.environment.locals.len() == cap + 1 {
+                    if let (Value::Int(dst), Value::Int(src)) =
+                        (&mut f.environment.locals[cap], &a0)
+                    {
+                        *dst = *src;
+                    } else {
+                        f.environment.locals[cap] = a0;
+                    }
+                } else {
+                    f.environment.locals.truncate(cap);
+                    f.environment.locals.push(a0);
+                    if let Some(a1) = opt_a1 {
+                        f.environment.locals.push(a1);
+                    }
+                }
+                f.environment.local_owners.truncate_from(cap);
+                f.environment.copy_locals.clear();
+                *pc = 0;
+                *consumed += 4;
+                Some(None)
+            }
+            Some(None) => {
+                let mut finished = frames.pop().unwrap();
+                if frame_pool.len() < 64 {
+                    finished.fast_reset_for_pool();
+                    frame_pool.push(finished);
+                }
+                let caller = frames.last_mut().unwrap();
+                caller.callsite_hidden = false;
+                caller.pc = end_target;
+                *pc = end_target;
+                *base = caller.base;
+                *consumed += 4;
+                Some(Some(caller_block))
+            }
+            None => {
+                stack.push_raw(result);
+                None
+            }
+        }
+    } else {
+        let inplace = frames[n_frames - 2]
+            .collection_transform
+            .as_mut()
+            .unwrap()
+            .try_inplace_map_accept_and_next(heap, builder, result.clone());
+        match inplace {
+            Some(Some(a0)) => {
+                let f = frames.last_mut().unwrap();
+                let cap = f.captured_locals_len;
+                if f.environment.locals.len() == cap + 1 {
+                    f.environment.locals[cap] = a0;
+                } else {
+                    f.environment.locals.truncate(cap);
+                    f.environment.locals.push(a0);
+                }
+                f.environment.local_owners.truncate_from(cap);
+                f.environment.copy_locals.clear();
+                *pc = 0;
+                *consumed += 5;
+                Some(None)
+            }
+            Some(None) => {
+                let mut finished = frames.pop().unwrap();
+                if frame_pool.len() < 64 {
+                    finished.fast_reset_for_pool();
+                    frame_pool.push(finished);
+                }
+                let caller = frames.last_mut().unwrap();
+                caller.callsite_hidden = false;
+                caller.pc = end_target;
+                *pc = end_target;
+                *base = caller.base;
+                *consumed += 5;
+                Some(Some(caller_block))
+            }
+            None => {
+                stack.push_raw(result);
+                None
+            }
+        }
     }
 }
 

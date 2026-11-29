@@ -1,4 +1,6 @@
 //! Lazy collection queries from pinned Pkl 0.32.0 Java; complete UTF8/UTF16 results and Logger fields.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{modules::ModuleRequestKind, probe::SourceProbe, value::PklString};
@@ -11,13 +13,11 @@ fn root() -> PathBuf {
         .join("../../tests/fixtures/m2-lazy-collection-followup-oracle")
 }
 fn units(raw: &[u8]) -> Vec<u16> {
-    let (pairs, tail) = raw.as_chunks::<2>();
-    assert!(tail.is_empty());
-    pairs.iter().map(|p| u16::from_be_bytes(*p)).collect()
+    historical_0_32_0::project_utf16be_units(raw)
 }
 fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
     units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && fs::read(path.join(format!("{name}.bin"))).unwrap()
+        && historical_0_32_0::project_utf8(&fs::read(path.join(format!("{name}.bin"))).unwrap())
             == PklString::from_utf16(actual.to_vec())
                 .to_java_utf8()
                 .as_bytes()

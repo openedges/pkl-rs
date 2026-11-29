@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Expected 0 function arguments but got 2.
+
+2374 | external const function Undefined(): nothing
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Undefined (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2374)
+
+1 | base.Undefined(1, 2)
+    ^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

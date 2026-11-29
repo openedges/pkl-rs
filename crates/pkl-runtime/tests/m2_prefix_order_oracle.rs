@@ -1,4 +1,6 @@
 //! Exact Java key/lambda diagnostics, one test per case and power mode.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::evaluation::{EvaluationOptions, scalar_expression_with_options};
 use std::{
     fs,
@@ -47,12 +49,14 @@ fn verify(case: &str, mode: &str, power_assertions: bool) {
         ("result.stderr", stderr.as_str()),
     ] {
         assert_eq!(
-            read(&oracle.join(format!("{stem}.bin"))),
+            historical_0_32_0::project_utf8(&read(&oracle.join(format!("{stem}.bin")))),
             actual.as_bytes(),
             "{case}/{mode}/{stem} UTF-8"
         );
         assert_eq!(
-            read(&oracle.join(format!("{stem}.code-units.bin"))),
+            historical_0_32_0::project_utf16be_bytes(&read(
+                &oracle.join(format!("{stem}.code-units.bin"))
+            )),
             actual
                 .encode_utf16()
                 .flat_map(u16::to_be_bytes)

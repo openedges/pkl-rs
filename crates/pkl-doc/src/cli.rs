@@ -117,7 +117,7 @@ pub const PKLDOC_HELP_TEXT: &str = concat!(
     "  <modules>  Module paths/uris, or package uris to generate documentation for\n",
     "\n",
     "For more information, visit\n",
-    "https://pkl-lang.org/main/0.32.0/pkl-doc/index.html#cli\n",
+    "https://pkl-lang.org/main/0.32.1/pkl-doc/index.html#cli\n",
 );
 
 /// Honest native-flavor version string identifying `pkldoc-rs` (`pkldoc-rs 0.32.0 (<os>, native)`).

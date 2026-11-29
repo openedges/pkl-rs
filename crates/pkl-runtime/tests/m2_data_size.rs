@@ -780,13 +780,13 @@ fn bytes_public_query_factory_ignores_module_method() {
             "module-function-overflow",
             "Bytes(256)",
             "error",
-            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: 256\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)\n\n1 | Bytes(256)\n          ^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: 256\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)\n\n1 | Bytes(256)\n          ^^^\nat  (repl:text)\n",
         ),
         (
             "module-function-negative",
             "Bytes(-1)",
             "error",
-            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: -1\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)\n\n1 | Bytes(-1)\n           ^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: -1\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)\n\n1 | Bytes(-1)\n           ^\nat  (repl:text)\n",
         ),
         ("module-function-zero", "Bytes(0)", "value", "Bytes(0)"),
         ("module-function-missing", "Bytes()", "value", "Bytes()"),
@@ -800,13 +800,13 @@ fn bytes_public_query_factory_ignores_module_method() {
             "module-function-float",
             "Bytes(1.0)",
             "error",
-            "–– Pkl Error ––\nExpected value of type `Int`, but got type `Float`.\nValue: 1.0\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                         ^^^\nat  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)\n\n1 | Bytes(1.0)\n          ^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nExpected value of type `Int`, but got type `Float`.\nValue: 1.0\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                         ^^^\nat  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)\n\n1 | Bytes(1.0)\n          ^^^\nat  (repl:text)\n",
         ),
         (
             "module-function-let",
             "let (Bytes = (x) -> x) Bytes(256)",
             "error",
-            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: 256\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)\n\n1 | let (Bytes = (x) -> x) Bytes(256)\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat repl:text.<let expr> (repl:text)\n",
+            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: 256\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)\n\n1 | let (Bytes = (x) -> x) Bytes(256)\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat repl:text.<let expr> (repl:text)\n",
         ),
     ] {
         let event = public_query(&mut probe, source, uri, expression);
@@ -854,7 +854,7 @@ fn bytes_qualified_query_dispatches_module_method() {
             "unqualified-overflow",
             "Bytes(256)",
             "error",
-            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: 256\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)\n\n1 | Bytes(256)\n          ^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: 256\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)\n\n1 | Bytes(256)\n          ^^^\nat  (repl:text)\n",
         ),
     ] {
         let event = public_query(&mut probe, source, uri, expression);
@@ -889,7 +889,7 @@ fn bytes_lexical_calls_and_public_queries_have_distinct_resolution() {
             "query-unqualified",
             "Bytes(256)",
             "error",
-            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: 256\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)\n\n1 | Bytes(256)\n          ^^^\nat  (repl:text)\n",
+            "–– Pkl Error ––\nType constraint `isBetween(0, 255)` violated.\nValue: 256\n\n    isBetween(0, 255)\n    │\n    false\n\n1109 | typealias UInt8 = Int(isBetween(0, 255))\n                             ^^^^^^^^^^^^^^^^^\nat  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)\n\n1 | Bytes(256)\n          ^^^\nat  (repl:text)\n",
         ),
         ("query-this", "this.Bytes(256)", "value", "256"),
         ("query-module", "module.Bytes(256)", "value", "256"),

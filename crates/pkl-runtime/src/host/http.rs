@@ -20,15 +20,15 @@ pub const DEFAULT_MAX_REDIRECTS: usize = 20;
 
 /// Default User-Agent identifying `pkl-rs` (`pkl-rs/<ver> (<os>; <flavor>)`).
 pub const DEFAULT_USER_AGENT: &str = if cfg!(target_os = "macos") {
-    "pkl-rs/0.32.0 (macOS; native)"
+    "pkl-rs/0.32.1 (macOS; native)"
 } else if cfg!(target_os = "linux") {
-    "pkl-rs/0.32.0 (Linux; native)"
+    "pkl-rs/0.32.1 (Linux; native)"
 } else if cfg!(target_os = "windows") {
-    "pkl-rs/0.32.0 (Windows; native)"
+    "pkl-rs/0.32.1 (Windows; native)"
 } else if cfg!(target_arch = "wasm32") {
-    "pkl-rs/0.32.0 (wasm; wasm)"
+    "pkl-rs/0.32.1 (wasm; wasm)"
 } else {
-    "pkl-rs/0.32.0 (unknown; native)"
+    "pkl-rs/0.32.1 (unknown; native)"
 };
 
 const RESERVED_HEADER_NAMES: &[&str] = &[
@@ -1155,6 +1155,12 @@ pub trait HttpTransport: Send + Sync {
     /// Sends a single HTTP GET request WITHOUT following redirects.
     fn send_single_hop(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError>;
 
+    /// Releases an intermediate 3xx redirect response immediately before checking
+    /// redirect limits/headers or following the next hop (Pkl 0.32.1 #1749).
+    fn release_redirect_response(&self, _request: &HttpRequest, response: HttpResponse) {
+        drop(response);
+    }
+
     /// Releases underlying transport resources (connections, sockets).
     fn close(&self) {}
 }
@@ -1287,6 +1293,10 @@ impl<T: HttpTransport> RewritingHttpClient<T> {
             if !is_redirect_status(response.status) {
                 return Ok((response, current_uri));
             }
+            let location = response.first_header("Location").map(str::to_owned);
+            // Release intermediate 3xx response immediately before redirect threshold,
+            // missing-Location, invalid-URI, downgrade, or next-hop handling (#1749).
+            self.transport.release_redirect_response(&request, response);
 
             if redirect_count >= self.config.max_redirects {
                 return Err(HttpError::HttpClientException(
@@ -1298,7 +1308,7 @@ impl<T: HttpTransport> RewritingHttpClient<T> {
                 ));
             }
 
-            let Some(location) = response.first_header("Location") else {
+            let Some(location) = location else {
                 return Err(HttpError::HttpClientException(
                     format!(
                         "Cannot follow HTTP redirect because no 'Location' header was found.\n\nHTTP Request: `GET {current_uri}`"
@@ -1307,7 +1317,7 @@ impl<T: HttpTransport> RewritingHttpClient<T> {
                 ));
             };
 
-            let redirect_uri = parsed.resolve_redirect(location).map_err(|_| {
+            let redirect_uri = parsed.resolve_redirect(&location).map_err(|_| {
                 HttpError::HttpClientException(
                     format!(
                         "Cannot follow HTTP redirect because the response 'Location' header has a malformed URI.\n\nHTTP Request: `GET {current_uri}`\nLocation header: `{location}`"

@@ -1,4 +1,6 @@
 //! Java 0.32 fixed-URI cross-module type diagnostic comparisons.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{modules::ModuleRequestKind, probe::SourceProbe, value::PklString};
@@ -26,8 +28,9 @@ fn text(dir: &Path, name: &str) -> String {
 }
 fn same(dir: &Path, stem: &str, units: &[u16]) -> bool {
     let expected_units: Vec<u8> = units.iter().flat_map(|unit| unit.to_be_bytes()).collect();
-    read(dir, &format!("{stem}.code-units.bin")) == expected_units
-        && read(dir, &format!("{stem}.bin"))
+    historical_0_32_0::project_utf16be_bytes(&read(dir, &format!("{stem}.code-units.bin")))
+        == expected_units
+        && historical_0_32_0::project_utf8(&read(dir, &format!("{stem}.bin")))
             == PklString::from_utf16(units.to_vec())
                 .to_java_utf8()
                 .as_bytes()

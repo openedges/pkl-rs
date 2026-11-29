@@ -97,20 +97,30 @@ fn parsed_alias_equality_reuses_one_loaded_module_and_preserves_original_observa
 }
 
 #[test]
-fn synthetic_scope_cannot_expose_local_declarations_but_public_methods_keep_their_owner() {
+fn synthetic_scope_exposes_local_properties_and_hides_local_methods_in_pkl_0_32_1() {
+    // Updated for Apple Pkl 0.32.1 (#1760 / 0237938b): session expressions expose
+    // the target module's own local properties/imports/classes/typealiases while
+    // keeping local methods hidden and public methods bound to their owner.
     let mut probe = expression_probe(
-        "local secret=4\npublicValue=7\nfunction plus(x)=x+secret\n",
-        &["plus(publicValue)", "secret", "publicValue + 1"],
+        "local secret=4\nlocal function hiddenFn()=99\npublicValue=7\nfunction plus(x)=x+secret\n",
+        &[
+            "plus(publicValue)",
+            "secret",
+            "hiddenFn()",
+            "publicValue + 1",
+        ],
         false,
     );
     probe.start_path(0, 0, None).unwrap();
     assert_eq!(utf8(next(&mut probe).value.unwrap()), b"11");
     probe.start_path(1, 0, None).unwrap();
+    assert_eq!(utf8(next(&mut probe).value.unwrap()), b"4");
+    probe.start_path(2, 0, None).unwrap();
     let failed = next(&mut probe);
     assert_eq!(failed.kind, "error");
     let raw = PklString::from_utf16(failed.error.unwrap());
     assert!(raw.to_string().contains("repl:text"));
-    probe.start_path(2, 0, None).unwrap();
+    probe.start_path(3, 0, None).unwrap();
     assert_eq!(utf8(next(&mut probe).value.unwrap()), b"8");
 }
 

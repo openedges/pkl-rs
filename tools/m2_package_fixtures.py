@@ -146,7 +146,7 @@ def inspect_generated(packages_root, preparation_manifest):
     manifest_path = safe_path(preparation_manifest)
     preparation = read_json(manifest_path)
     if (preparation.get('package_names') != list(PACKAGES)
-            or preparation.get('upstream_revision') != 'e51fb2f91774265666f94980ec630db794a4db2d'
+            or preparation.get('upstream_revision') != '9ed02459c136435a50ea32619c33258c149cf95f'
             or preparation.get('input_count') != 19 or len(preparation.get('inputs', [])) != 19):
         raise ValueError('preparation is not the reviewed five-package input set')
     inputs = []
@@ -392,7 +392,7 @@ class FixtureServer:
 def _build_reproducible_gradle_zip(source_dir: Path) -> bytes:
     """Build a reproducible ZIP byte-identical to Gradle's Zip task.
 
-    Matches Apple Pkl 0.32.0 `pkl-commons-test.gradle.kts` (`preserveFileTimestamps = false`,
+    Matches Apple Pkl 0.32.1 `pkl-commons-test.gradle.kts` (`preserveFileTimestamps = false`,
     `reproducibleFileOrder = true`): DOS timestamp 1980-02-01 00:00:00 (`0x0041`/`0x0000`),
     UTF-8 flag (`0x0800`), Unix creator `0x0314`, directory mode `0o040755` + DOS `0x10`
     deflated empty stream (`b'\\x03\\x00'`), file mode `0o100644` DEFLATE level 6, sorted

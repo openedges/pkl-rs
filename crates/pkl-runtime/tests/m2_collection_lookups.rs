@@ -29,7 +29,7 @@ Value: 1
 
 2021 | external function hasProperty(name: String): Boolean
                                            ^^^^^^
-at pkl.base#Dynamic.hasProperty (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2021)
+at pkl.base#Dynamic.hasProperty (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2021)
 
 1 | dynamicProps.hasProperty(1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -40,7 +40,7 @@ Expected value of type `String`, but got `null`.
 
 2021 | external function hasProperty(name: String): Boolean
                                            ^^^^^^
-at pkl.base#Dynamic.hasProperty (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2021)
+at pkl.base#Dynamic.hasProperty (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2021)
 
 1 | dynamicProps.hasProperty(null)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -51,7 +51,7 @@ Expected 1 function arguments but got 0.
 
 2021 | external function hasProperty(name: String): Boolean
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.hasProperty (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2021)
+at pkl.base#Dynamic.hasProperty (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2021)
 
 1 | dynamicProps.hasProperty()
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -62,7 +62,7 @@ Expected 1 function arguments but got 2.
 
 2021 | external function hasProperty(name: String): Boolean
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.hasProperty (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2021)
+at pkl.base#Dynamic.hasProperty (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2021)
 
 1 | dynamicProps.hasProperty("name", "age")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -193,7 +193,7 @@ Value: 1
 
 2026 | external function getProperty(name: String): unknown
                                            ^^^^^^
-at pkl.base#Dynamic.getProperty (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2026)
+at pkl.base#Dynamic.getProperty (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2026)
 
 1 | dynamicProps.getProperty(1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -204,7 +204,7 @@ Expected value of type `String`, but got `null`.
 
 2026 | external function getProperty(name: String): unknown
                                            ^^^^^^
-at pkl.base#Dynamic.getProperty (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2026)
+at pkl.base#Dynamic.getProperty (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2026)
 
 1 | dynamicProps.getProperty(null)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -215,7 +215,7 @@ Expected 1 function arguments but got 0.
 
 2026 | external function getProperty(name: String): unknown
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.getProperty (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2026)
+at pkl.base#Dynamic.getProperty (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2026)
 
 1 | dynamicProps.getProperty()
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -226,7 +226,7 @@ Expected 1 function arguments but got 2.
 
 2026 | external function getProperty(name: String): unknown
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.getProperty (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2026)
+at pkl.base#Dynamic.getProperty (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2026)
 
 1 | dynamicProps.getProperty("name", "age")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -269,7 +269,7 @@ Value: 1
 
 2031 | external function getPropertyOrNull(name: String): unknown
                                                  ^^^^^^
-at pkl.base#Dynamic.getPropertyOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2031)
+at pkl.base#Dynamic.getPropertyOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2031)
 
 1 | dynamicProps.getPropertyOrNull(1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -280,7 +280,7 @@ Expected value of type `String`, but got `null`.
 
 2031 | external function getPropertyOrNull(name: String): unknown
                                                  ^^^^^^
-at pkl.base#Dynamic.getPropertyOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2031)
+at pkl.base#Dynamic.getPropertyOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2031)
 
 1 | dynamicProps.getPropertyOrNull(null)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -291,7 +291,7 @@ Expected 1 function arguments but got 0.
 
 2031 | external function getPropertyOrNull(name: String): unknown
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.getPropertyOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2031)
+at pkl.base#Dynamic.getPropertyOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2031)
 
 1 | dynamicProps.getPropertyOrNull()
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -302,7 +302,7 @@ Expected 1 function arguments but got 2.
 
 2031 | external function getPropertyOrNull(name: String): unknown
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Dynamic.getPropertyOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2031)
+at pkl.base#Dynamic.getPropertyOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2031)
 
 1 | dynamicProps.getPropertyOrNull("name", "age")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -363,7 +363,7 @@ Value: "1"
 
 2100 | external function getOrNull(index: Int): Element?
                                           ^^^
-at pkl.base#Listing.getOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2100)
+at pkl.base#Listing.getOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2100)
 
 1 | listingBase.getOrNull("1")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -374,7 +374,7 @@ Expected value of type `Int`, but got `null`.
 
 2100 | external function getOrNull(index: Int): Element?
                                           ^^^
-at pkl.base#Listing.getOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2100)
+at pkl.base#Listing.getOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2100)
 
 1 | listingBase.getOrNull(null)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -385,7 +385,7 @@ Expected 1 function arguments but got 0.
 
 2100 | external function getOrNull(index: Int): Element?
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Listing.getOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2100)
+at pkl.base#Listing.getOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2100)
 
 1 | listingBase.getOrNull()
     ^^^^^^^^^^^^^^^^^^^^^^^
@@ -396,7 +396,7 @@ Expected 1 function arguments but got 2.
 
 2100 | external function getOrNull(index: Int): Element?
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Listing.getOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2100)
+at pkl.base#Listing.getOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2100)
 
 1 | listingBase.getOrNull(0, 1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -462,7 +462,7 @@ Value: "1"
 
 2108 | external function getOrDefault(index: Int): Element
                                              ^^^
-at pkl.base#Listing.getOrDefault (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2108)
+at pkl.base#Listing.getOrDefault (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2108)
 
 1 | listingBase.getOrDefault("1")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -473,7 +473,7 @@ Expected 1 function arguments but got 0.
 
 2108 | external function getOrDefault(index: Int): Element
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Listing.getOrDefault (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2108)
+at pkl.base#Listing.getOrDefault (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2108)
 
 1 | listingBase.getOrDefault()
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -484,7 +484,7 @@ Expected 1 function arguments but got 2.
 
 2108 | external function getOrDefault(index: Int): Element
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Listing.getOrDefault (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2108)
+at pkl.base#Listing.getOrDefault (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2108)
 
 1 | listingBase.getOrDefault(0, 1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -542,7 +542,7 @@ Expected 1 function arguments but got 0.
 
 2280 | external function getOrNull(key: Any): Value?
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Mapping.getOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2280)
+at pkl.base#Mapping.getOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2280)
 
 1 | mappingBase.getOrNull()
     ^^^^^^^^^^^^^^^^^^^^^^^
@@ -553,7 +553,7 @@ Expected 1 function arguments but got 2.
 
 2280 | external function getOrNull(key: Any): Value?
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Mapping.getOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2280)
+at pkl.base#Mapping.getOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2280)
 
 1 | mappingBase.getOrNull("a", 1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -629,7 +629,7 @@ Expected 1 function arguments but got 0.
 
 2287 | external function getOrDefault(key: Any): Value
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Mapping.getOrDefault (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2287)
+at pkl.base#Mapping.getOrDefault (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2287)
 
 1 | mappingBase.getOrDefault()
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -640,7 +640,7 @@ Expected 1 function arguments but got 2.
 
 2287 | external function getOrDefault(key: Any): Value
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Mapping.getOrDefault (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2287)
+at pkl.base#Mapping.getOrDefault (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2287)
 
 1 | mappingBase.getOrDefault("a", 1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,4 +1,6 @@
 //! Actual Java public API rows; raw callback frames and both forwarding profiles.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -9,15 +11,14 @@ use pkl_runtime::{
 use std::{fs, path::Path};
 
 fn units(bytes: &[u8]) -> Vec<u16> {
-    let (pairs, tail) = bytes.as_chunks::<2>();
-    assert!(tail.is_empty());
-    pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect()
+    historical_0_32_0::project_utf16be_units(bytes)
 }
 
 fn field(directory: &Path, name: &str, actual: &[u16]) -> bool {
     let expected_units =
         units(&fs::read(directory.join(format!("{name}.code-units.bin"))).unwrap());
-    let expected_bytes = fs::read(directory.join(format!("{name}.bin"))).unwrap();
+    let expected_bytes =
+        historical_0_32_0::project_utf8(&fs::read(directory.join(format!("{name}.bin"))).unwrap());
     let actual_bytes = PklString::from_utf16(actual.to_vec())
         .to_java_utf8()
         .into_bytes();

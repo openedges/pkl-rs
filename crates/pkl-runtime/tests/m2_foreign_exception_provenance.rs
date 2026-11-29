@@ -341,7 +341,7 @@ fn generalized_foreign_projection_renders_non_fixture_inputs_dynamically() {
     probe.close();
     assert!(err.contains("Index 3 out of bounds for length 3"), "{err}");
     assert!(
-        err.contains("Pkl 0.32.0 (Linux 6.8, Java 21.0.99)"),
+        err.contains("Pkl 0.32.1 (Linux 6.8, Java 21.0.99)"),
         "{err}"
     );
     assert!(

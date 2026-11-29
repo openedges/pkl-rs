@@ -159,7 +159,7 @@ Expected 1 function arguments but got 0.
 
 3217 | external function add<Other>(element: Other): List<Element | Other>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.add (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3217)
+at pkl.base#List.add (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3217)
 
 1 | List().add()
     ^^^^^^^^^^^^
@@ -175,7 +175,7 @@ Expected 1 function arguments but got 2.
 
 3217 | external function add<Other>(element: Other): List<Element | Other>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.add (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3217)
+at pkl.base#List.add (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3217)
 
 1 | List().add(1,2)
     ^^^^^^^^^^^^^^^
@@ -968,7 +968,7 @@ Expected 2 function arguments but got 0.
 
 3331 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3331)
+at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3331)
 
 1 | List().fold()
     ^^^^^^^^^^^^^
@@ -984,7 +984,7 @@ Expected 2 function arguments but got 1.
 
 3331 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3331)
+at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3331)
 
 1 | List().fold(0)
     ^^^^^^^^^^^^^^
@@ -1000,7 +1000,7 @@ Expected 2 function arguments but got 3.
 
 3331 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3331)
+at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3331)
 
 1 | List().fold(0,(acc,x)->acc,1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1017,7 +1017,7 @@ Value: 42
 
 3331 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3331)
+at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3331)
 
 1 | List().fold(0,42)
     ^^^^^^^^^^^^^^^^^
@@ -1034,7 +1034,7 @@ Value: 42
 
 3331 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3331)
+at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3331)
 
 1 | List(1).fold(0,42)
     ^^^^^^^^^^^^^^^^^^
@@ -1051,7 +1051,7 @@ Value: new Function1 {}
 
 3331 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3331)
+at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3331)
 
 1 | List().fold(0,(acc)->acc)
     ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1068,7 +1068,7 @@ Value: new Function3 {}
 
 3331 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3331)
+at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3331)
 
 1 | List().fold(0,(acc,x,y)->acc)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1085,7 +1085,7 @@ Value: new Function1 {}
 
 3331 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
                                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3331)
+at pkl.base#List.fold (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3331)
 
 1 | List(1).fold(0,(acc)->acc)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -479,7 +479,7 @@ Value: 1
 
 2068 | hidden default: (Int) -> Element = (_) -> new Dynamic {}
                        ^^^^^^^^^^^^^^^^
-at pkl.base#Listing.default (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2068)
+at pkl.base#Listing.default (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2068)
 
 1 | (new Listing { default = 1; 1 }) { [0] = new { marker = "value" } }[0]
                              ^
@@ -504,7 +504,7 @@ Value: 1
 
 2255 | hidden default: (Key) -> Value = (_) -> new Dynamic {}
                        ^^^^^^^^^^^^^^
-at pkl.base#Mapping.default (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2255)
+at pkl.base#Mapping.default (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2255)
 
 1 | (new Mapping { default = 1; ["k"] = 1 }) { ["k"] = new { marker = "value" } }["k"]
                              ^

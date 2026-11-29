@@ -1,0 +1,8 @@
+–– Pkl Error ––
+Cannot find property `output` in object of type `pkl.ref#Reference<stage105.moduleReference#D, stage105.imported>`.
+
+1 | ref.Reference(d, dependency.getClass(), "").output.toString()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+
+Cannot reference property `output` because it is defined inside external class `Module`.

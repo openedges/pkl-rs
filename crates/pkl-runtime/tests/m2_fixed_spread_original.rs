@@ -1,4 +1,6 @@
 //! Whole retained Java exit/stdout/stderr for original spread diagnostics and controls.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -71,7 +73,11 @@ fn verify_module(
     assert_eq!(loads, usize::from(parent.is_some()));
     assert_eq!(result.exit_code, expected.0, "{name}: exit");
     assert_eq!(result.stdout, expected.1, "{name}: complete stdout");
-    assert_eq!(result.stderr, expected.2, "{name}: complete stderr");
+    assert_eq!(
+        result.stderr,
+        historical_0_32_0::project_utf8(expected.2),
+        "{name}: complete stderr"
+    );
 }
 
 fn verify_scalar(
@@ -87,7 +93,11 @@ fn verify_scalar(
     };
     assert_eq!(actual.0, expected.0, "{name}: mapped API exit");
     assert_eq!(actual.1, expected.1, "{name}: complete stdout");
-    assert_eq!(actual.2, expected.2, "{name}: complete stderr");
+    assert_eq!(
+        actual.2,
+        historical_0_32_0::project_utf8(expected.2),
+        "{name}: complete stderr"
+    );
 }
 
 #[test]

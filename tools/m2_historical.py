@@ -123,7 +123,7 @@ def build_registry(root):
         cases.append({'id':identifier,'input':path,'input_sha256':source[original]['sha256'],
             'contract':contract,'contract_sha256':compat.digest(compat.encoded(contract))})
     return {'schema_version':1,'adapter':ADAPTER,'profile':PROFILE,
-        'baseline':{'version':'0.32.0','revision':'e51fb2f91774265666f94980ec630db794a4db2d'},
+        'baseline':{'version':'0.32.1','revision':'9ed02459c136435a50ea32619c33258c149cf95f'},
         'historical_revision':REVISION,'snapshot_sha256':oracle.sha256(root/'compatibility/rev1-inventory.json'),
         'scope':'Exactly eight original candidate IDs become executable. Registration is readiness to attempt, never semantic pass or requirement completion. Other32 historical candidates and all three selected CLI contracts remain unchanged.',
         'watchdog_seconds':m2_module_eval.CAPTURE_TIMEOUT_SECONDS,
@@ -157,7 +157,7 @@ def manifest_case(row, entry=None, cli_entry=None):
     elif cli_entry is not None:
         case.update(adapter=CLI_ADAPTER, input=cli_entry['input'], input_sha256=cli_entry['input_sha256'],
             upstream_case=cli_entry['contract'], historical_execution_profile={'profile': CLI_PROFILE, 'contract_sha256': cli_entry['contract_sha256'],
-                'historical_revision': REVISION, 'scope': 'Twenty-one historical CLI candidates admitted with differential comparison against Java 0.32.0 Oracle.'},
+                'historical_revision': REVISION, 'scope': 'Twenty-one historical CLI candidates admitted with differential comparison against Java 0.32.1 Oracle.'},
             execution={'state': 'ready', 'reason': None})
     elif row['path'] in RESOURCE_ONLY_MAP:
         case['required'] = False
@@ -356,9 +356,9 @@ def build_cli_registry(root):
         cases.append({'id': identifier, 'input': path, 'input_sha256': source[original]['sha256'],
             'contract': contract, 'contract_sha256': compat.digest(compat.encoded(contract))})
     return {'schema_version': 1, 'adapter': CLI_ADAPTER, 'profile': CLI_PROFILE,
-        'baseline': {'version': '0.32.0', 'revision': 'e51fb2f91774265666f94980ec630db794a4db2d'},
+        'baseline': {'version': '0.32.1', 'revision': '9ed02459c136435a50ea32619c33258c149cf95f'},
         'historical_revision': REVISION, 'snapshot_sha256': oracle.sha256(root / 'compatibility/rev1-inventory.json'),
-        'scope': 'Twenty-one historical CLI candidates admitted with differential comparison against Java 0.32.0 Oracle; multi-file t43_043 and t43_064 cases stage their respective support library as sibling lib.pkl in isolated directories.',
+        'scope': 'Twenty-one historical CLI candidates admitted with differential comparison against Java 0.32.1 Oracle; multi-file t43_043 and t43_064 cases stage their respective support library as sibling lib.pkl in isolated directories.',
         'watchdog_seconds': m2_module_eval.CAPTURE_TIMEOUT_SECONDS,
         'resources': resources, 'staged_resources': staged_resources, 'cases': cases}
 

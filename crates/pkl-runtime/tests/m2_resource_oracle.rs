@@ -1,5 +1,7 @@
 //! Exact Java 0.32.0 primary-root Resource observations. These calls do not
 //! represent the separately retained 224 independent-root/URI-policy controls.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -128,7 +130,11 @@ fn java_resource_primary_calls_keep_complete_channels_counts_and_gc_roots() {
                             };
                             assert_eq!(status.as_bytes(), hex(row[3]), "{id}:{index} status");
                             assert_eq!(out, units(row[6]), "{id}:{index} stdout UTF16");
-                            assert_eq!(err, units(row[7]), "{id}:{index} stderr UTF16");
+                            assert_eq!(
+                                err,
+                                historical_0_32_0::project_u16_slice(&units(row[7])),
+                                "{id}:{index} stderr UTF16"
+                            );
                             assert_eq!(
                                 PklString::from_utf16(out).to_java_utf8().as_bytes(),
                                 hex(row[4]),
@@ -136,7 +142,7 @@ fn java_resource_primary_calls_keep_complete_channels_counts_and_gc_roots() {
                             );
                             assert_eq!(
                                 PklString::from_utf16(err).to_java_utf8().as_bytes(),
-                                hex(row[5]),
+                                historical_0_32_0::project_utf8(&hex(row[5])),
                                 "{id}:{index} stderr JavaUTF8"
                             );
                             settled = true;

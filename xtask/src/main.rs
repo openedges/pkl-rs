@@ -334,12 +334,12 @@ mod tests {
                 fs::create_dir_all(&checkout).unwrap();
                 git(&checkout, &["init", "--quiet"]).unwrap();
                 if name == "pkl" {
-                    fs::write(checkout.join("gradle.properties"), "version=0.32.0\n").unwrap();
+                    fs::write(checkout.join("gradle.properties"), "version=0.32.1\n").unwrap();
                 } else {
                     fs::create_dir(checkout.join("gradle")).unwrap();
                     fs::write(
                         checkout.join("gradle/libs.versions.toml"),
-                        "[versions]\npkl = \"0.32.0\"\n[plugins]\npkl = {}\n",
+                        "[versions]\npkl = \"0.32.1\"\n[plugins]\npkl = {}\n",
                     )
                     .unwrap();
                 }
@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn lock_rejects_missing_duplicate_unknown_and_invalid_fields() {
-        assert_eq!(parse_lock(LOCK).unwrap()["baseline.pkl"], "0.32.0");
+        assert_eq!(parse_lock(LOCK).unwrap()["baseline.pkl"], "0.32.1");
         for (contents, expected) in [
             (LOCK.replace("schema=1\n", ""), "missing key schema"),
             (format!("{LOCK}\nschema=1\n"), "duplicate key schema"),
@@ -412,7 +412,7 @@ mod tests {
             (LOCK.replace("schema=1", "schema=2"), "schema: expected"),
             (LOCK.replace("schema=1", "schema"), "expected key=value"),
             (
-                LOCK.replace("pkl.version=0.32.0", "pkl.version=0.31.0"),
+                LOCK.replace("pkl.version=0.32.1", "pkl.version=0.31.0"),
                 "pkl.version: expected",
             ),
             (
@@ -420,7 +420,7 @@ mod tests {
                 "pkl path: expected",
             ),
             (
-                LOCK.replace("e51fb2f91774265666f94980ec630db794a4db2d", "e51fb2f"),
+                LOCK.replace("9ed02459c136435a50ea32619c33258c149cf95f", "9ed0245"),
                 "full lowercase Git SHA-1",
             ),
         ] {
@@ -432,7 +432,7 @@ mod tests {
     #[test]
     fn verifies_staged_submodules_before_initial_parent_commit() {
         let fixture = Fixture::new();
-        assert_eq!(verify(&fixture.0).unwrap(), "0.32.0");
+        assert_eq!(verify(&fixture.0).unwrap(), "0.32.1");
         let build = fixture.0.join("external/pkl/build");
         fs::create_dir(&build).unwrap();
         fs::write(build.join("output.txt"), "ignored output").unwrap();

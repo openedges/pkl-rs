@@ -311,7 +311,7 @@ fn raw_stdlib_sources_default_and_identity_frames_have_distinct_boundaries() {
     assert_eq!(
         transformed.module_uri,
         format!(
-            "https://github.com/apple/pkl/blob/0.32.0/stdlib/ref.pkl#L{}",
+            "https://github.com/apple/pkl/blob/0.32.1/stdlib/ref.pkl#L{}",
             raw.start_line
         )
     );

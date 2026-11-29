@@ -182,7 +182,7 @@ pub fn run_cli(args: &[String]) -> i32 {
 
     let outcome = match args[0].as_str() {
         "--version" | "-v" => {
-            println!("Pkl 0.32.0");
+            println!("Pkl 0.32.1");
             Ok(0)
         }
         "--help" | "-h" => {
@@ -1207,7 +1207,7 @@ fn default_native_user_agent() -> String {
     } else {
         std::env::consts::OS
     };
-    format!("pkl-rs/0.32.0 ({os}; native)")
+    format!("pkl-rs/0.32.1 ({os}; native)")
 }
 
 fn build_http_client_config(

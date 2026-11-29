@@ -1,7 +1,7 @@
 import * as wasmBindings from './wasm/pkl_wasm.js';
 import { PklError, toPklError } from './errors.mjs';
 
-export const PKL_VERSION = '0.32.0';
+export const PKL_VERSION = '0.32.1';
 
 const isNode =
   typeof process !== 'undefined' &&
@@ -61,6 +61,7 @@ export async function init(input = undefined) {
         const exportsObj = await wasmBindings.default({ module_or_path: input });
         wasmMemory = exportsObj?.memory ?? null;
         initialized = true;
+        initPromise = null;
         return;
       }
       const wasmUrl = new URL('./wasm/pkl_wasm_bg.wasm', import.meta.url);
@@ -72,6 +73,7 @@ export async function init(input = undefined) {
           const exportsObj = wasmBindings.initSync({ module: bytes });
           wasmMemory = exportsObj?.memory ?? null;
           initialized = true;
+          initPromise = null;
           return;
         }
         const fsModuleName = 'node:fs/promises';
@@ -82,11 +84,13 @@ export async function init(input = undefined) {
         const exportsObj = await wasmBindings.default({ module_or_path: bytes });
         wasmMemory = exportsObj?.memory ?? null;
         initialized = true;
+        initPromise = null;
         return;
       }
       const exportsObj = await wasmBindings.default({ module_or_path: wasmUrl });
       wasmMemory = exportsObj?.memory ?? null;
       initialized = true;
+      initPromise = null;
     } catch (err) {
       initPromise = null;
       throw toPklError(err, 'configuration');

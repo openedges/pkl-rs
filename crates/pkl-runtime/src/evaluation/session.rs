@@ -937,9 +937,10 @@ impl SourceSession {
             });
         let expression_owner = if needs_expression_owner {
             if let Some(syntax) = program_mut.units.get(0).and_then(|unit| {
-                unit.syntax
-                    .clone()
-                    .or_else(|| unit.build.as_ref().map(|build| build.module.clone()))
+                unit.build
+                    .as_ref()
+                    .map(|build| build.module.clone())
+                    .or_else(|| unit.syntax.clone())
             }) {
                 Some(syntax)
             } else {

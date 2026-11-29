@@ -334,7 +334,7 @@ Value: 4
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
                                                     ^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | 10.ifNonNull(4)
     ^^^^^^^^^^^^^^^
@@ -351,7 +351,7 @@ Value: 4
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
                                                     ^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | null.ifNonNull(4)
     ^^^^^^^^^^^^^^^^^
@@ -368,7 +368,7 @@ Value: 4
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
                                                     ^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | Null(new Dynamic { n = 3 }).ifNonNull(4)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -384,7 +384,7 @@ Expected 1 function arguments but got 0.
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | 10.ifNonNull()
     ^^^^^^^^^^^^^^
@@ -400,7 +400,7 @@ Expected 1 function arguments but got 0.
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | null.ifNonNull()
     ^^^^^^^^^^^^^^^^
@@ -416,7 +416,7 @@ Expected 1 function arguments but got 2.
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | 10.ifNonNull((x) -> x, 4)
     ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -432,7 +432,7 @@ Expected 1 function arguments but got 2.
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | null.ifNonNull((x) -> x, 4)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -473,7 +473,7 @@ Value: new Function0 {}
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
                                                     ^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | 10.ifNonNull(() -> 9)
     ^^^^^^^^^^^^^^^^^^^^^
@@ -490,7 +490,7 @@ Value: new Function0 {}
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
                                                     ^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | null.ifNonNull(() -> 9)
     ^^^^^^^^^^^^^^^^^^^^^^^
@@ -507,7 +507,7 @@ Value: new Function2 {}
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
                                                     ^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | 10.ifNonNull((x, y) -> x)
     ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -524,7 +524,7 @@ Value: new Function2 {}
 
 60 | external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?
                                                     ^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L60)
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L60)
 
 1 | null.ifNonNull((x, y) -> x)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^

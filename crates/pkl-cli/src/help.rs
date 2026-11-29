@@ -20,7 +20,7 @@ Commands:
   shell-completion  Generate a completion script for the given shell
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_EVAL: &str = "\
@@ -97,7 +97,7 @@ Arguments:
   <modules>  Module paths or URIs to evaluate.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_TEST: &str = "\
@@ -172,7 +172,7 @@ Arguments:
   <modules>  Module paths or URIs to evaluate.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_REPL: &str = "\
@@ -235,7 +235,7 @@ Options:
   -h, --help                   Show this message and exit
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_SERVER: &str = "\
@@ -247,7 +247,7 @@ Options:
   -h, --help  Show this message and exit
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_FORMAT: &str = "\
@@ -286,7 +286,7 @@ Arguments:
   <paths>  Files or directory to check. Use - to read from stdin.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_RUN: &str = "\
@@ -353,7 +353,7 @@ Arguments:
   <args>
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_SHELL_COMPLETION: &str = "\
@@ -365,7 +365,7 @@ Options:
   -h, --help  Show this message and exit
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_PROJECT: &str = "\
@@ -381,7 +381,7 @@ Commands:
   package  Verify package(s), and prepare package artifacts to be published.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_PROJECT_RESOLVE: &str = "\
@@ -455,7 +455,7 @@ Arguments:
   <dir>  The project directories to resolve dependencies for
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_PROJECT_PACKAGE: &str = "\
@@ -553,7 +553,7 @@ Arguments:
   <dir>  The project directories to package
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_DOWNLOAD_PACKAGE: &str = "\
@@ -632,7 +632,7 @@ Arguments:
   <package>  The package URIs to download
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_ANALYZE: &str = "\
@@ -647,7 +647,7 @@ Commands:
   imports  Prints the graph of modules imported by the input module(s).
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const HELP_ANALYZE_IMPORTS: &str = "\
@@ -714,7 +714,7 @@ Arguments:
   <modules>  Module paths or URIs to evaluate.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.0/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
 ";
 
 pub const COMPLETION_BASH: &str = include_str!("../assets/completion_bash.sh");

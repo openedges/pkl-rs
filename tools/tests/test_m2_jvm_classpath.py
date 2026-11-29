@@ -170,9 +170,10 @@ def synthetic_report(output, original_root):
         path.write_bytes(b'synthetic class, never executed\n')
     (artifacts / 'jvm_snippet_probe').write_bytes(b'synthetic native artifact, never executed\n')
     (artifacts / 'javac-launcher').write_bytes(b'synthetic compiler, never executed\n')
-    jar = artifacts / 'pkl-tools-0.32.0.jar'
-    jar.write_bytes(b'synthetic jar, never executed\n')
     lock = compat.read_json(snapshot / 'oracle.lock.json')
+    jar_name = lock['artifact']['filename']
+    jar = artifacts / jar_name
+    jar.write_bytes(b'synthetic jar, never executed\n')
     lock['artifact']['sha256'] = oracle.sha256(jar)
     compat.write_json(snapshot / 'oracle.lock.json', lock)
     cache = original_root / '.cache/oracle'
@@ -180,7 +181,7 @@ def synthetic_report(output, original_root):
         TMP=str(cache / 'tmp'), TEMP=str(cache / 'tmp'), LC_ALL='C', LANG='C', TZ='UTC',
         TERM='dumb', NO_COLOR='1', COLUMNS='80')
     java = '/synthetic-jdk/bin/java'
-    oracle_jar = str(cache / 'pkl-tools-0.32.0.jar')
+    oracle_jar = str(cache / jar_name)
     metadata = dict(profile='reference', version=lock['version'], source=lock['source'],
         java=java, artifact=oracle_jar, artifact_sha256=lock['artifact']['sha256'],
         lock_sha256=oracle.sha256(snapshot / 'oracle.lock.json'), environment=environment,

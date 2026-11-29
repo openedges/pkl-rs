@@ -2,6 +2,8 @@
 //! Eighteen existing and eight supplemental ordinary observations compare full
 //! result bytes, UTF-16 units, and ordered callbacks. Java exception classes are
 //! retained reference provenance; supplemental Java internal errors are excluded.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::{
     modules::{ModuleCompletion, ModuleKey, ModuleKeyKind, ModuleRequestKind, default_completion},
     probe::{SourceLog, SourceProbe},
@@ -377,9 +379,17 @@ fn check_type_owner_at(id: &str, input: PathBuf, power: bool) {
         "{id}: complete native channels"
     );
     for field in fields {
+        let raw = bytes(&expected, field);
+        let projected = if field.ends_with(".code-units.bin") {
+            historical_0_32_0::project_utf16be_bytes(&raw)
+        } else if field.ends_with(".bin") {
+            historical_0_32_0::project_utf8(&raw)
+        } else {
+            raw
+        };
         assert_eq!(
             actual.channels.get(field).expect("required native channel"),
-            &bytes(&expected, field),
+            &projected,
             "{id}: {field}: full raw bytes"
         );
     }

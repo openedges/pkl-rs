@@ -1,26 +1,26 @@
 {
   "schema": 1,
-  "version": "0.32.0",
+  "version": "0.32.1",
   "source": {
     "path": "external/pkl",
     "url": "https://github.com/apple/pkl.git",
-    "revision": "e51fb2f91774265666f94980ec630db794a4db2d",
+    "revision": "9ed02459c136435a50ea32619c33258c149cf95f",
     "metadata_sha256": {
-      "gradle.properties": "1d76fc163cba8cabc502948a7dbc05cf7b7afc4a5e8efe35b3a746a89829be13",
+      "gradle.properties": "124c96a332a0aa00095c43f325f6966267ba9dfd1fdeeefb60f77210ea772844",
       "gradle/libs.versions.toml": "f2c818bfff6f30a096bcca18256ea9aae967a21707babae8c2b34a77a225b046",
       "build-logic/src/main/kotlin/BuildInfo.kt": "a082b8aa717d9fb6f15fee6f4c74c62089b5cae1d1666d55cbb0d70318920ba6",
-      "pkl-tools/pkl-tools.gradle.kts": "c32aca46fa3fb845b205ecdf5b75d037e0b1f4ac6b6cd8cb9d1359667a06aa80",
+      "pkl-tools/pkl-tools.gradle.kts": "b8a3d72cb20fce57b3f17fdf970aa65cbaa678f6284fe3c4ec45f5e6f427fb27",
       "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "NOTICE.txt": "d03b8db1a0d36ba65550ba30a51c7897f4b48b0eae7582d3f0576ea41e23d48e",
       "THIRD-PARTY-NOTICES.txt": "8ac4f6b18b00227f8dbc5222c6259f6cb5084ad0053ebcebf83d5147cea31aaf"
     }
   },
   "artifact": {
-    "coordinate": "org.pkl-lang:pkl-tools:0.32.0",
-    "filename": "pkl-tools-0.32.0.jar",
-    "url": "https://repo.maven.apache.org/maven2/org/pkl-lang/pkl-tools/0.32.0/pkl-tools-0.32.0.jar",
-    "sha256": "c3b6f6215a08b31453b0fb0edd8c9da0aee31233f65abb8ab07f9c945151e059",
-    "commit_id": "e51fb2f",
+    "coordinate": "org.pkl-lang:pkl-tools:0.32.1",
+    "filename": "pkl-tools-0.32.1.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/pkl-lang/pkl-tools/0.32.1/pkl-tools-0.32.1.jar",
+    "sha256": "31a8ea7ef63aa2eca5115de8c6a199f7dd2c2c01600823da9f42715cd9359067",
+    "commit_id": "9ed0245",
     "build": "Official upstream shaded JVM publication; not rebuilt locally",
     "license": "Apache-2.0, with bundled dependencies covered by upstream THIRD-PARTY-NOTICES.txt"
   },
@@ -86,25 +86,25 @@
     "truffle_runtime_name": "GraalVM CE"
   },
   "native_image": {
-    "policy": "Official Apple Pkl 0.32.0 prebuilt native-image CLI executables (pkl and pkldoc); exact release URL, byte size, and SHA-256 pin per platform; primary <= 1.00x execution time and peak RSS baseline for all CLI, server, and pkldoc workloads. No local native-image rebuild.",
+    "policy": "Official Apple Pkl 0.32.1 prebuilt native-image CLI executables (pkl and pkldoc); exact release URL, byte size, and SHA-256 pin per platform; primary <= 1.00x execution time and peak RSS baseline for all CLI, server, and pkldoc workloads. No local native-image rebuild.",
     "license": "Apache-2.0, with bundled GraalVM/JDK components covered by upstream THIRD-PARTY-NOTICES.txt",
     "distributions": {
       "Darwin-arm64": {
-        "cache_subdir": "native-image-0.32.0",
+        "cache_subdir": "native-image-0.32.1",
         "pkl": {
           "filename": "pkl-macos-aarch64",
-          "url": "https://github.com/apple/pkl/releases/download/0.32.0/pkl-macos-aarch64",
-          "bytes": 99267376,
-          "sha256": "fb891856705f3dcb8589c74999e01ded3eeb6b77ad5c6a95c02579a848c13928",
-          "version_prefix": "Pkl 0.32.0 (",
+          "url": "https://github.com/apple/pkl/releases/download/0.32.1/pkl-macos-aarch64",
+          "bytes": 99267360,
+          "sha256": "563eb51c9a20b16a3625464ed745c675ed9750381f2126722696a0d7cac1d9d3",
+          "version_prefix": "Pkl 0.32.1 (",
           "version_suffix": ", native)\n"
         },
         "pkldoc": {
           "filename": "pkldoc-macos-aarch64",
-          "url": "https://github.com/apple/pkl/releases/download/0.32.0/pkldoc-macos-aarch64",
-          "bytes": 99266664,
-          "sha256": "f363e09502aa5c27d40bdaa071ac61f557f13a32483ec025277cf0958f46923f",
-          "version_prefix": "pkldoc 0.32.0 (",
+          "url": "https://github.com/apple/pkl/releases/download/0.32.1/pkldoc-macos-aarch64",
+          "bytes": 99250152,
+          "sha256": "18621adbdbd12ea40c242e3ec927e91c258bfc7121f1ca2328f478cbfdf2758b",
+          "version_prefix": "pkldoc 0.32.1 (",
           "version_suffix": ", native)\n"
         }
       }

@@ -50,7 +50,7 @@ Value: 256
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | 1 as Int(Bytes(256).length == 1)
                    ^^^
@@ -66,7 +66,7 @@ Value: 256
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | 1 as Int(Bytes(256,throw("second")).length == 2)
                    ^^^
@@ -84,7 +84,7 @@ Expected 2 function arguments but got 1.
 
 2383 | external const function Pair<First, Second>(first: First, second: Second): Pair<First, Second>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Pair (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2383)
+at pkl.base#Pair (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2383)
 
 1 | 1 as Int(Pair(1).first == 1)
              ^^^^^^^
@@ -96,7 +96,7 @@ Value: "x"
 
 2931 | external const function IntSeq(start: Int, end: Int): IntSeq
                                              ^^^
-at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2931)
+at pkl.base#IntSeq (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2931)
 
 1 | 1 as Int(IntSeq("x",3).start == 1)
              ^^^^^^^^^^^^^
@@ -108,7 +108,7 @@ Value: 42
 
 2380 | external const function Null(defaultValue: Object | Function<Object>): Null
                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Null (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2380)
+at pkl.base#Null (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2380)
 
 1 | 1 as Int(Null(42) is Null)
              ^^^^^^^^
@@ -119,7 +119,7 @@ Expected 1 function arguments but got 0.
 
 2380 | external const function Null(defaultValue: Object | Function<Object>): Null
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Null (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2380)
+at pkl.base#Null (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2380)
 
 1 | 1 as Int(Null() is Null)
              ^^^^^^

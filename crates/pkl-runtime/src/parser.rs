@@ -1609,168 +1609,172 @@ impl<'a> Parser<'a> {
         self.interpolated_expression_machine(minimum_precedence, initial_object)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_object_build(
+        &mut self,
+        machine: &mut ExpressionMachine,
+        mut build: Box<ObjectBuild>,
+    ) -> Result<Option<ExpressionFlow>, Diagnostic> {
+        if self.is_symbol('}') || self.token.kind == Kind::Eof {
+            if self.token.kind == Kind::Eof {
+                let mut error = self.unexpected(None);
+                error.message = "Missing `}` delimiter.".to_owned().into();
+                return Err(error);
+            }
+            let end = self.expect('}')?.span.end;
+            self.depth -= 1;
+            machine.current = Some(Expr {
+                kind: if let Some(ty) = build.ty.take() {
+                    ExprKind::New {
+                        parameters: std::mem::take(&mut build.parameters),
+                        ty,
+                        members: std::mem::take(&mut build.members),
+                    }
+                } else {
+                    ExprKind::Object {
+                        parameters: std::mem::take(&mut build.parameters),
+                        parent: build.parent.take().map(Box::new),
+                        members: std::mem::take(&mut build.members),
+                    }
+                },
+                span: Span::new(build.start, end),
+            });
+            if machine.object_root && machine.frames.is_empty() {
+                return Ok(Some(ExpressionFlow::Done));
+            }
+            if !build.postfix {
+                if self.is_symbol('{')
+                    && machine.frames.last().is_some_and(|frame| {
+                        matches!(
+                            &frame.2,
+                            ExpressionFrame::ObjectValue(_, ObjectValue::Property(_))
+                                | ExpressionFrame::ObjectValue(
+                                    _,
+                                    ObjectValue::Entry(_, _, _, true, _)
+                                )
+                        )
+                    })
+                {
+                    self.expression_step()?;
+                    let parent = machine.current.take().expect("member amendment");
+                    let start = parent.span.start;
+                    machine.object_build =
+                        Some(self.start_object(Some(parent), None, start, false)?);
+                    return Ok(Some(ExpressionFlow::Continue));
+                }
+                machine.finish_expression = true;
+            }
+            return Ok(None);
+        }
+        let start = self.token.span.start;
+        if self.is_name("class") || self.is_name("typealias") {
+            let mut error = Diagnostic::language(
+                DiagnosticOrigin::Parser,
+                DiagnosticKind::Syntax,
+                Span::new(self.previous_end, self.previous_end),
+                "Missing `}` delimiter.",
+            );
+            error.highlight_length_utf16 = Some(1);
+            return Err(error);
+        }
+        if self.is_name("unknown") || self.is_name("nothing") {
+            return Err(self.unexpected(Some("}")));
+        }
+        if self.is_name("when") {
+            self.advance()?;
+            self.expect('(')?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace(")".into()),
+                ExpressionFrame::WhenCondition(build, start),
+            ));
+        } else if self.is_name("for") {
+            self.advance()?;
+            self.expect('(')?;
+            let mut parameters = vec![self.parameter()?];
+            if self.is_symbol(',') {
+                self.advance()?;
+                parameters.push(self.parameter()?);
+            }
+            if !self.is_name("in") {
+                return Err(self.unexpected(Some("in")));
+            }
+            self.advance()?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace(")".into()),
+                ExpressionFrame::ForIterable(build, start, parameters),
+            ));
+        } else if self.is_operator("...") || self.is_operator("...?") {
+            let nullable = self.is_operator("...?");
+            self.advance()?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace("}".into()),
+                ExpressionFrame::ObjectValue(build, ObjectValue::Spread(start, nullable)),
+            ));
+        } else if self.is_symbol('[') || self.is_operator("[[") {
+            let predicate = self.is_operator("[[");
+            self.advance()?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation
+                    .replace(if predicate { "]]" } else { "]" }.into()),
+                ExpressionFrame::ObjectKey(build, start, predicate),
+            ));
+        } else if self.object_property()? {
+            let mut head = self.object_property_head()?;
+            if self.is_symbol('=') {
+                self.advance()?;
+                machine.frames.push((
+                    machine.minimum,
+                    self.expectation.replace("}".into()),
+                    ExpressionFrame::ObjectValue(build, ObjectValue::Property(Box::new(head))),
+                ));
+            } else if self.is_symbol('{') && head.ty.is_none() && head.method.is_none() {
+                head.amendment_body_start = Some(self.token.span.start);
+                let parent = Expr {
+                    kind: ExprKind::Member(
+                        Box::new(Expr {
+                            kind: ExprKind::Super,
+                            span: head.name_span,
+                        }),
+                        head.name.clone(),
+                    ),
+                    span: head.name_span,
+                };
+                let child = self.start_object(Some(parent), None, head.name_span.start, false)?;
+                machine.frames.push((
+                    machine.minimum,
+                    self.expectation.clone(),
+                    ExpressionFrame::ObjectValue(build, ObjectValue::Property(Box::new(head))),
+                ));
+                machine.object_build = Some(child);
+                machine.minimum = 0;
+                return Ok(Some(ExpressionFlow::Continue));
+            } else {
+                return Err(self.unexpected(Some("=")));
+            }
+        } else {
+            let previous = self.enter_entry_path(None);
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace("}".into()),
+                ExpressionFrame::ObjectValue(build, ObjectValue::Element(start, previous)),
+            ));
+        }
+        machine.minimum = 0;
+        Ok(Some(ExpressionFlow::Continue))
+    }
+
     fn expression_machine_step(
         &mut self,
         machine: &mut ExpressionMachine,
     ) -> Result<ExpressionFlow, Diagnostic> {
-        if let Some(mut build) = machine.object_build.take() {
-            if self.is_symbol('}') || self.token.kind == Kind::Eof {
-                if self.token.kind == Kind::Eof {
-                    let mut error = self.unexpected(None);
-                    error.message = "Missing `}` delimiter.".to_owned().into();
-                    return Err(error);
-                }
-                let end = self.expect('}')?.span.end;
-                self.depth -= 1;
-                machine.current = Some(Expr {
-                    kind: if let Some(ty) = build.ty.take() {
-                        ExprKind::New {
-                            parameters: std::mem::take(&mut build.parameters),
-                            ty,
-                            members: std::mem::take(&mut build.members),
-                        }
-                    } else {
-                        ExprKind::Object {
-                            parameters: std::mem::take(&mut build.parameters),
-                            parent: build.parent.take().map(Box::new),
-                            members: std::mem::take(&mut build.members),
-                        }
-                    },
-                    span: Span::new(build.start, end),
-                });
-                if machine.object_root && machine.frames.is_empty() {
-                    return Ok(ExpressionFlow::Done);
-                }
-                if !build.postfix {
-                    if self.is_symbol('{')
-                        && machine.frames.last().is_some_and(|frame| {
-                            matches!(
-                                &frame.2,
-                                ExpressionFrame::ObjectValue(_, ObjectValue::Property(_))
-                                    | ExpressionFrame::ObjectValue(
-                                        _,
-                                        ObjectValue::Entry(_, _, _, true, _)
-                                    )
-                            )
-                        })
-                    {
-                        self.expression_step()?;
-                        let parent = machine.current.take().expect("member amendment");
-                        let start = parent.span.start;
-                        machine.object_build =
-                            Some(self.start_object(Some(parent), None, start, false)?);
-                        return Ok(ExpressionFlow::Continue);
-                    }
-                    machine.finish_expression = true;
-                }
-            } else {
-                let start = self.token.span.start;
-                if self.is_name("class") || self.is_name("typealias") {
-                    let mut error = Diagnostic::language(
-                        DiagnosticOrigin::Parser,
-                        DiagnosticKind::Syntax,
-                        Span::new(self.previous_end, self.previous_end),
-                        "Missing `}` delimiter.",
-                    );
-                    error.highlight_length_utf16 = Some(1);
-                    return Err(error);
-                }
-                if self.is_name("unknown") || self.is_name("nothing") {
-                    return Err(self.unexpected(Some("}")));
-                }
-                if self.is_name("when") {
-                    self.advance()?;
-                    self.expect('(')?;
-                    machine.frames.push((
-                        machine.minimum,
-                        self.expectation.replace(")".into()),
-                        ExpressionFrame::WhenCondition(build, start),
-                    ));
-                } else if self.is_name("for") {
-                    self.advance()?;
-                    self.expect('(')?;
-                    let mut parameters = vec![self.parameter()?];
-                    if self.is_symbol(',') {
-                        self.advance()?;
-                        parameters.push(self.parameter()?);
-                    }
-                    if !self.is_name("in") {
-                        return Err(self.unexpected(Some("in")));
-                    }
-                    self.advance()?;
-                    machine.frames.push((
-                        machine.minimum,
-                        self.expectation.replace(")".into()),
-                        ExpressionFrame::ForIterable(build, start, parameters),
-                    ));
-                } else if self.is_operator("...") || self.is_operator("...?") {
-                    let nullable = self.is_operator("...?");
-                    self.advance()?;
-                    machine.frames.push((
-                        machine.minimum,
-                        self.expectation.replace("}".into()),
-                        ExpressionFrame::ObjectValue(build, ObjectValue::Spread(start, nullable)),
-                    ));
-                } else if self.is_symbol('[') || self.is_operator("[[") {
-                    let predicate = self.is_operator("[[");
-                    self.advance()?;
-                    machine.frames.push((
-                        machine.minimum,
-                        self.expectation
-                            .replace(if predicate { "]]" } else { "]" }.into()),
-                        ExpressionFrame::ObjectKey(build, start, predicate),
-                    ));
-                } else if self.object_property()? {
-                    let mut head = self.object_property_head()?;
-                    if self.is_symbol('=') {
-                        self.advance()?;
-                        machine.frames.push((
-                            machine.minimum,
-                            self.expectation.replace("}".into()),
-                            ExpressionFrame::ObjectValue(
-                                build,
-                                ObjectValue::Property(Box::new(head)),
-                            ),
-                        ));
-                    } else if self.is_symbol('{') && head.ty.is_none() && head.method.is_none() {
-                        head.amendment_body_start = Some(self.token.span.start);
-                        let parent = Expr {
-                            kind: ExprKind::Member(
-                                Box::new(Expr {
-                                    kind: ExprKind::Super,
-                                    span: head.name_span,
-                                }),
-                                head.name.clone(),
-                            ),
-                            span: head.name_span,
-                        };
-                        let child =
-                            self.start_object(Some(parent), None, head.name_span.start, false)?;
-                        machine.frames.push((
-                            machine.minimum,
-                            self.expectation.clone(),
-                            ExpressionFrame::ObjectValue(
-                                build,
-                                ObjectValue::Property(Box::new(head)),
-                            ),
-                        ));
-                        machine.object_build = Some(child);
-                        machine.minimum = 0;
-                        return Ok(ExpressionFlow::Continue);
-                    } else {
-                        return Err(self.unexpected(Some("=")));
-                    }
-                } else {
-                    let previous = self.enter_entry_path(None);
-                    machine.frames.push((
-                        machine.minimum,
-                        self.expectation.replace("}".into()),
-                        ExpressionFrame::ObjectValue(build, ObjectValue::Element(start, previous)),
-                    ));
-                }
-                machine.minimum = 0;
-                return Ok(ExpressionFlow::Continue);
-            }
+        if let Some(build) = machine.object_build.take()
+            && let Some(flow) = self.step_object_build(machine, build)?
+        {
+            return Ok(flow);
         }
         if machine.current.is_none() {
             self.expression_step()?;

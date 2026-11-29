@@ -1,4 +1,6 @@
 //! Full actual Java parser/API channels. Process/cause classes stay provenance.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -374,9 +376,11 @@ fn compare_public_channels(root: &Path, count: usize) {
 }
 
 fn public_field_matches(directory: &Path, name: &str, actual: Option<&[u16]>) -> bool {
-    let expected_units =
-        units(&fs::read(directory.join(format!("{name}.code-units.bin"))).unwrap());
-    let expected_bytes = fs::read(directory.join(format!("{name}.bin"))).unwrap();
+    let expected_units = historical_0_32_0::project_utf16be_units(
+        &fs::read(directory.join(format!("{name}.code-units.bin"))).unwrap(),
+    );
+    let expected_bytes =
+        historical_0_32_0::project_utf8(&fs::read(directory.join(format!("{name}.bin"))).unwrap());
     let actual_bytes = actual.map(|value| {
         PklString::from_utf16(value.to_vec())
             .to_java_utf8()

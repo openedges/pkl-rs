@@ -122,7 +122,7 @@ function buildStoredZip(files) {
 }
 
 test('metadata, capabilities, and idempotent init', async () => {
-  assert.equal(PKL_VERSION, '0.32.0');
+  assert.equal(PKL_VERSION, '0.32.1');
   const caps = capabilities();
   assert.equal(caps.vfs, true);
   assert.equal(caps.asyncModuleLoader, true);
@@ -1325,7 +1325,7 @@ import assert from 'node:assert/strict';
 import * as pklWasm from '@openedges/pkl-wasm';
 import { PKL_VERSION, capabilities, createEvaluator, format, ModuleSource, VirtualFileSystem } from '@openedges/pkl-wasm';
 import { roundtripInteger } from '@openedges/pkl-wasm/testing';
-assert.equal(PKL_VERSION, '0.32.0');
+assert.equal(PKL_VERSION, '0.32.1');
 assert.equal('roundtripInteger' in pklWasm, false);
 assert.equal(roundtripInteger(42n), 42n);
 assert.equal(capabilities().runtime, 'wasm-node');

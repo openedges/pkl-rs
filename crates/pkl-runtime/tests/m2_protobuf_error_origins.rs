@@ -1,6 +1,8 @@
 //! Protobuf visitor error-origin controls from the closed Java04 acquisition.
 //! Full diagnostics/code units retain source-frame and hint order in both modes.
 //! Java exception-class channels are retained as provenance, not synthesized by Rust.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::{
     modules::{
         ModuleCompletion, ModuleKey, ModuleKeyKind, ModuleRequestKind, SelectionPhase,
@@ -27,7 +29,7 @@ fn channel(expected: &Path, stem: &str, units: &[u16]) {
     let string = PklString::from_utf16(units.to_vec());
     assert_eq!(
         string.to_java_utf8().as_bytes(),
-        bytes(expected, &format!("{stem}.bin")),
+        historical_0_32_0::project_utf8(&bytes(expected, &format!("{stem}.bin"))),
         "{stem}: full UTF8"
     );
     assert_eq!(
@@ -35,7 +37,10 @@ fn channel(expected: &Path, stem: &str, units: &[u16]) {
             .iter()
             .flat_map(|u| u.to_be_bytes())
             .collect::<Vec<_>>(),
-        bytes(expected, &format!("{stem}.code-units.bin")),
+        historical_0_32_0::project_utf16be_bytes(&bytes(
+            expected,
+            &format!("{stem}.code-units.bin")
+        )),
         "{stem}: full UTF16"
     );
 }

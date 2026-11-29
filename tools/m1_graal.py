@@ -111,8 +111,8 @@ def verify_oracle(directory, report):
     refs = oracle.read_properties((directory / "sources/references.lock").read_text())
     if json.loads((directory / "oracle.json").read_bytes()) != metadata:
         raise ValueError("oracle provenance differs from raw metadata")
-    if (metadata.get("profile") != "performance" or metadata["version"] != "0.32.0"
-            or locked["version"] != "0.32.0"
+    if (metadata.get("profile") != "performance" or not locked.get("version")
+            or metadata["version"] != locked["version"]
             or metadata["lock_sha256"] != oracle.sha256(locked_path)
             or metadata["artifact_sha256"] != locked["artifact"]["sha256"]
             or metadata["artifact_url"] != locked["artifact"]["url"]

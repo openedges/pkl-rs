@@ -1,6 +1,8 @@
 //! Pinned Java 0.32.0 numeric authority, two independent module/evaluator profiles.
 //! Java status and UTF-8/UTF-16 result bytes are copied, never generated from Rust.
 //! Java exception/cause classes and both raw JVM repeats are retained in the oracle fixture.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::SourceProbe;
@@ -37,9 +39,8 @@ fn run_profile(uri: &str, module: &str, rows: &[JavaRow<'_>]) {
         } else {
             event.error
         };
-        let (pairs, remainder) = expected_be.as_chunks::<2>();
-        assert!(remainder.is_empty(), "odd Java UTF-16BE result for {id}");
-        let expected_units: Vec<u16> = pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect();
+        let expected_units = historical_0_32_0::project_utf16be_units(expected_be);
+        let expected_utf8 = historical_0_32_0::project_utf8(expected_utf8);
         let utf16_matches = actual.as_ref() == Some(&expected_units);
         let utf8_matches = actual
             .as_ref()

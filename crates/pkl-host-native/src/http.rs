@@ -724,7 +724,10 @@ fn read_http_response<R: Read>(
         }
     }
 
-    let body = if matches!(status, 204 | 304) || (100..200).contains(&status) {
+    let body = if matches!(status, 204 | 304)
+        || (100..200).contains(&status)
+        || pkl_runtime::host::http::is_redirect_status(status)
+    {
         Vec::new()
     } else if is_chunked {
         match read_chunked_body(&mut reader) {

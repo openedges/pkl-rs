@@ -1,4 +1,6 @@
 //! Four unchanged upstream CLI originals, compared with the complete Stage67 Java streams.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::evaluation::frontend::{
     DiagnosticProfile, ModuleEvalOptions, ModuleSourceInput, evaluate_module_output,
 };
@@ -110,7 +112,8 @@ fn reference_constraint_cast_originals_match_full_java_cli_bytes() {
             original.number
         );
         assert_eq!(
-            actual.stderr, original.java_stderr,
+            actual.stderr,
+            historical_0_32_0::project_utf8(original.java_stderr),
             "reference{} complete stderr bytes",
             original.number
         );

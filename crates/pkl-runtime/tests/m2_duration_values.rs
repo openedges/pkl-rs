@@ -1638,7 +1638,7 @@ Value: 1.s
 
 2380 | external const function Null(defaultValue: Object | Function<Object>): Null
                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Null (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L2380)
+at pkl.base#Null (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L2380)
 
 1 | Null(1.s)
     ^^^^^^^^^
@@ -1666,7 +1666,7 @@ Expected value of type `"ns"|"us"|"ms"|"s"|"min"|"h"|"d"`, but got `"fortnight"`
 
 1758 | typealias DurationUnit = "ns" | "us" | "ms" | "s" | "min" | "h" | "d"
                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1758)
+at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1758)
 
 1 | 1.s.toUnit("fortnight")
     ^^^^^^^^^^^^^^^^^^^^^^^
@@ -1682,7 +1682,7 @@ Expected value of type `"ns"|"us"|"ms"|"s"|"min"|"h"|"d"`, but got `"S"`.
 
 1758 | typealias DurationUnit = "ns" | "us" | "ms" | "s" | "min" | "h" | "d"
                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1758)
+at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1758)
 
 1 | 1.s.toUnit("S")
     ^^^^^^^^^^^^^^^
@@ -1711,7 +1711,7 @@ Value: 1
 
 1758 | typealias DurationUnit = "ns" | "us" | "ms" | "s" | "min" | "h" | "d"
                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1758)
+at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1758)
 
 1 | 1.s.toUnit(1)
     ^^^^^^^^^^^^^
@@ -1727,7 +1727,7 @@ Expected 1 function arguments but got 0.
 
 1830 | external function toUnit(unit: DurationUnit): Duration
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1830)
+at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1830)
 
 1 | 1.s.toUnit()
     ^^^^^^^^^^^^
@@ -1743,7 +1743,7 @@ Expected 1 function arguments but got 2.
 
 1830 | external function toUnit(unit: DurationUnit): Duration
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1830)
+at pkl.base#Duration.toUnit (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1830)
 
 1 | 1.s.toUnit("s","h")
     ^^^^^^^^^^^^^^^^^^^
@@ -1760,7 +1760,7 @@ Value: 0
 
 1821 | external function isBetween(start: Duration, inclusiveEnd: Duration): Boolean
                                           ^^^^^^^^
-at pkl.base#Duration.isBetween (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1821)
+at pkl.base#Duration.isBetween (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1821)
 
 1 | 1.s.isBetween(0,2.s)
     ^^^^^^^^^^^^^^^^^^^^
@@ -1776,7 +1776,7 @@ Expected 2 function arguments but got 0.
 
 1821 | external function isBetween(start: Duration, inclusiveEnd: Duration): Boolean
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Duration.isBetween (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1821)
+at pkl.base#Duration.isBetween (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1821)
 
 1 | 1.s.isBetween()
     ^^^^^^^^^^^^^^^
@@ -1792,7 +1792,7 @@ Expected 2 function arguments but got 1.
 
 1821 | external function isBetween(start: Duration, inclusiveEnd: Duration): Boolean
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Duration.isBetween (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1821)
+at pkl.base#Duration.isBetween (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1821)
 
 1 | 1.s.isBetween(0.s)
     ^^^^^^^^^^^^^^^^^^
@@ -1808,7 +1808,7 @@ Expected 2 function arguments but got 3.
 
 1821 | external function isBetween(start: Duration, inclusiveEnd: Duration): Boolean
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Duration.isBetween (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1821)
+at pkl.base#Duration.isBetween (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1821)
 
 1 | 1.s.isBetween(0.s,2.s,3.s)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1824,7 +1824,7 @@ Expected value of type `"ns"|"us"|"ms"|"s"|"min"|"h"|"d"`, but got `"fortnight"`
 
 1758 | typealias DurationUnit = "ns" | "us" | "ms" | "s" | "min" | "h" | "d"
                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Int.toDuration (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1758)
+at pkl.base#Int.toDuration (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1758)
 
 1 | 1.toDuration("fortnight")
     ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1841,7 +1841,7 @@ Value: 1
 
 1758 | typealias DurationUnit = "ns" | "us" | "ms" | "s" | "min" | "h" | "d"
                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Int.toDuration (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1758)
+at pkl.base#Int.toDuration (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1758)
 
 1 | 1.toDuration(1)
     ^^^^^^^^^^^^^^^
@@ -1857,7 +1857,7 @@ Expected 1 function arguments but got 0.
 
 1048 | external function toDuration(unit: DurationUnit): Duration
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Int.toDuration (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1048)
+at pkl.base#Int.toDuration (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1048)
 
 1 | 1.toDuration()
     ^^^^^^^^^^^^^^
@@ -1873,7 +1873,7 @@ Expected 1 function arguments but got 2.
 
 1048 | external function toDuration(unit: DurationUnit): Duration
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Int.toDuration (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1048)
+at pkl.base#Int.toDuration (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1048)
 
 1 | 1.toDuration("s","h")
     ^^^^^^^^^^^^^^^^^^^^^

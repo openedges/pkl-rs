@@ -6,29 +6,29 @@
 
 ## 1. Unified Version Policy
 
-`pkl-rs` aligns its `MAJOR.MINOR.PATCH` version with the **Apple Pkl compatibility baseline** (`0.32.0`) so users can immediately tell which Pkl language, standard library, CLI, and protocol specification a release implements.
+`pkl-rs` aligns its `MAJOR.MINOR.PATCH` version with the **Apple Pkl compatibility baseline** (`0.32.1`) so users can immediately tell which Pkl language, standard library, CLI, and protocol specification a release implements.
 
 | Component | Location | Current Version | Format / Runtime Output |
 | --- | --- | --- | --- |
-| Rust workspace crates (8 publishable crates + 3 internal/binding crates) | [Cargo.toml](../Cargo.toml) (`[workspace.package]` + `[workspace.dependencies]`) | `0.32.0` | Cargo SemVer (`0.32.0`); `crates/pkl` published as `pkl-lang` (`[lib] name = "pkl"`) |
-| `pkl` CLI binary | `crates/pkl/src/release.rs` | `0.32.0` (language baseline) | `pkl-rs 0.32.0 (<os>, native)` |
-| `pkldoc` CLI binary | `crates/pkl-doc/src/scope.rs`, `cli.rs` | `0.32.0` (language baseline) | `pkldoc-rs 0.32.0 (<os>, native)` |
-| `@openedges/pkl-wasm` npm package | [packages/pkl-wasm/package.json](../packages/pkl-wasm/package.json) | `0.32.0` | npm SemVer (`latest` on GA, `--tag next` on prereleases) + `PKL_VERSION = "0.32.0"` |
-| `@openedges/pkl-napi` npm package | [packages/pkl-napi/package.json](../packages/pkl-napi/package.json) | `0.32.0` | npm SemVer (`latest` on GA, `--tag next` on prereleases) + `PKL_VERSION = "0.32.0"` |
-| Homebrew Tap formula | `openedges/homebrew-tap` (`Formula/pkl-rs.rb`) | `0.32.0` | Rendered from `SHA256SUMS.txt` by [tools/render_homebrew_formula.py](../tools/render_homebrew_formula.py) |
-| Git release tags | Git tags (`v*`) | `v0.32.0` | Triggers [.github/workflows/release.yml](../.github/workflows/release.yml) |
+| Rust workspace crates (8 publishable crates + 3 internal/binding crates) | [Cargo.toml](../Cargo.toml) (`[workspace.package]` + `[workspace.dependencies]`) | `0.32.1` | Cargo SemVer (`0.32.1`); `crates/pkl` published as `pkl-lang` (`[lib] name = "pkl"`) |
+| `pkl` CLI binary | `crates/pkl/src/release.rs` | `0.32.1` (language baseline) | `pkl-rs 0.32.1 (<os>, native)` |
+| `pkldoc` CLI binary | `crates/pkl-doc/src/scope.rs`, `cli.rs` | `0.32.1` (language baseline) | `pkldoc-rs 0.32.1 (<os>, native)` |
+| `@openedges/pkl-wasm` npm package | [packages/pkl-wasm/package.json](../packages/pkl-wasm/package.json) | `0.32.1` | npm SemVer (`latest` on GA, `--tag next` on prereleases) + `PKL_VERSION = "0.32.1"` |
+| `@openedges/pkl-napi` npm package | [packages/pkl-napi/package.json](../packages/pkl-napi/package.json) | `0.32.1` | npm SemVer (`latest` on GA, `--tag next` on prereleases) + `PKL_VERSION = "0.32.1"` |
+| Homebrew Tap formula | `openedges/homebrew-tap` (`Formula/pkl-rs.rb`) | `0.32.1` | Rendered from `SHA256SUMS.txt` by [tools/render_homebrew_formula.py](../tools/render_homebrew_formula.py) |
+| Git release tags | Git tags (`v*`) | `v0.32.1` | Triggers [.github/workflows/release.yml](../.github/workflows/release.yml) |
 
 ### Version Rules
 
-1. **Pre-releases (`0.32.0-rc.N` / tag `v0.32.0-rc.N`)**:
+1. **Pre-releases (`0.32.1-rc.N` / tag `v0.32.1-rc.N`)**:
    - Used for release candidates before all cross-platform release gates pass (`release_ready: true`).
-   - Manifests (`Cargo.toml`, `packages/pkl-wasm/package.json`, `packages/pkl-napi/package.json`) **must** be bumped to `0.32.0-rc.N` before tagging `v0.32.0-rc.N` so npm and Cargo never publish a GA version from a prerelease tag.
+   - Manifests (`Cargo.toml`, `packages/pkl-wasm/package.json`, `packages/pkl-napi/package.json`) **must** be bumped to `0.32.1-rc.N` before tagging `v0.32.1-rc.N` so npm and Cargo never publish a GA version from a prerelease tag.
    - Tags containing a hyphen automatically mark the GitHub Release as a prerelease in [.github/workflows/release.yml](../.github/workflows/release.yml).
-2. **General Availability (`0.32.0` / tag `v0.32.0`)**:
+2. **General Availability (`0.32.1` / tag `v0.32.1`)**:
    - Requires verified cross-platform binaries, npm tarballs, `SHA256SUMS.txt`, compliance with [TESTING.md](../TESTING.md), and resolution of pre-GA prerequisites in Section 5.
 3. **Implementation-only fixes between upstream Pkl releases**:
-   - Prior to GA, increment the prerelease counter (`0.32.0-rc.1` → `0.32.0-rc.2`).
-   - Post-GA, if a `pkl-rs`-only maintenance release is needed before Apple ships Pkl `0.32.1`, increment the `pkl-rs` patch version per explicit release note while keeping `pkl::PKL_VERSION` (`"0.32.0"`) and `references.lock` (`baseline.pkl=0.32.0`) faithful to the exact Pkl language baseline, and record the baseline mapping explicitly in [CHANGELOG.md](../CHANGELOG.md).
+   - Prior to GA, increment the prerelease counter (`0.32.1-rc.1` → `0.32.1-rc.2`).
+   - Post-GA, if a `pkl-rs`-only maintenance release is needed before Apple ships the next Pkl patch release, increment the `pkl-rs` patch version per explicit release note while keeping `pkl::PKL_VERSION` (`"0.32.1"`) and `references.lock` (`baseline.pkl=0.32.1`) faithful to the exact Pkl language baseline, and record the baseline mapping explicitly in [CHANGELOG.md](../CHANGELOG.md).
 4. **Upstream Pkl baseline upgrades** (e.g. `0.32.0` → `0.33.0`):
    - Always performed on a dedicated `baseline/pkl-<X.Y.Z>` branch, never mixed silently with unrelated feature changes.
    - Must update together:
@@ -119,7 +119,7 @@ Before creating and pushing a release tag (`vX.Y.Z` or `vX.Y.Z-rc.N`):
    - Update `[workspace.package].version` and internal `[workspace.dependencies]` pins in [Cargo.toml](../Cargo.toml), sync [Cargo.lock](../Cargo.lock) (`cargo update --workspace --offline`), and align [packages/pkl-wasm/package.json](../packages/pkl-wasm/package.json) and [packages/pkl-napi/package.json](../packages/pkl-napi/package.json).
    - Verify exact lockstep locally before tagging:
      ```sh
-     python3 tools/check_release_version.py --tag v0.32.0
+     python3 tools/check_release_version.py --tag v0.32.1
      cargo xtask verify
      ```
 2. **Changelog & legal notices**
@@ -135,8 +135,8 @@ Before creating and pushing a release tag (`vX.Y.Z` or `vX.Y.Z-rc.N`):
    - Optionally dry-run [.github/workflows/release.yml](../.github/workflows/release.yml) via `workflow_dispatch` (`publish_github_release=false`, `publish_npm=false`, `publish_crates=false`, `publish_homebrew=false`) to verify all 7 CLI targets, `@openedges/pkl-wasm` (`<= 2.50 MiB` gzip-9), 7-addon `@openedges/pkl-napi`, all 8 `.crate` packages (`<= 10 MiB`), container smoke tests (Debian 12, Rocky 9, Ubuntu 22.04, Alpine 3.21), `SHA256SUMS.txt`, and `Formula/pkl-rs.rb` (`ruby -c`).
    - Create and push the annotated tag from the verified commit on `main` (or `release/<MAJOR>.<MINOR>`):
      ```sh
-     git tag -a v0.32.0 -m "pkl-rs v0.32.0"
-     git push origin v0.32.0
+     git tag -a v0.32.1 -m "pkl-rs v0.32.1"
+     git push origin v0.32.1
      ```
      Pushing a `v*` tag automatically publishes across all 4 channels (marking `-*` tags as prereleases on GitHub Releases, publishing npm with `--tag next`, publishing all 8 crates to crates.io, and automatically updating Homebrew on stable non-`-` tags):
    - Channel authentication & manual `workflow_dispatch` re-run overrides:

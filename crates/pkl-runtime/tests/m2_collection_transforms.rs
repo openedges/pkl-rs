@@ -9,6 +9,8 @@ use pkl_runtime::{
     vm::{Instruction as I, Program, Vm, VmPoll, compile_module},
 };
 use std::sync::Arc;
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -936,14 +938,9 @@ fn null_rejects_an_actual_duration_with_the_complete_java_union_diagnostic() {
         .unwrap();
     let failure = public_event(&mut probe);
     assert_eq!(failure.kind, "error", "{failure:?}");
-    let (pairs, remainder) = expected.as_chunks::<2>();
-    assert!(remainder.is_empty());
     assert_eq!(
         failure.error.unwrap(),
-        pairs
-            .iter()
-            .map(|pair| u16::from_be_bytes(*pair))
-            .collect::<Vec<_>>()
+        historical_0_32_0::project_utf16be_units(expected)
     );
     probe.close();
     assert_eq!(probe.collect().slots, 0);

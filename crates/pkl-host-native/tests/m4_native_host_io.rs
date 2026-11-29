@@ -1143,3 +1143,69 @@ fn round4_platform_metadata_windows_uri_and_custom_security_enforcement() {
         );
     }
 }
+
+#[test]
+fn pkl_0_32_1_native_http_closes_intermediate_redirect_without_draining_body() {
+    use pkl_host_native::{CancelFlag, NativeHttpClient};
+    use pkl_runtime::host::http::HttpClientConfig;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().unwrap();
+    let (done_tx, done_rx) = mpsc::channel();
+
+    let server = std::thread::spawn(move || {
+        // Hop 1: send 302 with an advertised body we never finish sending.
+        // Because Pkl 0.32.1 (#1749) closes intermediate 3xx responses immediately
+        // without draining their body, the client must follow hop 2 right away and
+        // close the hop 1 socket instead of blocking until timeout.
+        let (mut hop1, _) = listener.accept().expect("accept hop1");
+        let _ = hop1.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut req1 = [0u8; 2048];
+        let _ = hop1.read(&mut req1);
+        hop1.write_all(
+            b"HTTP/1.1 302 Found\r\nLocation: /final.pkl\r\nContent-Length: 1048576\r\n\r\npartial",
+        )
+        .unwrap();
+        hop1.flush().unwrap();
+
+        // Hop 2: arrives immediately while hop 1 body is still unfinished.
+        let (mut hop2, _) = listener.accept().expect("accept hop2");
+        let _ = hop2.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut req2 = [0u8; 2048];
+        let _ = hop2.read(&mut req2);
+        hop2.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nok = 1\n")
+            .unwrap();
+        hop2.flush().unwrap();
+        drop(hop2);
+
+        // Verify hop 1 socket was closed by the client.
+        let mut probe = [0u8; 16];
+        let closed = matches!(hop1.read(&mut probe), Ok(0) | Err(_));
+        let _ = done_tx.send(closed);
+    });
+
+    let cfg = HttpClientConfig {
+        connect_timeout_ms: 2_000,
+        request_timeout_ms: 2_000,
+        ..Default::default()
+    };
+    let client = NativeHttpClient::new(cfg, CaCertSource::bundled_only(), CancelFlag::new());
+    let url = format!("http://{addr}/start.pkl");
+    let resp = client
+        .get(&url, |_| Ok(()))
+        .expect("redirect completes without draining hop1 body");
+    assert_eq!(resp.status, 200);
+    assert_eq!(resp.body, b"ok = 1\n");
+
+    assert!(
+        done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap_or(false),
+        "hop1 socket must be closed immediately on 302"
+    );
+    server.join().unwrap();
+}

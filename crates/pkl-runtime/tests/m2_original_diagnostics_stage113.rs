@@ -1,5 +1,7 @@
 //! Complete raw Java stdout/stderr/exit observations for three unchanged originals.
 //! Captures and original input hashes are recorded in the fixture provenance.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::evaluation::frontend::{
     ModuleEvalOptions, ModuleSourceInput, evaluate_module_output,
 };
@@ -34,7 +36,11 @@ fn verify(text: &str, uri: &str, name: &str, exit_code: i32, stdout: &[u8], stde
     );
     assert_eq!(result.exit_code, exit_code, "{name}: {result:?}");
     assert_eq!(result.stdout, stdout, "{name}: stdout");
-    assert_eq!(result.stderr, stderr, "{name}: stderr");
+    assert_eq!(
+        result.stderr,
+        historical_0_32_0::project_utf8(stderr),
+        "{name}: stderr"
+    );
 }
 
 #[test]

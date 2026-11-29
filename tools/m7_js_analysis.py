@@ -173,7 +173,7 @@ try {
     };
 
     await runCheck("version-and-capabilities", async () => {
-      assertEq(api.PKL_VERSION, "0.32.0", "PKL_VERSION");
+      assertEq(api.PKL_VERSION, "0.32.1", "PKL_VERSION");
       const caps = api.capabilities();
       assertEq(caps.runtime, "wasm-browser", "capabilities.runtime");
       assertEq(caps.vfs, true, "capabilities.vfs");
@@ -700,11 +700,11 @@ def run_js_analysis(
     lines = [
         f"# JS / Wasm Performance & Memory Analysis ({platform.system()} {platform.machine()}, profile `{profile}`)",
         "",
-        f"- **Oracle**: Eclipse Adoptium Temurin `{oracle_meta['jdk']['properties']['java.runtime.version']}` (Pkl `0.32.0`)",
+        f"- **Oracle**: Eclipse Adoptium Temurin `{oracle_meta['jdk']['properties']['java.runtime.version']}` (Pkl `0.32.1`)",
         f"- **Empty Node.js baseline `os.wait4` RSS**: `{fmt_mib(node_baseline_rss)}`",
         f"- **`pkl_wasm_bg.wasm` binary size**: `{len(wasm_raw):,} B` (`{len(wasm_raw) / (1024 * 1024):.2f} MiB` raw, `{wasm_gzip_bytes / (1024 * 1024):.2f} MiB` gzip-9; budget `<= {contract['browser_wasm_targets']['wasm_binary_gzip_max_bytes'] / (1024 * 1024):.2f} MiB`)",
         "",
-        "## Execution Time & Memory Decomposition vs Live Pinned Java 0.32.0",
+        "## Execution Time & Memory Decomposition vs Live Pinned Java 0.32.1",
         "",
         "| Target | Workload | Init / First | Warm Median | Java Median | Time Ratio | Total Peak RSS (Ratio) | Wasm Linear Mem (Ratio) | JS Heap | Verdict | Browser Role RSS (`main / rend / gpu / util`) |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | --- |",

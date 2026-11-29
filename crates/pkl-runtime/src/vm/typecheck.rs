@@ -1611,6 +1611,225 @@ impl Vm {
         self.frames.last_mut().expect("type frame").type_run = Some(run);
         Err(error)
     }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn non_null_mismatch(value: Value) -> Mismatch {
+        // The pinned NonNullTypeAliasTypeNode reports the base
+        // alias constraint, with one synthetic false observation.
+        // Preserve that source inside any enclosing user alias.
+        let source = crate::stdlib_sources::base();
+        let declaration = "typealias NonNull = Any(";
+        let start =
+            source.text.find(declaration).expect("pinned NonNull alias") + declaration.len();
+        let end = start
+            + source
+                .text
+                .entire()
+                .range(start..)
+                .find("\n")
+                .expect("alias line")
+            - 1;
+        let predicate = Span::new(start, end);
+        let mut observations = Trace::new();
+        observations.insert(
+            predicate,
+            Observation {
+                value: ObservedValue::NativeLiteral("false".into()),
+                executions: 1,
+            },
+        );
+        Mismatch::AliasSource {
+            source: source.clone(),
+            inner: Box::new(Mismatch::Constraint {
+                source: Some(source),
+                span: predicate,
+                value,
+                body_span: predicate,
+                observations: Some(observations),
+            }),
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn integer_alias_mismatch(name: &PklString, value: Value) -> Mismatch {
+        let source = crate::stdlib_sources::base();
+        let declaration = source
+            .text
+            .find(&format!("typealias {name} = Int("))
+            .expect("pinned integer alias");
+        let start = declaration + format!("typealias {name} = ").len();
+        let end = start + source.text.entire().range(start..).find("\n").unwrap();
+        let mismatch = if matches!(&value, Value::Int(_)) {
+            let predicate = Span::new(start + 4, end - 1);
+            let mut observations = Trace::new();
+            observations.insert(
+                predicate,
+                Observation {
+                    value: ObservedValue::NativeLiteral("false".into()),
+                    executions: 1,
+                },
+            );
+            Mismatch::Constraint {
+                source: Some(source.clone()),
+                span: predicate,
+                value,
+                body_span: predicate,
+                observations: Some(observations),
+            }
+        } else {
+            Mismatch::Simple {
+                span: Span::new(start, start + 3),
+                ty: TypeCheck::Int,
+                value,
+            }
+        };
+        Mismatch::AliasSource {
+            source,
+            inner: Box::new(mismatch),
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn finish_type_mismatch(
+        &mut self,
+        run: Box<TypeRun>,
+        mismatch: Mismatch,
+    ) -> Result<(), RuntimeError> {
+        let diagnostic = mismatch.diagnostic(&self.heap, &self.program.module_name, 0)?;
+        let mut error = RuntimeError::new(ErrorKind::Type, {
+            let mut plain = &diagnostic;
+            while let TypeDiagnostic::AtSource { diagnostic, .. } = plain {
+                plain = diagnostic;
+            }
+            match plain {
+                TypeDiagnostic::Simple { message, .. } => message.clone(),
+                _ => "Type constraint violated.".into(),
+            }
+        });
+        error.span = Some(diagnostic.span());
+        error.frames = run.frames;
+        let mut alias_source = None;
+        let mut inner_mismatch = &mismatch;
+        let mut inserted_frames = Vec::new();
+        loop {
+            match inner_mismatch {
+                Mismatch::AliasSource { inner, source } => {
+                    alias_source = Some(source.clone());
+                    inner_mismatch = inner;
+                }
+                Mismatch::SourceSection { inner, .. } => inner_mismatch = inner,
+                Mismatch::InsertedFrame { inner, frame } => {
+                    inserted_frames.push(frame.clone());
+                    inner_mismatch = inner;
+                }
+                _ => break,
+            }
+        }
+        let constraint_source = match inner_mismatch {
+            Mismatch::Constraint { source, .. } => source.clone(),
+            _ => None,
+        };
+        if let Some(source) = alias_source.or(constraint_source.clone()) {
+            // Keep the constraint's source section, but qualify its
+            // member with the same logical root that supplied
+            // TypeRun.member. An explicit frame with no source
+            // belongs to the primary module, even when the active
+            // value body belongs to another source.
+            let caller = self.frames.last_mut().expect("type frame");
+            let owner_source = match error.frames.first() {
+                Some(frame) => frame.source.as_ref(),
+                None => self
+                    .program
+                    .metadata
+                    .get(caller.block)
+                    .and_then(|metadata| metadata.source.as_ref()),
+            };
+            let module =
+                owner_source.map_or(&self.program.module_name, |source| &source.module_name);
+            let source = if &source.module_name == module {
+                source
+            } else {
+                Arc::new(crate::value::RuntimeSource {
+                    module_name: module.clone(),
+                    ..source.as_ref().clone()
+                })
+            };
+            if let Some(frame) = error.frames.first_mut() {
+                frame.source = Some(source);
+            } else {
+                error.frames.push(RuntimeFrame {
+                    anonymous: false,
+                    source: Some(source),
+                    span: diagnostic.span(),
+                    member: run.member.clone(),
+                });
+            }
+            caller.callsite_hidden = true;
+        }
+        for frame in inserted_frames {
+            if error.frames.is_empty() {
+                error.frames.push(RuntimeFrame {
+                    anonymous: false,
+                    source: self
+                        .program
+                        .metadata
+                        .get(self.frames.last().expect("type frame").block)
+                        .and_then(|m| m.source.clone()),
+                    span: diagnostic.span(),
+                    member: run.member.clone(),
+                });
+            }
+            error.insert_frame(1, frame);
+            self.frames.last_mut().expect("type frame").callsite_hidden = true;
+        }
+        if let Some(section) = diagnostic.source_section() {
+            let caller = self.frames.last().expect("type frame");
+            let logical_source = match error.frames.first() {
+                Some(frame) => frame.source.as_ref(),
+                None => self
+                    .program
+                    .metadata
+                    .get(caller.block)
+                    .and_then(|metadata| metadata.source.as_ref()),
+            };
+            let module =
+                logical_source.map_or(&self.program.module_name, |source| &source.module_name);
+            // A primary section owns immutable diagnostic text, but
+            // its constraint block can carry a relocated frame URI.
+            // External argument sections take precedence; an outer
+            // alias source must not replace a primary argument.
+            let source = section
+                .external_source()
+                .or_else(|| constraint_source.clone())
+                .map(|source| {
+                    if &source.module_name == module {
+                        source
+                    } else {
+                        Arc::new(crate::value::RuntimeSource {
+                            module_name: module.clone(),
+                            ..source.as_ref().clone()
+                        })
+                    }
+                });
+            if let Some(frame) = error.frames.first_mut() {
+                frame.source = source;
+            } else if let Some(source) = source {
+                error.frames.push(RuntimeFrame {
+                    anonymous: false,
+                    source: Some(source),
+                    span: diagnostic.span(),
+                    member: run.member.clone(),
+                });
+                self.frames.last_mut().expect("type frame").callsite_hidden = true;
+            }
+        }
+        if let Some(frame) = error.frames.first_mut() {
+            frame.span = diagnostic.span();
+        }
+        error.type_diagnostic = Some(Box::new(diagnostic));
+        Err(error)
+    }
+
     pub(super) fn step_type(&mut self) -> Result<(), RuntimeError> {
         let mut run = self
             .frames
@@ -1644,142 +1863,7 @@ impl Vm {
                     self.stack.push(value);
                     self.frames.last_mut().expect("type frame").pc -= 1;
                 }
-                (Err(mismatch), _) => {
-                    let diagnostic =
-                        mismatch.diagnostic(&self.heap, &self.program.module_name, 0)?;
-                    let mut error = RuntimeError::new(ErrorKind::Type, {
-                        let mut plain = &diagnostic;
-                        while let TypeDiagnostic::AtSource { diagnostic, .. } = plain {
-                            plain = diagnostic;
-                        }
-                        match plain {
-                            TypeDiagnostic::Simple { message, .. } => message.clone(),
-                            _ => "Type constraint violated.".into(),
-                        }
-                    });
-                    error.span = Some(diagnostic.span());
-                    error.frames = run.frames;
-                    let mut alias_source = None;
-                    let mut inner_mismatch = &mismatch;
-                    let mut inserted_frames = Vec::new();
-                    loop {
-                        match inner_mismatch {
-                            Mismatch::AliasSource { inner, source } => {
-                                alias_source = Some(source.clone());
-                                inner_mismatch = inner;
-                            }
-                            Mismatch::SourceSection { inner, .. } => inner_mismatch = inner,
-                            Mismatch::InsertedFrame { inner, frame } => {
-                                inserted_frames.push(frame.clone());
-                                inner_mismatch = inner;
-                            }
-                            _ => break,
-                        }
-                    }
-                    let constraint_source = match inner_mismatch {
-                        Mismatch::Constraint { source, .. } => source.clone(),
-                        _ => None,
-                    };
-                    if let Some(source) = alias_source.or(constraint_source.clone()) {
-                        // Keep the constraint's source section, but qualify its
-                        // member with the same logical root that supplied
-                        // TypeRun.member. An explicit frame with no source
-                        // belongs to the primary module, even when the active
-                        // value body belongs to another source.
-                        let caller = self.frames.last_mut().expect("type frame");
-                        let owner_source = match error.frames.first() {
-                            Some(frame) => frame.source.as_ref(),
-                            None => self
-                                .program
-                                .metadata
-                                .get(caller.block)
-                                .and_then(|metadata| metadata.source.as_ref()),
-                        };
-                        let module = owner_source
-                            .map_or(&self.program.module_name, |source| &source.module_name);
-                        let source = if &source.module_name == module {
-                            source
-                        } else {
-                            Arc::new(crate::value::RuntimeSource {
-                                module_name: module.clone(),
-                                ..source.as_ref().clone()
-                            })
-                        };
-                        if let Some(frame) = error.frames.first_mut() {
-                            frame.source = Some(source);
-                        } else {
-                            error.frames.push(RuntimeFrame {
-                                anonymous: false,
-                                source: Some(source),
-                                span: diagnostic.span(),
-                                member: run.member.clone(),
-                            });
-                        }
-                        caller.callsite_hidden = true;
-                    }
-                    for frame in inserted_frames {
-                        if error.frames.is_empty() {
-                            error.frames.push(RuntimeFrame {
-                                anonymous: false,
-                                source: self
-                                    .program
-                                    .metadata
-                                    .get(self.frames.last().expect("type frame").block)
-                                    .and_then(|m| m.source.clone()),
-                                span: diagnostic.span(),
-                                member: run.member.clone(),
-                            });
-                        }
-                        error.insert_frame(1, frame);
-                        self.frames.last_mut().expect("type frame").callsite_hidden = true;
-                    }
-                    if let Some(section) = diagnostic.source_section() {
-                        let caller = self.frames.last().expect("type frame");
-                        let logical_source = match error.frames.first() {
-                            Some(frame) => frame.source.as_ref(),
-                            None => self
-                                .program
-                                .metadata
-                                .get(caller.block)
-                                .and_then(|metadata| metadata.source.as_ref()),
-                        };
-                        let module = logical_source
-                            .map_or(&self.program.module_name, |source| &source.module_name);
-                        // A primary section owns immutable diagnostic text, but
-                        // its constraint block can carry a relocated frame URI.
-                        // External argument sections take precedence; an outer
-                        // alias source must not replace a primary argument.
-                        let source = section
-                            .external_source()
-                            .or_else(|| constraint_source.clone())
-                            .map(|source| {
-                                if &source.module_name == module {
-                                    source
-                                } else {
-                                    Arc::new(crate::value::RuntimeSource {
-                                        module_name: module.clone(),
-                                        ..source.as_ref().clone()
-                                    })
-                                }
-                            });
-                        if let Some(frame) = error.frames.first_mut() {
-                            frame.source = source;
-                        } else if let Some(source) = source {
-                            error.frames.push(RuntimeFrame {
-                                anonymous: false,
-                                source: Some(source),
-                                span: diagnostic.span(),
-                                member: run.member.clone(),
-                            });
-                            self.frames.last_mut().expect("type frame").callsite_hidden = true;
-                        }
-                    }
-                    if let Some(frame) = error.frames.first_mut() {
-                        frame.span = diagnostic.span();
-                    }
-                    error.type_diagnostic = Some(Box::new(diagnostic));
-                    return Err(error);
-                }
+                (Err(mismatch), _) => return self.finish_type_mismatch(run, mismatch),
             }
             return Ok(());
         };
@@ -1885,298 +1969,12 @@ impl Vm {
                     }
                 }
             }
-            Task::Check { ty, span } => match ty.into_resolved() {
-                TypeCheck::VarArgs { span, .. } => {
-                    let mut error = internal_varargs_error().at(span);
-                    error.frames = run.frames;
-                    if let Some(frame) = error.frames.first_mut() {
-                        frame.span = span;
-                    }
-                    return Err(error);
+            Task::Check { ty, span } => {
+                if self.step_type_check(&mut run, ty, span)? {
+                    self.frames.last_mut().expect("type frame").type_run = Some(run);
+                    return Ok(());
                 }
-                TypeCheck::Pair { arguments }
-                    if !arguments.is_empty()
-                        && matches!(&run.value,Value::Object(id) if self.heap.get(*id)?.pair.is_some()) =>
-                {
-                    let Value::Object(id) = run.value else {
-                        unreachable!()
-                    };
-                    let components = *self.heap.get(id)?.pair.clone().unwrap();
-                    let state = PairState {
-                        value: run.value.clone(),
-                        checked: run.checked.clone(),
-                        components,
-                        arguments,
-                        index: 0,
-                    };
-                    run.value = state.components[0].clone();
-                    run.checked = run.value.clone();
-                    let (ty, span) = state.arguments[0].clone();
-                    run.tasks.push(Task::PairResult(state));
-                    self.push_type_child(&mut run, ty, span, 0)?;
-                }
-                ty @ TypeCheck::Reference { .. } if matches!(&run.value,Value::Object(id) if self.heap.get(*id)?.reference.is_some()) =>
-                {
-                    let TypeCheck::Reference { domain, .. } = &ty else {
-                        unreachable!()
-                    };
-                    let domain = *domain.clone();
-                    let Value::Object(id) = run.value else {
-                        unreachable!()
-                    };
-                    let reference = self.heap.get(id)?.reference.as_ref().expect("reference");
-                    let value = std::mem::replace(&mut run.value, reference.domain.clone());
-                    run.tasks
-                        .push(Task::ReferenceDomainResult { value, ty, span });
-                    self.push_type_child(&mut run, domain, span, 0)?;
-                }
-                TypeCheck::NamedAlias {
-                    expanded,
-                    default_origin,
-                    ..
-                } => {
-                    let span = if let Some(origin) = default_origin
-                        && let Some(source) = origin.source
-                    {
-                        run.tasks.push(Task::AliasSource(source));
-                        origin.span
-                    } else {
-                        span
-                    };
-                    self.push_type_child(&mut run, *expanded, span, 0)?
-                }
-                TypeCheck::Alias(inner) | TypeCheck::GenericAlias(inner) => {
-                    let environment = module_environment(&run.environment)?;
-                    run.tasks
-                        .push(Task::RestoreEnvironment(Box::new(std::mem::replace(
-                            &mut run.environment,
-                            environment,
-                        ))));
-                    self.push_type_child(&mut run, *inner, span, 0)?;
-                }
-                TypeCheck::Nullable(inner) if !run.value.is_null() => {
-                    self.push_type_child(&mut run, *inner, span, 0)?
-                }
-                TypeCheck::Union {
-                    types,
-                    spans,
-                    labels,
-                    string_literals: false,
-                    ..
-                } if !types.is_empty() => {
-                    run.union_branches = run.union_branches.saturating_add(1);
-                    if run.union_branches > MAX_UNION_TYPECHECK_BRANCHES {
-                        return Err(RuntimeError::new(
-                            ErrorKind::Type,
-                            "Union type check exceeded maximum branch evaluations.",
-                        ));
-                    }
-                    let parent_test = run.in_type_test;
-                    let parent_eager = run.eager;
-                    run.eager |= union_eager(&types);
-                    run.in_type_test = true;
-                    run.tasks.push(Task::UnionResult(UnionState {
-                        label_sources: types.iter().map(TypeCheck::source_section).collect(),
-                        types: types.clone(),
-                        spans: spans.clone(),
-                        labels,
-                        span,
-                        index: 0,
-                        failures: Vec::new(),
-                        parent_test,
-                        parent_eager,
-                        replay: false,
-                    }));
-                    self.push_type_child(&mut run, types[0].clone(), spans[0], 0)?;
-                }
-                TypeCheck::CollectionBase { arguments }
-                    if !arguments.is_empty()
-                        && (TypeCheck::CollectionBase {
-                            arguments: Vec::new(),
-                        })
-                        .accepts(&run.value, &self.heap) =>
-                {
-                    let Value::Object(id) = run.value else {
-                        unreachable!()
-                    };
-                    let kind = self.heap.get(id)?.collection_kind;
-                    // Keep the abstract type's executable node: its element is
-                    // child zero regardless of the concrete value's kind.
-                    run.tasks.push(Task::Check {
-                        ty: TypeCheck::ParameterizedCollection { kind, arguments },
-                        span,
-                    });
-                }
-                TypeCheck::ParameterizedCollection { kind, arguments }
-                    if TypeCheck::Collection(kind).accepts(&run.value, &self.heap) =>
-                {
-                    if kind == crate::heap::CollectionKind::List && arguments.len() == 1 && {
-                        let mut budget = FAST_HEAP_TYPE_EVAL_BUDGET;
-                        try_fast_strict_list_check(
-                            &arguments[0].0,
-                            &run.value,
-                            &self.heap,
-                            0,
-                            &mut budget,
-                        ) == Some(true)
-                    } {
-                        run.outcome = Some(Ok(run.value.clone()));
-                        self.frames.last_mut().expect("type frame").type_run = Some(run);
-                        return Ok(());
-                    }
-                    let Value::Object(id) = run.value else {
-                        unreachable!()
-                    };
-                    let mut items = Vec::new();
-                    if !arguments.iter().all(|(ty, _)| ty.noop())
-                        && (matches!(
-                            kind,
-                            crate::heap::CollectionKind::List
-                                | crate::heap::CollectionKind::Map
-                                | crate::heap::CollectionKind::Set
-                        ) || run.eager
-                            || kind == crate::heap::CollectionKind::Mapping)
-                    {
-                        let mut current = Some(id);
-                        while let Some(owner) = current {
-                            let object = self.heap.get(owner)?;
-                            let ordered;
-                            let members = if kind == crate::heap::CollectionKind::Map
-                                || object.list_elements.is_some()
-                            {
-                                ordered = collections::ordered_members(&self.heap, owner)?;
-                                &ordered
-                            } else {
-                                &object.collection_members
-                            };
-                            for member in members {
-                                if member.kind != crate::heap::CollectionMemberKind::Property {
-                                    items.push(CollectionItem {
-                                        owner,
-                                        member: member.clone(),
-                                    });
-                                }
-                            }
-                            current = object.parent;
-                        }
-                    }
-                    run.tasks.push(Task::CollectionNext(CollectionState {
-                        value: run.value.clone(),
-                        checked: run.checked.clone(),
-                        kind,
-                        arguments,
-                        items,
-                        index: 0,
-                        eager: run.eager,
-                        replacements: Vec::new(),
-                    }));
-                }
-                TypeCheck::Constrained {
-                    base,
-                    base_span,
-                    constraints,
-                } => {
-                    let parent_eager = std::mem::replace(&mut run.eager, false);
-                    run.tasks.push(Task::AfterBase {
-                        constraints,
-                        parent_eager,
-                    });
-                    self.push_type_child(&mut run, *base, base_span, 0)?;
-                }
-                TypeCheck::NonNull => {
-                    run.outcome = Some(if !run.value.is_null() {
-                        Ok(run.value.clone())
-                    } else {
-                        // The pinned NonNullTypeAliasTypeNode reports the base
-                        // alias constraint, with one synthetic false observation.
-                        // Preserve that source inside any enclosing user alias.
-                        let source = crate::stdlib_sources::base();
-                        let declaration = "typealias NonNull = Any(";
-                        let start = source.text.find(declaration).expect("pinned NonNull alias")
-                            + declaration.len();
-                        let end = start
-                            + source
-                                .text
-                                .entire()
-                                .range(start..)
-                                .find("\n")
-                                .expect("alias line")
-                            - 1;
-                        let predicate = Span::new(start, end);
-                        let mut observations = Trace::new();
-                        observations.insert(
-                            predicate,
-                            Observation {
-                                value: ObservedValue::NativeLiteral("false".into()),
-                                executions: 1,
-                            },
-                        );
-                        Err(Mismatch::AliasSource {
-                            source: source.clone(),
-                            inner: Box::new(Mismatch::Constraint {
-                                source: Some(source),
-                                span: predicate,
-                                value: run.value.clone(),
-                                body_span: predicate,
-                                observations: Some(observations),
-                            }),
-                        })
-                    });
-                }
-                TypeCheck::IntegerAlias { name, min, max } => {
-                    let accepted = matches!(&run.value, Value::Int(value) if (min..=max).contains(&value.get()));
-                    run.outcome = Some(if accepted {
-                        Ok(run.value.clone())
-                    } else {
-                        let source = crate::stdlib_sources::base();
-                        let declaration = source
-                            .text
-                            .find(&format!("typealias {name} = Int("))
-                            .expect("pinned integer alias");
-                        let start = declaration + format!("typealias {name} = ").len();
-                        let end = start + source.text.entire().range(start..).find("\n").unwrap();
-                        let mismatch = if matches!(&run.value, Value::Int(_)) {
-                            let predicate = Span::new(start + 4, end - 1);
-                            let mut observations = Trace::new();
-                            observations.insert(
-                                predicate,
-                                Observation {
-                                    value: ObservedValue::NativeLiteral("false".into()),
-                                    executions: 1,
-                                },
-                            );
-                            Mismatch::Constraint {
-                                source: Some(source.clone()),
-                                span: predicate,
-                                value: run.value.clone(),
-                                body_span: predicate,
-                                observations: Some(observations),
-                            }
-                        } else {
-                            Mismatch::Simple {
-                                span: Span::new(start, start + 3),
-                                ty: TypeCheck::Int,
-                                value: run.value.clone(),
-                            }
-                        };
-                        Err(Mismatch::AliasSource {
-                            source,
-                            inner: Box::new(mismatch),
-                        })
-                    });
-                }
-                ty => {
-                    run.outcome = Some(if ty.accepts(&run.value, &self.heap) {
-                        Ok(run.value.clone())
-                    } else {
-                        Err(Mismatch::Simple {
-                            span,
-                            ty,
-                            value: run.value.clone(),
-                        })
-                    });
-                }
-            },
+            }
             Task::ReferenceDomainResult { value, ty, span } => {
                 let TypeCheck::Reference { referent, .. } = ty.resolved() else {
                     unreachable!()
@@ -2322,92 +2120,7 @@ impl Vm {
                 }
             }
             Task::ConstraintResult { constraints, index } => {
-                run.constraint_active = false;
-                self.frames.last_mut().expect("type frame").callsite_hidden = false;
-                let result = run
-                    .returned
-                    .take()
-                    .ok_or_else(|| invalid("missing constraint return"))?;
-                let constraint = constraints[index].clone();
-                match result {
-                    Value::Bool(true) => run.tasks.push(Task::Constraints {
-                        constraints,
-                        index: index + 1,
-                    }),
-                    Value::Bool(false) if should_trace => {
-                        if run.tracker.is_none() {
-                            self.active_type_trackers += 1;
-                        }
-                        run.tracker = Some(BTreeMap::new());
-                        run.tasks.push(Task::TraceResult {
-                            span: constraint.span,
-                            body_span: constraint.span,
-                            predicate_value: None,
-                        });
-                        return self.launch_constraint(run, constraint);
-                    }
-                    Value::Bool(false) => {
-                        let value = self.constraint_value(&run.environment)?;
-                        if run.mismatch(constraint.span, constraint.span, value) {
-                            self.active_type_trackers = self.active_type_trackers.saturating_sub(1);
-                        }
-                    }
-                    Value::Function(function) => {
-                        let body_span = self
-                            .heap
-                            .get(function)?
-                            .function
-                            .as_ref()
-                            .and_then(|function| self.program.metadata.get(function.block))
-                            .and_then(|metadata| metadata.declaration.or(metadata.value_span))
-                            .unwrap_or(constraint.span);
-                        let value = self.constraint_value(&run.environment)?;
-                        run.tasks.push(Task::PredicateResult {
-                            constraints,
-                            index,
-                            body_span,
-                            function,
-                            value: value.clone(),
-                        });
-                        return self.launch_predicate(run, function, value);
-                    }
-                    value => {
-                        let error = if value.is_null() {
-                            Ok(RuntimeError::new(
-                                ErrorKind::Type,
-                                "Expected value of type `Boolean` or `Function`, but got `null`.",
-                            ))
-                        } else {
-                            (|| {
-                                let headline = PklString::join(
-                                    &[
-                                        "Expected value of type `Boolean` or `Function`, but got type `"
-                                            .into(),
-                                        crate::diagnostic_values::type_name(
-                                            &value,
-                                            &self.heap,
-                                            &self.program.module_name,
-                                        )?,
-                                        "`.".into(),
-                                    ],
-                                    "",
-                                );
-                                let rendered = crate::diagnostic_values::render(
-                                    &value,
-                                    &self.heap,
-                                    &self.program.module_name,
-                                    80,
-                                )?;
-                                Ok(RuntimeError::with_program_values(
-                                    ErrorKind::Type,
-                                    headline,
-                                    &[("Value", rendered)],
-                                ))
-                            })()
-                        };
-                        return self.fail_type_result(run, error, Some(constraint.span));
-                    }
-                }
+                return self.step_type_constraint_result(run, constraints, index, should_trace);
             }
             Task::PredicateResult {
                 constraints,
@@ -2416,47 +2129,15 @@ impl Vm {
                 function,
                 value: predicate_value,
             } => {
-                run.constraint_active = false;
-                let result = run
-                    .returned
-                    .take()
-                    .ok_or_else(|| invalid("missing predicate return"))?;
-                match result {
-                    Value::Bool(true) => {
-                        self.frames.last_mut().expect("type frame").callsite_hidden = false;
-                        run.tasks.push(Task::Constraints {
-                            constraints,
-                            index: index + 1,
-                        });
-                    }
-                    Value::Bool(false) if should_trace => {
-                        if run.tracker.is_none() {
-                            self.active_type_trackers += 1;
-                        }
-                        run.tracker = Some(BTreeMap::new());
-                        run.tasks.push(Task::TraceResult {
-                            span: constraints[index].span,
-                            body_span,
-                            predicate_value: Some(predicate_value.clone()),
-                        });
-                        return self.launch_predicate(run, function, predicate_value);
-                    }
-                    Value::Bool(false) => {
-                        self.frames.last_mut().expect("type frame").callsite_hidden = false;
-                        if run.mismatch(constraints[index].span, body_span, predicate_value) {
-                            self.active_type_trackers = self.active_type_trackers.saturating_sub(1);
-                        }
-                    }
-                    value => {
-                        let error = type_error(
-                            &TypeCheck::Boolean,
-                            &value,
-                            &self.program.module_name,
-                            &self.heap,
-                        );
-                        return self.fail_type_result(run, error, None);
-                    }
-                }
+                return self.step_type_predicate_result(
+                    run,
+                    constraints,
+                    index,
+                    body_span,
+                    function,
+                    predicate_value,
+                    should_trace,
+                );
             }
             Task::TraceResult {
                 span,
@@ -2476,67 +2157,466 @@ impl Vm {
                     self.active_type_trackers = self.active_type_trackers.saturating_sub(1);
                 }
             }
-            Task::UnionResult(mut state) => {
-                let outcome = run
-                    .outcome
-                    .take()
-                    .ok_or_else(|| invalid("missing union alternative result"))?;
-                if outcome.is_ok() && !state.replay {
-                    run.in_type_test = state.parent_test;
-                    run.eager = state.parent_eager;
-                    run.outcome = Some(outcome);
+            Task::UnionResult(state) => {
+                return self.step_type_union_result(run, state);
+            }
+        }
+        self.frames.last_mut().expect("type frame").type_run = Some(run);
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_type_check(
+        &mut self,
+        run: &mut TypeRun,
+        ty: TypeCheck,
+        span: Span,
+    ) -> Result<bool, RuntimeError> {
+        match ty.into_resolved() {
+            TypeCheck::VarArgs { span, .. } => {
+                let mut error = internal_varargs_error().at(span);
+                error.frames = std::mem::take(&mut run.frames);
+                if let Some(frame) = error.frames.first_mut() {
+                    frame.span = span;
+                }
+                return Err(error);
+            }
+            TypeCheck::Pair { arguments }
+                if !arguments.is_empty()
+                    && matches!(&run.value, Value::Object(id) if self.heap.get(*id)?.pair.is_some()) =>
+            {
+                let Value::Object(id) = run.value else {
+                    unreachable!()
+                };
+                let components = *self.heap.get(id)?.pair.clone().unwrap();
+                let state = PairState {
+                    value: run.value.clone(),
+                    checked: run.checked.clone(),
+                    components,
+                    arguments,
+                    index: 0,
+                };
+                run.value = state.components[0].clone();
+                run.checked = run.value.clone();
+                let (ty, span) = state.arguments[0].clone();
+                run.tasks.push(Task::PairResult(state));
+                self.push_type_child(run, ty, span, 0)?;
+            }
+            ty @ TypeCheck::Reference { .. } if matches!(&run.value, Value::Object(id) if self.heap.get(*id)?.reference.is_some()) =>
+            {
+                let TypeCheck::Reference { domain, .. } = &ty else {
+                    unreachable!()
+                };
+                let domain = *domain.clone();
+                let Value::Object(id) = run.value else {
+                    unreachable!()
+                };
+                let reference = self.heap.get(id)?.reference.as_ref().expect("reference");
+                let value = std::mem::replace(&mut run.value, reference.domain.clone());
+                run.tasks
+                    .push(Task::ReferenceDomainResult { value, ty, span });
+                self.push_type_child(run, domain, span, 0)?;
+            }
+            TypeCheck::NamedAlias {
+                expanded,
+                default_origin,
+                ..
+            } => {
+                let span = if let Some(origin) = default_origin
+                    && let Some(source) = origin.source
+                {
+                    run.tasks.push(Task::AliasSource(source));
+                    origin.span
                 } else {
-                    if let Err(mismatch) = outcome {
-                        if state.replay {
-                            state.failures[state.index] = (
-                                state.labels[state.index],
-                                state.label_sources[state.index].clone(),
-                                mismatch,
-                            );
-                        } else {
-                            state.failures.push((
-                                state.labels[state.index],
-                                state.label_sources[state.index].clone(),
-                                mismatch,
-                            ));
-                        }
-                    }
-                    state.index += 1;
-                    if state.index == state.types.len() {
-                        run.in_type_test = state.parent_test;
-                        if !state.replay
-                            && self.power_assertions
-                            && (!state.parent_test
-                                || self.active_tracker()
-                                || run.tracker.is_some())
+                    span
+                };
+                self.push_type_child(run, *expanded, span, 0)?;
+            }
+            TypeCheck::Alias(inner) | TypeCheck::GenericAlias(inner) => {
+                let environment = module_environment(&run.environment)?;
+                run.tasks
+                    .push(Task::RestoreEnvironment(Box::new(std::mem::replace(
+                        &mut run.environment,
+                        environment,
+                    ))));
+                self.push_type_child(run, *inner, span, 0)?;
+            }
+            TypeCheck::Nullable(inner) if !run.value.is_null() => {
+                self.push_type_child(run, *inner, span, 0)?;
+            }
+            TypeCheck::Union {
+                types,
+                spans,
+                labels,
+                string_literals: false,
+                ..
+            } if !types.is_empty() => {
+                run.union_branches = run.union_branches.saturating_add(1);
+                if run.union_branches > MAX_UNION_TYPECHECK_BRANCHES {
+                    return Err(RuntimeError::new(
+                        ErrorKind::Type,
+                        "Union type check exceeded maximum branch evaluations.",
+                    ));
+                }
+                let parent_test = run.in_type_test;
+                let parent_eager = run.eager;
+                run.eager |= union_eager(&types);
+                run.in_type_test = true;
+                run.tasks.push(Task::UnionResult(UnionState {
+                    label_sources: types.iter().map(TypeCheck::source_section).collect(),
+                    types: types.clone(),
+                    spans: spans.clone(),
+                    labels,
+                    span,
+                    index: 0,
+                    failures: Vec::new(),
+                    parent_test,
+                    parent_eager,
+                    replay: false,
+                }));
+                self.push_type_child(run, types[0].clone(), spans[0], 0)?;
+            }
+            TypeCheck::CollectionBase { arguments }
+                if !arguments.is_empty()
+                    && (TypeCheck::CollectionBase {
+                        arguments: Vec::new(),
+                    })
+                    .accepts(&run.value, &self.heap) =>
+            {
+                let Value::Object(id) = run.value else {
+                    unreachable!()
+                };
+                let kind = self.heap.get(id)?.collection_kind;
+                // Keep the abstract type's executable node: its element is
+                // child zero regardless of the concrete value's kind.
+                run.tasks.push(Task::Check {
+                    ty: TypeCheck::ParameterizedCollection { kind, arguments },
+                    span,
+                });
+            }
+            TypeCheck::ParameterizedCollection { kind, arguments }
+                if TypeCheck::Collection(kind).accepts(&run.value, &self.heap) =>
+            {
+                if kind == crate::heap::CollectionKind::List && arguments.len() == 1 && {
+                    let mut budget = FAST_HEAP_TYPE_EVAL_BUDGET;
+                    try_fast_strict_list_check(
+                        &arguments[0].0,
+                        &run.value,
+                        &self.heap,
+                        0,
+                        &mut budget,
+                    ) == Some(true)
+                } {
+                    run.outcome = Some(Ok(run.value.clone()));
+                    return Ok(true);
+                }
+                let Value::Object(id) = run.value else {
+                    unreachable!()
+                };
+                let mut items = Vec::new();
+                if !arguments.iter().all(|(ty, _)| ty.noop())
+                    && (matches!(
+                        kind,
+                        crate::heap::CollectionKind::List
+                            | crate::heap::CollectionKind::Map
+                            | crate::heap::CollectionKind::Set
+                    ) || run.eager
+                        || kind == crate::heap::CollectionKind::Mapping)
+                {
+                    let mut current = Some(id);
+                    while let Some(owner) = current {
+                        let object = self.heap.get(owner)?;
+                        let ordered;
+                        let members = if kind == crate::heap::CollectionKind::Map
+                            || object.list_elements.is_some()
                         {
-                            state.index = 0;
-                            state.replay = true;
+                            ordered = collections::ordered_members(&self.heap, owner)?;
+                            &ordered
                         } else {
-                            run.eager = state.parent_eager;
-                            run.outcome = Some(Err(Mismatch::Union {
-                                span: state.span,
-                                value: run.value.clone(),
-                                children: state.failures,
-                            }));
-                            self.frames.last_mut().expect("type frame").type_run = Some(run);
-                            return Ok(());
+                            &object.collection_members
+                        };
+                        for member in members {
+                            if member.kind != crate::heap::CollectionMemberKind::Property {
+                                items.push(CollectionItem {
+                                    owner,
+                                    member: member.clone(),
+                                });
+                            }
                         }
+                        current = object.parent;
                     }
-                    run.union_branches = run.union_branches.saturating_add(1);
-                    if run.union_branches > MAX_UNION_TYPECHECK_BRANCHES {
-                        return Err(RuntimeError::new(
-                            ErrorKind::Type,
-                            "Union type check exceeded maximum branch evaluations.",
-                        ));
-                    }
-                    let ty = state.types[state.index].clone();
-                    let span = state.spans[state.index];
-                    let index = state.index;
-                    run.tasks.push(Task::UnionResult(state));
-                    self.push_type_child(&mut run, ty, span, index)?;
+                }
+                run.tasks.push(Task::CollectionNext(CollectionState {
+                    value: run.value.clone(),
+                    checked: run.checked.clone(),
+                    kind,
+                    arguments,
+                    items,
+                    index: 0,
+                    eager: run.eager,
+                    replacements: Vec::new(),
+                }));
+            }
+            TypeCheck::Constrained {
+                base,
+                base_span,
+                constraints,
+            } => {
+                let parent_eager = std::mem::replace(&mut run.eager, false);
+                run.tasks.push(Task::AfterBase {
+                    constraints,
+                    parent_eager,
+                });
+                self.push_type_child(run, *base, base_span, 0)?;
+            }
+            TypeCheck::NonNull => {
+                run.outcome = Some(if !run.value.is_null() {
+                    Ok(run.value.clone())
+                } else {
+                    Err(Self::non_null_mismatch(run.value.clone()))
+                });
+            }
+            TypeCheck::IntegerAlias { name, min, max } => {
+                let accepted =
+                    matches!(&run.value, Value::Int(value) if (min..=max).contains(&value.get()));
+                run.outcome = Some(if accepted {
+                    Ok(run.value.clone())
+                } else {
+                    Err(Self::integer_alias_mismatch(&name, run.value.clone()))
+                });
+            }
+            ty => {
+                run.outcome = Some(if ty.accepts(&run.value, &self.heap) {
+                    Ok(run.value.clone())
+                } else {
+                    Err(Mismatch::Simple {
+                        span,
+                        ty,
+                        value: run.value.clone(),
+                    })
+                });
+            }
+        }
+        Ok(false)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_type_constraint_result(
+        &mut self,
+        mut run: Box<TypeRun>,
+        constraints: Vec<ConstraintCode>,
+        index: usize,
+        should_trace: bool,
+    ) -> Result<(), RuntimeError> {
+        run.constraint_active = false;
+        self.frames.last_mut().expect("type frame").callsite_hidden = false;
+        let result = run
+            .returned
+            .take()
+            .ok_or_else(|| invalid("missing constraint return"))?;
+        let constraint = constraints[index].clone();
+        match result {
+            Value::Bool(true) => run.tasks.push(Task::Constraints {
+                constraints,
+                index: index + 1,
+            }),
+            Value::Bool(false) if should_trace => {
+                if run.tracker.is_none() {
+                    self.active_type_trackers += 1;
+                }
+                run.tracker = Some(BTreeMap::new());
+                run.tasks.push(Task::TraceResult {
+                    span: constraint.span,
+                    body_span: constraint.span,
+                    predicate_value: None,
+                });
+                return self.launch_constraint(run, constraint);
+            }
+            Value::Bool(false) => {
+                let value = self.constraint_value(&run.environment)?;
+                if run.mismatch(constraint.span, constraint.span, value) {
+                    self.active_type_trackers = self.active_type_trackers.saturating_sub(1);
                 }
             }
+            Value::Function(function) => {
+                let body_span = self
+                    .heap
+                    .get(function)?
+                    .function
+                    .as_ref()
+                    .and_then(|function| self.program.metadata.get(function.block))
+                    .and_then(|metadata| metadata.declaration.or(metadata.value_span))
+                    .unwrap_or(constraint.span);
+                let value = self.constraint_value(&run.environment)?;
+                run.tasks.push(Task::PredicateResult {
+                    constraints,
+                    index,
+                    body_span,
+                    function,
+                    value: value.clone(),
+                });
+                return self.launch_predicate(run, function, value);
+            }
+            value => {
+                let error = if value.is_null() {
+                    Ok(RuntimeError::new(
+                        ErrorKind::Type,
+                        "Expected value of type `Boolean` or `Function`, but got `null`.",
+                    ))
+                } else {
+                    (|| {
+                        let headline = PklString::join(
+                            &[
+                                "Expected value of type `Boolean` or `Function`, but got type `"
+                                    .into(),
+                                crate::diagnostic_values::type_name(
+                                    &value,
+                                    &self.heap,
+                                    &self.program.module_name,
+                                )?,
+                                "`.".into(),
+                            ],
+                            "",
+                        );
+                        let rendered = crate::diagnostic_values::render(
+                            &value,
+                            &self.heap,
+                            &self.program.module_name,
+                            80,
+                        )?;
+                        Ok(RuntimeError::with_program_values(
+                            ErrorKind::Type,
+                            headline,
+                            &[("Value", rendered)],
+                        ))
+                    })()
+                };
+                return self.fail_type_result(run, error, Some(constraint.span));
+            }
+        }
+        self.frames.last_mut().expect("type frame").type_run = Some(run);
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_type_predicate_result(
+        &mut self,
+        mut run: Box<TypeRun>,
+        constraints: Vec<ConstraintCode>,
+        index: usize,
+        body_span: Span,
+        function: ObjectId,
+        predicate_value: Value,
+        should_trace: bool,
+    ) -> Result<(), RuntimeError> {
+        run.constraint_active = false;
+        let result = run
+            .returned
+            .take()
+            .ok_or_else(|| invalid("missing predicate return"))?;
+        match result {
+            Value::Bool(true) => {
+                self.frames.last_mut().expect("type frame").callsite_hidden = false;
+                run.tasks.push(Task::Constraints {
+                    constraints,
+                    index: index + 1,
+                });
+            }
+            Value::Bool(false) if should_trace => {
+                if run.tracker.is_none() {
+                    self.active_type_trackers += 1;
+                }
+                run.tracker = Some(BTreeMap::new());
+                run.tasks.push(Task::TraceResult {
+                    span: constraints[index].span,
+                    body_span,
+                    predicate_value: Some(predicate_value.clone()),
+                });
+                return self.launch_predicate(run, function, predicate_value);
+            }
+            Value::Bool(false) => {
+                self.frames.last_mut().expect("type frame").callsite_hidden = false;
+                if run.mismatch(constraints[index].span, body_span, predicate_value) {
+                    self.active_type_trackers = self.active_type_trackers.saturating_sub(1);
+                }
+            }
+            value => {
+                let error = type_error(
+                    &TypeCheck::Boolean,
+                    &value,
+                    &self.program.module_name,
+                    &self.heap,
+                );
+                return self.fail_type_result(run, error, None);
+            }
+        }
+        self.frames.last_mut().expect("type frame").type_run = Some(run);
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_type_union_result(
+        &mut self,
+        mut run: Box<TypeRun>,
+        mut state: UnionState,
+    ) -> Result<(), RuntimeError> {
+        let outcome = run
+            .outcome
+            .take()
+            .ok_or_else(|| invalid("missing union alternative result"))?;
+        if outcome.is_ok() && !state.replay {
+            run.in_type_test = state.parent_test;
+            run.eager = state.parent_eager;
+            run.outcome = Some(outcome);
+        } else {
+            if let Err(mismatch) = outcome {
+                if state.replay {
+                    state.failures[state.index] = (
+                        state.labels[state.index],
+                        state.label_sources[state.index].clone(),
+                        mismatch,
+                    );
+                } else {
+                    state.failures.push((
+                        state.labels[state.index],
+                        state.label_sources[state.index].clone(),
+                        mismatch,
+                    ));
+                }
+            }
+            state.index += 1;
+            if state.index == state.types.len() {
+                run.in_type_test = state.parent_test;
+                if !state.replay
+                    && self.power_assertions
+                    && (!state.parent_test || self.active_tracker() || run.tracker.is_some())
+                {
+                    state.index = 0;
+                    state.replay = true;
+                } else {
+                    run.eager = state.parent_eager;
+                    run.outcome = Some(Err(Mismatch::Union {
+                        span: state.span,
+                        value: run.value.clone(),
+                        children: state.failures,
+                    }));
+                    self.frames.last_mut().expect("type frame").type_run = Some(run);
+                    return Ok(());
+                }
+            }
+            run.union_branches = run.union_branches.saturating_add(1);
+            if run.union_branches > MAX_UNION_TYPECHECK_BRANCHES {
+                return Err(RuntimeError::new(
+                    ErrorKind::Type,
+                    "Union type check exceeded maximum branch evaluations.",
+                ));
+            }
+            let ty = state.types[state.index].clone();
+            let span = state.spans[state.index];
+            let index = state.index;
+            run.tasks.push(Task::UnionResult(state));
+            self.push_type_child(&mut run, ty, span, index)?;
         }
         self.frames.last_mut().expect("type frame").type_run = Some(run);
         Ok(())

@@ -140,7 +140,11 @@ def validate_inputs(root: Path, manifest: dict, staged: Path | None = None) -> d
             raise ValueError(f"Source revision mismatch: {name}")
         gitlink = subprocess.check_output(["git", "-C", str(root), "ls-tree", "HEAD", source["path"]])
         if not gitlink.startswith(f"160000 commit {source['revision']}\t".encode()):
-            raise ValueError(f"Source gitlink mismatch: {name}")
+            staged_gitlink = subprocess.check_output(
+                ["git", "-C", str(root), "ls-files", "--stage", "--", source["path"]]
+            )
+            if staged_gitlink != f"160000 {source['revision']} 0\t{source['path']}\n".encode():
+                raise ValueError(f"Source gitlink mismatch: {name}")
         resources = source["resources"]
         if digest(encoded(resources)) != source["resource_set_sha256"]:
             raise ValueError(f"Resource inventory checksum mismatch: {name}")

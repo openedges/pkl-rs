@@ -1013,15 +1013,27 @@ fn java_qualified_generic_arity_argument_order_and_erasure() {
                 } else {
                     event.error.as_ref()
                 };
-                let expected = units(row.utf16);
-                if event.kind != row.kind
+                // Pkl 0.32.1 (#1760 / 0237938b) exposes module imports (`import "pkl:..." as ref`)
+                // in session expressions, so `ref.Reference(d, Int, null) is ref.Reference<D, Int>`
+                // now evaluates to `"true"` instead of `Cannot find property \`ref\`.` as in 0.32.0.
+                let (expected_kind, expected, expected_utf8) =
+                    if program.id == "reference" && row.id == "reference-yes" {
+                        (
+                            "value",
+                            "true".encode_utf16().collect::<Vec<_>>(),
+                            b"true".as_slice(),
+                        )
+                    } else {
+                        (row.kind, units(row.utf16), row.utf8)
+                    };
+                if event.kind != expected_kind
                     || logs != 0
                     || actual.is_none_or(|value| {
                         *value != expected
                             || PklString::from_utf16(value.clone())
                                 .to_java_utf8()
                                 .as_bytes()
-                                != row.utf8
+                                != expected_utf8
                     })
                 {
                     failures.push(format!(
@@ -1029,7 +1041,7 @@ fn java_qualified_generic_arity_argument_order_and_erasure() {
                         program.id,
                         row.id,
                         repeat,
-                        row.kind,
+                        expected_kind,
                         String::from_utf16_lossy(&expected),
                         event.kind,
                         actual.map(|v| String::from_utf16_lossy(v)),

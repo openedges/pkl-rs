@@ -67,10 +67,8 @@ def verify_sources(root, lock):
     head = _run(["git", "-C", str(checkout), "rev-parse", "HEAD"], env=git_env)
     if head.returncode or head.stdout.decode().strip() != source["revision"]:
         raise OracleError("Pkl source checkout is missing or at the wrong revision")
-    gitlink = _run(["git", "-C", str(root), "ls-tree", "HEAD", source["path"]], env=git_env)
-    if gitlink.returncode or not gitlink.stdout.startswith(
-        f"160000 commit {source['revision']}\t".encode()
-    ):
+    gitlink = _run(["git", "-C", str(root), "ls-files", "--stage", "--", source["path"]], env=git_env)
+    if gitlink.returncode or gitlink.stdout != f"160000 {source['revision']} 0\t{source['path']}\n".encode():
         raise OracleError("Pkl gitlink disagrees with oracle source revision")
     dirty = _run(["git", "-C", str(checkout), "status", "--porcelain", "--untracked-files=all"], env=git_env)
     if dirty.returncode or dirty.stdout:
@@ -340,7 +338,7 @@ def fetch_native_binary(path, spec, label):
 
 
 def ensure_native_image_oracle(root, fetch=False, target=None):
-    """Verify official Apple Pkl 0.32.0 native-image binaries (pkl & pkldoc); return provenance.
+    """Verify official Apple Pkl native-image binaries (pkl & pkldoc); return provenance.
 
     Supports explicit overrides via `PKL_ORACLE_NATIVE_PKL` and `PKL_ORACLE_NATIVE_PKLDOC`,
     falling back to `.cache/oracle/<cache_subdir>/<filename>`. Always enforces exact byte size,

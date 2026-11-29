@@ -611,7 +611,7 @@ Value: -1
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(-1)
            ^
@@ -632,7 +632,7 @@ Value: 256
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(256)
           ^^^
@@ -653,7 +653,7 @@ Value: -1
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(1, -1, 2)
               ^
@@ -674,7 +674,7 @@ Value: 256
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(1, 256, 2)
              ^^^
@@ -695,7 +695,7 @@ Value: 256
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(1, 256, -1)
              ^^^
@@ -716,7 +716,7 @@ Value: -1
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(1, -1, 256)
               ^
@@ -733,7 +733,7 @@ Value: 1.0
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                          ^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(1.0)
           ^^^
@@ -750,7 +750,7 @@ Value: "1"
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                          ^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes("1")
           ^^^
@@ -766,7 +766,7 @@ Expected value of type `Int`, but got `null`.
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                          ^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(null)
           ^^^^
@@ -783,7 +783,7 @@ Value: true
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                          ^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(true)
           ^^^^
@@ -800,7 +800,7 @@ Value: "x"
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                          ^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(1, "x")
              ^^^
@@ -817,7 +817,7 @@ Value: 2.0
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                          ^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(1, 2.0)
              ^^^
@@ -850,7 +850,7 @@ Value: 256
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at  (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at  (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | Bytes(256, throw("second"))
           ^^^
@@ -1807,7 +1807,7 @@ Value: -1
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | List(-1).toBytes()
     ^^^^^^^^^^^^^^^^^^
@@ -1828,7 +1828,7 @@ Value: 256
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | List(256).toBytes()
     ^^^^^^^^^^^^^^^^^^^
@@ -1849,7 +1849,7 @@ Value: -1
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | List(1, -1, 256).toBytes()
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1870,7 +1870,7 @@ Value: 256
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                              ^^^^^^^^^^^^^^^^^
-at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | List(1, 256, -1).toBytes()
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1887,7 +1887,7 @@ Value: "x"
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                          ^^^
-at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | List(1, "x", 256).toBytes()
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1903,7 +1903,7 @@ Expected value of type `Int`, but got `null`.
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                          ^^^
-at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | List(1, null, 256).toBytes()
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -1920,7 +1920,7 @@ Value: 2.0
 
 1109 | typealias UInt8 = Int(isBetween(0, 255))
                          ^^^
-at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1109)
+at pkl.base#List.toBytes (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1109)
 
 1 | List(1, 2.0).toBytes()
     ^^^^^^^^^^^^^^^^^^^^^^
@@ -2182,7 +2182,7 @@ Expected value of type `"UTF-8"|"UTF-16"|"ISO-8859-1"`, but got `"utf-8"`.
 
 1691 | typealias Charset = "UTF-8" | "UTF-16" | "ISO-8859-1"
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1691)
+at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1691)
 
 1 | Bytes(1).decodeToString("utf-8")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2198,7 +2198,7 @@ Expected value of type `"UTF-8"|"UTF-16"|"ISO-8859-1"`, but got `"UTF8"`.
 
 1691 | typealias Charset = "UTF-8" | "UTF-16" | "ISO-8859-1"
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1691)
+at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1691)
 
 1 | Bytes(1).decodeToString("UTF8")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2214,7 +2214,7 @@ Expected value of type `"UTF-8"|"UTF-16"|"ISO-8859-1"`, but got `"latin1"`.
 
 1691 | typealias Charset = "UTF-8" | "UTF-16" | "ISO-8859-1"
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1691)
+at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1691)
 
 1 | Bytes(1).decodeToString("latin1")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2230,7 +2230,7 @@ Expected value of type `"UTF-8"|"UTF-16"|"ISO-8859-1"`, but got `"UTF-32"`.
 
 1691 | typealias Charset = "UTF-8" | "UTF-16" | "ISO-8859-1"
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1691)
+at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1691)
 
 1 | Bytes(1).decodeToString("UTF-32")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2246,7 +2246,7 @@ Expected value of type `"UTF-8"|"UTF-16"|"ISO-8859-1"`, but got `"ASCII"`.
 
 1691 | typealias Charset = "UTF-8" | "UTF-16" | "ISO-8859-1"
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1691)
+at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1691)
 
 1 | Bytes(1).decodeToString("ASCII")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2263,7 +2263,7 @@ Value: 1
 
 1691 | typealias Charset = "UTF-8" | "UTF-16" | "ISO-8859-1"
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1691)
+at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1691)
 
 1 | Bytes(1).decodeToString(1)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2279,7 +2279,7 @@ Expected value of type `"UTF-8"|"UTF-16"|"ISO-8859-1"`, but got `null`.
 
 1691 | typealias Charset = "UTF-8" | "UTF-16" | "ISO-8859-1"
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1691)
+at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1691)
 
 1 | Bytes(1).decodeToString(null)
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2295,7 +2295,7 @@ Expected 1 function arguments but got 0.
 
 3752 | external function decodeToString(charset: Charset): String
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3752)
+at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3752)
 
 1 | Bytes(1).decodeToString()
     ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2311,7 +2311,7 @@ Expected 1 function arguments but got 2.
 
 3752 | external function decodeToString(charset: Charset): String
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3752)
+at pkl.base#Bytes.decodeToString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3752)
 
 1 | Bytes(1).decodeToString("UTF-8", "UTF-16")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2327,7 +2327,7 @@ Expected value of type `"UTF-8"|"UTF-16"|"ISO-8859-1"`, but got `"utf-8"`.
 
 1691 | typealias Charset = "UTF-8" | "UTF-16" | "ISO-8859-1"
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#String.encodeToBytes (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1691)
+at pkl.base#String.encodeToBytes (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1691)
 
 1 | "a".encodeToBytes("utf-8")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2343,7 +2343,7 @@ Expected value of type `"UTF-8"|"UTF-16"|"ISO-8859-1"`, but got `"UTF-32"`.
 
 1691 | typealias Charset = "UTF-8" | "UTF-16" | "ISO-8859-1"
                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#String.encodeToBytes (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L1691)
+at pkl.base#String.encodeToBytes (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1691)
 
 1 | "a".encodeToBytes("UTF-32")
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -2360,7 +2360,7 @@ Value: "0"
 
 3747 | external function getOrNull(index: Int): UInt8?
                                           ^^^
-at pkl.base#Bytes.getOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3747)
+at pkl.base#Bytes.getOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3747)
 
 1 | Bytes(1).getOrNull("0")
     ^^^^^^^^^^^^^^^^^^^^^^^
@@ -2376,7 +2376,7 @@ Expected 1 function arguments but got 0.
 
 3747 | external function getOrNull(index: Int): UInt8?
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.getOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3747)
+at pkl.base#Bytes.getOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3747)
 
 1 | Bytes(1).getOrNull()
     ^^^^^^^^^^^^^^^^^^^^
@@ -2392,7 +2392,7 @@ Expected 1 function arguments but got 2.
 
 3747 | external function getOrNull(index: Int): UInt8?
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.getOrNull (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3747)
+at pkl.base#Bytes.getOrNull (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3747)
 
 1 | Bytes(1).getOrNull(0,1)
     ^^^^^^^^^^^^^^^^^^^^^^^
@@ -2408,7 +2408,7 @@ Expected 0 function arguments but got 1.
 
 3755 | external function toList(): List<UInt8>
        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Bytes.toList (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L3755)
+at pkl.base#Bytes.toList (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L3755)
 
 1 | Bytes(1).toList(1)
     ^^^^^^^^^^^^^^^^^^
@@ -2463,7 +2463,7 @@ Expected 0 function arguments but got 1.
 
 54 | external function toString(): String
      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at pkl.base#Any.toString (https://github.com/apple/pkl/blob/0.32.0/stdlib/base.pkl#L54)
+at pkl.base#Any.toString (https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L54)
 
 1 | Bytes(1).toString(1)
     ^^^^^^^^^^^^^^^^^^^^

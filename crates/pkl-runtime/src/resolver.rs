@@ -330,7 +330,7 @@ enum Scope<'a> {
     Object(ObjectScope<'a>),
     Let(&'a PklString),
     Parameters(&'a [Parameter]),
-    ObjectParameters(&'a [Parameter], bool),
+    ObjectParameters(&'a [Parameter]),
     GeneratorParameters(&'a [Parameter]),
     TypeParameters(&'a [TypeParameter]),
     CustomThis,
@@ -467,7 +467,6 @@ enum Work<'a> {
         lambda: bool,
         const_index: usize,
         custom: bool,
-        parameter_visibility: Option<bool>,
     },
     EntryValue(&'a Expr, &'a Expr),
     PredicateValue(&'a Expr, &'a Expr),
@@ -506,9 +505,8 @@ impl<'a> Resolver<'a> {
                 }
                 Scope::Parameters(parameters)
                 | Scope::GeneratorParameters(parameters)
-                | Scope::ObjectParameters(parameters, _) => {
+                | Scope::ObjectParameters(parameters) => {
                     if !method
-                        && !matches!(scope, Scope::ObjectParameters(_, false))
                         && name != "_"
                         && let Some(index) = parameters
                             .iter()
@@ -768,7 +766,6 @@ impl<'a> Resolver<'a> {
                     lambda,
                     const_index,
                     custom,
-                    parameter_visibility,
                 } => {
                     self.diagnostic_owners.exit();
                     if custom {
@@ -778,11 +775,6 @@ impl<'a> Resolver<'a> {
                     self.const_scopes[const_index].lookup = true;
                     self.receiver_is_lambda = lambda;
                     self.object_levels.push(level);
-                    if let Some(previous) = parameter_visibility
-                        && let Scope::ObjectParameters(_, visible) = &mut self.scopes[index - 1]
-                    {
-                        *visible = previous;
-                    }
                     self.scopes.insert(index, scope);
                 }
                 Work::EndDiagnosticOwner => self.diagnostic_owners.exit(),
@@ -1074,7 +1066,7 @@ impl<'a> Resolver<'a> {
                         }
                     }
                     if !parameters.is_empty() {
-                        self.scopes.push(Scope::ObjectParameters(parameters, true));
+                        self.scopes.push(Scope::ObjectParameters(parameters));
                         work.push(Work::PopObjectParameters);
                     }
                     let previous = self.enter_object(names);
@@ -1362,14 +1354,9 @@ impl<'a> Resolver<'a> {
                         .iter()
                         .rposition(|scope| matches!(scope, Scope::Object(_)))
                         .expect("object generator scope");
+                    // Skipping the object scope keeps any enclosing `Scope::ObjectParameters`
+                    // visible (Pkl 0.32.1 #1788: object body params live one level above the body).
                     let scope = self.scopes.remove(index);
-                    let parameter_visibility = if index > 0
-                        && let Scope::ObjectParameters(_, visible) = &mut self.scopes[index - 1]
-                    {
-                        Some(std::mem::replace(visible, false))
-                    } else {
-                        None
-                    };
                     let level = self.object_levels.pop().expect("object level");
                     let lambda = std::mem::replace(
                         &mut self.receiver_is_lambda,
@@ -1394,7 +1381,6 @@ impl<'a> Resolver<'a> {
                         lambda,
                         const_index,
                         custom,
-                        parameter_visibility,
                     });
                     work.push(Work::Expression(expression, false));
                 }
@@ -1537,312 +1523,323 @@ impl<'a> Resolver<'a> {
                         work.push(Work::Expression(receiver, false));
                     }
                 }
-                Work::Expression(expression, contextual_new) => match &expression.kind {
-                    ExprKind::Import {
-                        uri,
-                        uri_span,
-                        glob,
-                        ..
-                    } => {
-                        self.preparation.push(AstPreparation::Import {
-                            clause: false,
-                            glob: *glob,
-                            node_span: expression.span,
-                            uri: uri.clone(),
-                            span: *uri_span,
-                            member: self.diagnostic_owners.name().unwrap_or_default(),
-                        });
-                    }
-                    ExprKind::Trace(value) => {
-                        work.push(Work::Expression(value, contextual_new));
-                    }
-                    ExprKind::Parenthesized(value)
-                    | ExprKind::NonNull(value)
-                    | ExprKind::Throw(value)
-                    | ExprKind::ReadResourceGlob(value)
-                    | ExprKind::ReadResource(value)
-                    | ExprKind::ReadResourceOrNull(value)
-                    | ExprKind::Unary { operand: value, .. } => {
-                        work.push(Work::Expression(value, false))
-                    }
-                    ExprKind::TypeCheck { value, ty } | ExprKind::TypeCast { value, ty } => {
-                        work.push(Work::Type(ty));
-                        work.push(Work::Expression(value, false));
-                    }
-                    ExprKind::InterpolatedString(parts) => {
-                        work.extend(parts.iter().rev().map(|part| Work::Expression(part, false)))
-                    }
-                    ExprKind::Call { callee, arguments } => {
-                        if self.evaluation_preparation
-                            && matches!(&callee.kind, ExprKind::Name(name)
-                            if name == "Map" && self.binding(name, true) == Binding::ImplicitMethod)
-                            && arguments.len() % 2 != 0
-                        {
-                            work.push(Work::MapArguments(expression));
-                        }
-                        work.extend(
-                            arguments
-                                .iter()
-                                .rev()
-                                .map(|argument| Work::Expression(argument, false)),
-                        );
-                        if let ExprKind::Name(name) = &callee.kind {
-                            let mut binding = self.binding(name, true);
-                            if binding == Binding::ImplicitMethod && self.is_custom_this_scope() {
-                                if is_base_method(name) {
-                                    // SymbolTable resolves lexical methods before
-                                    // base methods, and base methods before the
-                                    // custom receiver. Keep existing constructor
-                                    // intrinsics on their ordinary lowering path.
-                                    if !matches!(
-                                        name.as_str(),
-                                        Some(
-                                            "List"
-                                                | "Set"
-                                                | "Map"
-                                                | "Bytes"
-                                                | "Pair"
-                                                | "IntSeq"
-                                                | "Regex"
-                                                | "Null"
-                                                | "TODO"
-                                                | "Undefined"
-                                        )
-                                    ) {
-                                        return Err(Diagnostic::unsupported(
-                                            DiagnosticOrigin::Resolver,
-                                            "custom-this-base-method",
-                                            callee.span,
-                                            "Base-module method resolution is not implemented.",
-                                        ));
-                                    }
-                                } else {
-                                    binding = Binding::CustomMethod;
-                                }
-                            }
-                            self.mark_const_binding(callee.span, binding);
-                            self.names.insert(callee.span, binding);
-                        } else {
-                            work.push(Work::Expression(callee, false));
-                        }
-                    }
-                    ExprKind::Member(receiver, _) | ExprKind::NullableMember(receiver, _) => {
-                        if self.receiver_const(receiver) {
-                            self.const_names.insert(expression.span);
-                        }
-                        work.push(Work::Receiver(receiver));
-                    }
-                    ExprKind::Subscript { receiver, key } => {
-                        work.push(Work::Expression(key, false));
-                        work.push(Work::Receiver(receiver));
-                    }
-                    ExprKind::Binary { left, right, op } => {
-                        if self.evaluation_preparation
-                            && matches!(
-                                op,
-                                crate::syntax::BinaryOp::And
-                                    | crate::syntax::BinaryOp::Or
-                                    | crate::syntax::BinaryOp::NullCoalesce
-                            )
-                        {
-                            work.push(Work::Expression(left, false));
-                            work.push(Work::Expression(right, false));
-                        } else {
-                            work.push(Work::Expression(right, false));
-                            work.push(Work::Expression(left, false));
-                        }
-                    }
-                    ExprKind::If {
-                        condition,
-                        then_branch,
-                        else_branch,
-                    } => {
-                        work.push(Work::Expression(else_branch, contextual_new));
-                        work.push(Work::Expression(then_branch, contextual_new));
-                        work.push(Work::Expression(condition, contextual_new));
-                    }
-                    ExprKind::Function {
-                        type_parameters,
-                        parameters,
-                        return_type,
-                        body,
-                        method,
-                        ..
-                    } => {
-                        self.reject_nonstdlib_type_parameters(type_parameters)?;
-                        if !type_parameters.is_empty() {
-                            self.scopes.push(Scope::TypeParameters(type_parameters));
-                            work.push(Work::EndTypeParameters);
-                        }
-                        if !method && parameters.len() > 5 {
-                            // AstBuilder validates arity before entering the
-                            // lambda scope: the enclosing property/entry owns
-                            // this failure, without a new function ordinal.
-                            self.diagnostic_owner_requested = true;
-                            let mut error = Diagnostic::language(
-                                DiagnosticOrigin::Resolver,
-                                DiagnosticKind::Syntax,
-                                expression.span,
-                                "Function literals can have at most five parameters.",
-                            );
-                            error.member = self
-                                .diagnostic_owners
-                                .name()
-                                .filter(|name| !name.is_empty())
-                                .map(Into::into);
-                            return Err(error);
-                        }
-                        let mut seen = FastSet::default();
-                        for parameter in parameters {
-                            if !self.evaluation_preparation
-                                && parameter.name != "_"
-                                && !seen.insert(&parameter.name)
-                            {
-                                return Err(Diagnostic::language(
-                                    DiagnosticOrigin::Resolver,
-                                    DiagnosticKind::DuplicateMember,
-                                    parameter.span,
-                                    PklString::from("Duplicate parameter `")
-                                        .concat(&parameter.name)
-                                        .concat(&"`.".into()),
-                                ));
-                            }
-                        }
-                        if !method && self.is_custom_this_scope() {
-                            self.custom_functions.insert(expression.span);
-                        }
-                        self.scopes.push(Scope::Parameters(parameters));
-                        self.const_scopes.push(ConstScope {
-                            level: self.const_level,
-                            kind: if *method {
-                                ConstScopeKind::Method
-                            } else {
-                                ConstScopeKind::Lambda
-                            },
-                            lookup: true,
-                        });
-                        let previous = std::mem::replace(&mut self.receiver_is_lambda, !method);
-                        if !method {
-                            self.diagnostic_owners.enter_lambda();
-                            if self.evaluation_preparation
-                                && let Some(owner) = self.diagnostic_owners.name()
-                            {
-                                self.function_owners.insert(expression.span, owner);
-                            }
-                        }
-                        work.push(Work::EndFunction(previous, !method));
-                        if let Some(ty) = return_type {
-                            work.push(Work::Type(ty));
-                        }
-                        work.extend(
-                            parameters
-                                .iter()
-                                .rev()
-                                .filter_map(|parameter| parameter.ty.as_ref().map(Work::Type)),
-                        );
-                        // AstBuilder visits the body before parameter/return
-                        // type ASTs (parameter names were checked above).
-                        // Methods infer an untyped new from the return type;
-                        // a lambda body is not an inference context.
-                        work.push(Work::Expression(body, *method));
-                    }
-                    ExprKind::Let {
-                        name,
-                        ty,
-                        value,
-                        body,
-                    } => {
-                        work.push(Work::LetBody(name, body, contextual_new));
-                        work.push(Work::Expression(value, false));
-                        if let Some(ty) = ty {
-                            work.push(Work::Type(ty));
-                        }
-                    }
-                    ExprKind::Class {
-                        type_parameters,
-                        superclass,
-                        members,
-                        ..
-                    } => {
-                        self.reject_nonstdlib_type_parameters(type_parameters)?;
-                        if !type_parameters.is_empty() {
-                            self.scopes.push(Scope::TypeParameters(type_parameters));
-                            work.push(Work::EndTypeParameters);
-                        }
-                        // Member annotations have already been visited. Java enters
-                        // ClassScope before visiting the superclass (including its
-                        // constraints), not only when it reaches the class body.
-                        let previous = self.const_level;
-                        self.const_level = self.const_level.max(ConstLevel::Module);
-                        self.module_const_owners.push("class");
-                        work.push(Work::EndClass(previous));
-                        work.push(Work::ClassMembers(members));
-                        if let Some(ty) = superclass {
-                            if self.evaluation_preparation {
-                                work.push(Work::Supertype(ty));
-                            }
-                            work.push(Work::Type(ty));
-                        }
-                    }
-                    ExprKind::TypeAlias {
-                        type_parameters,
-                        ty,
-                        ..
-                    } => {
-                        let mut seen = FastSet::default();
-                        for parameter in type_parameters {
-                            if !seen.insert(&parameter.name) {
-                                return Err(Diagnostic::language(
-                                    DiagnosticOrigin::Resolver,
-                                    DiagnosticKind::DuplicateMember,
-                                    parameter.span,
-                                    PklString::from("Duplicate type parameter `")
-                                        .concat(&parameter.name)
-                                        .concat(&"`.".into()),
-                                ));
-                            }
-                        }
-                        self.scopes.push(Scope::TypeParameters(type_parameters));
-                        let previous = self.const_level;
-                        self.const_level = self.const_level.max(ConstLevel::Module);
-                        work.push(Work::EndAlias(previous));
-                        work.push(Work::Type(ty));
-                    }
-                    ExprKind::New {
-                        ty,
-                        members,
-                        parameters,
-                    }
-                    | ExprKind::Annotation {
-                        ty,
-                        members,
-                        parameters,
-                    } => {
-                        work.push(Work::ObjectMembers(members, parameters));
-                        work.push(Work::Type(ty));
-                    }
-                    ExprKind::Object {
-                        parent,
-                        members,
-                        parameters,
-                    } => {
-                        if parent.is_none() && !contextual_new {
-                            self.diagnostic_owner_requested = true;
-                            let mut error = self.const_error(expression, "Cannot tell which parent to amend.").with_hint("Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.");
-                            if let Some(owner) = self.diagnostic_owners.name() {
-                                error.member = Some(owner.into());
-                            }
-                            error.span.end = error.span.start + 3;
-                            return Err(error);
-                        }
-                        work.push(Work::ObjectMembers(members, parameters));
-                        if let Some(parent) = parent {
-                            work.push(Work::Expression(parent, false));
-                        }
-                    }
-                    _ => self.leaf_expression(expression)?,
-                },
+                Work::Expression(expression, contextual_new) => {
+                    self.visit_expression(expression, contextual_new, &mut work)?;
+                }
             }
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn visit_expression(
+        &mut self,
+        expression: &'a Expr,
+        contextual_new: bool,
+        work: &mut Vec<Work<'a>>,
+    ) -> Result<(), Diagnostic> {
+        match &expression.kind {
+            ExprKind::Import {
+                uri,
+                uri_span,
+                glob,
+                ..
+            } => {
+                self.preparation.push(AstPreparation::Import {
+                    clause: false,
+                    glob: *glob,
+                    node_span: expression.span,
+                    uri: uri.clone(),
+                    span: *uri_span,
+                    member: self.diagnostic_owners.name().unwrap_or_default(),
+                });
+            }
+            ExprKind::Trace(value) => {
+                work.push(Work::Expression(value, contextual_new));
+            }
+            ExprKind::Parenthesized(value)
+            | ExprKind::NonNull(value)
+            | ExprKind::Throw(value)
+            | ExprKind::ReadResourceGlob(value)
+            | ExprKind::ReadResource(value)
+            | ExprKind::ReadResourceOrNull(value)
+            | ExprKind::Unary { operand: value, .. } => work.push(Work::Expression(value, false)),
+            ExprKind::TypeCheck { value, ty } | ExprKind::TypeCast { value, ty } => {
+                work.push(Work::Type(ty));
+                work.push(Work::Expression(value, false));
+            }
+            ExprKind::InterpolatedString(parts) => {
+                work.extend(parts.iter().rev().map(|part| Work::Expression(part, false)))
+            }
+            ExprKind::Call { callee, arguments } => {
+                if self.evaluation_preparation
+                    && matches!(&callee.kind, ExprKind::Name(name)
+                    if name == "Map" && self.binding(name, true) == Binding::ImplicitMethod)
+                    && arguments.len() % 2 != 0
+                {
+                    work.push(Work::MapArguments(expression));
+                }
+                work.extend(
+                    arguments
+                        .iter()
+                        .rev()
+                        .map(|argument| Work::Expression(argument, false)),
+                );
+                if let ExprKind::Name(name) = &callee.kind {
+                    let mut binding = self.binding(name, true);
+                    if binding == Binding::ImplicitMethod && self.is_custom_this_scope() {
+                        if is_base_method(name) {
+                            // SymbolTable resolves lexical methods before
+                            // base methods, and base methods before the
+                            // custom receiver. Keep existing constructor
+                            // intrinsics on their ordinary lowering path.
+                            if !matches!(
+                                name.as_str(),
+                                Some(
+                                    "List"
+                                        | "Set"
+                                        | "Map"
+                                        | "Bytes"
+                                        | "Pair"
+                                        | "IntSeq"
+                                        | "Regex"
+                                        | "Null"
+                                        | "TODO"
+                                        | "Undefined"
+                                )
+                            ) {
+                                return Err(Diagnostic::unsupported(
+                                    DiagnosticOrigin::Resolver,
+                                    "custom-this-base-method",
+                                    callee.span,
+                                    "Base-module method resolution is not implemented.",
+                                ));
+                            }
+                        } else {
+                            binding = Binding::CustomMethod;
+                        }
+                    }
+                    self.mark_const_binding(callee.span, binding);
+                    self.names.insert(callee.span, binding);
+                } else {
+                    work.push(Work::Expression(callee, false));
+                }
+            }
+            ExprKind::Member(receiver, _) | ExprKind::NullableMember(receiver, _) => {
+                if self.receiver_const(receiver) {
+                    self.const_names.insert(expression.span);
+                }
+                work.push(Work::Receiver(receiver));
+            }
+            ExprKind::Subscript { receiver, key } => {
+                work.push(Work::Expression(key, false));
+                work.push(Work::Receiver(receiver));
+            }
+            ExprKind::Binary { left, right, op } => {
+                if self.evaluation_preparation
+                    && matches!(
+                        op,
+                        crate::syntax::BinaryOp::And
+                            | crate::syntax::BinaryOp::Or
+                            | crate::syntax::BinaryOp::NullCoalesce
+                    )
+                {
+                    work.push(Work::Expression(left, false));
+                    work.push(Work::Expression(right, false));
+                } else {
+                    work.push(Work::Expression(right, false));
+                    work.push(Work::Expression(left, false));
+                }
+            }
+            ExprKind::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                work.push(Work::Expression(else_branch, contextual_new));
+                work.push(Work::Expression(then_branch, contextual_new));
+                work.push(Work::Expression(condition, contextual_new));
+            }
+            ExprKind::Function {
+                type_parameters,
+                parameters,
+                return_type,
+                body,
+                method,
+                ..
+            } => {
+                self.reject_nonstdlib_type_parameters(type_parameters)?;
+                if !type_parameters.is_empty() {
+                    self.scopes.push(Scope::TypeParameters(type_parameters));
+                    work.push(Work::EndTypeParameters);
+                }
+                if !method && parameters.len() > 5 {
+                    // AstBuilder validates arity before entering the
+                    // lambda scope: the enclosing property/entry owns
+                    // this failure, without a new function ordinal.
+                    self.diagnostic_owner_requested = true;
+                    let mut error = Diagnostic::language(
+                        DiagnosticOrigin::Resolver,
+                        DiagnosticKind::Syntax,
+                        expression.span,
+                        "Function literals can have at most five parameters.",
+                    );
+                    error.member = self
+                        .diagnostic_owners
+                        .name()
+                        .filter(|name| !name.is_empty())
+                        .map(Into::into);
+                    return Err(error);
+                }
+                let mut seen = FastSet::default();
+                for parameter in parameters {
+                    if !self.evaluation_preparation
+                        && parameter.name != "_"
+                        && !seen.insert(&parameter.name)
+                    {
+                        return Err(Diagnostic::language(
+                            DiagnosticOrigin::Resolver,
+                            DiagnosticKind::DuplicateMember,
+                            parameter.span,
+                            PklString::from("Duplicate parameter `")
+                                .concat(&parameter.name)
+                                .concat(&"`.".into()),
+                        ));
+                    }
+                }
+                if !method && self.is_custom_this_scope() {
+                    self.custom_functions.insert(expression.span);
+                }
+                self.scopes.push(Scope::Parameters(parameters));
+                self.const_scopes.push(ConstScope {
+                    level: self.const_level,
+                    kind: if *method {
+                        ConstScopeKind::Method
+                    } else {
+                        ConstScopeKind::Lambda
+                    },
+                    lookup: true,
+                });
+                let previous = std::mem::replace(&mut self.receiver_is_lambda, !method);
+                if !method {
+                    self.diagnostic_owners.enter_lambda();
+                    if self.evaluation_preparation
+                        && let Some(owner) = self.diagnostic_owners.name()
+                    {
+                        self.function_owners.insert(expression.span, owner);
+                    }
+                }
+                work.push(Work::EndFunction(previous, !method));
+                if let Some(ty) = return_type {
+                    work.push(Work::Type(ty));
+                }
+                work.extend(
+                    parameters
+                        .iter()
+                        .rev()
+                        .filter_map(|parameter| parameter.ty.as_ref().map(Work::Type)),
+                );
+                // AstBuilder visits the body before parameter/return
+                // type ASTs (parameter names were checked above).
+                // Methods infer an untyped new from the return type;
+                // a lambda body is not an inference context.
+                work.push(Work::Expression(body, *method));
+            }
+            ExprKind::Let {
+                name,
+                ty,
+                value,
+                body,
+            } => {
+                work.push(Work::LetBody(name, body, contextual_new));
+                work.push(Work::Expression(value, false));
+                if let Some(ty) = ty {
+                    work.push(Work::Type(ty));
+                }
+            }
+            ExprKind::Class {
+                type_parameters,
+                superclass,
+                members,
+                ..
+            } => {
+                self.reject_nonstdlib_type_parameters(type_parameters)?;
+                if !type_parameters.is_empty() {
+                    self.scopes.push(Scope::TypeParameters(type_parameters));
+                    work.push(Work::EndTypeParameters);
+                }
+                // Member annotations have already been visited. Java enters
+                // ClassScope before visiting the superclass (including its
+                // constraints), not only when it reaches the class body.
+                let previous = self.const_level;
+                self.const_level = self.const_level.max(ConstLevel::Module);
+                self.module_const_owners.push("class");
+                work.push(Work::EndClass(previous));
+                work.push(Work::ClassMembers(members));
+                if let Some(ty) = superclass {
+                    if self.evaluation_preparation {
+                        work.push(Work::Supertype(ty));
+                    }
+                    work.push(Work::Type(ty));
+                }
+            }
+            ExprKind::TypeAlias {
+                type_parameters,
+                ty,
+                ..
+            } => {
+                let mut seen = FastSet::default();
+                for parameter in type_parameters {
+                    if !seen.insert(&parameter.name) {
+                        return Err(Diagnostic::language(
+                            DiagnosticOrigin::Resolver,
+                            DiagnosticKind::DuplicateMember,
+                            parameter.span,
+                            PklString::from("Duplicate type parameter `")
+                                .concat(&parameter.name)
+                                .concat(&"`.".into()),
+                        ));
+                    }
+                }
+                self.scopes.push(Scope::TypeParameters(type_parameters));
+                let previous = self.const_level;
+                self.const_level = self.const_level.max(ConstLevel::Module);
+                work.push(Work::EndAlias(previous));
+                work.push(Work::Type(ty));
+            }
+            ExprKind::New {
+                ty,
+                members,
+                parameters,
+            }
+            | ExprKind::Annotation {
+                ty,
+                members,
+                parameters,
+            } => {
+                work.push(Work::ObjectMembers(members, parameters));
+                work.push(Work::Type(ty));
+            }
+            ExprKind::Object {
+                parent,
+                members,
+                parameters,
+            } => {
+                if parent.is_none() && !contextual_new {
+                    self.diagnostic_owner_requested = true;
+                    let mut error = self.const_error(expression, "Cannot tell which parent to amend.").with_hint("Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.");
+                    if let Some(owner) = self.diagnostic_owners.name() {
+                        error.member = Some(owner.into());
+                    }
+                    error.span.end = error.span.start + 3;
+                    return Err(error);
+                }
+                work.push(Work::ObjectMembers(members, parameters));
+                if let Some(parent) = parent {
+                    work.push(Work::Expression(parent, false));
+                }
+            }
+            _ => self.leaf_expression(expression)?,
         }
         Ok(())
     }
@@ -2661,12 +2658,14 @@ fn resolve_module_inner(
     (resolved, error, diagnostic_owner_requested)
 }
 
-/// Resolve a separately parsed expression in a synthetic module scope. The
-/// actual module is the runtime receiver, not this expression's lexical owner.
-/// Original local/import variables therefore stay invisible to the expression.
-/// Declared types are resolved separately through the actual runtime owner.
+/// Resolve a separately parsed expression in a synthetic module scope.
+/// Mirrors Pkl 0.32.1 `VmUtils.buildSyntheticModuleText` (#1760): the target
+/// module's own local non-method members (local properties, imports, local
+/// classes, and local type aliases) are visible to the expression, while parent
+/// modules' local members and local methods stay hidden. Declared types are
+/// resolved separately through the actual runtime owner.
 pub(crate) fn resolve_session_expression<'a>(
-    _module: &Module,
+    module: &Module,
     text: impl Into<SourceSlice<'a>>,
     parsed: &crate::parser::ParsedExpression,
 ) -> Result<ResolvedModule, Diagnostic> {
@@ -2697,7 +2696,12 @@ pub(crate) fn resolve_session_expression<'a>(
         diagnostic_owner_requested: false,
         amending_module: false,
     };
-    resolver.enter_object(Vec::new());
+    let local_members: Vec<&Member> = module
+        .members
+        .iter()
+        .filter(|member| member.local && !is_method(member))
+        .collect();
+    resolver.enter_object(local_members);
     let preparation_failure = resolver
         .visit(Work::Expression(&parsed.expression, false))
         .err()
