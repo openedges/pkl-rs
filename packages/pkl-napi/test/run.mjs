@@ -5,7 +5,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import * as esmPkg from "../dist/index.mjs";
 import {
@@ -1316,7 +1316,8 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
   assert.ok(dtsText.includes('{ kind: "this" }'), 'dist/index.d.ts must include PType { kind: "this" }');
 
   // 3. P2: analyzeImportGraph resolves `import*` globs on filesystem, rootDir security, and custom readers.
-  const dir = mkdtempSync(join(tmpdir(), "pkl-napi-glob-graph-"));
+  // Include `~1` in the temp prefix to exercise RFC 3986 unreserved `~` (e.g. Windows 8.3 `RUNNER~1` paths).
+  const dir = mkdtempSync(join(tmpdir(), "pkl-napi-glob~1-"));
   try {
     mkdirSync(join(dir, "sandbox", "sub", "deep"), { recursive: true });
     writeFileSync(join(dir, "secret.pkl"), "secret = 1\n");
@@ -1337,11 +1338,11 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
       'import* "{../secret,top}.pkl" as bad\n',
     );
 
-    const shallowUri = pathToFileURL(join(dir, "sandbox", "shallow.pkl")).href;
-    const aUri = pathToFileURL(join(dir, "sandbox", "sub", "a.pkl")).href;
-    const bUri = pathToFileURL(join(dir, "sandbox", "sub", "b.pkl")).href;
-    const cUri = pathToFileURL(join(dir, "sandbox", "sub", "deep", "c.pkl")).href;
-    const topUri = pathToFileURL(join(dir, "sandbox", "top.pkl")).href;
+    const shallowUri = ModuleSource.path(join(dir, "sandbox", "shallow.pkl")).uri;
+    const aUri = ModuleSource.path(join(dir, "sandbox", "sub", "a.pkl")).uri;
+    const bUri = ModuleSource.path(join(dir, "sandbox", "sub", "b.pkl")).uri;
+    const cUri = ModuleSource.path(join(dir, "sandbox", "sub", "deep", "c.pkl")).uri;
+    const topUri = ModuleSource.path(join(dir, "sandbox", "top.pkl")).uri;
 
     const shallowGraph = await analyzeImportGraph([shallowUri], {
       rootDir: join(dir, "sandbox"),
@@ -1350,13 +1351,13 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     assert.deepEqual(shallowGraph.imports[aUri], ["pkl:net"]);
     assert.deepEqual(shallowGraph.imports[bUri], ["pkl:syntax"]);
 
-    const recUri = pathToFileURL(join(dir, "sandbox", "recursive.pkl")).href;
+    const recUri = ModuleSource.path(join(dir, "sandbox", "recursive.pkl")).uri;
     const recGraph = await analyzeImportGraph([recUri], {
       rootDir: join(dir, "sandbox"),
     });
     assert.deepEqual(recGraph.imports[recUri], [aUri, bUri, cUri]);
 
-    const braceUri = pathToFileURL(join(dir, "sandbox", "braces.pkl")).href;
+    const braceUri = ModuleSource.path(join(dir, "sandbox", "braces.pkl")).uri;
     const braceGraph = await analyzeImportGraph([braceUri], {
       rootDir: join(dir, "sandbox"),
     });
@@ -1373,12 +1374,12 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     writeFileSync(join(globstarDir, "sub", "deep", "ignore.txt"), "nope\n");
     writeFileSync(join(globstarDir, "foo_dir", "inner", "xbar.pkl"), "fb = 4\n");
     writeFileSync(join(globstarDir, "embedded.pkl"), 'import* "foo**bar.pkl" as fb\n');
-    const gsMainUri = pathToFileURL(join(globstarDir, "main.pkl")).href;
-    const gsEmbeddedUri = pathToFileURL(join(globstarDir, "embedded.pkl")).href;
-    const gsTopUri = pathToFileURL(join(globstarDir, "top.pkl")).href;
-    const gsMidUri = pathToFileURL(join(globstarDir, "sub", "mid.pkl")).href;
-    const gsLeafUri = pathToFileURL(join(globstarDir, "sub", "deep", "leaf.pkl")).href;
-    const gsFooBarUri = pathToFileURL(join(globstarDir, "foo_dir", "inner", "xbar.pkl")).href;
+    const gsMainUri = ModuleSource.path(join(globstarDir, "main.pkl")).uri;
+    const gsEmbeddedUri = ModuleSource.path(join(globstarDir, "embedded.pkl")).uri;
+    const gsTopUri = ModuleSource.path(join(globstarDir, "top.pkl")).uri;
+    const gsMidUri = ModuleSource.path(join(globstarDir, "sub", "mid.pkl")).uri;
+    const gsLeafUri = ModuleSource.path(join(globstarDir, "sub", "deep", "leaf.pkl")).uri;
+    const gsFooBarUri = ModuleSource.path(join(globstarDir, "foo_dir", "inner", "xbar.pkl")).uri;
     const gsGraph = await analyzeImportGraph([gsMainUri], { rootDir: globstarDir });
     assert.deepEqual(
       gsGraph.imports[gsMainUri],
@@ -1388,19 +1389,19 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     assert.deepEqual(embGraph.imports[gsEmbeddedUri], [gsFooBarUri]);
 
     // Round-2 review (#30): brace patterns spanning `/` (`{sub/a,top}.pkl`) + rootDir confinement
-    const slashBraceUri = pathToFileURL(join(dir, "sandbox", "slash_braces.pkl")).href;
+    const slashBraceUri = ModuleSource.path(join(dir, "sandbox", "slash_braces.pkl")).uri;
     const slashBraceGraph = await analyzeImportGraph([slashBraceUri], {
       rootDir: join(dir, "sandbox"),
     });
     assert.deepEqual(slashBraceGraph.imports[slashBraceUri], [aUri, topUri]);
 
-    const braceEscapeUri = pathToFileURL(join(dir, "sandbox", "brace_escape.pkl")).href;
+    const braceEscapeUri = ModuleSource.path(join(dir, "sandbox", "brace_escape.pkl")).uri;
     await assert.rejects(
       () => analyzeImportGraph([braceEscapeUri], { rootDir: join(dir, "sandbox") }),
       (e) => e instanceof PklError && e.kind === "security",
     );
 
-    const escapeUri = pathToFileURL(join(dir, "sandbox", "escape.pkl")).href;
+    const escapeUri = ModuleSource.path(join(dir, "sandbox", "escape.pkl")).uri;
     await assert.rejects(
       () => analyzeImportGraph([escapeUri], { rootDir: join(dir, "sandbox") }),
       (e) => e instanceof PklError && e.kind === "security",
