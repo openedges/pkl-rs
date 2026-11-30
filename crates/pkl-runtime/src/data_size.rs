@@ -157,7 +157,8 @@ impl DataSize {
     }
 
     pub(crate) fn java_hash(self) -> i32 {
-        let bytes = self.value_in(DataSizeUnit::Bytes);
+        // Adding 0.0 normalizes -0.0 to +0.0 (Pkl 0.33.0 #1922).
+        let bytes = self.value_in(DataSizeUnit::Bytes) + 0.0;
         let bits = if bytes.is_nan() {
             0x7ff8_0000_0000_0000
         } else {
@@ -176,7 +177,7 @@ impl PartialEq for DataSize {
 
 impl std::fmt::Display for DataSize {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let value = if self.value.is_finite() && self.value.fract() == 0.0 {
+        let value = if crate::duration::is_mathematical_integer_fitting_long(self.value) {
             (self.value as i64).to_string()
         } else {
             crate::numeric::double_to_string(self.value)

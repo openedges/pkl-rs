@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+4 | class D extends ref.Domain { function renderReference(r: ref.Reference<D, Any>): String = "ref" }
+                        ^^^^^^
+at main#D (file:///stage141-xml-marker/reference-lookalike/main.pkl)
+
+5 | local const d: D = new {}
+                   ^
+at main (file:///stage141-xml-marker/reference-lookalike/main.pkl)

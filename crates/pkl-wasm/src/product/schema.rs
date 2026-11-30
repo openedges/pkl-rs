@@ -312,6 +312,9 @@ fn ptype_to_js(ty: &PType) -> Result<JsValue, JsValue> {
         PType::Module => {
             set_prop(&obj, "kind", JsValue::from_str("module"))?;
         }
+        PType::This => {
+            set_prop(&obj, "kind", JsValue::from_str("this"))?;
+        }
         PType::StringLiteral(literal) => {
             set_prop(&obj, "kind", JsValue::from_str("stringLiteral"))?;
             set_prop(&obj, "literal", JsValue::from_str(literal))?;

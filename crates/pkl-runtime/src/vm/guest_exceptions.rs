@@ -7,6 +7,7 @@ use super::*;
 pub(super) struct GuestCatch {
     pub stack: usize,
     pub or_null: bool,
+    pub forcing: bool,
 }
 
 impl Vm {
@@ -25,6 +26,7 @@ impl Vm {
         frame.guest_catch = Some(GuestCatch {
             stack: self.stack.len(),
             or_null,
+            forcing: false,
         });
         self.invoke_function(function, Vec::new(), false)
     }
@@ -41,7 +43,17 @@ impl Vm {
         if self.stack.len() != handler.stack + 1 {
             return Err(invalid("unbalanced guest catch return"));
         }
-        self.pop()?;
+        let returned = self.pop()?;
+        if !handler.forcing {
+            // Pkl 0.33.0 (#1910): `TestNodes.catch` / `catchOrNull` deeply force
+            // the returned value inside the try/catch block (`allowUndefinedValues = false`).
+            self.frames.last_mut().expect("catch frame").guest_catch = Some(GuestCatch {
+                stack: handler.stack,
+                or_null: handler.or_null,
+                forcing: true,
+            });
+            return self.force_value_frame(returned);
+        }
         if handler.or_null {
             self.stack.push(Value::Null);
             Ok(())

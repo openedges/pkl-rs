@@ -1,0 +1,6 @@
+–– Pkl Error ––
+receiver first
+
+1 | throw("receiver first").ifNonNull(throw("argument second"))
+    ^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

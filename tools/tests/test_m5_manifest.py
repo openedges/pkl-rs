@@ -28,15 +28,15 @@ class M5ManifestTests(unittest.TestCase):
             "m5-new": 7,
         })
         self.assertEqual(c["inventory_cli_argument_total"], 6)
-        self.assertEqual(c["inventory_cli_option_total"], 86)
+        self.assertEqual(c["inventory_cli_option_total"], 91)
         self.assertEqual(c["inventory_cli_option_dispositions"], {
-            "excluded": 19,
+            "excluded": 21,
             "m3-covered": 12,
-            "m4-exercised": 29,
-            "m5-new": 26,
+            "m4-exercised": 30,
+            "m5-new": 28,
         })
         self.assertEqual(c["inventory_cli_option_m5_new_breakdown"], {
-            "m5:cli-other": 15,
+            "m5:cli-other": 17,
             "m5:format": 6,
             "m5:pkldoc": 5,
         })
@@ -50,15 +50,15 @@ class M5ManifestTests(unittest.TestCase):
             "m4-required": 37,
             "m5-required": 82,
         })
-        self.assertEqual(c["inventory_resource_total"], 27)
+        self.assertEqual(c["inventory_resource_total"], 28)
         self.assertEqual(c["inventory_resource_dispositions"]["m5-pkldoc"], 17)
         self.assertEqual(c["inventory_resource_dispositions"]["excluded-jvm-spi"], 2)
         self.assertEqual(c["stdlib_doc_package_info_items"], 8)
-        self.assertEqual(c["corpus_formatter_snippet_cases"], 30)
-        self.assertEqual(c["excluded_2026_11_20_java_api"], 8243)
-        self.assertEqual(c["excluded_2026_11_20_kotlin_api"], 597)
-        self.assertEqual(c["m5_dynamic_formatter_snippet_cases"], 30)
-        self.assertEqual(c["m5_total_5lane_cases"], c["m5_static_cases"] + 30)
+        self.assertEqual(c["corpus_formatter_snippet_cases"], 31)
+        self.assertEqual(c["excluded_2026_11_20_java_api"], 8975)
+        self.assertEqual(c["excluded_2026_11_20_kotlin_api"], 681)
+        self.assertEqual(c["m5_dynamic_formatter_snippet_cases"], 31)
+        self.assertEqual(c["m5_total_5lane_cases"], c["m5_static_cases"] + 31)
 
     def test_committed_manifest_matches_generated_bytes(self) -> None:
         manifest = m5_manifest.build_manifest(ROOT)
@@ -113,7 +113,7 @@ class M5ManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             rep_dir = Path(td) / "rep"
             rep_dir.mkdir()
-            oracle_stub = {"exact_jdk_lock_match": True, "version": "0.32.1"}
+            oracle_stub = {"exact_jdk_lock_match": True, "version": "0.33.0"}
             compat.write_json(rep_dir / "oracle.json", oracle_stub)
             (rep_dir / "cases.snapshot.json").write_bytes((ROOT / m5_manifest.M5_CASES_PATH).read_bytes())
             compat.write_json(rep_dir / "dynamic-cases.snapshot.json", {"schema_version": 1, "cases": dyn_cases})
@@ -124,7 +124,7 @@ class M5ManifestTests(unittest.TestCase):
                 cdir = compat.case_directory(c["id"])
                 folder = rep_dir / "cases" / cdir
                 raw = {
-                    "stdout": b"Pkl 0.32.1 (macOS 27.2, Java 21.0.13.1)\n" if c.get("comparison_mode") == "native-version" else b"ok\n",
+                    "stdout": b"Pkl 0.33.0 (macOS 27.2, Java 21.0.13.1)\n" if c.get("comparison_mode") == "native-version" else b"ok\n",
                     "stderr": b"",
                     "exit_code": c["expected_exit"][0],
                     "files": {},
@@ -155,7 +155,7 @@ class M5ManifestTests(unittest.TestCase):
             }
             report = {
                 "schema_version": 1,
-                "baseline": "0.32.1",
+                "baseline": "0.33.0",
                 "mode": "java-only-oracle-recording",
                 "cases_manifest_sha256": m5_differential.digest((rep_dir / "cases.snapshot.json").read_bytes()),
                 "dynamic_cases_sha256": m5_differential.digest((rep_dir / "dynamic-cases.snapshot.json").read_bytes()),

@@ -1,6 +1,8 @@
 //! DataSize regression observations from the independently acquired Java 0.32.0
 //! split string/export oracle03. The permanent authority is tests/fixtures/m2-data-size.
 //! These selected assertions do not replace the ordered public API comparator.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -233,7 +235,8 @@ fn units_members_arithmetic_ordering_and_types_match_java_observations() {
             "1.125899906842624.pb",
         ),
         ("large-int", "9007199254740993.b", "9007199254740992.b"),
-        ("max-int", "9223372036854775807.b", "9223372036854775807.b"),
+        // Apple Pkl 0.33.0 (#1836): out-of-i64-range doubles no longer clamp to Long.MAX_VALUE.
+        ("max-int", "9223372036854775807.b", "9.223372036854776E18.b"),
         (
             "min-int",
             "(-9223372036854775808).b",
@@ -245,11 +248,11 @@ fn units_members_arithmetic_ordering_and_types_match_java_observations() {
         ("negative-infinity", "(-1.0 / 0.0).mb", "-Infinity.mb"),
         ("nan", "(0.0 / 0.0).mb", "NaN.mb"),
         ("subnormal", "(1.0e-320).pib", "1.0E-320.pib"),
-        ("max-double", "(1.0e308).pib", "9223372036854775807.pib"),
+        ("max-double", "(1.0e308).pib", "1.0E308.pib"),
         ("very-small", "(1.0e-300).pib", "1.0E-300.pib"),
         ("integer-value", "4.0.mb.value", "4"),
         ("negative-zero-value", "(-0.0).mb.value", "0"),
-        ("large-value", "(1.0e100).mb.value", "9223372036854775807"),
+        ("large-value", "(1.0e100).mb.value", "1.0E100"),
         ("nan-value", "(0.0/0.0).mb.value", "NaN"),
         (
             "mixed-decimal-binary",
@@ -585,25 +588,26 @@ fn callback_values_survive_suspension_collection_and_close() {
 }
 
 #[test]
-fn java_hash_buckets_keep_signed_zero_separate_after_the_small_map_boundary() {
-    // Additive oracle02/hash-threshold, independently acquired twice. This
-    // cohort is distinct from the canonical oracle03 ordered API session.
+fn java_hash_buckets_merge_signed_zero_in_pkl_0_33_0() {
+    // Updated for Apple Pkl 0.33.0 (#1790): DataSize.hashCode() canonicalizes -0.0 to +0.0
+    // so Set/Map consistently merge (-0.0).b and 0.0.b beyond the small-map boundary.
+    // Verified directly against `pkl-macos-aarch64` 0.33.0.
     for (id, expression, expected) in [
         ("set-zero-small", "Set((-0.0).b,0.0.b).length", "1"),
         (
             "set-zero-fifth",
             "Set(1.b,2.b,3.b,(-0.0).b,0.0.b).length",
-            "5",
+            "4",
         ),
         (
             "set-zero-sixth",
             "Set(1.b,2.b,3.b,4.b,(-0.0).b,0.0.b).length",
-            "6",
+            "5",
         ),
         (
             "set-zero-sixth-reverse",
             "Set(1.b,2.b,3.b,4.b,0.0.b,(-0.0).b).length",
-            "6",
+            "5",
         ),
         (
             "set-nan-same-fifth",
@@ -623,12 +627,12 @@ fn java_hash_buckets_keep_signed_zero_separate_after_the_small_map_boundary() {
         (
             "map-zero-sixth",
             "Map(1.b,1,2.b,2,3.b,3,4.b,4,(-0.0).b,5,0.0.b,6).length",
-            "6",
+            "5",
         ),
         (
             "map-zero-sixth-reverse",
             "Map(1.b,1,2.b,2,3.b,3,4.b,4,0.0.b,5,(-0.0).b,6).length",
-            "6",
+            "5",
         ),
         (
             "map-nan-same-sixth",
@@ -818,7 +822,7 @@ fn bytes_public_query_factory_ignores_module_method() {
         };
         assert_eq!(
             actual.unwrap(),
-            expected.encode_utf16().collect::<Vec<_>>(),
+            historical_0_32_0::project_str_u16(expected),
             "Java row {id}"
         );
     }
@@ -866,7 +870,7 @@ fn bytes_qualified_query_dispatches_module_method() {
         };
         assert_eq!(
             actual.unwrap(),
-            expected.encode_utf16().collect::<Vec<_>>(),
+            historical_0_32_0::project_str_u16(expected),
             "Java row {id}"
         );
     }
@@ -903,7 +907,7 @@ fn bytes_lexical_calls_and_public_queries_have_distinct_resolution() {
         };
         assert_eq!(
             actual.unwrap(),
-            expected.encode_utf16().collect::<Vec<_>>(),
+            historical_0_32_0::project_str_u16(expected),
             "Java row {id}"
         );
     }

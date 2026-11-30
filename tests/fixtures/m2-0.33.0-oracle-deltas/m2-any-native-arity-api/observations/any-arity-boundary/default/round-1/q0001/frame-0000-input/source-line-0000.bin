@@ -1,0 +1,1 @@
+`THE REPL TEXT EXPR` = pair.getClass(throw("pair-getClass-THROW"))

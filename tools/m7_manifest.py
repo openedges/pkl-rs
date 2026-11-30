@@ -159,8 +159,8 @@ def validate_prior_milestones(root: Path, mappings: dict[str, Any]) -> list[dict
             raise ValueError(f"missing prior milestone manifest for {ms}: {rel}")
         raw = full.read_bytes()
         doc = json.loads(raw)
-        if doc.get("baseline", {}).get("version") != "0.32.1":
-            raise ValueError(f"prior milestone manifest {rel} baseline version != 0.32.1")
+        if doc.get("baseline", {}).get("version") != "0.33.0":
+            raise ValueError(f"prior milestone manifest {rel} baseline version != 0.33.0")
         resolved.append(
             {
                 "milestone": ms,
@@ -702,7 +702,7 @@ def verify_release(
                                 "time_ratio": None,
                                 "rss_ratio": None,
                                 "verdict": "missing",
-                                "reason": "missing required Official Apple Pkl 0.32.1 native-image comparison",
+                                "reason": "missing required Official Apple Pkl 0.33.0 native-image comparison",
                             }
                         )
                     elif vni["verdict"] != "pass":

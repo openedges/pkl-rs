@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline": {
-    "version": "0.32.1",
-    "revision": "9ed02459c136435a50ea32619c33258c149cf95f"
+    "version": "0.33.0",
+    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408"
   },
   "scope": "Complete M5 Product APIs & Tools requirement-to-evidence mappings (Rust public Evaluator API, full product `pkl` CLI, `pkl repl` pipe+PTY, `pkl server` MessagePack 0x20-0x32, `pkl format` 30 corpus goldens + CLI, standalone `pkldoc` + 17 static web assets + stdlib/doc-package-info.pkl). 2026-11-20 JVM/codegen exclusions are preserved strictly as inventory-only census items.",
   "pkldoc_vendored_assets_dir": "crates/pkl-doc/assets",
@@ -48,6 +48,7 @@
     "--http-no-proxy",
     "--http-proxy",
     "--http-rewrite",
+    "--install",
     "--module-path",
     "--no-cache",
     "--no-project",
@@ -544,7 +545,7 @@
       "lane": "formatter",
       "description": "All 30 upstream FormatterSnippetTests golden input/output pairs in compatibility/corpus.json plus 2nd-pass idempotency verification (rc=0)",
       "dynamic_mode": "format_snippet",
-      "expected_dynamic_count": 30,
+      "expected_dynamic_count": 31,
       "case_ids": [],
       "implementation_status": "linked",
       "implementation_links": [
@@ -629,7 +630,7 @@
     },
     "m5:pkldoc:stdlib-docpkginfo-release-migrate-and-cli": {
       "lane": "pkldoc",
-      "description": "`pkldoc` deferred external/pkl/stdlib/doc-package-info.pkl (`importUri = \"pkl:/\"`), non-test-mode 0.32.1 release links, `--migrate` from v1 docsite, `--help`/`--version`, and CLI validation errors",
+      "description": "`pkldoc` deferred external/pkl/stdlib/doc-package-info.pkl (`importUri = \"pkl:/\"`), non-test-mode 0.33.0 release links, `--migrate` from v1 docsite, `--help`/`--version`, and CLI validation errors",
       "case_ids": [
         "m5:pkldoc:version",
         "m5:pkldoc:help",

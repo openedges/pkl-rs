@@ -1,0 +1,8 @@
+–– Pkl Error ––
+Object of type `amendment-construction#Box` cannot have an entry.
+
+1 | (Box) { ["k"] = 7 }
+             ^^^
+at  (repl:text)
+
+Only objects of type `Mapping` and `Dynamic` can have entries. If you did not mean to add an entry, you probably got the syntax wrong. For example, `obj { ["name"] = "Pigeon" }` adds an entry, whereas `obj { name = "Pigeon" }` sets a property.

@@ -14,15 +14,8 @@ use std::{
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-mapping-apis-oracle")
 }
-fn units(raw: &[u8]) -> Vec<u16> {
-    historical_0_32_0::project_utf16be_units(raw)
-}
 fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
-    units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && historical_0_32_0::project_utf8(&fs::read(path.join(format!("{name}.bin"))).unwrap())
-            == PklString::from_utf16(actual.to_vec())
-                .to_java_utf8()
-                .as_bytes()
+    historical_0_32_0::matches_field_at(path, name, actual)
 }
 fn capture(path: Option<&Path>, name: &str, value: &[u16]) {
     if let Some(path) = path {
@@ -63,7 +56,13 @@ fn run(program: &str, count: usize, power_assertions: bool) {
             assert_eq!(columns.len(), 3);
             assert_eq!(columns[0], "string");
             let id = columns[1];
-            let expected = input.join(format!("repeat-{repeat}")).join(columns[2]);
+            let expected = historical_0_32_0::oracle_0_33_0_row(
+                "m2-mapping-apis-oracle",
+                program,
+                repeat,
+                columns[2],
+            )
+            .unwrap_or_else(|| input.join(format!("repeat-{repeat}")).join(columns[2]));
             let expression = fs::read_to_string(expected.join("expression.bin")).unwrap();
             assert!(field(
                 &expected,

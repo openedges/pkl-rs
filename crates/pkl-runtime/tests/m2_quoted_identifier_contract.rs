@@ -105,7 +105,10 @@ fn imported_eof_origin_is_adjusted_once_and_nested_callers_keep_their_coordinate
             .lines()
         {
             let (query_id, expression) = query.split_once('\t').unwrap();
-            let expected = root.join("observations").join(profile).join(query_id);
+            let expected = historical_0_32_0::oracle_0_33_0_path(&format!(
+                "m2-quoted-identifier-imported-owner/observations/{profile}/{query_id}"
+            ))
+            .unwrap_or_else(|| root.join("observations").join(profile).join(query_id));
             assert_eq!(fs::read(expected.join("status.bin")).unwrap(), b"error\n");
             field(
                 &expected,
@@ -451,7 +454,10 @@ fn compare_public_row(directory: &Path, id: &str, entry: &str) -> bool {
         0,
         "closed evaluator owns no retained heap slots: {id}"
     );
-    let expected = directory.join("evaluator");
+    let expected = historical_0_32_0::oracle_0_33_0_path(&format!(
+        "m2-quoted-identifier-contract/{id}/evaluator"
+    ))
+    .unwrap_or_else(|| directory.join("evaluator"));
     let expected_status = fs::read(expected.join("status.bin")).unwrap();
     let actual_status = match event.kind {
         "value" if event.error.is_none() => b"success\n".as_slice(),

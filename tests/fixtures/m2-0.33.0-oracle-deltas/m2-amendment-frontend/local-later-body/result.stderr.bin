@@ -1,0 +1,8 @@
+–– Pkl Error ––
+A local property definition cannot be amended.
+
+1 | `THE REPL TEXT EXPR` = new Dynamic { local item {} { value = throw("later-body") } }
+                                                    ^^
+at repl:text#`THE REPL TEXT EXPR`.item (repl:text)
+
+Use definition syntax instead, for example `local person = new { ... }` instead of `local person { ... }`.

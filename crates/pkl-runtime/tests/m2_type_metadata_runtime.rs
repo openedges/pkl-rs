@@ -146,11 +146,13 @@ fn function_types_check_arity_and_leave_lambda_annotations_responsible_for_calls
 }
 
 #[test]
-fn reference_function_syntax_metadata_is_distinct_from_function_class_subtyping() {
+fn reference_function_syntax_metadata_unifies_with_function_class_subtyping() {
+    // Pkl 0.33.0 (#1838 VmType): arrow syntax (Int) -> String is canonicalized
+    // as Function1<Int, String> in VmReference referent metadata.
     let (mut vm, module) = module(
-        "import \"pkl:ref\"\nclass D extends ref.Domain {}\nd = new D {}\nclass Holder { arrow: (Int) -> String; named: Function1<Int, String> }\nr = ref.Reference(d, Holder, null)\narrow = r.arrow is ref.Reference<D, (Int) -> String>\nnamed = r.named is ref.Reference<D, Function1<Int, String>>\nany = r.arrow is ref.Reference<D, Any>\nmissing = r.arrow.missing",
+        "import \"pkl:ref\"\nclass D extends ref.AbstractDomain { function renderReference(r) = \"\" }\nd = new D {}\nclass Holder { arrow: (Int) -> String; named: Function1<Int, String> }\nr = ref.Reference<D, Holder>(d, null)\narrow = r.arrow is ref.Reference<D, (Int) -> String>\nnamed = r.named is ref.Reference<D, Function1<Int, String>>\nany = r.arrow is ref.Reference<D, Any>\nmissing = r.arrow.missing",
     );
-    assert_eq!(member(&mut vm, module, "arrow"), Ok(Value::Bool(false)));
+    assert_eq!(member(&mut vm, module, "arrow"), Ok(Value::Bool(true)));
     assert_eq!(member(&mut vm, module, "named"), Ok(Value::Bool(true)));
     assert_eq!(member(&mut vm, module, "any"), Ok(Value::Bool(true)));
     assert_eq!(
@@ -166,7 +168,7 @@ fn reference_function_syntax_metadata_is_distinct_from_function_class_subtyping(
 #[test]
 fn alias_constraints_remain_deferred_when_alias_values_and_references_are_observed() {
     let (mut vm, module) = module(
-        "import \"pkl:ref\"\nclass D extends ref.Domain {}\nd = new D {}\ntypealias A = String(throw(\"constraint executed\"))\nclass Holder { p: A }\nidentity = A == A\nreference = ref.Reference(d, Holder, null).p is ref.Reference<D, String>\nchecked: A = \"value\"",
+        "import \"pkl:ref\"\nclass D extends ref.AbstractDomain { function renderReference(r) = \"\" }\nd = new D {}\ntypealias A = String(throw(\"constraint executed\"))\nclass Holder { p: A }\nidentity = A == A\nreference = ref.Reference<D, Holder>(d, null).p is ref.Reference<D, String>\nchecked: A = \"value\"",
     );
     assert_eq!(member(&mut vm, module, "identity"), Ok(Value::Bool(true)));
     assert_eq!(member(&mut vm, module, "reference"), Ok(Value::Bool(true)));
@@ -177,40 +179,32 @@ fn alias_constraints_remain_deferred_when_alias_values_and_references_are_observ
 }
 
 #[test]
-fn exported_arrow_equality_preserves_alias_identity_and_exact_constraint_text() {
+fn exported_arrow_equality_normalizes_aliases_and_erases_constraints() {
+    // Pkl 0.33.0 (#1838 VmType / #1957): VmReference normalizes function type
+    // arguments by expanding non-preserved aliases and erasing constraints.
     let (mut vm, module) = module(
         r#"import "pkl:ref"
-class D extends ref.Domain {}
+class D extends ref.AbstractDomain { function renderReference(r) = "" }
 d = new D {}
 typealias Text = String
-class Holder {
-  a: (Text) -> Int
-  b: (String) -> Int
-  c: (Int(this > 0)) -> String
-  d: (Int(this > 0)) -> String
-  e: (Int(this>0)) -> String
-}
-r = ref.Reference(d, Holder, null)
-alias = r.a == (r.b)
-// Equal paths are required, so compare referents at the same property across classes.
 class A { p: (Text) -> Int }
 class B { p: (String) -> Int }
 class C { p: (Int(this > 0)) -> String }
 class E { p: (Int(this>0)) -> String }
 class F { p: (Int(this > 0)) -> String }
-left = ref.Reference(d, A, null).p
-right = ref.Reference(d, B, null).p
-constrained = ref.Reference(d, C, null).p
-sameConstraint = ref.Reference(d, F, null).p
-spaced = ref.Reference(d, E, null).p
-aliasDistinct = left != right
+left = ref.Reference<D, A>(d, null).p
+right = ref.Reference<D, B>(d, null).p
+constrained = ref.Reference<D, C>(d, null).p
+sameConstraint = ref.Reference<D, F>(d, null).p
+spaced = ref.Reference<D, E>(d, null).p
+aliasEqual = left == right
 constraintEqual = constrained == sameConstraint
-constraintDistinct = constrained != spaced
+spacedEqual = constrained == spaced
 mapping = new Mapping { [constrained] = 7 }
 lookup = mapping[sameConstraint]
 "#,
     );
-    for name in ["aliasDistinct", "constraintEqual", "constraintDistinct"] {
+    for name in ["aliasEqual", "constraintEqual", "spacedEqual"] {
         assert_eq!(member(&mut vm, module, name), Ok(Value::Bool(true)));
     }
     assert_eq!(member(&mut vm, module, "lookup"), Ok(Value::Int(7.into())));
@@ -230,9 +224,11 @@ fn string_constraint_members_count_codepoints_through_custom_and_explicit_this()
 
 #[test]
 fn reference_function_classes_preserve_exported_arity_and_variance() {
+    // Pkl 0.33.0 (#1838 VmType): FunctionN<..., R> is a subtype of Function<R>,
+    // and arrow syntax (Int) -> Int unifies with Function1<Int, Int>.
     let (mut vm, module) = module(
         r#"import "pkl:ref"
-class D extends ref.Domain {}
+class D extends ref.AbstractDomain { function renderReference(r) = "" }
 d = new D {}
 class Holder {
   one: Function1<Int, String>
@@ -240,7 +236,7 @@ class Holder {
   nested: Function1<(Int) -> Int, String>
   contra: Function1<Any, String>
 }
-r = ref.Reference(d, Holder, null)
+r = ref.Reference<D, Holder>(d, null)
 one = r.one is ref.Reference<D, Function<String>>
 zero = r.zero is ref.Reference<D, Function<String>>
 nested = r.nested is ref.Reference<D, Function1<(Int) -> Int, String>>
@@ -249,9 +245,9 @@ covariant = r.zero is ref.Reference<D, Function0<Any>>
 "#,
     );
     for (name, expected) in [
-        ("one", false),
+        ("one", true),
         ("zero", true),
-        ("nested", false),
+        ("nested", true),
         ("contra", true),
         ("covariant", true),
     ] {

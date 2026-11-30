@@ -1,26 +1,26 @@
 {
   "schema": 1,
-  "version": "0.32.1",
+  "version": "0.33.0",
   "source": {
     "path": "external/pkl",
     "url": "https://github.com/apple/pkl.git",
-    "revision": "9ed02459c136435a50ea32619c33258c149cf95f",
+    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408",
     "metadata_sha256": {
-      "gradle.properties": "124c96a332a0aa00095c43f325f6966267ba9dfd1fdeeefb60f77210ea772844",
-      "gradle/libs.versions.toml": "f2c818bfff6f30a096bcca18256ea9aae967a21707babae8c2b34a77a225b046",
-      "build-logic/src/main/kotlin/BuildInfo.kt": "a082b8aa717d9fb6f15fee6f4c74c62089b5cae1d1666d55cbb0d70318920ba6",
-      "pkl-tools/pkl-tools.gradle.kts": "b8a3d72cb20fce57b3f17fdf970aa65cbaa678f6284fe3c4ec45f5e6f427fb27",
+      "gradle.properties": "1d61807e31410ecd5148b1e748d7ef6aca0a0a2705dc943f2248708727947969",
+      "gradle/libs.versions.toml": "b6c97a785cdd3b9bbda1a4f39abbd645c45832feb4f54fc1e1b32a772d9ef397",
+      "build-logic/src/main/kotlin/BuildInfo.kt": "b12d633e667a276a17e11d5090b910240e5761fc2098d49c4ddd7e157023d4dc",
+      "pkl-tools/pkl-tools.gradle.kts": "199e12e462fdedc8b8b7d1e6628e77c9e5eacae16d7ae41e59ce09c0275d2124",
       "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
       "NOTICE.txt": "d03b8db1a0d36ba65550ba30a51c7897f4b48b0eae7582d3f0576ea41e23d48e",
-      "THIRD-PARTY-NOTICES.txt": "8ac4f6b18b00227f8dbc5222c6259f6cb5084ad0053ebcebf83d5147cea31aaf"
+      "THIRD-PARTY-NOTICES.txt": "4391ad988739e15a8cf70805de91b109e50572f58f1d037e5a730f4e1e9b68af"
     }
   },
   "artifact": {
-    "coordinate": "org.pkl-lang:pkl-tools:0.32.1",
-    "filename": "pkl-tools-0.32.1.jar",
-    "url": "https://repo.maven.apache.org/maven2/org/pkl-lang/pkl-tools/0.32.1/pkl-tools-0.32.1.jar",
-    "sha256": "31a8ea7ef63aa2eca5115de8c6a199f7dd2c2c01600823da9f42715cd9359067",
-    "commit_id": "9ed0245",
+    "coordinate": "org.pkl-lang:pkl-tools:0.33.0",
+    "filename": "pkl-tools-0.33.0.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/pkl-lang/pkl-tools/0.33.0/pkl-tools-0.33.0.jar",
+    "sha256": "ec9a5680d1d5dc5d620807f8d9f6a27df28dae1df24b761c4f5e42b4a7dc0621",
+    "commit_id": "5ee1f29",
     "build": "Official upstream shaded JVM publication; not rebuilt locally",
     "license": "Apache-2.0, with bundled dependencies covered by upstream THIRD-PARTY-NOTICES.txt"
   },
@@ -38,7 +38,7 @@
     "upstream_build_minimum": 25
   },
   "truffle": {
-    "version": "25.0.1",
+    "version": "25.2.4",
     "configuration": "Shaded upstream Truffle runtime on Temurin HotSpot; no external Graal compiler or native-image executable. No additional polyglot options. This interpreter-based reference is not evidence of optimized GraalVM performance."
   },
   "jvm_options": [
@@ -86,25 +86,25 @@
     "truffle_runtime_name": "GraalVM CE"
   },
   "native_image": {
-    "policy": "Official Apple Pkl 0.32.1 prebuilt native-image CLI executables (pkl and pkldoc); exact release URL, byte size, and SHA-256 pin per platform; primary <= 1.00x execution time and peak RSS baseline for all CLI, server, and pkldoc workloads. No local native-image rebuild.",
+    "policy": "Official Apple Pkl 0.33.0 prebuilt native-image CLI executables (pkl and pkldoc); exact release URL, byte size, and SHA-256 pin per platform; primary <= 1.00x execution time and peak RSS baseline for all CLI, server, and pkldoc workloads. No local native-image rebuild.",
     "license": "Apache-2.0, with bundled GraalVM/JDK components covered by upstream THIRD-PARTY-NOTICES.txt",
     "distributions": {
       "Darwin-arm64": {
-        "cache_subdir": "native-image-0.32.1",
+        "cache_subdir": "native-image-0.33.0",
         "pkl": {
           "filename": "pkl-macos-aarch64",
-          "url": "https://github.com/apple/pkl/releases/download/0.32.1/pkl-macos-aarch64",
-          "bytes": 99267360,
-          "sha256": "563eb51c9a20b16a3625464ed745c675ed9750381f2126722696a0d7cac1d9d3",
-          "version_prefix": "Pkl 0.32.1 (",
+          "url": "https://github.com/apple/pkl/releases/download/0.33.0/pkl-macos-aarch64",
+          "bytes": 88494016,
+          "sha256": "e39c157df0f00a35d34b46270a768784edcaf509aafbf743849b27b4c83ef83b",
+          "version_prefix": "Pkl 0.33.0 (",
           "version_suffix": ", native)\n"
         },
         "pkldoc": {
           "filename": "pkldoc-macos-aarch64",
-          "url": "https://github.com/apple/pkl/releases/download/0.32.1/pkldoc-macos-aarch64",
-          "bytes": 99250152,
-          "sha256": "18621adbdbd12ea40c242e3ec927e91c258bfc7121f1ca2328f478cbfdf2758b",
-          "version_prefix": "pkldoc 0.32.1 (",
+          "url": "https://github.com/apple/pkl/releases/download/0.33.0/pkldoc-macos-aarch64",
+          "bytes": 86111064,
+          "sha256": "f5a3a210bb5f1b99703273b59e42fbb3f9a202579b0044b9786dae9c4d946b0a",
+          "version_prefix": "pkldoc 0.33.0 (",
           "version_suffix": ", native)\n"
         }
       }

@@ -1,0 +1,18 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+6 | class RDomain extends ref.Domain { function renderReference(reference: ref.Reference<RDomain, Any>): String = "ref" }
+                              ^^^^^^
+at any-if-non-null#RDomain (file:///stage58/any-if-non-null.pkl)
+
+7 | referenceValue = ref.Reference(new RDomain {}, Box, "data")
+                                       ^^^^^^^
+at any-if-non-null#referenceValue (file:///stage58/any-if-non-null.pkl)
+
+7 | referenceValue = ref.Reference(new RDomain {}, Box, "data")
+                                   ^^^^^^^^^^^^^^
+at <unknown> (file:///stage58/any-if-non-null.pkl)
+
+1 | referenceValue.ifNonNull((x) -> x.getPath().length)
+    ^^^^^^^^^^^^^^
+at  (repl:text)

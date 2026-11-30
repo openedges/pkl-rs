@@ -209,7 +209,7 @@ impl DiagnosticFrames {
             .map(|key| {
                 key.ok().map(|key| crate::logging::LogFrame {
                     module_uri: key.uri.clone(),
-                    member_name: Some(key.member.clone()),
+                    member_name: (key.member != "<unknown>").then(|| key.member.clone()),
                     source_lines: key.source_lines.into(),
                     start_line: key.start_line,
                     start_column: key.start_column,
@@ -241,16 +241,40 @@ impl DiagnosticFrames {
     pub(super) fn is_empty(&self) -> bool {
         self.frames.is_empty()
     }
-    pub(super) fn render_ansi(&self, out: &mut AnsiStringBuilder, hint: Option<&PklString>) {
-        render_groups_ansi(out, &self.frames, &self.groups, hint, false, "", true);
+    pub(super) fn render_ansi(
+        &self,
+        out: &mut AnsiStringBuilder,
+        hint: Option<&PklString>,
+        for_expression_input: bool,
+    ) {
+        render_groups_ansi(
+            out,
+            &self.frames,
+            &self.groups,
+            hint,
+            false,
+            "",
+            true,
+            for_expression_input,
+        );
     }
 
     pub(super) fn render_ansi_precolored_hint(
         &self,
         out: &mut AnsiStringBuilder,
         hint: &PklString,
+        for_expression_input: bool,
     ) {
-        render_groups_ansi(out, &self.frames, &self.groups, Some(hint), true, "", true);
+        render_groups_ansi(
+            out,
+            &self.frames,
+            &self.groups,
+            Some(hint),
+            true,
+            "",
+            true,
+            for_expression_input,
+        );
     }
 }
 
@@ -274,6 +298,7 @@ fn render_hint_ansi(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_groups_ansi(
     out: &mut AnsiStringBuilder,
     frames: &[Option<crate::logging::LogFrame>],
@@ -282,13 +307,23 @@ fn render_groups_ansi(
     precolored_hint: bool,
     margin: &str,
     mut first: bool,
+    for_expression_input: bool,
 ) {
     for group in groups {
         match group {
             Group::Loop {
                 frames: nested,
                 count: 1,
-            } => render_groups_ansi(out, frames, nested, None, false, margin, first),
+            } => render_groups_ansi(
+                out,
+                frames,
+                nested,
+                None,
+                false,
+                margin,
+                first,
+                for_expression_input,
+            ),
             Group::Loop {
                 frames: nested,
                 count,
@@ -302,7 +337,16 @@ fn render_groups_ansi(
                     .append_styled_usize(theme::STACK_TRACE_LOOP_COUNT, *count)
                     .append_str(" repetitions of:\n");
                 let nested_margin = format!("{margin}│ ");
-                render_groups_ansi(out, frames, nested, None, false, &nested_margin, first);
+                render_groups_ansi(
+                    out,
+                    frames,
+                    nested,
+                    None,
+                    false,
+                    &nested_margin,
+                    first,
+                    for_expression_input,
+                );
                 if first {
                     render_hint_ansi(out, hint, precolored_hint, &nested_margin);
                     first = false;
@@ -316,7 +360,7 @@ fn render_groups_ansi(
                         .append_char('\n');
                 }
                 if let Some(frame) = &frames[*index] {
-                    super::render_log_frame_ansi(out, frame, margin);
+                    super::render_log_frame_ansi(out, frame, margin, for_expression_input);
                 }
             }
         }

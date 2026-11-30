@@ -53,6 +53,7 @@ mod guest_exceptions;
 pub(crate) mod json_parser;
 mod jsonnet;
 pub(crate) mod modules;
+pub(crate) mod net;
 mod null;
 mod platform;
 mod query_lifecycle;
@@ -78,6 +79,7 @@ pub(crate) mod reference;
 mod rendering;
 mod resources;
 mod strings;
+pub(crate) mod syntax_stdlib;
 mod tracing;
 #[cfg(test)]
 mod type_equivalence_tests;
@@ -95,10 +97,17 @@ pub enum Instruction {
     LoadProtobufModule,
     LoadPklBinaryModule,
     ReflectCall(reflection::Operation),
+    NetCall(net::Operation),
+    SyntaxCall(syntax_stdlib::Operation),
+    SyntaxProperty(syntax_stdlib::SyntaxProp),
     /// Execute the authored pkl:json Parser.parse external body.
     JsonParse,
     /// Pure lexical path resolution for authored EvaluatorSettings.resolveForOs.
     ResolveEvaluatorSettingsPath,
+    /// Parse `.netrc` text into `Mapping<String, Mapping<String, Listing<String>>>`.
+    NetRcHeaders,
+    /// Construct a `pkl.ref#Reference` from `(domain, data)` and generic type arg `Type`.
+    MakeReference,
     PlatformCurrent,
     ReleaseCurrent,
     BenchmarkRun,
@@ -427,6 +436,10 @@ pub enum Instruction {
         ty: Box<TypeCheck>,
         origin: Option<Box<RuntimeFrame>>,
         cache: bool,
+        /// `AbstractInferParentFromMethodNode.isFinalType`: `ObjectMethodNode`
+        /// always caches its first inferred parent even for non-final `module`
+        /// / `this` return types.
+        object_method: bool,
     },
     ResolveClassType {
         name: PklString,
@@ -462,7 +475,19 @@ pub enum Instruction {
         arity: usize,
         method: bool,
     },
+    PushActiveMethodCall {
+        method_on_stack: bool,
+        type_args: Option<Box<[CallTypeArg]>>,
+    },
+    PopActiveMethodCall,
+    CallWithActive {
+        arity: usize,
+        method: bool,
+    },
+    InferMethodArgumentParent(usize),
     CheckType(Box<TypeCheck>),
+    CheckTypeIfGenericArgs(Box<TypeCheck>),
+    EmitModuleWarning(Box<crate::resolver::ModuleTypeWarning>),
     Duplicate,
     Pop,
     Negate,
@@ -479,6 +504,7 @@ pub enum Instruction {
     BeginClass {
         template: usize,
         class: Box<Class>,
+        header_span: Span,
         end: usize,
     },
     SetClassParent,
@@ -559,7 +585,8 @@ impl SmallObjectIdSet {
         }
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn insert(&mut self, id: ObjectId) -> bool {
         if let Some(set) = &mut self.overflow {
             return set.insert(id);
@@ -576,6 +603,46 @@ impl SmallObjectIdSet {
         let inserted = set.insert(id);
         self.overflow = Some(set);
         inserted
+    }
+}
+
+/// A compiled type argument expression at a generic method call site.
+#[derive(Clone, Debug)]
+pub struct CallTypeArg {
+    pub ty: TypeCheck,
+    pub span: Span,
+    pub owner_member: PklString,
+    pub source: Option<Arc<crate::value::RuntimeSource>>,
+}
+
+/// A runtime-resolved method type argument captured in `Environment.method_type_arguments`.
+#[derive(Clone, Debug)]
+pub struct RuntimeTypeArgument {
+    pub ty: TypeCheck,
+    pub span: Span,
+    pub owner_member: PklString,
+    pub source: Option<Arc<crate::value::RuntimeSource>>,
+    pub environment: Option<Box<Environment>>,
+}
+
+struct ActiveMethodCall {
+    method: Option<ObjectId>,
+    type_args: Option<Vec<RuntimeTypeArgument>>,
+}
+
+pub(crate) fn expected_type_arguments_msg(expected: usize, actual: usize) -> String {
+    if expected == 1 {
+        format!("Expected 1 type argument but got {actual}.")
+    } else {
+        format!("Expected {expected} type arguments but got {actual}.")
+    }
+}
+
+pub(crate) fn expected_function_arguments_msg(expected: usize, actual: usize) -> String {
+    if expected == 1 {
+        format!("Expected 1 function argument but got {actual}.")
+    } else {
+        format!("Expected {expected} function arguments but got {actual}.")
     }
 }
 
@@ -596,6 +663,13 @@ pub enum TypeCheck {
         block: usize,
         name: PklString,
     },
+    /// A method type parameter resolved dynamically from `Environment.method_type_arguments`.
+    MethodParameter {
+        block: usize,
+        index: usize,
+        name: PklString,
+        span: Span,
+    },
     /// Declaration identity and arguments are retained independently of validation.
     NamedAlias {
         declaration: usize,
@@ -609,6 +683,7 @@ pub enum TypeCheck {
         parameters: Option<Vec<TypeCheck>>,
         result: Box<TypeCheck>,
         syntax: bool,
+        parameterized: bool,
     },
     /// Public parameterized VarArgs preserves its argument metadata but rejects
     /// value checking/default acquisition at the corresponding runtime boundary.
@@ -617,6 +692,8 @@ pub enum TypeCheck {
         span: Span,
     },
     MetaClass(PklString),
+    /// Parameterized `Class<T>` type check (Pkl 0.33.0 #1698).
+    ClassType(Box<TypeCheck>),
     IntegerAlias {
         name: PklString,
         min: i64,
@@ -723,6 +800,10 @@ impl TypeCheck {
             }
             let equal = match (left, right) {
                 (Self::MetaClass(a), Self::MetaClass(b)) => a == b,
+                (Self::ClassType(a), Self::ClassType(b)) => {
+                    pending.push((a, b));
+                    true
+                }
                 (Self::VarArgs { element: a, .. }, Self::VarArgs { element: b, .. }) => {
                     pending.push((a, b));
                     true
@@ -732,15 +813,18 @@ impl TypeCheck {
                         parameters: a,
                         result: ar,
                         syntax: ac,
+                        parameterized: ap,
                     },
                     Self::Function {
                         parameters: b,
                         result: br,
                         syntax: bc,
+                        parameterized: bp,
                     },
                 ) => {
                     pending.push((ar, br));
                     ac == bc
+                        && ap == bp
                         && match (a, b) {
                             (None, None) => true,
                             (Some(a), Some(b)) if a.len() == b.len() => {
@@ -974,6 +1058,7 @@ impl TypeCheck {
                 (name.as_str(), value),
                 (Some("TypeAlias"), Value::TypeAlias(_)) | (Some("Class"), Value::Class(_))
             ),
+            Self::ClassType(inner) => classes::accepts_class_type(inner, value, heap),
             Self::Function { parameters, .. } => {
                 matches!(value, Value::Function(id) if heap.get(*id).is_ok_and(|object| parameters.as_ref().is_none_or(|parameters| object.function.as_ref().is_some_and(|function| function.arity == parameters.len()) || object.native_function.as_ref().is_some_and(|function| parameters.len() == match function.name.as_ref() { "Reference" => 3, "containsKey" | "getOrNull" | "contains" => 1, _ => 0 }))))
             }
@@ -1019,7 +1104,9 @@ impl TypeCheck {
             | Self::NamedAlias { .. }
             | Self::Union { .. }
             | Self::Reference { .. } => unreachable!("structural accepts task"),
-            Self::Constrained { .. } | Self::Parameter { .. } => false,
+            Self::Constrained { .. } | Self::Parameter { .. } | Self::MethodParameter { .. } => {
+                false
+            }
         }
     }
 }
@@ -1038,6 +1125,9 @@ pub struct BlockMetadata {
     pub(crate) anonymous_root: bool,
     pub(crate) stdlib_bootstrap: bool,
     pub(crate) constant_member: bool,
+    /// True when the authored property body is a parse-time constant (including
+    /// `List(...)`/`Set(...)`/`Map(...)` literals), matching Java's `VmUtils.insertStackFrame`.
+    pub(crate) constant_body: bool,
     pub spans: Vec<Option<Span>>,
     pub member: PklString,
     pub declaration: Option<Span>,
@@ -1051,15 +1141,21 @@ pub struct BlockMetadata {
     /// The synthetic super read in `name { ... }` has no Java source section.
     pub(crate) amendment_parent_span: Option<Span>,
     /// Inferred element/entry parents use a source-less ApplyVmFunction1Node.
-    /// Keep authored `new` spans for evaluation; parent-validation errors
-    /// at these sites have an unavailable innermost Java source section.
-    pub(crate) inferred_entry_parent_spans: Vec<Span>,
+    /// Keep `(new_span, full_object_literal_span, is_empty)` so evaluation errors
+    /// point at `new` while `checkIsInstantiable` falls back to `callerNode` (`new {}`)
+    /// under Apple Pkl 0.33.0 (#1916).
+    pub(crate) inferred_entry_parent_spans: Vec<(Span, Span, bool)>,
     pub(crate) fixed_span: Option<Span>,
     pub(crate) const_span: Option<Span>,
     pub(crate) initialization_error: Option<RuntimeError>,
     pub(crate) method_signature: Option<(PklString, usize)>,
     pub(crate) method_arities: BTreeMap<usize, usize>,
+    pub(crate) call_comparison_lhs: BTreeMap<usize, PklString>,
+    pub(crate) type_parameter_count: usize,
+    pub(crate) method_parameter_types: Vec<TypeCheck>,
+    pub(crate) method_parameter_sources: Vec<Option<TypeArgumentSource>>,
     pub(crate) let_scopes: Vec<LetScope>,
+    pub(crate) amendment_parent_scopes: Vec<AmendmentParentScope>,
     pub(crate) constraint_root: Option<Span>,
     pub(crate) inline_constraint: bool,
     pub(crate) type_casts: Vec<usize>,
@@ -1070,6 +1166,12 @@ pub(crate) struct LetScope {
     body: std::ops::Range<usize>,
     frame: RuntimeFrame,
     writes_slot: bool,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct AmendmentParentScope {
+    body: std::ops::Range<usize>,
+    frame: RuntimeFrame,
 }
 
 type ExtraDeclarationSources = Vec<(
@@ -1108,6 +1210,8 @@ impl PrimitiveMethodsMap {
 
 pub(super) const MIN_GC_THRESHOLD: usize = 32_768;
 
+pub(crate) type ClassDeclarationMap = BTreeMap<usize, (crate::modules::UnitId, PklString, bool)>;
+
 #[derive(Clone, Debug)]
 pub struct Program {
     /// Immutable declaration source descriptors keyed by compiled member body.
@@ -1133,6 +1237,7 @@ pub struct Program {
     builtin_block_range: std::ops::Range<usize>,
     pub entry: usize,
     pub(crate) reference_render_block: usize,
+    pub(crate) reference_constructor_block: usize,
     pub(crate) typed_string_block: usize,
     pub(crate) string_repeat_block: usize,
     pub(crate) collection_join_blocks: [usize; 4],
@@ -1154,6 +1259,8 @@ pub struct Program {
     pub(crate) base_mixin_declaration: Option<usize>,
     pub(crate) access_members: Arc<Vec<Member>>,
     pub(crate) builtin_members: Arc<BTreeMap<usize, Vec<Member>>>,
+    pub(crate) class_declarations: ClassDeclarationMap,
+    pub(crate) base_class_declarations: Option<Arc<ClassDeclarationMap>>,
     pub(crate) constraint_origins: BTreeMap<usize, (Vec<RuntimeFrame>, Vec<RuntimeFrame>)>,
     pub(crate) base_full_metadata_loaded: bool,
     pub(crate) base_reflection_annotations_loaded: bool,
@@ -1199,6 +1306,18 @@ impl Program {
         })
     }
 
+    #[inline]
+    pub(crate) fn class_declaration(
+        &self,
+        id: usize,
+    ) -> Option<&(crate::modules::UnitId, PklString, bool)> {
+        self.class_declarations.get(&id).or_else(|| {
+            self.base_class_declarations
+                .as_ref()
+                .and_then(|base| base.get(&id))
+        })
+    }
+
     /// Cached immutable baseline `Program` built with no initial user blocks.
     pub(crate) fn empty_shared() -> Arc<Self> {
         static EMPTY: std::sync::OnceLock<Arc<Program>> = std::sync::OnceLock::new();
@@ -1223,7 +1342,7 @@ impl Program {
         Self::build_uncached(blocks)
     }
 
-    fn build_uncached(mut blocks: Vec<Vec<Instruction>>) -> Self {
+    pub(super) fn build_uncached(mut blocks: Vec<Vec<Instruction>>) -> Self {
         blocks.reserve(520);
         let builtin_start = blocks.len();
         let reference_render_block = blocks.len();
@@ -1302,6 +1421,8 @@ impl Program {
         builtin_members.extend(classes::ordinary_members(&mut blocks, &mut metadata));
         builtin_members.extend(regex::builtin_members(&mut blocks, &mut metadata));
         builtin_members.extend(reflection::builtin_members(&mut blocks, &mut metadata));
+        builtin_members.extend(syntax_stdlib::builtin_members(&mut blocks, &mut metadata));
+        let reference_constructor_block = reference::constructor_block(&mut blocks, &mut metadata);
         let string_repeat_block = strings::repeat_block(&mut blocks, &mut metadata);
         let collection_join_blocks = collections::join_blocks(&mut blocks, &mut metadata);
         let collection_transform_blocks = collection_transforms::blocks(&mut blocks, &mut metadata);
@@ -1421,6 +1542,7 @@ impl Program {
             builtin_block_range: builtin_start..builtin_end,
             entry: 0,
             reference_render_block,
+            reference_constructor_block,
             typed_string_block,
             string_repeat_block,
             collection_join_blocks,
@@ -1444,6 +1566,8 @@ impl Program {
             base_mixin_declaration: None,
             access_members: Arc::new(access_members),
             builtin_members: Arc::new(builtin_members),
+            class_declarations: BTreeMap::new(),
+            base_class_declarations: None,
             constraint_origins: BTreeMap::new(),
             base_full_metadata_loaded: false,
             base_reflection_annotations_loaded: false,
@@ -1558,6 +1682,7 @@ struct Frame {
     equality_run: Option<Box<equality::EqualityRun>>,
     deep_force: Option<Box<forcing::ForceRun>>,
     warning: Option<deprecation::PendingWarning>,
+    module_warning_pending: bool,
     method_call_site: Option<Box<deprecation::CallSite>>,
     pcf_render: Option<Box<rendering::RenderRun>>,
     json_parse: Option<Box<json_parser::Run>>,
@@ -1574,6 +1699,8 @@ struct Frame {
     mapping_keys: Option<Box<mapping_ops::KeysRun>>,
     reflection: Option<Box<reflection::Run>>,
     analysis: Option<Box<analyze::Run>>,
+    net_run: Option<Box<net::Run>>,
+    syntax_run: Option<Box<syntax_stdlib::Run>>,
     conversion_run: Option<Box<collection_conversions::Run>>,
     collection_addition: Option<Box<collection_addition::Run>>,
     function_owner: Option<ObjectId>,
@@ -1588,6 +1715,7 @@ struct Frame {
     captured_locals_len: usize,
     builders: Vec<ObjectId>,
     generator_scopes: Vec<identity::GeneratorScope>,
+    active_method_calls: Vec<ActiveMethodCall>,
     module_load: Option<Box<modules::ModuleRun>>,
     uri_resolution: Option<Box<uri_resolution::Resolution>>,
     glob: Option<Box<glob::Run>>,
@@ -1612,6 +1740,7 @@ impl Frame {
             equality_run: None,
             deep_force: None,
             warning: None,
+            module_warning_pending: false,
             method_call_site: None,
             pcf_render: None,
             json_parse: None,
@@ -1628,6 +1757,8 @@ impl Frame {
             mapping_keys: None,
             reflection: None,
             analysis: None,
+            net_run: None,
+            syntax_run: None,
             conversion_run: None,
             collection_addition: None,
             function_owner: None,
@@ -1642,6 +1773,7 @@ impl Frame {
             captured_locals_len: 0,
             builders: Vec::new(),
             generator_scopes: Vec::new(),
+            active_method_calls: Vec::new(),
             module_load: None,
             uri_resolution: None,
             glob: None,
@@ -1662,6 +1794,8 @@ impl Frame {
             || self.type_run.is_some()
             || self.reflection.is_some()
             || self.analysis.is_some()
+            || self.net_run.is_some()
+            || self.syntax_run.is_some()
             || self.deep_force.is_some()
             || self.yaml_parse.is_some()
             || self.json_parse.is_some()
@@ -1684,7 +1818,9 @@ impl Frame {
             && self.amendment_arguments.is_none()
             && self.builders.is_empty()
             && self.generator_scopes.is_empty()
+            && self.active_method_calls.is_empty()
             && self.warning.is_none()
+            && !self.module_warning_pending
             && self.method_call_site.is_none()
             && self.diagnostic_member.is_none()
             && self.uri_resolution.is_none()
@@ -1703,7 +1839,8 @@ impl Frame {
             && self.collection_addition.is_none()
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn fast_reset_for_pool(&mut self) {
         self.environment.locals.clear();
         self.environment.local_owners.clear();
@@ -1719,6 +1856,9 @@ impl Frame {
         }
         if !self.environment.type_argument_sources.is_empty() {
             self.environment.type_argument_sources.clear();
+        }
+        if !self.environment.method_type_arguments.is_empty() {
+            self.environment.method_type_arguments.clear();
         }
         self.environment.scopes = crate::heap::ScopeList::default();
         self.lambda = false;
@@ -1748,6 +1888,7 @@ impl Frame {
         self.environment.code_owner = None;
         self.environment.type_arguments.clear();
         self.environment.type_argument_sources.clear();
+        self.environment.method_type_arguments.clear();
         self.environment.scopes = crate::heap::ScopeList::default();
         self.force = None;
         self.lambda = false;
@@ -1757,6 +1898,7 @@ impl Frame {
         self.equality_run = None;
         self.deep_force = None;
         self.warning = None;
+        self.module_warning_pending = false;
         self.method_call_site = None;
         self.pcf_render = None;
         self.json_parse = None;
@@ -1773,6 +1915,8 @@ impl Frame {
         self.mapping_keys = None;
         self.reflection = None;
         self.analysis = None;
+        self.net_run = None;
+        self.syntax_run = None;
         self.conversion_run = None;
         self.collection_addition = None;
         self.function_owner = None;
@@ -1787,6 +1931,7 @@ impl Frame {
         self.captured_locals_len = 0;
         self.builders.clear();
         self.generator_scopes.clear();
+        self.active_method_calls.clear();
         self.module_load = None;
         self.uri_resolution = None;
         self.glob = None;
@@ -2320,6 +2465,9 @@ pub struct Vm {
     resources: BTreeMap<crate::host::resources::CacheKey, Option<Value>>,
     glob_list_threshold: u32,
     class_singletons: BTreeMap<usize, ObjectId>,
+    class_init_depth: usize,
+    pending_classes:
+        std::collections::VecDeque<(ObjectId, Span, Option<Arc<crate::value::RuntimeSource>>)>,
     builtin_classes: BTreeMap<classes::BuiltinClass, ObjectId>,
     builtin_fast_classes: FastBuiltinClasses,
     alias_singletons: BTreeMap<usize, ObjectId>,
@@ -2358,6 +2506,7 @@ pub struct Vm {
     fast_int_locals: Vec<i64>,
     fast_int_calls: Vec<(u32, u32)>,
     scratch_utf8: String,
+    profiling_enabled: bool,
     pub(crate) platform_metadata: Option<crate::logging::PlatformMetadata>,
     pub(crate) monotonic_clock: Option<crate::logging::MonotonicClock>,
 }
@@ -2432,6 +2581,8 @@ impl Vm {
             resources: BTreeMap::new(),
             glob_list_threshold: 16384,
             class_singletons: BTreeMap::new(),
+            class_init_depth: 0,
+            pending_classes: std::collections::VecDeque::new(),
             builtin_classes: BTreeMap::new(),
             builtin_fast_classes: FastBuiltinClasses::default(),
             alias_singletons: BTreeMap::new(),
@@ -2464,9 +2615,63 @@ impl Vm {
             fast_int_locals: Vec::new(),
             fast_int_calls: Vec::new(),
             scratch_utf8: String::with_capacity(256),
+            profiling_enabled: false,
             platform_metadata,
             monotonic_clock: None,
         }
+    }
+
+    pub fn set_profiling_enabled(&mut self, enabled: bool) {
+        self.profiling_enabled = enabled;
+    }
+
+    /// Captures the current Pkl VM call stack (leaf-first) for CPU profiling (`#1823`).
+    pub fn sample_stack_frames(&self) -> Vec<crate::profiler::ProfileFrame> {
+        let mut out = Vec::with_capacity(self.frames.len());
+        for frame in self.frames.iter().rev() {
+            let Some(meta) = self.program.metadata.get(frame.block) else {
+                continue;
+            };
+            let name_raw = meta.member.to_java_utf8();
+            if name_raw.is_empty() && meta.source.is_none() {
+                continue;
+            }
+            let name = if name_raw.is_empty() {
+                "<anonymous>".to_string()
+            } else {
+                name_raw
+            };
+            let (filename, line) = if let Some(ref source) = meta.source {
+                let uri = source.uri.to_java_utf8();
+                let filename = if uri.len() >= 5 && uri[..5].eq_ignore_ascii_case("file:") {
+                    let raw = uri[5..].strip_prefix("//").unwrap_or(&uri[5..]);
+                    let path_part = raw.split(['?', '#']).next().unwrap_or(raw);
+                    Some(crate::packages::zip::percent_decode(path_part))
+                } else {
+                    None
+                };
+                let pc = frame.pc.saturating_sub(1);
+                let span = meta
+                    .spans
+                    .get(pc)
+                    .copied()
+                    .flatten()
+                    .or(meta.member_span)
+                    .or(meta.declaration);
+                let line = span
+                    .and_then(|s| source.text.index().position(s.start))
+                    .map_or(0, |pos| pos.line as i64);
+                (filename, line)
+            } else {
+                (None, 0)
+            };
+            out.push(crate::profiler::ProfileFrame {
+                name,
+                filename,
+                line,
+            });
+        }
+        out
     }
 
     pub fn set_platform_metadata(&mut self, metadata: Option<crate::logging::PlatformMetadata>) {
@@ -3025,6 +3230,642 @@ impl Vm {
         }
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn poll_fast_load_and_stack(
+        instruction: &Instruction,
+        base: usize,
+        frames: &mut [Box<Frame>],
+        stack: &mut identity::OperandStack,
+    ) -> bool {
+        match instruction {
+            Instruction::LoadLocal(depth) => {
+                let locals = &frames.last().unwrap().environment.locals;
+                let Some(offset) = depth.checked_add(1) else {
+                    return false;
+                };
+                let Some(index) = locals.len().checked_sub(offset) else {
+                    return false;
+                };
+                match &locals[index] {
+                    Value::Int(n) => stack.push_raw(Value::Int(n.boxed())),
+                    Value::Bool(b) => stack.push_raw(Value::Bool(*b)),
+                    Value::Float(f) => stack.push_raw(Value::Float(f.boxed())),
+                    Value::Null => stack.push_raw(Value::Null),
+                    other => stack.push_raw(other.clone()),
+                }
+                true
+            }
+            Instruction::StoreLocal(depth) => {
+                if stack.len() <= base {
+                    return false;
+                }
+                let locals = &mut frames.last_mut().unwrap().environment.locals;
+                let Some(offset) = depth.checked_add(1) else {
+                    return false;
+                };
+                let Some(index) = locals.len().checked_sub(offset) else {
+                    return false;
+                };
+                locals[index] = stack.pop().unwrap();
+                true
+            }
+            Instruction::Constant(value) => {
+                match value {
+                    Value::Int(n) => stack.push_raw(Value::Int(n.boxed())),
+                    Value::Bool(b) => stack.push_raw(Value::Bool(*b)),
+                    Value::Float(f) => stack.push_raw(Value::Float(f.boxed())),
+                    Value::Null => stack.push_raw(Value::Null),
+                    other => stack.push_raw(other.clone()),
+                }
+                true
+            }
+            Instruction::Pop => {
+                if stack.len() <= base {
+                    return false;
+                }
+                stack.pop();
+                true
+            }
+            Instruction::Duplicate => {
+                if stack.len() <= base {
+                    return false;
+                }
+                let value = stack.last().unwrap().clone();
+                stack.push_raw(value);
+                true
+            }
+            Instruction::Swap => {
+                if stack.len() < base + 2 {
+                    return false;
+                }
+                let len = stack.len();
+                stack.swap(len - 1, len - 2);
+                true
+            }
+            Instruction::Not => {
+                if stack.len() <= base {
+                    return false;
+                }
+                if let Some(Value::Bool(b)) = stack.last_mut() {
+                    *b = !*b;
+                    true
+                } else {
+                    false
+                }
+            }
+            Instruction::CheckLogicalLeft { .. }
+            | Instruction::CheckLogicalRight { .. }
+            | Instruction::CheckBoolean => {
+                stack.len() > base && matches!(stack.last(), Some(Value::Bool(_)))
+            }
+            Instruction::NonNull => {
+                stack.len() > base && stack.last().is_some_and(|v| !v.is_null())
+            }
+            Instruction::StripNullDefault => {
+                if stack.len() <= base {
+                    return false;
+                }
+                if let Some(top_val) = stack.last_mut()
+                    && top_val.is_null()
+                {
+                    *top_val = Value::Null;
+                }
+                true
+            }
+            Instruction::PopLocal => {
+                let env = &mut frames.last_mut().unwrap().environment;
+                let Some(idx) = env.locals.len().checked_sub(1) else {
+                    return false;
+                };
+                env.copy_locals.remove(&idx);
+                env.local_owners.remove(&idx);
+                env.locals.pop();
+                true
+            }
+            Instruction::LoadThis => {
+                let frame = frames.last().unwrap();
+                if let Some(receiver) = &frame.environment.this_value {
+                    stack.push_raw(receiver.clone());
+                    true
+                } else if let Some(scope) = frame.environment.scopes.first() {
+                    stack.push_raw(Value::Object(scope.receiver));
+                    true
+                } else {
+                    false
+                }
+            }
+            Instruction::LoadOuter => {
+                let frame = frames.last().unwrap();
+                if let Some(value) = &frame.environment.outer_value {
+                    stack.push_raw(value.clone());
+                    true
+                } else if let Some(scope) = frame.environment.scopes.get(usize::from(!frame.lambda))
+                {
+                    stack.push_raw(Value::Object(scope.receiver));
+                    true
+                } else {
+                    false
+                }
+            }
+            Instruction::LoadModule => {
+                let frame = frames.last().unwrap();
+                if let Some(scope) = frame.environment.scopes.last() {
+                    stack.push_raw(Value::Object(scope.receiver));
+                    true
+                } else {
+                    false
+                }
+            }
+            Instruction::CheckInterpolate => {
+                stack.len() > base && matches!(stack.last(), Some(Value::String(_) | Value::Int(_)))
+            }
+            _ => false,
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn poll_fast_arith_and_cmp(
+        instruction: &Instruction,
+        base: usize,
+        frames: &[Box<Frame>],
+        stack: &mut identity::OperandStack,
+        scratch_utf8: &mut String,
+    ) -> bool {
+        match instruction {
+            Instruction::AddIntConstant(right) => {
+                if stack.len() <= base {
+                    return false;
+                }
+                if let Some(Value::Int(left)) = stack.last_mut() {
+                    let Some(sum) = left.get().checked_add(*right) else {
+                        return false;
+                    };
+                    *left = crate::value_identity::Number::from(sum).boxed();
+                    true
+                } else {
+                    false
+                }
+            }
+            Instruction::Add => {
+                if stack.len() < base + 2 || frames.last().unwrap().collection_addition.is_some() {
+                    return false;
+                }
+                let len = stack.len();
+                match (&stack[len - 2], &stack[len - 1]) {
+                    (Value::Int(l), Value::Int(r)) => {
+                        let Some(sum) = l.get().checked_add(r.get()) else {
+                            return false;
+                        };
+                        let Some(Value::Int(_)) = stack.pop() else {
+                            unreachable!()
+                        };
+                        if let Some(Value::Int(slot)) = stack.last_mut() {
+                            *slot = crate::value_identity::Number::from(sum).boxed();
+                        }
+                        true
+                    }
+                    (Value::String(l), Value::String(r)) => {
+                        if l.len_bytes().saturating_add(r.len_bytes()) > MAX_STRING_CONCAT_BYTES {
+                            return false;
+                        }
+                        let Some(Value::String(r)) = stack.pop() else {
+                            unreachable!()
+                        };
+                        let Some(Value::String(l)) = stack.pop() else {
+                            unreachable!()
+                        };
+                        stack.push_raw(Value::string(l.concat(&r)));
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            Instruction::Subtract => {
+                if stack.len() < base + 2 {
+                    return false;
+                }
+                let len = stack.len();
+                if let (Value::Int(l), Value::Int(r)) = (&stack[len - 2], &stack[len - 1]) {
+                    let Some(diff) = l.get().checked_sub(r.get()) else {
+                        return false;
+                    };
+                    let Some(Value::Int(_)) = stack.pop() else {
+                        unreachable!()
+                    };
+                    if let Some(Value::Int(slot)) = stack.last_mut() {
+                        *slot = crate::value_identity::Number::from(diff).boxed();
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            Instruction::Multiply => {
+                if stack.len() < base + 2 {
+                    return false;
+                }
+                let len = stack.len();
+                if let (Value::Int(l), Value::Int(r)) = (&stack[len - 2], &stack[len - 1]) {
+                    let Some(prod) = l.get().checked_mul(r.get()) else {
+                        return false;
+                    };
+                    let Some(Value::Int(_)) = stack.pop() else {
+                        unreachable!()
+                    };
+                    if let Some(Value::Int(slot)) = stack.last_mut() {
+                        *slot = crate::value_identity::Number::from(prod).boxed();
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            Instruction::Less
+            | Instruction::LessEqual
+            | Instruction::Greater
+            | Instruction::GreaterEqual => {
+                if stack.len() < base + 2 {
+                    return false;
+                }
+                let len = stack.len();
+                if let (Value::Int(l), Value::Int(r)) = (&stack[len - 2], &stack[len - 1]) {
+                    let (lv, rv) = (l.get(), r.get());
+                    let res = match instruction {
+                        Instruction::Less => lv < rv,
+                        Instruction::LessEqual => lv <= rv,
+                        Instruction::Greater => lv > rv,
+                        Instruction::GreaterEqual => lv >= rv,
+                        _ => unreachable!(),
+                    };
+                    let Some(Value::Int(_)) = stack.pop() else {
+                        unreachable!()
+                    };
+                    let Some(Value::Int(_)) = stack.pop() else {
+                        unreachable!()
+                    };
+                    stack.push_raw(Value::Bool(res));
+                    true
+                } else {
+                    false
+                }
+            }
+            Instruction::FinishInterpolation(count) => {
+                stack.len() >= base + *count
+                    && finish_interpolation_on_stack(stack, *count, scratch_utf8).is_ok()
+            }
+            Instruction::ToString => {
+                if stack.len() <= base {
+                    return false;
+                }
+                match stack.last() {
+                    Some(Value::Int(n)) => {
+                        let s = format_i64_pkl_string(n.get());
+                        let Some(Value::Int(_)) = stack.pop() else {
+                            unreachable!()
+                        };
+                        stack.push_raw(Value::String(s));
+                        true
+                    }
+                    Some(Value::String(_)) => true,
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[allow(clippy::too_many_arguments)]
+    fn poll_fast_collection_step(
+        instruction: &Instruction,
+        code_len: usize,
+        base: usize,
+        active_type_trackers: usize,
+        profiling_enabled: bool,
+        max_steps: usize,
+        frames: &mut [Box<Frame>],
+        stack: &mut identity::OperandStack,
+        heap: &mut Heap,
+        program: &Program,
+        executable_roots: &ExecutableRoots,
+        fast_int_cache: &mut FastIntCache,
+        fast_int_captured: &mut Vec<i64>,
+        fast_int_vals: &mut Vec<i64>,
+        fast_int_locals: &mut Vec<i64>,
+        fast_int_calls: &mut Vec<(u32, u32)>,
+        pc: &mut usize,
+        consumed: &mut usize,
+    ) -> Option<bool> {
+        match instruction {
+            Instruction::CollectionTransformNext { end } => {
+                if *end >= code_len {
+                    return None;
+                }
+                if active_type_trackers == 0 {
+                    let frame = frames.last_mut().unwrap();
+                    let builder = frame.builders.last().copied();
+                    if let Some(run) = frame.collection_transform.as_mut()
+                        && let Some((steps, finished)) = run.try_fast_member_chain_bulk(
+                            heap,
+                            builder,
+                            program,
+                            executable_roots,
+                            max_steps.saturating_sub(*consumed),
+                        )
+                    {
+                        *consumed = consumed.saturating_add(steps);
+                        if finished {
+                            *pc = *end;
+                            return Some(true);
+                        }
+                        if *consumed >= max_steps {
+                            return None;
+                        }
+                    }
+                }
+                let run = frames.last_mut().unwrap().collection_transform.as_mut()?;
+                match run.try_fast_map_next(heap, stack) {
+                    Some(true) => {
+                        *pc += 1;
+                        Some(false)
+                    }
+                    Some(false) => {
+                        *pc = *end;
+                        Some(false)
+                    }
+                    None => None,
+                }
+            }
+            Instruction::IntSeqNext { end } => {
+                if *end >= code_len {
+                    return None;
+                }
+                if active_type_trackers == 0
+                    && !profiling_enabled
+                    && poll_fast_int_seq_bulk(
+                        frames,
+                        heap,
+                        program,
+                        executable_roots,
+                        fast_int_cache,
+                        fast_int_captured,
+                        fast_int_vals,
+                        fast_int_locals,
+                        fast_int_calls,
+                        consumed,
+                        max_steps,
+                    )
+                {
+                    *pc = *end;
+                    return Some(true);
+                }
+                let run = frames.last_mut().unwrap().int_seq_run.as_mut()?;
+                match run.try_fast_next(heap, stack) {
+                    Some(true) => {
+                        *pc += 1;
+                        Some(false)
+                    }
+                    Some(false) => {
+                        *pc = *end;
+                        Some(false)
+                    }
+                    None => None,
+                }
+            }
+            Instruction::IntSeqAccept => {
+                if stack.len() <= base {
+                    return None;
+                }
+                let frame = frames.last_mut().unwrap();
+                let builder = frame.builders.last().copied();
+                let run = frame.int_seq_run.as_mut()?;
+                if run.try_fast_accept(heap, builder, stack) {
+                    *pc += 1;
+                    Some(false)
+                } else {
+                    None
+                }
+            }
+            Instruction::EndCollection => {
+                let frame = frames.last_mut().unwrap();
+                if let Some(&id) = frame.builders.last()
+                    && let Ok(obj) = heap.get(id)
+                    && !obj.members.is_empty()
+                    && !matches!(
+                        obj.collection_kind,
+                        CollectionKind::List | CollectionKind::Set | CollectionKind::Map
+                    )
+                {
+                    frame.builders.pop();
+                    stack.push_raw(Value::Object(id));
+                    *pc += 1;
+                    Some(false)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[allow(clippy::too_many_arguments, clippy::vec_box)]
+    fn poll_fast_call_arm<'a>(
+        arity: usize,
+        method: bool,
+        active_type_trackers: usize,
+        profiling_enabled: bool,
+        max_steps: usize,
+        frames: &mut Vec<Box<Frame>>,
+        frame_pool: &mut Vec<Box<Frame>>,
+        stack: &mut identity::OperandStack,
+        heap: &mut Heap,
+        program: &'a Program,
+        executable_roots: &ExecutableRoots,
+        fast_int_cache: &mut FastIntCache,
+        fast_int_captured: &mut Vec<i64>,
+        fast_int_vals: &mut Vec<i64>,
+        fast_int_locals: &mut Vec<i64>,
+        fast_int_calls: &mut Vec<(u32, u32)>,
+        block: &mut usize,
+        code: &mut &'a [Instruction],
+        pc: &mut usize,
+        base: &mut usize,
+        consumed: &mut usize,
+    ) -> Option<bool> {
+        if stack.len() < *base + arity + 1 || frames.len() >= 4096 {
+            return None;
+        }
+        let fn_idx = stack.len() - arity - 1;
+        let Value::Function(id) = stack[fn_idx] else {
+            return None;
+        };
+        let Ok(object) = heap.get(id) else {
+            return None;
+        };
+        if object.native_function.is_some() || object.amendment.is_some() {
+            return None;
+        }
+        let function = object.function.as_ref()?;
+        if (!function.method && method) || function.arity != arity {
+            return None;
+        }
+        let target_block = function.block;
+        // Speculative pure-i64 FastIntBlock path for hot recursive / arithmetic functions.
+        if active_type_trackers == 0
+            && !profiling_enabled
+            && arity <= 4
+            && stack[fn_idx + 1..]
+                .iter()
+                .all(|v| matches!(v, Value::Int(_)))
+            && poll_fast_call_speculative_int(
+                target_block,
+                arity,
+                id,
+                object,
+                fn_idx,
+                stack,
+                heap,
+                program,
+                executable_roots,
+                fast_int_cache,
+                fast_int_captured,
+                fast_int_vals,
+                fast_int_locals,
+                fast_int_calls,
+                consumed,
+                max_steps,
+            )
+        {
+            *pc += 1;
+            return Some(true);
+        }
+        let target_code = if target_block == *block {
+            *code
+        } else {
+            program.blocks.get(target_block).map(Vec::as_slice)?
+        };
+        let next_base = poll_fast_call_push_frame(
+            frames,
+            frame_pool,
+            stack,
+            program,
+            id,
+            object,
+            function,
+            target_block,
+            arity,
+            fn_idx,
+            *pc,
+        );
+        *block = target_block;
+        *code = target_code;
+        *pc = 0;
+        *base = next_base;
+        Some(false)
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[allow(clippy::too_many_arguments, clippy::vec_box)]
+    fn poll_fast_return_arm<'a>(
+        max_steps: usize,
+        frames: &mut Vec<Box<Frame>>,
+        frame_pool: &mut Vec<Box<Frame>>,
+        stack: &mut identity::OperandStack,
+        heap: &mut Heap,
+        program: &'a Program,
+        inplace_loop_cache: &mut (usize, usize, usize, usize, bool),
+        finished_top_result: &mut Option<Value>,
+        block: &mut usize,
+        code: &mut &'a [Instruction],
+        pc: &mut usize,
+        base: &mut usize,
+        consumed: &mut usize,
+    ) -> bool {
+        if stack.len() != *base + 1 {
+            return false;
+        }
+        let top_frame = frames.last().unwrap();
+        if !top_frame.fast_call_frame && !top_frame.is_fast_returnable() {
+            let Some(caller_block) =
+                poll_fast_return_force_publish(frames, frame_pool, stack, heap, pc, base, consumed)
+            else {
+                return false;
+            };
+            if caller_block != *block {
+                let Some(caller_code) = program.blocks.get(caller_block).map(Vec::as_slice) else {
+                    return false;
+                };
+                *block = caller_block;
+                *code = caller_code;
+            }
+            return true;
+        }
+        if frames.len() == 1 && *base == 0 {
+            let result = stack.pop().unwrap();
+            let mut finished = frames.pop().unwrap();
+            if frame_pool.len() < 64 {
+                finished.force = None;
+                finished.prepared_hashes = None;
+                finished.fast_reset_for_pool();
+                frame_pool.push(finished);
+            }
+            *finished_top_result = Some(result);
+            *consumed += 1;
+            return false;
+        }
+        if top_frame.fast_call_frame
+            && *consumed + 5 <= max_steps
+            && let Some(next_caller_block) = poll_fast_return_inplace(
+                frames,
+                frame_pool,
+                stack,
+                heap,
+                program,
+                inplace_loop_cache,
+                *block,
+                pc,
+                base,
+                consumed,
+            )
+        {
+            if let Some(caller_block) = next_caller_block {
+                *block = caller_block;
+                *code = program.blocks.get(caller_block).unwrap().as_slice();
+            }
+            return true;
+        }
+        let mut finished = frames.pop().unwrap();
+        if frame_pool.len() < 64 {
+            finished.fast_reset_for_pool();
+            frame_pool.push(finished);
+        }
+        let caller = frames.last_mut().unwrap();
+        caller.callsite_hidden = false;
+        let caller_block = caller.block;
+        *pc = caller.pc;
+        *base = caller.base;
+        *consumed += 1;
+        if !caller.fast_call_frame && (caller.has_pending_run() || caller.prepared_hashes.is_some())
+        {
+            return false;
+        }
+        if caller_block != *block {
+            let Some(caller_code) = program.blocks.get(caller_block).map(Vec::as_slice) else {
+                return false;
+            };
+            *block = caller_block;
+            *code = caller_code;
+        }
+        true
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn poll_fast_run(&mut self, max_steps: usize) -> usize {
         let Some(top) = self.frames.last() else {
             return 0;
@@ -3050,6 +3891,7 @@ impl Vm {
         let verified_strict_collections = &mut self.verified_strict_collections;
         let builtin_fast_classes = self.builtin_fast_classes;
         let active_type_trackers = self.active_type_trackers;
+        let profiling_enabled = self.profiling_enabled;
         let fast_int_cache = &mut self.fast_int_cache;
         let fast_int_captured = &mut self.fast_int_captured;
         let fast_int_vals = &mut self.fast_int_vals;
@@ -3116,37 +3958,11 @@ impl Vm {
                     let Some(index) = locals.len().checked_sub(offset) else {
                         break;
                     };
-                    match &locals[index] {
-                        Value::Int(n) => stack.push_raw(Value::Int(n.boxed())),
-                        Value::Bool(b) => stack.push_raw(Value::Bool(*b)),
-                        Value::Float(f) => stack.push_raw(Value::Float(f.boxed())),
-                        Value::Null => stack.push_raw(Value::Null),
-                        other => stack.push_raw(other.clone()),
-                    }
-                    pc += 1;
-                }
-                Instruction::StoreLocal(depth) => {
-                    if stack.len() <= base {
-                        break;
-                    }
-                    let locals = &mut frames.last_mut().unwrap().environment.locals;
-                    let Some(offset) = depth.checked_add(1) else {
-                        break;
-                    };
-                    let Some(index) = locals.len().checked_sub(offset) else {
-                        break;
-                    };
-                    locals[index] = stack.pop().unwrap();
+                    stack.push_raw(locals[index].clone());
                     pc += 1;
                 }
                 Instruction::Constant(value) => {
-                    match value {
-                        Value::Int(n) => stack.push_raw(Value::Int(n.boxed())),
-                        Value::Bool(b) => stack.push_raw(Value::Bool(*b)),
-                        Value::Float(f) => stack.push_raw(Value::Float(f.boxed())),
-                        Value::Null => stack.push_raw(Value::Null),
-                        other => stack.push_raw(other.clone()),
-                    }
+                    stack.push_raw(value.clone());
                     pc += 1;
                 }
                 Instruction::Pop => {
@@ -3156,21 +3972,59 @@ impl Vm {
                     stack.pop();
                     pc += 1;
                 }
-                Instruction::Duplicate => {
+                Instruction::AddIntConstant(right) => {
                     if stack.len() <= base {
                         break;
                     }
-                    let value = stack.last().unwrap().clone();
-                    stack.push_raw(value);
-                    pc += 1;
-                }
-                Instruction::Swap => {
-                    if stack.len() < base + 2 {
+                    if let Some(Value::Int(left)) = stack.last_mut()
+                        && let Some(sum) = left.get().checked_add(*right)
+                    {
+                        *left = crate::value_identity::Number::from(sum).boxed();
+                        pc += 1;
+                    } else {
                         break;
                     }
+                }
+                Instruction::Add
+                    if stack.len() >= base + 2
+                        && frames.last().unwrap().collection_addition.is_none()
+                        && matches!(
+                            (&stack[stack.len() - 2], &stack[stack.len() - 1]),
+                            (Value::Int(_), Value::Int(_))
+                        ) =>
+                {
                     let len = stack.len();
-                    stack.swap(len - 1, len - 2);
+                    let (Value::Int(l), Value::Int(r)) = (&stack[len - 2], &stack[len - 1]) else {
+                        unreachable!()
+                    };
+                    let Some(sum) = l.get().checked_add(r.get()) else {
+                        break;
+                    };
+                    let _ = stack.pop();
+                    if let Some(Value::Int(slot)) = stack.last_mut() {
+                        *slot = crate::value_identity::Number::from(sum).boxed();
+                    }
                     pc += 1;
+                }
+                Instruction::StoreLocal(_)
+                | Instruction::Duplicate
+                | Instruction::Swap
+                | Instruction::Not
+                | Instruction::CheckLogicalLeft { .. }
+                | Instruction::CheckLogicalRight { .. }
+                | Instruction::CheckBoolean
+                | Instruction::NonNull
+                | Instruction::StripNullDefault
+                | Instruction::PopLocal
+                | Instruction::LoadThis
+                | Instruction::LoadOuter
+                | Instruction::LoadModule
+                | Instruction::CheckInterpolate => {
+                    if Self::poll_fast_load_and_stack(instruction, base, frames, stack) {
+                        pc += 1;
+                    } else {
+                        break;
+                    }
                 }
                 Instruction::Jump(target) => {
                     if *target >= code.len() {
@@ -3205,121 +4059,17 @@ impl Vm {
                     let is_null = stack.pop().unwrap().is_null();
                     pc = if !is_null { *target } else { pc + 1 };
                 }
-                Instruction::AddIntConstant(right) => {
-                    if stack.len() <= base {
-                        break;
-                    }
-                    if let Some(Value::Int(left)) = stack.last_mut() {
-                        let Some(sum) = left.get().checked_add(*right) else {
-                            break;
-                        };
-                        *left = crate::value_identity::Number::from(sum).boxed();
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::Add => {
-                    if stack.len() < base + 2
-                        || frames.last().unwrap().collection_addition.is_some()
-                    {
-                        break;
-                    }
-                    let len = stack.len();
-                    match (&stack[len - 2], &stack[len - 1]) {
-                        (Value::Int(l), Value::Int(r)) => {
-                            let Some(sum) = l.get().checked_add(r.get()) else {
-                                break;
-                            };
-                            let Some(Value::Int(_)) = stack.pop() else {
-                                unreachable!()
-                            };
-                            if let Some(Value::Int(slot)) = stack.last_mut() {
-                                *slot = crate::value_identity::Number::from(sum).boxed();
-                            }
-                            pc += 1;
-                        }
-                        (Value::String(l), Value::String(r)) => {
-                            if l.len_bytes().saturating_add(r.len_bytes()) > MAX_STRING_CONCAT_BYTES
-                            {
-                                break;
-                            }
-                            let Some(Value::String(r)) = stack.pop() else {
-                                unreachable!()
-                            };
-                            let Some(Value::String(l)) = stack.pop() else {
-                                unreachable!()
-                            };
-                            stack.push_raw(Value::string(l.concat(&r)));
-                            pc += 1;
-                        }
-                        _ => break,
-                    }
-                }
-                Instruction::Subtract => {
-                    if stack.len() < base + 2 {
-                        break;
-                    }
-                    let len = stack.len();
-                    if let (Value::Int(l), Value::Int(r)) = (&stack[len - 2], &stack[len - 1]) {
-                        let Some(diff) = l.get().checked_sub(r.get()) else {
-                            break;
-                        };
-                        let Some(Value::Int(_)) = stack.pop() else {
-                            unreachable!()
-                        };
-                        if let Some(Value::Int(slot)) = stack.last_mut() {
-                            *slot = crate::value_identity::Number::from(diff).boxed();
-                        }
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::Multiply => {
-                    if stack.len() < base + 2 {
-                        break;
-                    }
-                    let len = stack.len();
-                    if let (Value::Int(l), Value::Int(r)) = (&stack[len - 2], &stack[len - 1]) {
-                        let Some(prod) = l.get().checked_mul(r.get()) else {
-                            break;
-                        };
-                        let Some(Value::Int(_)) = stack.pop() else {
-                            unreachable!()
-                        };
-                        if let Some(Value::Int(slot)) = stack.last_mut() {
-                            *slot = crate::value_identity::Number::from(prod).boxed();
-                        }
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::Less
+                Instruction::Add
+                | Instruction::Subtract
+                | Instruction::Multiply
+                | Instruction::Less
                 | Instruction::LessEqual
                 | Instruction::Greater
-                | Instruction::GreaterEqual => {
-                    if stack.len() < base + 2 {
-                        break;
-                    }
-                    let len = stack.len();
-                    if let (Value::Int(l), Value::Int(r)) = (&stack[len - 2], &stack[len - 1]) {
-                        let (lv, rv) = (l.get(), r.get());
-                        let res = match instruction {
-                            Instruction::Less => lv < rv,
-                            Instruction::LessEqual => lv <= rv,
-                            Instruction::Greater => lv > rv,
-                            Instruction::GreaterEqual => lv >= rv,
-                            _ => unreachable!(),
-                        };
-                        let Some(Value::Int(_)) = stack.pop() else {
-                            unreachable!()
-                        };
-                        let Some(Value::Int(_)) = stack.pop() else {
-                            unreachable!()
-                        };
-                        stack.push_raw(Value::Bool(res));
+                | Instruction::GreaterEqual
+                | Instruction::FinishInterpolation(_)
+                | Instruction::ToString => {
+                    if Self::poll_fast_arith_and_cmp(instruction, base, frames, stack, scratch_utf8)
+                    {
                         pc += 1;
                     } else {
                         break;
@@ -3329,165 +4079,7 @@ impl Vm {
                     if stack.len() < base + 2 {
                         break;
                     }
-                    let len = stack.len();
-                    let eq = match (&stack[len - 2], &stack[len - 1]) {
-                        (Value::Int(l), Value::Int(r)) => Some(l.get() == r.get()),
-                        (Value::String(l), Value::String(r)) => Some(l == r),
-                        (Value::Bool(l), Value::Bool(r)) => Some(l == r),
-                        (l, r) if l.is_null() && r.is_null() => Some(true),
-                        (l, r) if l.is_null() || r.is_null() => Some(false),
-                        (
-                            Value::String(_),
-                            Value::Int(_)
-                            | Value::Float(_)
-                            | Value::Bool(_)
-                            | Value::Object(_)
-                            | Value::Function(_)
-                            | Value::Class(_)
-                            | Value::TypeAlias(_),
-                        )
-                        | (
-                            Value::Int(_)
-                            | Value::Float(_)
-                            | Value::Bool(_)
-                            | Value::Object(_)
-                            | Value::Function(_)
-                            | Value::Class(_)
-                            | Value::TypeAlias(_),
-                            Value::String(_),
-                        )
-                        | (
-                            Value::Bool(_),
-                            Value::Int(_)
-                            | Value::Float(_)
-                            | Value::Object(_)
-                            | Value::Function(_)
-                            | Value::Class(_)
-                            | Value::TypeAlias(_),
-                        )
-                        | (
-                            Value::Int(_)
-                            | Value::Float(_)
-                            | Value::Object(_)
-                            | Value::Function(_)
-                            | Value::Class(_)
-                            | Value::TypeAlias(_),
-                            Value::Bool(_),
-                        )
-                        | (
-                            Value::Int(_),
-                            Value::Object(_)
-                            | Value::Function(_)
-                            | Value::Class(_)
-                            | Value::TypeAlias(_),
-                        )
-                        | (
-                            Value::Object(_)
-                            | Value::Function(_)
-                            | Value::Class(_)
-                            | Value::TypeAlias(_),
-                            Value::Int(_),
-                        ) => Some(false),
-                        _ => None,
-                    };
-                    if let Some(eq) = eq {
-                        let res = if matches!(instruction, Instruction::NotEqual) {
-                            !eq
-                        } else {
-                            eq
-                        };
-                        stack.pop();
-                        stack.pop();
-                        stack.push_raw(Value::Bool(res));
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::Not => {
-                    if stack.len() <= base {
-                        break;
-                    }
-                    if let Some(Value::Bool(b)) = stack.last_mut() {
-                        *b = !*b;
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::CheckLogicalLeft { .. }
-                | Instruction::CheckLogicalRight { .. }
-                | Instruction::CheckBoolean => {
-                    if stack.len() <= base {
-                        break;
-                    }
-                    if matches!(stack.last(), Some(Value::Bool(_))) {
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::NonNull => {
-                    if stack.len() <= base {
-                        break;
-                    }
-                    if stack.last().is_some_and(|v| !v.is_null()) {
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::StripNullDefault => {
-                    if stack.len() <= base {
-                        break;
-                    }
-                    if let Some(top_val) = stack.last_mut()
-                        && top_val.is_null()
-                    {
-                        *top_val = Value::Null;
-                    }
-                    pc += 1;
-                }
-                Instruction::PopLocal => {
-                    let env = &mut frames.last_mut().unwrap().environment;
-                    let Some(idx) = env.locals.len().checked_sub(1) else {
-                        break;
-                    };
-                    env.copy_locals.remove(&idx);
-                    env.local_owners.remove(&idx);
-                    env.locals.pop();
-                    pc += 1;
-                }
-                Instruction::LoadThis => {
-                    let frame = frames.last().unwrap();
-                    if let Some(receiver) = &frame.environment.this_value {
-                        stack.push_raw(receiver.clone());
-                        pc += 1;
-                    } else if let Some(scope) = frame.environment.scopes.first() {
-                        stack.push_raw(Value::Object(scope.receiver));
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::LoadOuter => {
-                    let frame = frames.last().unwrap();
-                    if let Some(value) = &frame.environment.outer_value {
-                        stack.push_raw(value.clone());
-                        pc += 1;
-                    } else if let Some(scope) =
-                        frame.environment.scopes.get(usize::from(!frame.lambda))
-                    {
-                        stack.push_raw(Value::Object(scope.receiver));
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::LoadModule => {
-                    let frame = frames.last().unwrap();
-                    if let Some(scope) = frame.environment.scopes.last() {
-                        stack.push_raw(Value::Object(scope.receiver));
+                    if poll_fast_equal(stack, matches!(instruction, Instruction::NotEqual)) {
                         pc += 1;
                     } else {
                         break;
@@ -3497,164 +4089,17 @@ impl Vm {
                     if stack.len() < base + 2 {
                         break;
                     }
-                    let len = stack.len();
-                    let Value::Object(recv_id) = stack[len - 2] else {
-                        break;
-                    };
-                    let Ok(obj) = heap.get(recv_id) else {
-                        break;
-                    };
-                    if obj.parent.is_none() && obj.reference.is_none() {
-                        if obj.collection_kind == CollectionKind::List
-                            && let Value::Int(idx) = &stack[len - 1]
-                            && let Ok(index) = usize::try_from(idx.get())
-                            && let Some(elems) = &obj.list_elements
-                            && let Some(val) = elems.get(index)
-                        {
-                            let cloned = val.clone();
-                            stack.pop();
-                            stack.pop();
-                            stack.push_raw(cloned);
-                            pc += 1;
-                        } else if obj.collection_kind == CollectionKind::Map
-                            && !obj.has_object_collection_key
-                            && matches!(&stack[len - 1], Value::String(_) | Value::Int(_))
-                        {
-                            if poll_fast_subscript_map(heap, stack, recv_id) {
-                                pc += 1;
-                            } else {
-                                break;
-                            }
-                        } else {
-                            break;
-                        }
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::CheckInterpolate => {
-                    if stack.len() <= base {
-                        break;
-                    }
-                    if matches!(stack.last(), Some(Value::String(_) | Value::Int(_))) {
+                    if poll_fast_subscript(heap, stack) {
                         pc += 1;
                     } else {
                         break;
-                    }
-                }
-                Instruction::FinishInterpolation(count) => {
-                    if stack.len() < base + *count {
-                        break;
-                    }
-                    if finish_interpolation_on_stack(stack, *count, scratch_utf8).is_ok() {
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::ToString => {
-                    if stack.len() <= base {
-                        break;
-                    }
-                    match stack.last() {
-                        Some(Value::Int(n)) => {
-                            let s = format_i64_pkl_string(n.get());
-                            let Some(Value::Int(_)) = stack.pop() else {
-                                unreachable!()
-                            };
-                            stack.push_raw(Value::String(s));
-                            pc += 1;
-                        }
-                        Some(Value::String(_)) => {
-                            pc += 1;
-                        }
-                        _ => break,
                     }
                 }
                 Instruction::GetMember(name) => {
                     if stack.len() <= base {
                         break;
                     }
-                    if let Some(Value::String(text)) = stack.last() {
-                        let out = match name.as_str() {
-                            Some("isEmpty") => Some(Value::Bool(text.is_empty())),
-                            Some("isNotEmpty") => Some(Value::Bool(!text.is_empty())),
-                            Some("isBlank") => Some(Value::Bool(text.is_blank())),
-                            Some("isNotBlank") => Some(Value::Bool(!text.is_blank())),
-                            Some("length") => text.as_str().filter(|s| s.is_ascii()).map(|s| {
-                                Value::Int(
-                                    crate::value_identity::Number::from(s.len() as i64).boxed(),
-                                )
-                            }),
-                            Some("lastIndex") => text.as_str().filter(|s| s.is_ascii()).map(|s| {
-                                Value::Int(
-                                    crate::value_identity::Number::from(s.len() as i64 - 1).boxed(),
-                                )
-                            }),
-                            _ => None,
-                        };
-                        if let Some(val) = out {
-                            stack.pop();
-                            stack.push_raw(val);
-                            pc += 1;
-                            consumed += 1;
-                            continue;
-                        }
-                        break;
-                    }
-                    let Some(&Value::Object(recv_id)) = stack.last() else {
-                        break;
-                    };
-                    let Ok(obj) = heap.get(recv_id) else {
-                        break;
-                    };
-                    if matches!(
-                        obj.collection_kind,
-                        CollectionKind::List | CollectionKind::Map | CollectionKind::Set
-                    ) && obj.parent.is_none()
-                        && matches!(name.as_str(), Some("length" | "isEmpty" | "isNotEmpty"))
-                    {
-                        let val = match name.as_str() {
-                            Some("length") => Value::Int(
-                                crate::value_identity::Number::from(obj.length as i64).boxed(),
-                            ),
-                            Some("isEmpty") => Value::Bool(obj.length == 0),
-                            Some("isNotEmpty") => Value::Bool(obj.length != 0),
-                            _ => unreachable!(),
-                        };
-                        let Some(Value::Object(_)) = stack.pop() else {
-                            unreachable!()
-                        };
-                        stack.push_raw(val);
-                        pc += 1;
-                    } else if name == "values"
-                        && obj.collection_kind == CollectionKind::Map
-                        && obj.parent.is_none()
-                        && obj.map_key_order.is_none()
-                        && obj.cache_slots.len() >= obj.collection_members.len()
-                        && !obj.collection_members.is_empty()
-                    {
-                        if poll_fast_map_values(heap, stack, recv_id) {
-                            pc += 1;
-                        } else {
-                            break;
-                        }
-                    } else if obj.collection_kind == CollectionKind::Dynamic
-                        && obj.reference.is_none()
-                        && obj.pair.is_none()
-                        && obj.function.is_none()
-                        && obj.native_function.is_none()
-                        && (obj.class_definition.is_none() || obj.is_module)
-                        && obj.member_deprecations.is_empty()
-                    {
-                        let Some(val) = fast_lookup_cached(obj, None, name, false) else {
-                            break;
-                        };
-                        let cloned = val.clone();
-                        let Some(Value::Object(_)) = stack.pop() else {
-                            unreachable!()
-                        };
-                        stack.push_raw(cloned);
+                    if poll_fast_get_member(heap, stack, name) {
                         pc += 1;
                     } else {
                         break;
@@ -3665,90 +4110,21 @@ impl Vm {
                     owner_depth,
                     local,
                 } => {
-                    let frame = frames.last().unwrap();
-                    let Some(&scope) = frame.environment.scopes.get(*owner_depth) else {
-                        break;
-                    };
-                    let Ok(obj) = heap.get(scope.receiver) else {
-                        break;
-                    };
-                    if obj.collection_kind == CollectionKind::Dynamic
-                        && obj.reference.is_none()
-                        && obj.pair.is_none()
-                        && obj.function.is_none()
-                        && obj.native_function.is_none()
-                        && (obj.class_definition.is_none() || obj.is_module)
-                        && obj.member_deprecations.is_empty()
-                    {
-                        let Some(val) =
-                            fast_lookup_cached(obj, local.then_some(scope.owner), name, false)
-                        else {
-                            break;
-                        };
-                        stack.push_raw(val.clone());
+                    if poll_fast_get_property(frames, stack, heap, name, *owner_depth, *local) {
                         pc += 1;
                     } else {
                         break;
                     }
                 }
                 Instruction::GetImplicitProperty(name) => {
-                    let frame = frames.last().unwrap();
-                    let recv_id = match &frame.environment.this_value {
-                        Some(Value::Object(id)) => *id,
-                        Some(_) => break,
-                        None => match frame.environment.scopes.first() {
-                            Some(scope) => scope.receiver,
-                            None => break,
-                        },
-                    };
-                    let Ok(obj) = heap.get(recv_id) else {
-                        break;
-                    };
-                    if obj.collection_kind == CollectionKind::Dynamic
-                        && obj.reference.is_none()
-                        && obj.pair.is_none()
-                        && obj.function.is_none()
-                        && obj.native_function.is_none()
-                        && (obj.class_definition.is_none() || obj.is_module)
-                        && obj.member_deprecations.is_empty()
-                    {
-                        let Some(val) = fast_lookup_cached(obj, None, name, false) else {
-                            break;
-                        };
-                        stack.push_raw(val.clone());
+                    if poll_fast_get_implicit(frames, stack, heap, name, false) {
                         pc += 1;
                     } else {
                         break;
                     }
                 }
                 Instruction::GetImplicitMethod(name) => {
-                    let frame = frames.last().unwrap();
-                    if frame.method_call_site.is_some() {
-                        break;
-                    }
-                    let recv_id = match &frame.environment.this_value {
-                        Some(Value::Object(id)) => *id,
-                        Some(_) => break,
-                        None => match frame.environment.scopes.first() {
-                            Some(scope) => scope.receiver,
-                            None => break,
-                        },
-                    };
-                    let Ok(obj) = heap.get(recv_id) else {
-                        break;
-                    };
-                    if obj.collection_kind == CollectionKind::Dynamic
-                        && obj.reference.is_none()
-                        && obj.pair.is_none()
-                        && obj.function.is_none()
-                        && obj.native_function.is_none()
-                        && (obj.class_definition.is_none() || obj.is_module)
-                        && obj.member_deprecations.is_empty()
-                    {
-                        let Some(val) = fast_lookup_cached(obj, None, name, true) else {
-                            break;
-                        };
-                        stack.push_raw(val.clone());
+                    if poll_fast_get_implicit(frames, stack, heap, name, true) {
                         pc += 1;
                     } else {
                         break;
@@ -3786,35 +4162,12 @@ impl Vm {
                     method,
                     capture_custom_this,
                 } => {
-                    if *method || *capture_custom_this {
+                    if *method
+                        || *capture_custom_this
+                        || !poll_fast_make_function(frames, stack, heap, program, *fn_block, *arity)
+                    {
                         break;
                     }
-                    let Some(fn_code) = program.blocks.get(*fn_block) else {
-                        break;
-                    };
-                    let frame = frames.last().unwrap();
-                    if frame.environment.executable_owner.is_some() {
-                        break;
-                    }
-                    let environment = if is_non_capturing_lambda(fn_code, *arity) {
-                        Environment {
-                            code_owner: frame.environment.code_owner,
-                            ..Environment::default()
-                        }
-                    } else {
-                        frame.environment.clone()
-                    };
-                    let id = heap.allocate_function(
-                        Function {
-                            block: *fn_block,
-                            arity: *arity,
-                            method: false,
-                            captured_this: None,
-                        },
-                        None,
-                        environment,
-                    );
-                    stack.push_raw(Value::Function(id));
                     pc += 1;
                 }
                 Instruction::ResolvedInferredParent { cache: true, .. }
@@ -3827,19 +4180,7 @@ impl Vm {
                     }
                 }
                 Instruction::ResolvedClass(ty) => {
-                    let frame = frames.last().unwrap();
-                    if frame.environment.type_arguments.is_empty()
-                        && let TypeCheck::Declared { recipe, arguments } = ty.resolved()
-                        && arguments.is_empty()
-                        && let Some(owner) = fast_declaring_module(&frame.environment, heap, None)
-                        && let Some(type_resolution::DeclarationValue::Value(Value::Class(cls))) =
-                            resolved_declarations.get(&(*recipe, owner))
-                        && let Ok(cls_rec) = heap.get_class(*cls)
-                        && let Ok(proto) = heap.get(cls_rec.prototype)
-                        && let Some(def) = proto.class_definition.as_ref()
-                        && classes::specialized_type(def.module.as_ref(), &def.name).is_none()
-                    {
-                        stack.push_raw(Value::Class(*cls));
+                    if poll_fast_resolved_class(frames, stack, heap, resolved_declarations, ty) {
                         pc += 1;
                     } else {
                         break;
@@ -3893,36 +4234,7 @@ impl Vm {
                     }
                 }
                 Instruction::ReflectCall(operation) => {
-                    let locals = &frames.last().unwrap().environment.locals;
-                    let arity = operation.arity();
-                    let Some(arg) = locals.len().checked_sub(arity).and_then(|s| locals.get(s))
-                    else {
-                        break;
-                    };
-                    let cached = match operation {
-                        reflection::Operation::Module => arg
-                            .heap_id()
-                            .and_then(|id| heap.get(id).ok())
-                            .filter(|obj| obj.module_unit.is_some())
-                            .and_then(|obj| obj.module_mirror),
-                        reflection::Operation::Class => match arg {
-                            Value::Class(id) => heap
-                                .get_class(*id)
-                                .ok()
-                                .and_then(|cls| heap.get(cls.prototype).ok())
-                                .and_then(|proto| proto.declaration_mirror),
-                            _ => None,
-                        },
-                        reflection::Operation::TypeAlias => match arg {
-                            Value::TypeAlias(id) => {
-                                heap.get(*id).ok().and_then(|obj| obj.declaration_mirror)
-                            }
-                            _ => None,
-                        },
-                        _ => None,
-                    };
-                    if let Some(mirror_id) = cached {
-                        stack.push_raw(Value::Object(mirror_id));
+                    if poll_fast_reflect_call(frames, stack, heap, *operation) {
                         pc += 1;
                     } else {
                         break;
@@ -3959,65 +4271,25 @@ impl Vm {
                     owner_depth,
                     local,
                 } => {
-                    let frame = frames.last().unwrap();
-                    if frame.method_call_site.is_some() {
-                        break;
-                    }
-                    let Some(&scope) = frame.environment.scopes.get(*owner_depth) else {
-                        break;
-                    };
-                    if !*local {
-                        if method_cache[0].0 == block
-                            && method_cache[0].1 == pc
-                            && method_cache[0].2 == scope.receiver
-                        {
-                            stack.push_raw(Value::Function(method_cache[0].3));
-                            pc += 1;
-                            consumed += 1;
-                            continue;
-                        }
-                        if method_cache[1].0 == block
-                            && method_cache[1].1 == pc
-                            && method_cache[1].2 == scope.receiver
-                        {
-                            stack.push_raw(Value::Function(method_cache[1].3));
-                            pc += 1;
-                            consumed += 1;
-                            continue;
-                        }
-                    }
-                    let exec_owner = if let Some(o) = frame.environment.executable_owner {
-                        Some(o)
+                    if poll_fast_get_method_property(
+                        frames,
+                        stack,
+                        heap,
+                        executable_roots,
+                        name,
+                        *owner_depth,
+                        *local,
+                        block,
+                        pc,
+                        &mut cur_exec_block,
+                        &mut cur_exec_root,
+                        &mut method_cache,
+                        &mut method_cache_next,
+                    ) {
+                        pc += 1;
                     } else {
-                        if cur_exec_block != block {
-                            cur_exec_block = block;
-                            cur_exec_root = executable_roots.get(&block).copied();
-                        }
-                        cur_exec_root
-                    };
-                    if let Some(owner) = exec_owner {
-                        match heap.existing_method_call_cache(owner, (block, pc)) {
-                            Ok(Some(cache)) if cache.is_saturated() => {
-                                break;
-                            }
-                            Err(_) => break,
-                            _ => {}
-                        }
-                    }
-                    let Ok(obj) = heap.get(scope.receiver) else {
                         break;
-                    };
-                    let Some(val) =
-                        fast_lookup_cached(obj, local.then_some(scope.owner), name, true)
-                    else {
-                        break;
-                    };
-                    if !*local && let Value::Function(fn_id) = val {
-                        method_cache[method_cache_next] = (block, pc, scope.receiver, *fn_id);
-                        method_cache_next ^= 1;
                     }
-                    stack.push_raw(val.clone());
-                    pc += 1;
                 }
                 Instruction::PrepareMethodCall {
                     lookup,
@@ -4043,327 +4315,83 @@ impl Vm {
                     }
                     pc += 1;
                 }
-                Instruction::CollectionTransformNext { end } => {
-                    if *end >= code.len() {
-                        break;
-                    }
-                    if active_type_trackers == 0 {
-                        let frame = frames.last_mut().unwrap();
-                        let builder = frame.builders.last().copied();
-                        if let Some(run) = frame.collection_transform.as_mut()
-                            && let Some((steps, finished)) = run.try_fast_member_chain_bulk(
-                                heap,
-                                builder,
-                                program,
-                                executable_roots,
-                                max_steps.saturating_sub(consumed),
-                            )
-                        {
-                            consumed = consumed.saturating_add(steps);
-                            if finished {
-                                pc = *end;
-                                continue;
-                            }
-                            if consumed >= max_steps {
-                                break;
-                            }
-                        }
-                    }
-                    let Some(run) = frames.last_mut().unwrap().collection_transform.as_mut() else {
-                        break;
-                    };
-                    match run.try_fast_map_next(heap, stack) {
-                        Some(true) => pc += 1,
-                        Some(false) => pc = *end,
+                Instruction::CollectionTransformNext { .. }
+                | Instruction::IntSeqNext { .. }
+                | Instruction::IntSeqAccept
+                | Instruction::EndCollection => {
+                    match Self::poll_fast_collection_step(
+                        instruction,
+                        code.len(),
+                        base,
+                        active_type_trackers,
+                        profiling_enabled,
+                        max_steps,
+                        frames,
+                        stack,
+                        heap,
+                        program,
+                        executable_roots,
+                        fast_int_cache,
+                        fast_int_captured,
+                        fast_int_vals,
+                        fast_int_locals,
+                        fast_int_calls,
+                        &mut pc,
+                        &mut consumed,
+                    ) {
+                        Some(true) => continue,
+                        Some(false) => {}
                         None => break,
-                    }
-                }
-                Instruction::IntSeqNext { end } => {
-                    if *end >= code.len() {
-                        break;
-                    }
-                    // Fast bulk pure-i64 loop for IntSeq.map / List.fold when callback is a FastIntBlock.
-                    if active_type_trackers == 0
-                        && poll_fast_int_seq_bulk(
-                            frames,
-                            heap,
-                            program,
-                            executable_roots,
-                            fast_int_cache,
-                            fast_int_captured,
-                            fast_int_vals,
-                            fast_int_locals,
-                            fast_int_calls,
-                            &mut consumed,
-                            max_steps,
-                        )
-                    {
-                        pc = *end;
-                        continue;
-                    }
-                    let Some(run) = frames.last_mut().unwrap().int_seq_run.as_mut() else {
-                        break;
-                    };
-                    match run.try_fast_next(heap, stack) {
-                        Some(true) => pc += 1,
-                        Some(false) => pc = *end,
-                        None => break,
-                    }
-                }
-                Instruction::IntSeqAccept => {
-                    if stack.len() <= base {
-                        break;
-                    }
-                    let frame = frames.last_mut().unwrap();
-                    let builder = frame.builders.last().copied();
-                    let Some(run) = frame.int_seq_run.as_mut() else {
-                        break;
-                    };
-                    if run.try_fast_accept(heap, builder, stack) {
-                        pc += 1;
-                    } else {
-                        break;
-                    }
-                }
-                Instruction::EndCollection => {
-                    let frame = frames.last_mut().unwrap();
-                    if let Some(&id) = frame.builders.last()
-                        && let Ok(obj) = heap.get(id)
-                        && !obj.members.is_empty()
-                        && !matches!(
-                            obj.collection_kind,
-                            CollectionKind::List | CollectionKind::Set | CollectionKind::Map
-                        )
-                    {
-                        frame.builders.pop();
-                        stack.push_raw(Value::Object(id));
-                        pc += 1;
-                    } else {
-                        break;
                     }
                 }
                 Instruction::Call { arity, method } => {
-                    if stack.len() < base + arity + 1 || frames.len() >= 4096 {
-                        break;
+                    match Self::poll_fast_call_arm(
+                        *arity,
+                        *method,
+                        active_type_trackers,
+                        profiling_enabled,
+                        max_steps,
+                        frames,
+                        frame_pool,
+                        stack,
+                        heap,
+                        program,
+                        executable_roots,
+                        fast_int_cache,
+                        fast_int_captured,
+                        fast_int_vals,
+                        fast_int_locals,
+                        fast_int_calls,
+                        &mut block,
+                        &mut code,
+                        &mut pc,
+                        &mut base,
+                        &mut consumed,
+                    ) {
+                        Some(true) => continue,
+                        Some(false) => {}
+                        None => break,
                     }
-                    let fn_idx = stack.len() - arity - 1;
-                    let Value::Function(id) = stack[fn_idx] else {
-                        break;
-                    };
-                    let Ok(object) = heap.get(id) else {
-                        break;
-                    };
-                    if object.native_function.is_some() || object.amendment.is_some() {
-                        break;
-                    }
-                    let Some(function) = object.function.as_ref() else {
-                        break;
-                    };
-                    if (!function.method && *method) || function.arity != *arity {
-                        break;
-                    }
-                    let target_block = function.block;
-                    // Speculative pure-i64 FastIntBlock path for hot recursive / arithmetic functions.
-                    if active_type_trackers == 0
-                        && *arity <= 4
-                        && stack[fn_idx + 1..]
-                            .iter()
-                            .all(|v| matches!(v, Value::Int(_)))
-                        && poll_fast_call_speculative_int(
-                            target_block,
-                            *arity,
-                            id,
-                            object,
-                            fn_idx,
-                            stack,
-                            heap,
-                            program,
-                            executable_roots,
-                            fast_int_cache,
-                            fast_int_captured,
-                            fast_int_vals,
-                            fast_int_locals,
-                            fast_int_calls,
-                            &mut consumed,
-                            max_steps,
-                        )
-                    {
-                        pc += 1;
-                        continue;
-                    }
-                    let target_code = if target_block == block {
-                        code
-                    } else {
-                        let Some(c) = program.blocks.get(target_block).map(Vec::as_slice) else {
-                            break;
-                        };
-                        c
-                    };
-                    frames.last_mut().unwrap().pc = pc + 1;
-                    let mut next_frame = frame_pool
-                        .pop()
-                        .unwrap_or_else(|| Frame::new_empty(0, 0, 0, Environment::default()));
-                    let env = &mut next_frame.environment;
-                    env.locals.clear();
-                    let captured_len = object.environment.locals.len();
-                    if captured_len > 0 {
-                        env.locals.extend_from_slice(&object.environment.locals);
-                    }
-                    match *arity {
-                        0 => {
-                            let Some(Value::Function(_)) = stack.pop() else {
-                                unreachable!()
-                            };
-                        }
-                        1 => {
-                            let a0 = stack.pop().unwrap();
-                            let Some(Value::Function(_)) = stack.pop() else {
-                                unreachable!()
-                            };
-                            env.locals.push(a0);
-                        }
-                        2 => {
-                            let a1 = stack.pop().unwrap();
-                            let a0 = stack.pop().unwrap();
-                            let Some(Value::Function(_)) = stack.pop() else {
-                                unreachable!()
-                            };
-                            env.locals.push(a0);
-                            env.locals.push(a1);
-                        }
-                        _ => {
-                            env.locals.extend(stack.drain(fn_idx + 1..));
-                            let Some(Value::Function(_)) = stack.pop() else {
-                                unreachable!()
-                            };
-                        }
-                    }
-                    if !object.environment.local_owners.is_empty() {
-                        env.local_owners = object.environment.local_owners.clone();
-                    }
-                    env.copy_locals.clear();
-                    env.restore_for_bindings = false;
-                    env.outer_value = object.environment.this_value.clone();
-                    env.this_value = function
-                        .captured_this
-                        .clone()
-                        .or_else(|| object.environment.this_value.clone());
-                    env.custom_this = None;
-                    env.executable_owner = object.environment.executable_owner;
-                    env.code_owner = object.environment.code_owner;
-                    if !object.environment.type_arguments.is_empty() {
-                        env.type_arguments = object.environment.type_arguments.clone();
-                    }
-                    if !object.environment.type_argument_sources.is_empty() {
-                        env.type_argument_sources =
-                            object.environment.type_argument_sources.clone();
-                    }
-                    env.scopes = object.environment.scopes.clone();
-                    let next_base = stack.len();
-                    next_frame.block = target_block;
-                    next_frame.pc = 0;
-                    next_frame.base = next_base;
-                    next_frame.lambda = !function.method;
-                    next_frame.function_owner = Some(id);
-                    next_frame.fast_call_frame = true;
-                    next_frame.captured_locals_len = captured_len;
-                    frames.push(next_frame);
-                    block = target_block;
-                    code = target_code;
-                    pc = 0;
-                    base = next_base;
                 }
                 Instruction::Return => {
-                    if stack.len() != base + 1 {
-                        break;
-                    }
-                    let top_frame = frames.last().unwrap();
-                    if !top_frame.fast_call_frame && !top_frame.is_fast_returnable() {
-                        // Fast property-force return path: publish cache slot inline and stay in
-                        // `poll_fast_run` without exiting to `Vm::step` / `finish_return`.
-                        let Some(caller_block) = poll_fast_return_force_publish(
-                            frames,
-                            frame_pool,
-                            stack,
-                            heap,
-                            &mut pc,
-                            &mut base,
-                            &mut consumed,
-                        ) else {
-                            break;
-                        };
-                        if caller_block != block {
-                            let Some(caller_code) =
-                                program.blocks.get(caller_block).map(Vec::as_slice)
-                            else {
-                                break;
-                            };
-                            block = caller_block;
-                            code = caller_code;
-                        }
+                    if Self::poll_fast_return_arm(
+                        max_steps,
+                        frames,
+                        frame_pool,
+                        stack,
+                        heap,
+                        program,
+                        &mut inplace_loop_cache,
+                        &mut finished_top_result,
+                        &mut block,
+                        &mut code,
+                        &mut pc,
+                        &mut base,
+                        &mut consumed,
+                    ) {
                         continue;
                     }
-                    // Fast top-level completion (eliminates Vm::step + finish_return on warm queries).
-                    if frames.len() == 1 && base == 0 {
-                        let result = stack.pop().unwrap();
-                        let mut finished = frames.pop().unwrap();
-                        if frame_pool.len() < 64 {
-                            finished.force = None;
-                            finished.prepared_hashes = None;
-                            finished.fast_reset_for_pool();
-                            frame_pool.push(finished);
-                        }
-                        finished_top_result = Some(result);
-                        consumed += 1;
-                        break;
-                    }
-                    // In-place lambda frame reuse for hot IntSeq.map / List.fold / List.map loops!
-                    if top_frame.fast_call_frame
-                        && consumed + 5 <= max_steps
-                        && let Some(next_caller_block) = poll_fast_return_inplace(
-                            frames,
-                            frame_pool,
-                            stack,
-                            heap,
-                            program,
-                            &mut inplace_loop_cache,
-                            block,
-                            &mut pc,
-                            &mut base,
-                            &mut consumed,
-                        )
-                    {
-                        if let Some(caller_block) = next_caller_block {
-                            block = caller_block;
-                            code = program.blocks.get(caller_block).unwrap().as_slice();
-                        }
-                        continue;
-                    }
-                    let mut finished = frames.pop().unwrap();
-                    if frame_pool.len() < 64 {
-                        finished.fast_reset_for_pool();
-                        frame_pool.push(finished);
-                    }
-                    let caller = frames.last_mut().unwrap();
-                    caller.callsite_hidden = false;
-                    let caller_block = caller.block;
-                    pc = caller.pc;
-                    base = caller.base;
-                    consumed += 1;
-                    if !caller.fast_call_frame
-                        && (caller.has_pending_run() || caller.prepared_hashes.is_some())
-                    {
-                        break;
-                    }
-                    if caller_block != block {
-                        let Some(caller_code) = program.blocks.get(caller_block).map(Vec::as_slice)
-                        else {
-                            break;
-                        };
-                        block = caller_block;
-                        code = caller_code;
-                    }
-                    continue;
+                    break;
                 }
                 _ => break,
             }
@@ -4529,6 +4557,8 @@ impl Vm {
         self.modules_resolved.clear();
         self.resources.clear();
         self.class_singletons.clear();
+        self.class_init_depth = 0;
+        self.pending_classes.clear();
         self.builtin_classes.clear();
         self.builtin_fast_classes = FastBuiltinClasses::default();
         self.alias_singletons.clear();
@@ -4696,6 +4726,7 @@ impl Vm {
     }
 
     /// Safepoint collection includes suspended frames and externally pinned results.
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub fn collect(&mut self, external_roots: &[Value]) -> HeapStats {
         self.gc_epoch = self.gc_epoch.wrapping_add(1);
         self.last_warm_module = None;
@@ -4732,6 +4763,11 @@ impl Vm {
             }
         }
         roots.extend(self.builtin_classes.values().copied().map(Value::Class));
+        roots.extend(
+            self.pending_classes
+                .iter()
+                .map(|(id, _, _)| Value::Class(*id)),
+        );
         if self.declaration_roots_dirty
             || self.declaration_root_counts() != self.declaration_roots_lens
         {
@@ -4803,6 +4839,21 @@ impl Vm {
         for scope in &frame.generator_scopes {
             scope.roots(roots);
         }
+        for active in &frame.active_method_calls {
+            roots.extend(active.method.map(Value::Function));
+            if let Some(type_args) = &active.type_args {
+                for arg in type_args {
+                    if let Some(env) = &arg.environment {
+                        typecheck::environment_roots(env, roots);
+                    }
+                }
+            }
+        }
+        for arg in frame.environment.method_type_arguments.values() {
+            if let Some(env) = &arg.environment {
+                typecheck::environment_roots(env, roots);
+            }
+        }
         roots.extend(frame.prepared_hashes.iter().flatten().cloned());
         roots.extend(
             frame
@@ -4838,6 +4889,8 @@ impl Vm {
             || frame.mapping_lookup.is_some()
             || frame.analysis.is_some()
             || frame.reflection.is_some()
+            || frame.net_run.is_some()
+            || frame.syntax_run.is_some()
             || frame.mapping_keys.is_some()
             || frame.lazy_collection_run.is_some()
             || frame.int_seq_run.is_some()
@@ -4908,6 +4961,12 @@ impl Vm {
             run.roots(roots);
         }
         if let Some(run) = &frame.reflection {
+            run.roots(roots);
+        }
+        if let Some(run) = &frame.net_run {
+            run.roots(roots);
+        }
+        if let Some(run) = &frame.syntax_run {
             run.roots(roots);
         }
         if let Some(run) = &frame.mapping_keys {
@@ -5063,13 +5122,30 @@ impl Vm {
                 .copied()
                 .flatten()
             && (metadata.amendment_parent_span == Some(parent_span)
-                || metadata.inferred_entry_parent_spans.contains(&parent_span))
+                || metadata
+                    .inferred_entry_parent_spans
+                    .iter()
+                    .any(|&(p, _, _)| p == parent_span))
             && matches!(
                 self.program.blocks[frame.block].get(frame.pc.saturating_sub(1)),
                 Some(Instruction::BeginCollection { .. } | Instruction::AmendEmpty)
             )
         {
-            error.unavailable_origin = true;
+            if error.message.starts_with("Cannot instantiate") {
+                // Pkl 0.33.0 (#1916): VmUtils.checkIsInstantiable falls back to the
+                // caller amendment node when parentNode's source section is unavailable.
+                if metadata.amendment_parent_span == Some(parent_span) {
+                    error.span = metadata.member_span;
+                } else if let Some(&(_, caller_span, _)) = metadata
+                    .inferred_entry_parent_spans
+                    .iter()
+                    .find(|&&(p, _, _)| p == parent_span)
+                {
+                    error.span = Some(caller_span);
+                }
+            } else {
+                error.unavailable_origin = true;
+            }
         }
         let cast_boundary = self.mapping_cast_boundary(&error);
         let yaml_boundary = self.yaml_constructor_boundary(&error);
@@ -5149,6 +5225,7 @@ impl Vm {
             }
         }
         self.reset_force_marks(cleanup_start);
+        self.clear_class_init_state();
         // Inferred properties read their class prototype without type checks.
         // An undefined prototype value is caught by the inference node, whose
         // authored new expression becomes the error origin. Keep all frames for
@@ -5221,6 +5298,31 @@ impl Vm {
             cast_targets.push(cast_target);
             logical_targets.push(target);
         }
+        // Originating error location for Pkl 0.33.0 (#1867) ObjectLiteralNode /
+        // EmptyObjectLiteralNode parent-eval frame insertion (`e.getSourceSection()`).
+        let error_origin_location: Option<(Option<PklString>, Span)> = if unavailable_origin {
+            None
+        } else if let Some(first_frame) = error.frames.first() {
+            Some((
+                first_frame.source.as_ref().map(|s| s.uri.clone()),
+                first_frame.span,
+            ))
+        } else if let Some(top) = logical_frames.last()
+            && let Some(metadata) = self.program.metadata.get(top.block)
+        {
+            error
+                .span
+                .or_else(|| {
+                    metadata
+                        .spans
+                        .get(top.pc.saturating_sub(1))
+                        .copied()
+                        .flatten()
+                })
+                .map(|span| (metadata.source.as_ref().map(|s| s.uri.clone()), span))
+        } else {
+            None
+        };
         for (index, frame) in logical_frames[unwind_start.min(logical_frames.len())..]
             .iter()
             .rev()
@@ -5243,6 +5345,40 @@ impl Vm {
             {
                 continue;
             }
+            let pc = frame.pc.saturating_sub(1);
+            if let Some((ref origin_uri, origin_span)) = error_origin_location
+                && let Some(scope) = self
+                    .program
+                    .metadata
+                    .get(frame.block)
+                    .filter(|metadata| {
+                        !metadata.inline_constraint
+                            || cast_targets[logical_frames.len() - 1 - index].is_some()
+                    })
+                    .and_then(|metadata| {
+                        metadata.amendment_parent_scopes.iter().find(|scope| {
+                            if !scope.body.contains(&pc) {
+                                return false;
+                            }
+                            let scope_uri = scope.frame.source.as_ref().map(|s| &s.uri);
+                            let same_source = scope_uri == origin_uri.as_ref();
+                            let contains_origin = same_source
+                                && scope.frame.span.start <= origin_span.start
+                                && scope.frame.span.end >= origin_span.end;
+                            !contains_origin
+                        })
+                    })
+            {
+                if let Some(target) = cast_targets[logical_frames.len() - 1 - index] {
+                    if !cast_let_frames.iter().any(|(old, _)| *old == target) {
+                        cast_let_frames.push((target, scope.frame.clone()));
+                    }
+                } else {
+                    let_frames
+                        .entry(logical_targets[logical_frames.len() - 1 - index])
+                        .or_insert_with(|| scope.frame.clone());
+                }
+            }
             if let Some(scope) = self
                 .program
                 .metadata
@@ -5256,7 +5392,7 @@ impl Vm {
                         .let_scopes
                         .iter()
                         .rev()
-                        .find(|scope| scope.body.contains(&frame.pc.saturating_sub(1)))
+                        .find(|scope| scope.body.contains(&pc))
                 })
             {
                 if let Some(target) = cast_targets[logical_frames.len() - 1 - index] {
@@ -5291,7 +5427,7 @@ impl Vm {
             error.message = PklString::from("Cannot find property `")
                 .concat(name)
                 .concat(&"`.".into());
-            error.hint = self.implicit_member_suggestions(frame, name, -1);
+            error.hint = self.implicit_member_suggestions(frame, name, -1, None);
         }
         if error.kind == ErrorKind::MissingMember
             && let Some(frame) = self.frames.last()
@@ -5308,14 +5444,16 @@ impl Vm {
             error.message = PklString::from("Cannot find method `")
                 .concat(name)
                 .concat(&"`.".into());
-            let arity = self
-                .program
-                .metadata
-                .get(frame.block)
-                .and_then(|metadata| metadata.method_arities.get(&frame.pc.saturating_sub(1)))
+            let pc = frame.pc.saturating_sub(1);
+            let metadata = self.program.metadata.get(frame.block);
+            let arity = metadata
+                .and_then(|metadata| metadata.method_arities.get(&pc))
                 .copied()
                 .unwrap_or(0);
-            error.hint = self.implicit_member_suggestions(frame, name, arity as isize);
+            let comparison_lhs =
+                metadata.and_then(|metadata| metadata.call_comparison_lhs.get(&pc));
+            error.hint =
+                self.implicit_member_suggestions(frame, name, arity as isize, comparison_lhs);
         }
         for (frame_index, frame) in diagnostic_frames
             .iter()
@@ -5347,8 +5485,12 @@ impl Vm {
                             .and_then(Option::as_ref)
                     })
             {
-                let reading_inferred_parent = frame_index + 1 < diagnostic_frames.len()
-                    && matches!(instruction(frame), Some(Instruction::InferPropertyParent));
+                let reading_amendment_super = frame_index + 1 < diagnostic_frames.len()
+                    && metadata.amendment_parent_span == Some(*span)
+                    && matches!(
+                        instruction(frame),
+                        Some(Instruction::GetSuperMember(_) | Instruction::GetConstSuperMember(_))
+                    );
                 // Both BytesLiteralNode and LetExprNode insert a frame under
                 // the same call target; the enclosing let replaces the byte
                 // argument's insertion while retaining the UInt8 type frame.
@@ -5358,30 +5500,71 @@ impl Vm {
                             || cast_targets[frame_index].is_some_and(|target| {
                                 cast_let_frames.iter().any(|(old, _)| *old == target)
                             }));
+                if metadata.module_receiver_input.is_some()
+                    && metadata
+                        .source
+                        .as_ref()
+                        .is_some_and(|s| s.uri == "repl:text")
+                {
+                    error.from_expression_input = true;
+                }
                 if (!frame.hides_callsite()
                     || callback_root.is_some_and(|(index, _)| index == frame_index))
                     && !diagnostic_frames
                         .get(frame_index + 1)
                         .is_some_and(|child| self.object_method_signature_frame(child))
-                    && !reading_inferred_parent
+                    && !reading_amendment_super
                     && !replaced_byte_argument
                     && !(unavailable_origin && frame_index + 1 == self.frames.len())
                 {
+                    let method_arg_inferred = !error.frames.is_empty()
+                        && matches!(
+                            instruction(frame),
+                            Some(Instruction::InferMethodArgumentParent(_))
+                        );
+                    let inferred_object_span = metadata
+                        .inferred_entry_parent_spans
+                        .iter()
+                        .find(|&&(p, _, _)| p == *span)
+                        .map(|&(_, object_span, empty)| (object_span, empty));
+                    let method_arg_empty =
+                        method_arg_inferred && inferred_object_span.is_some_and(|(_, e)| e);
                     let mut displayed = RuntimeFrame {
-                        anonymous: metadata.anonymous_root,
+                        anonymous: if method_arg_empty {
+                            true
+                        } else {
+                            metadata.anonymous_root
+                        },
                         source: metadata.source.clone(),
                         span: if error.frames.is_empty() {
                             error.span.unwrap_or(*span)
+                        } else if method_arg_inferred
+                            && let Some((object_span, _)) = inferred_object_span
+                        {
+                            object_span
                         } else {
                             frame
                                 .type_resolution
                                 .as_ref()
                                 .map_or(*span, |run| run.span(&self.program))
                         },
-                        member: frame
-                            .diagnostic_member
-                            .clone()
-                            .unwrap_or_else(|| metadata.member.clone()),
+                        member: if method_arg_empty {
+                            "<unknown>".into()
+                        } else {
+                            frame.diagnostic_member.clone().unwrap_or_else(|| {
+                                if method_arg_inferred
+                                    && metadata.member.is_empty()
+                                    && metadata
+                                        .source
+                                        .as_ref()
+                                        .is_some_and(|s| s.uri == "repl:text")
+                                {
+                                    "repl:text".into()
+                                } else {
+                                    metadata.member.clone()
+                                }
+                            })
+                        },
                     };
                     // Only the inline constraint body executed by the nearest
                     // Protobuf alternative shares the renderer's logical root.
@@ -5425,15 +5608,33 @@ impl Vm {
                     )
                     && let Some(value_span) = metadata.value_span
                 {
-                    error.frames.push(RuntimeFrame {
+                    let value_frame = RuntimeFrame {
                         anonymous: false,
                         source: metadata.source.clone(),
                         span: value_span,
                         member: metadata.member.clone(),
-                    });
+                    };
+                    // For parse-time constant members, VmUtils.doReadMember calls
+                    // VmUtils.insertStackFrame(member, propertyTypeNodeCallTarget, e),
+                    // overwriting any TypeAliasTypeNode inserted frame on that same
+                    // PropertyTypeNode CallTarget (Pkl 0.33.0 #1914).
+                    if metadata.constant_body
+                        && error.frames.len() >= 2
+                        && let Some(last) = error.frames.last_mut()
+                        && last.source == metadata.source
+                        && last.member == metadata.member
+                        && last.span == *span
+                    {
+                        *last = value_frame;
+                    } else {
+                        error.frames.push(value_frame);
+                    }
                 }
             }
             if let Some(run) = &frame.type_run {
+                error
+                    .frames
+                    .extend(run.type_arg_frames.iter().rev().cloned());
                 error.frames.extend(run.fatal_value_frames().cloned());
             }
             if let Some(target) = cast_targets[frame_index]
@@ -5959,22 +6160,22 @@ impl Vm {
         )
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     #[allow(clippy::too_many_arguments)]
-    fn force_key_mode_value(
+    fn force_entry_fast_and_probe(
         &mut self,
         receiver: ObjectId,
         initial_owner: ObjectId,
-        name: PklString,
+        name: &PklString,
         local: bool,
-        mut memoize: bool,
+        memoize: bool,
         method: bool,
         entry: bool,
         predicate: bool,
         hash_prepared: bool,
-        resolved_member: Option<Member>,
         entry_probe: Option<Value>,
-        stolen_value: Option<Value>,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<Option<Option<Value>>, RuntimeError> {
         if entry
             && !method
             && !local
@@ -5994,7 +6195,7 @@ impl Vm {
                 && let Some(val) = elems.get(idx)
             {
                 self.stack.push(val.clone());
-                return Ok(());
+                return Ok(None);
             }
         }
         let entry_probe = if entry && entry_probe.is_none() {
@@ -6025,224 +6226,100 @@ impl Vm {
                 entry_probe.clone(),
             )?
         {
-            return Ok(());
+            return Ok(None);
         }
-        let key = CacheKey {
-            entry,
-            owner: local.then_some(initial_owner),
-            name: name.clone(),
-            method,
-        };
-        let mut cache_evaluating = false;
-        let mut checked_cache_evaluating = false;
-        if memoize && !entry {
-            let receiver_obj = self.heap.get(receiver)?;
-            let receiver_kind = receiver_obj.collection_kind;
-            checked_cache_evaluating = true;
-            if !receiver_obj.cache_is_empty() {
-                match receiver_obj.cache_get(&key) {
-                    Some(CacheEntry::Completed(value)) => {
-                        self.stack.push(value.clone());
-                        return Ok(());
-                    }
-                    Some(CacheEntry::Evaluating) => {
-                        cache_evaluating = true;
-                    }
-                    None => {}
-                }
-            }
-            if !local
-                && !method
-                && matches!(
-                    receiver_kind,
-                    crate::heap::CollectionKind::Listing | crate::heap::CollectionKind::Mapping
-                )
-                && self.steal_collection_property(receiver, &name)?
-            {
-                return Ok(());
-            }
-        }
+        Ok(Some(entry_probe))
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[allow(clippy::too_many_arguments)]
+    fn force_find_member(
+        &mut self,
+        receiver: ObjectId,
+        initial_owner: ObjectId,
+        name: &PklString,
+        local: bool,
+        method: bool,
+        entry: bool,
+    ) -> Result<Option<(ObjectId, Member)>, RuntimeError> {
         let mut owner = initial_owner;
-        let member = if let Some(member) = resolved_member {
-            member
-        } else {
-            // Fast 2-hop lookup avoids initializing `SmallObjectIdSet` for >95% of accesses.
-            let obj0 = self.heap.get(owner)?;
-            if let Some(member) = obj0.members.iter().find(|member| {
-                member.name == name
-                    && member.local == local
+        // Fast 2-hop lookup avoids initializing `SmallObjectIdSet` for >95% of accesses.
+        let obj0 = self.heap.get(owner)?;
+        if let Some(member) = obj0.members.iter().find(|member| {
+            member.name == *name
+                && member.local == local
+                && member.method == method
+                && member.entry == entry
+        }) {
+            return Ok(Some((owner, member.clone())));
+        }
+        if local {
+            return Err(RuntimeError::new(
+                ErrorKind::MissingMember,
+                PklString::from("missing local member ")
+                    .concat(name)
+                    .concat(&"".into()),
+            ));
+        }
+        if let Some(parent1) = obj0.parent {
+            if parent1 == owner {
+                return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
+            }
+            owner = parent1;
+            let obj1 = self.heap.get(owner)?;
+            if let Some(member) = obj1.members.iter().find(|member| {
+                member.name == *name
+                    && !member.local
                     && member.method == method
                     && member.entry == entry
             }) {
-                member.clone()
-            } else if local {
-                return Err(RuntimeError::new(
-                    ErrorKind::MissingMember,
-                    PklString::from("missing local member ")
-                        .concat(&name)
-                        .concat(&"".into()),
-                ));
-            } else if let Some(parent1) = obj0.parent {
-                if parent1 == owner {
-                    return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
-                }
-                owner = parent1;
-                let obj1 = self.heap.get(owner)?;
-                if let Some(member) = obj1.members.iter().find(|member| {
-                    member.name == name
-                        && !member.local
-                        && member.method == method
-                        && member.entry == entry
-                }) {
-                    member.clone()
-                } else {
-                    match self.resolve_member_slow(
-                        receiver,
-                        initial_owner,
-                        owner,
-                        &name,
-                        method,
-                        entry,
-                    )? {
-                        SlowMemberResolution::Found {
-                            owner: resolved_owner,
-                            member,
-                        } => {
-                            owner = resolved_owner;
-                            member
-                        }
-                        SlowMemberResolution::Pushed => return Ok(()),
-                    }
-                }
-            } else {
-                // Hop 0 had no parent.
-                match self.resolve_member_slow(
-                    receiver,
-                    initial_owner,
-                    initial_owner,
-                    &name,
-                    method,
-                    entry,
-                )? {
-                    SlowMemberResolution::Found {
-                        owner: resolved_owner,
-                        member,
-                    } => {
-                        owner = resolved_owner;
-                        member
-                    }
-                    SlowMemberResolution::Pushed => return Ok(()),
-                }
+                return Ok(Some((owner, member.clone())));
             }
-        };
-        // VmUtils.doReadMember acquires inherited const properties from their
-        // prototype owner, including the owner's type check. Local properties
-        // and uncached super-property reads have separate upstream semantics.
-        if memoize && !local && !method && !entry && member.constant && owner != receiver {
-            return self.force_const_owner(receiver, owner, name, key, member, predicate);
-        }
-        // Only direct class declaration call targets bypass ordinary lazy cycles.
-        // Other reads execute BeginClass, whose early return still publishes the
-        // successful ordinary member cache through the normal return machinery.
-        let same_attempt = |frame: &Frame| {
-            frame.force.as_ref().is_some_and(|force| {
-                force.entry == entry
-                    && force.receiver == receiver
-                    && force.owner == owner
-                    && force.name == name
-                    && force.method == method
-            })
-        };
-        let active_here = self.frames.iter().any(|f| same_attempt(f));
-        let suspended_attempt = self
-            .suspended
-            .iter()
-            .flat_map(|context| &context.frames)
-            .any(|f| same_attempt(f));
-        let active = active_here || suspended_attempt;
-        // A Host callback owns a distinct evaluation attempt. It can publish a
-        // value before its suspended caller returns; ordinary cycles in this
-        // context still fail, and no cache snapshot is restored on callback exit.
-        let callback_attempt = !active_here && suspended_attempt;
-        if active
-            && let Some(Instruction::BeginClass { template, .. }) = self
-                .program
-                .blocks
-                .get(member.code)
-                .and_then(|block| block.first())
-            && let Some(id) = self.class_singletons.get(template).copied()
-        {
-            self.stack.push(Value::Class(id));
-            return Ok(());
-        }
-        if active
-            && let Some(Instruction::BeginTypeAlias { declaration, .. }) = self
-                .program
-                .blocks
-                .get(member.code)
-                .and_then(|block| block.first())
-            && let Some(id) = self.alias_singletons.get(declaration).copied()
-        {
-            self.stack.push(Value::TypeAlias(id));
-            return Ok(());
-        }
-        if active_here
-            && local
-            && member.ty.is_none()
-            && matches!(
-                self.program.blocks.get(member.code).map(Vec::as_slice),
-                Some(
-                    [Instruction::ImportModule(_), Instruction::Return]
-                        | [
-                            Instruction::ImportModule(_),
-                            Instruction::Observe(_),
-                            Instruction::Return,
-                        ]
-                )
-            )
-            && let Some(id) = self.active_cached_import_receiver(receiver, owner, &name)
-        {
-            self.stack.push(Value::Object(id));
-            return Ok(());
-        }
-        let direct_force_read = self
-            .frames
-            .last()
-            .and_then(|frame| frame.deep_force.as_ref())
-            .is_some_and(|run| run.reads(receiver, owner, &name, entry));
-        if memoize
-            && stolen_value.is_none()
-            && !direct_force_read
-            && !callback_attempt
-            && if checked_cache_evaluating {
-                cache_evaluating
-            } else {
-                matches!(
-                    self.heap.get(receiver)?.cache_get(&key),
-                    Some(CacheEntry::Evaluating)
-                )
+            match self.resolve_member_slow(receiver, initial_owner, owner, name, method, entry)? {
+                SlowMemberResolution::Found {
+                    owner: resolved_owner,
+                    member,
+                } => Ok(Some((resolved_owner, member))),
+                SlowMemberResolution::Pushed => Ok(None),
             }
-        {
-            return Err(RuntimeError::new(
-                ErrorKind::Cycle,
-                "A stack overflow occurred.",
-            ));
+        } else {
+            // Hop 0 had no parent.
+            match self.resolve_member_slow(
+                receiver,
+                initial_owner,
+                initial_owner,
+                name,
+                method,
+                entry,
+            )? {
+                SlowMemberResolution::Found {
+                    owner: resolved_owner,
+                    member,
+                } => Ok(Some((resolved_owner, member))),
+                SlowMemberResolution::Pushed => Ok(None),
+            }
         }
-        if local
-            && self
-                .program
-                .metadata
-                .get(member.code)
-                .is_some_and(|metadata| metadata.constant_member)
-        {
-            memoize = false;
-        }
-        if stolen_value.is_none() && active && !direct_force_read && !callback_attempt {
-            return Err(RuntimeError::new(
-                ErrorKind::Cycle,
-                "A stack overflow occurred.",
-            ));
-        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[allow(clippy::too_many_arguments)]
+    fn force_prepare_and_maybe_sync(
+        &mut self,
+        receiver: ObjectId,
+        owner: ObjectId,
+        name: PklString,
+        local: bool,
+        memoize: bool,
+        method: bool,
+        entry: bool,
+        predicate: bool,
+        key: CacheKey,
+        member: Member,
+        entry_probe: Option<Value>,
+        stolen_value: Option<Value>,
+    ) -> Result<(), RuntimeError> {
         let mut collection_casts = Vec::new();
         let mut constant_value = stolen_value.clone();
         if stolen_value.is_some() {
@@ -6250,52 +6327,13 @@ impl Vm {
             // wrapper applies only its own cast and never relooks up/reexecutes it.
             collection_casts.extend(self.heap.get(receiver)?.collection_cast.as_deref().cloned());
         } else if memoize && entry && !local && !method && !predicate {
-            let mut current = receiver;
-            let mut cached = None;
-            loop {
-                let object = self.heap.get(current)?;
-                if current != receiver
-                    && let Some(value) =
-                        self.cached_slot_probe(current, &key, entry_probe.as_ref())?
-                {
-                    cached = Some(value);
-                    break;
-                }
-                if let Some(cast) = object.collection_cast.as_deref() {
-                    collection_casts.push(cast.clone());
-                }
-                if current == owner {
-                    break;
-                }
-                let Some(parent) = object.parent else {
-                    break;
-                };
-                if !object.members.is_empty() {
-                    // Amendments change the receiver. Cached ancestor values cannot be reused.
-                    current = parent;
-                    while current != owner {
-                        let object = self.heap.get(current)?;
-                        if let Some(cast) = object.collection_cast.as_deref() {
-                            collection_casts.push(cast.clone());
-                        }
-                        current = object
-                            .parent
-                            .ok_or_else(|| invalid("missing collection owner"))?;
-                    }
-                    break;
-                }
-                current = parent;
-            }
-            collection_casts.reverse();
-            collection_casts
-                .dedup_by(|later, earlier| later.node.is_some() && later.node == earlier.node);
-            if cached.is_some()
-                && !collection_casts.is_empty()
-                && let Some(frame) = self.frames.last_mut()
-            {
-                frame.callsite_hidden = true;
-            }
-            constant_value = cached;
+            constant_value = self.force_collect_entry_casts(
+                receiver,
+                owner,
+                &key,
+                entry_probe.as_ref(),
+                &mut collection_casts,
+            )?;
         }
         if constant_value.is_none() {
             let owner_obj = self.heap.get(owner)?;
@@ -6353,38 +6391,17 @@ impl Vm {
                 "experiment frame limit exceeded",
             ));
         }
-        let mut inherited_owner: Option<ObjectId> = None;
-        if stolen_value.is_none()
+        let inherited_owner = if stolen_value.is_none()
             && !skip_dynamic_property_typecheck
             && !local
             && !method
             && member.ty.is_none()
             && self.heap.get(owner)?.mirror.is_none()
         {
-            let mut parent = self.heap.get(owner)?.parent;
-            let mut visited = SmallObjectIdSet::new();
-            while let Some(id) = parent {
-                if !visited.insert(id) {
-                    return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
-                }
-                let object = self.heap.get(id)?;
-                if entry && object.builtin_type.is_some() {
-                    break;
-                }
-                if object.members.iter().any(|inherited| {
-                    inherited.name == name
-                        && !inherited.local
-                        && !inherited.method
-                        && inherited.entry == entry
-                        && inherited.ty.is_some()
-                        && inherited.type_span.is_some()
-                }) {
-                    inherited_owner = Some(id);
-                    break;
-                }
-                parent = object.parent;
-            }
-        }
+            self.force_find_inherited_owner(owner, &name, entry)?
+        } else {
+            None
+        };
         let sync_probe = !memoize
             || match &entry_probe {
                 Some(Value::Object(_)) => false,
@@ -6422,6 +6439,379 @@ impl Vm {
             self.stack.push(value);
             return Ok(());
         }
+        self.force_push_frame(
+            receiver,
+            owner,
+            name,
+            memoize,
+            method,
+            entry,
+            key,
+            member,
+            entry_probe,
+            stolen_value.is_some(),
+            constant_value,
+            collection_casts,
+            inherited_owner,
+            implicit_default_type,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn force_key_mode_value(
+        &mut self,
+        receiver: ObjectId,
+        initial_owner: ObjectId,
+        name: PklString,
+        local: bool,
+        mut memoize: bool,
+        method: bool,
+        entry: bool,
+        predicate: bool,
+        hash_prepared: bool,
+        resolved_member: Option<Member>,
+        entry_probe: Option<Value>,
+        stolen_value: Option<Value>,
+    ) -> Result<(), RuntimeError> {
+        let entry_probe = if entry || entry_probe.is_some() {
+            let Some(probe) = self.force_entry_fast_and_probe(
+                receiver,
+                initial_owner,
+                &name,
+                local,
+                memoize,
+                method,
+                entry,
+                predicate,
+                hash_prepared,
+                entry_probe,
+            )?
+            else {
+                return Ok(());
+            };
+            probe
+        } else {
+            None
+        };
+        let key = CacheKey {
+            entry,
+            owner: local.then_some(initial_owner),
+            name: name.clone(),
+            method,
+        };
+        let mut cache_evaluating = false;
+        let mut checked_cache_evaluating = false;
+        if memoize && !entry {
+            let receiver_obj = self.heap.get(receiver)?;
+            let receiver_kind = receiver_obj.collection_kind;
+            checked_cache_evaluating = true;
+            if !receiver_obj.cache_is_empty() {
+                match receiver_obj.cache_get(&key) {
+                    Some(CacheEntry::Completed(value)) => {
+                        self.stack.push(value.clone());
+                        return Ok(());
+                    }
+                    Some(CacheEntry::Evaluating) => {
+                        cache_evaluating = true;
+                    }
+                    None => {}
+                }
+            }
+            if !local
+                && !method
+                && matches!(
+                    receiver_kind,
+                    crate::heap::CollectionKind::Listing | crate::heap::CollectionKind::Mapping
+                )
+                && self.steal_collection_property(receiver, &name)?
+            {
+                return Ok(());
+            }
+        }
+        let (owner, member) = if let Some(member) = resolved_member {
+            (initial_owner, member)
+        } else {
+            let Some(found) =
+                self.force_find_member(receiver, initial_owner, &name, local, method, entry)?
+            else {
+                return Ok(());
+            };
+            found
+        };
+        // VmUtils.doReadMember acquires inherited const properties from their
+        // prototype owner, including the owner's type check. Local properties
+        // and uncached super-property reads have separate upstream semantics.
+        if memoize && !local && !method && !entry && member.constant && owner != receiver {
+            return self.force_const_owner(receiver, owner, name, key, member, predicate);
+        }
+        if self.force_check_active_and_cycle(
+            receiver,
+            owner,
+            &name,
+            local,
+            &mut memoize,
+            method,
+            entry,
+            &key,
+            &member,
+            stolen_value.is_some(),
+            checked_cache_evaluating,
+            cache_evaluating,
+        )? {
+            return Ok(());
+        }
+        self.force_prepare_and_maybe_sync(
+            receiver,
+            owner,
+            name,
+            local,
+            memoize,
+            method,
+            entry,
+            predicate,
+            key,
+            member,
+            entry_probe,
+            stolen_value,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn force_check_active_and_cycle(
+        &mut self,
+        receiver: ObjectId,
+        owner: ObjectId,
+        name: &PklString,
+        local: bool,
+        memoize: &mut bool,
+        method: bool,
+        entry: bool,
+        key: &CacheKey,
+        member: &Member,
+        has_stolen_value: bool,
+        checked_cache_evaluating: bool,
+        cache_evaluating: bool,
+    ) -> Result<bool, RuntimeError> {
+        let same_attempt = |frame: &Frame| {
+            frame.force.as_ref().is_some_and(|force| {
+                force.entry == entry
+                    && force.receiver == receiver
+                    && force.owner == owner
+                    && force.name == *name
+                    && force.method == method
+            })
+        };
+        let same_attempt_count = self.frames.iter().filter(|f| same_attempt(f)).count();
+        let active_here = same_attempt_count > 0;
+        let suspended_attempt = self
+            .suspended
+            .iter()
+            .flat_map(|context| &context.frames)
+            .any(|f| same_attempt(f));
+        let active = active_here || suspended_attempt;
+        let callback_attempt = !active_here && suspended_attempt;
+        if active
+            && let Some(Instruction::BeginClass { template, .. }) = self
+                .program
+                .blocks
+                .get(member.code)
+                .and_then(|block| block.first())
+            && let Some(id) = self.class_singletons.get(template).copied()
+        {
+            self.stack.push(Value::Class(id));
+            return Ok(true);
+        }
+        if active
+            && let Some(Instruction::BeginTypeAlias { declaration, .. }) = self
+                .program
+                .blocks
+                .get(member.code)
+                .and_then(|block| block.first())
+            && let Some(id) = self.alias_singletons.get(declaration).copied()
+        {
+            self.stack.push(Value::TypeAlias(id));
+            return Ok(true);
+        }
+        if active_here
+            && local
+            && member.ty.is_none()
+            && matches!(
+                self.program.blocks.get(member.code).map(Vec::as_slice),
+                Some(
+                    [Instruction::ImportModule(_), Instruction::Return]
+                        | [
+                            Instruction::ImportModule(_),
+                            Instruction::Observe(_),
+                            Instruction::Return,
+                        ]
+                )
+            )
+            && let Some(id) = self.active_cached_import_receiver(receiver, owner, name)
+        {
+            self.stack.push(Value::Object(id));
+            return Ok(true);
+        }
+        let direct_force_read = self
+            .frames
+            .last()
+            .and_then(|frame| frame.deep_force.as_ref())
+            .is_some_and(|run| run.reads(receiver, owner, name, entry));
+        let reentrant_force_read = self.heap.get(receiver)?.forced && same_attempt_count <= 1;
+        if *memoize
+            && !has_stolen_value
+            && !direct_force_read
+            && !reentrant_force_read
+            && !callback_attempt
+            && if checked_cache_evaluating {
+                cache_evaluating
+            } else {
+                matches!(
+                    self.heap.get(receiver)?.cache_get(key),
+                    Some(CacheEntry::Evaluating)
+                )
+            }
+        {
+            return Err(RuntimeError::new(
+                ErrorKind::Cycle,
+                "A stack overflow occurred.",
+            ));
+        }
+        if local
+            && self
+                .program
+                .metadata
+                .get(member.code)
+                .is_some_and(|metadata| metadata.constant_member)
+        {
+            *memoize = false;
+        }
+        if !has_stolen_value
+            && active
+            && !direct_force_read
+            && !reentrant_force_read
+            && !callback_attempt
+        {
+            return Err(RuntimeError::new(
+                ErrorKind::Cycle,
+                "A stack overflow occurred.",
+            ));
+        }
+        Ok(false)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn force_collect_entry_casts(
+        &mut self,
+        receiver: ObjectId,
+        owner: ObjectId,
+        key: &CacheKey,
+        entry_probe: Option<&Value>,
+        collection_casts: &mut Vec<crate::heap::CollectionCast>,
+    ) -> Result<Option<Value>, RuntimeError> {
+        let mut current = receiver;
+        let mut cached = None;
+        loop {
+            let object = self.heap.get(current)?;
+            if current != receiver
+                && let Some(value) = self.cached_slot_probe(current, key, entry_probe)?
+            {
+                cached = Some(value);
+                break;
+            }
+            if let Some(cast) = object.collection_cast.as_deref() {
+                collection_casts.push(cast.clone());
+            }
+            if current == owner {
+                break;
+            }
+            let Some(parent) = object.parent else {
+                break;
+            };
+            if !object.members.is_empty() {
+                // Amendments change the receiver. Cached ancestor values cannot be reused.
+                current = parent;
+                while current != owner {
+                    let object = self.heap.get(current)?;
+                    if let Some(cast) = object.collection_cast.as_deref() {
+                        collection_casts.push(cast.clone());
+                    }
+                    current = object
+                        .parent
+                        .ok_or_else(|| invalid("missing collection owner"))?;
+                }
+                break;
+            }
+            current = parent;
+        }
+        collection_casts.reverse();
+        collection_casts.dedup_by(|later, earlier| {
+            later.node.is_some()
+                && later.node == earlier.node
+                && later.environment.method_type_arguments.is_empty()
+                && earlier.environment.method_type_arguments.is_empty()
+        });
+        if cached.is_some()
+            && !collection_casts.is_empty()
+            && let Some(frame) = self.frames.last_mut()
+        {
+            frame.callsite_hidden = true;
+        }
+        Ok(cached)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn force_find_inherited_owner(
+        &self,
+        owner: ObjectId,
+        name: &PklString,
+        entry: bool,
+    ) -> Result<Option<ObjectId>, RuntimeError> {
+        let mut parent = self.heap.get(owner)?.parent;
+        let mut visited = SmallObjectIdSet::new();
+        while let Some(id) = parent {
+            if !visited.insert(id) {
+                return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
+            }
+            let object = self.heap.get(id)?;
+            if entry && object.builtin_type.is_some() {
+                break;
+            }
+            if object.members.iter().any(|inherited| {
+                inherited.name == *name
+                    && !inherited.local
+                    && !inherited.method
+                    && inherited.entry == entry
+                    && inherited.ty.is_some()
+                    && inherited.type_span.is_some()
+            }) {
+                return Ok(Some(id));
+            }
+            parent = object.parent;
+        }
+        Ok(None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn force_push_frame(
+        &mut self,
+        receiver: ObjectId,
+        owner: ObjectId,
+        name: PklString,
+        memoize: bool,
+        method: bool,
+        entry: bool,
+        key: CacheKey,
+        member: Member,
+        entry_probe: Option<Value>,
+        stolen_cache_value: bool,
+        constant_value: Option<Value>,
+        collection_casts: Vec<crate::heap::CollectionCast>,
+        inherited_owner: Option<ObjectId>,
+        implicit_default_type: Option<(TypeCheck, Span, PklString, ObjectId)>,
+    ) -> Result<(), RuntimeError> {
         let mut inherited_types = Vec::new();
         if let Some(id) = inherited_owner {
             let object = self.heap.get(id)?;
@@ -6440,7 +6830,7 @@ impl Vm {
                 }
             }
         }
-        if stolen_value.is_none() && inherited_types.is_empty() && member.ty.is_none() {
+        if !stolen_cache_value && inherited_types.is_empty() && member.ty.is_none() {
             inherited_types.extend(implicit_default_type);
         }
         let object = self.heap.get(owner)?;
@@ -6476,7 +6866,7 @@ impl Vm {
             environment.restore_for_bindings = false;
         }
         environment.scopes.insert(0, Scope { receiver, owner });
-        if memoize && stolen_value.is_none() {
+        if memoize && !stolen_cache_value {
             self.heap
                 .get_mut(receiver)?
                 .cache_mark_evaluating(key.clone());
@@ -6498,7 +6888,7 @@ impl Vm {
             entry,
             entry_probe,
             publishing_cache: false,
-            stolen_cache_value: stolen_value.is_some(),
+            stolen_cache_value,
             stolen_cast: None,
             receiver,
             owner,
@@ -6600,6 +6990,7 @@ impl Vm {
         }
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn try_eval_trivial_member_sync(
         &mut self,
         receiver: ObjectId,
@@ -6772,7 +7163,7 @@ impl Vm {
                         })
                         .unwrap_or(&owner_obj.environment)
                 };
-                if !env.type_arguments.is_empty() {
+                if !env.type_arguments.is_empty() || !env.method_type_arguments.is_empty() {
                     return None;
                 }
                 match fast_eval_type_in_poll(
@@ -6823,7 +7214,9 @@ impl Vm {
                 let mut need_resolve: Vec<(usize, TypeCheck)> = Vec::new();
                 {
                     let inh_obj = self.heap.get(inh_owner).ok()?;
-                    if !inh_obj.environment.type_arguments.is_empty() {
+                    if !inh_obj.environment.type_arguments.is_empty()
+                        || !inh_obj.environment.method_type_arguments.is_empty()
+                    {
                         return None;
                     }
                     for inherited in inh_obj.members.iter().filter(|m| {
@@ -6877,6 +7270,7 @@ impl Vm {
             }
             for cast in collection_casts {
                 if !cast.environment.type_arguments.is_empty()
+                    || !cast.environment.method_type_arguments.is_empty()
                     || fast_eval_type_in_poll(
                         &cast.ty,
                         &value,
@@ -6967,6 +7361,7 @@ impl Vm {
         Ok(Some(value))
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn require_const(
         &self,
         initial: ObjectId,
@@ -7029,12 +7424,32 @@ impl Vm {
         Ok(())
     }
 
+    fn comparison_hint(lhs: &PklString) -> PklString {
+        PklString::from(
+            "This code is interpreted as a method call with type arguments.\n\
+             If you meant to write a comparison expression instead, wrap the left-hand side with parentheses:\n\n(",
+        )
+        .concat(lhs)
+        .concat(&") < ...".into())
+    }
+
+    fn current_call_comparison_lhs(&self) -> Option<&PklString> {
+        let frame = self.frames.last()?;
+        let pc = frame.pc.saturating_sub(1);
+        self.program
+            .metadata
+            .get(frame.block)?
+            .call_comparison_lhs
+            .get(&pc)
+    }
+
     /// Match lexical candidate visibility without evaluating candidate members.
     fn implicit_member_suggestions(
         &self,
         frame: &Frame,
         name: &PklString,
         arity: isize,
+        comparison_lhs: Option<&PklString>,
     ) -> Option<PklString> {
         use crate::diagnostic::MemberSuggestion;
 
@@ -7146,6 +7561,13 @@ impl Vm {
             current = object.parent;
         }
         candidates.extend(receiver_methods);
+        if let Some(lhs) = comparison_lhs
+            && candidates.iter().any(
+                |candidate| matches!(candidate, MemberSuggestion::Property(prop) if prop == name),
+            )
+        {
+            return Some(Self::comparison_hint(lhs));
+        }
         crate::diagnostic::ordered_member_suggestions(name, arity, candidates)
     }
 
@@ -7219,6 +7641,16 @@ impl Vm {
                 } else {
                     -1
                 };
+                if method
+                    && let Some(lhs) = self.current_call_comparison_lhs()
+                    && properties.iter().any(|prop| prop == name)
+                {
+                    error.message = PklString::from("Cannot find method `")
+                        .concat(name)
+                        .concat(&"`.".into());
+                    error.hint = Some(Self::comparison_hint(lhs));
+                    return Ok(error);
+                }
                 error.hint =
                     crate::diagnostic::member_suggestions(name, arity, &properties, &methods)
                         .or_else(|| {
@@ -7312,6 +7744,19 @@ impl Vm {
                 } else {
                     -1
                 };
+                if method
+                    && let Some(lhs) = self.current_call_comparison_lhs()
+                    && properties.iter().any(|prop| prop == name)
+                {
+                    let mut error = RuntimeError::new(
+                        ErrorKind::MissingMember,
+                        PklString::from("Cannot find method `")
+                            .concat(name)
+                            .concat(&"`.".into()),
+                    );
+                    error.hint = Some(Self::comparison_hint(lhs));
+                    return Ok(error);
+                }
                 let mut error = RuntimeError::new(
                     ErrorKind::MissingMember,
                     if method {
@@ -7460,6 +7905,19 @@ impl Vm {
                 )
             },
         );
+        if method
+            && let Some(lhs) = self.current_call_comparison_lhs()
+            && properties.iter().any(|prop| prop == name)
+        {
+            let mut error = RuntimeError::new(
+                ErrorKind::MissingMember,
+                PklString::from("Cannot find method `")
+                    .concat(name)
+                    .concat(&"`.".into()),
+            );
+            error.hint = Some(Self::comparison_hint(lhs));
+            return Ok(error);
+        }
         let mut error = RuntimeError::new(
             ErrorKind::MissingMember,
             if method {
@@ -7533,6 +7991,66 @@ impl Vm {
             current = object.parent;
         }
         Ok(definition)
+    }
+
+    fn method_function_block(&self, member_code: usize) -> usize {
+        self.program
+            .blocks
+            .get(member_code)
+            .and_then(|code| {
+                code.iter().find_map(|instr| match instr {
+                    Instruction::MakeFunction { block, .. } => Some(*block),
+                    _ => None,
+                })
+            })
+            .unwrap_or(member_code)
+    }
+
+    fn qualified_member_name(&self, block: usize) -> PklString {
+        let Some(meta) = self.program.metadata.get(block) else {
+            return PklString::default();
+        };
+        let module = meta
+            .source
+            .as_ref()
+            .map(|s| &s.module_name)
+            .unwrap_or(&self.program.module_name);
+        module.concat(&meta.member)
+    }
+
+    fn builtin_superclass_method_info(
+        &self,
+        parent: ObjectId,
+        name: &PklString,
+    ) -> Result<Option<(&'static str, usize)>, RuntimeError> {
+        let mut current = Some(parent);
+        let mut visited = SmallObjectIdSet::new();
+        let mut is_ref_domain = false;
+        while let Some(id) = current {
+            if !visited.insert(id) {
+                return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
+            }
+            let object = self.heap.get(id)?;
+            if object
+                .class_definition
+                .as_ref()
+                .is_some_and(|def| def.id == reference::DOMAIN_ID)
+            {
+                is_ref_domain = true;
+            }
+            current = object.parent;
+        }
+        Ok(match name.as_str() {
+            Some("renderReference") if is_ref_domain => {
+                Some(("pkl.ref#AbstractDomain.renderReference", 0))
+            }
+            Some("toDynamic") => Some(("pkl.base#Typed.toDynamic", 0)),
+            Some("toMap") => Some(("pkl.base#Typed.toMap", 0)),
+            Some("ifNonNull") => Some(("pkl.base#Any.ifNonNull", 1)),
+            Some("toString") => Some(("pkl.base#Any.toString", 0)),
+            Some("getClass") => Some(("pkl.base#Any.getClass", 0)),
+            _ => None,
+        })
     }
 
     fn validate_class_override(
@@ -7733,67 +8251,90 @@ impl Vm {
             if found_decl || (class_initializing && !single.method) {
                 return self.validate_object_override(class_parent.unwrap_or(parent), single);
             }
-        } else {
-            let mut visited = SmallObjectIdSet::new();
-            let mut all_found = true;
-            let mut chain_inline = [parent; 8];
-            let mut chain_len = 0usize;
-            let mut chain_overflow: Option<Vec<ObjectId>> = None;
-            while let Some(id) = ancestor {
-                if !visited.insert(id) {
-                    return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
-                }
-                if let Some(vec) = &mut chain_overflow {
-                    vec.push(id);
-                } else if chain_len < chain_inline.len() {
-                    chain_inline[chain_len] = id;
-                    chain_len += 1;
-                } else {
-                    let mut vec = chain_inline.to_vec();
-                    vec.push(id);
-                    chain_overflow = Some(vec);
-                }
-                let object = self.heap.get(id)?;
-                if !has_class_name && object.class_definition.is_some() {
-                    class_parent = Some(id);
-                    class_initializing = object.class_initializing;
-                    has_class_name = true;
-                }
-                ancestor = object.parent;
+        } else if self.validate_object_members_multi(parent, members)? {
+            return Ok(());
+        }
+        self.validate_object_members_cold_error(parent, members)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn validate_object_members_multi(
+        &self,
+        parent: ObjectId,
+        members: &[Member],
+    ) -> Result<bool, RuntimeError> {
+        let mut class_parent = None;
+        let mut class_initializing = false;
+        let mut has_class_name = false;
+        let mut ancestor = Some(parent);
+        let mut visited = SmallObjectIdSet::new();
+        let mut all_found = true;
+        let mut chain_inline = [parent; 8];
+        let mut chain_len = 0usize;
+        let mut chain_overflow: Option<Vec<ObjectId>> = None;
+        while let Some(id) = ancestor {
+            if !visited.insert(id) {
+                return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
             }
-            if !has_class_name {
-                for member in members.iter().filter(|m| !m.local) {
-                    self.validate_object_override(parent, member)?;
-                }
-                return Ok(());
+            if let Some(vec) = &mut chain_overflow {
+                vec.push(id);
+            } else if chain_len < chain_inline.len() {
+                chain_inline[chain_len] = id;
+                chain_len += 1;
+            } else {
+                let mut vec = chain_inline.to_vec();
+                vec.push(id);
+                chain_overflow = Some(vec);
             }
-            let chain: &[ObjectId] = chain_overflow
-                .as_deref()
-                .unwrap_or(&chain_inline[..chain_len]);
+            let object = self.heap.get(id)?;
+            if !has_class_name && object.class_definition.is_some() {
+                class_parent = Some(id);
+                class_initializing = object.class_initializing;
+                has_class_name = true;
+            }
+            ancestor = object.parent;
+        }
+        if !has_class_name {
             for member in members.iter().filter(|m| !m.local) {
-                if class_initializing && !member.method {
-                    continue;
-                }
-                let found = chain.iter().any(|&id| {
-                    self.heap.get(id).is_ok_and(|obj| {
-                        obj.members.iter().any(|old| {
-                            !old.local && old.name == member.name && old.method == member.method
-                        })
-                    })
-                });
-                if !found {
-                    all_found = false;
-                    break;
-                }
+                self.validate_object_override(parent, member)?;
             }
-            if all_found {
-                let target = class_parent.unwrap_or(parent);
-                for member in members.iter().filter(|m| !m.local) {
-                    self.validate_object_override(target, member)?;
-                }
-                return Ok(());
+            return Ok(true);
+        }
+        let chain: &[ObjectId] = chain_overflow
+            .as_deref()
+            .unwrap_or(&chain_inline[..chain_len]);
+        for member in members.iter().filter(|m| !m.local) {
+            if class_initializing && !member.method {
+                continue;
+            }
+            let found = chain.iter().any(|&id| {
+                self.heap.get(id).is_ok_and(|obj| {
+                    obj.members.iter().any(|old| {
+                        !old.local && old.name == member.name && old.method == member.method
+                    })
+                })
+            });
+            if !found {
+                all_found = false;
+                break;
             }
         }
+        if all_found {
+            let target = class_parent.unwrap_or(parent);
+            for member in members.iter().filter(|m| !m.local) {
+                self.validate_object_override(target, member)?;
+            }
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn validate_object_members_cold_error(
+        &self,
+        parent: ObjectId,
+        members: &[Member],
+    ) -> Result<(), RuntimeError> {
         // Cold error path: collect full property names and diagnostics.
         let mut ancestor = Some(parent);
         let mut declared = BTreeSet::new();
@@ -8063,11 +8604,23 @@ impl Vm {
         }
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn invoke_function(
         &mut self,
         id: ObjectId,
         arguments: Vec<Value>,
         method: bool,
+    ) -> Result<(), RuntimeError> {
+        self.invoke_function_with_type_args(id, arguments, method, None)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn invoke_function_with_type_args(
+        &mut self,
+        id: ObjectId,
+        arguments: Vec<Value>,
+        method: bool,
+        type_args: Option<Vec<RuntimeTypeArgument>>,
     ) -> Result<(), RuntimeError> {
         if let Some(native) = self.heap.get(id)?.native_function.as_deref().cloned() {
             if native.name.as_ref() == "contains" {
@@ -8102,10 +8655,7 @@ impl Vm {
         {
             let mut error = RuntimeError::new(
                 ErrorKind::Type,
-                format!(
-                    "Expected {} function arguments but got {arity}.",
-                    function.arity
-                ),
+                expected_function_arguments_msg(function.arity, arity),
             );
             if let Some(origin) = object
                 .amendment
@@ -8152,10 +8702,26 @@ impl Vm {
         environment.custom_this = None;
         environment.copy_locals.clear();
         environment.restore_for_bindings = false;
+        let block = function.block;
+        let type_param_count = self
+            .program
+            .metadata
+            .get(block)
+            .map_or(0, |meta| meta.type_parameter_count);
+        if let Some(type_args) = type_args {
+            for (index, arg) in type_args.into_iter().enumerate() {
+                environment
+                    .method_type_arguments
+                    .insert((block, index), arg);
+            }
+        } else if type_param_count > 0 && !environment.method_type_arguments.is_empty() {
+            for index in 0..type_param_count {
+                environment.method_type_arguments.remove(&(block, index));
+            }
+        }
         environment
             .locals
             .extend(arguments.into_iter().map(Value::boxed));
-        let block = function.block;
         let lambda = !function.method;
         let base = self.stack.len();
         let mut frame = self.alloc_frame(block, 0, base, environment);
@@ -8166,296 +8732,683 @@ impl Vm {
         Ok(())
     }
 
-    fn step(&mut self) -> Result<(), RuntimeError> {
-        if let Some(frame) = self.frames.last_mut() {
-            frame.fast_call_frame = false;
-            if frame.has_pending_run() {
-                if frame.glob.is_some() {
-                    return self.step_glob();
-                }
-                if frame.guest_catch.is_some() {
-                    return self.finish_guest_catch();
-                }
-                if frame.type_resolution.is_some() && frame.module_load.is_none() {
-                    return self.step_declared_type();
-                }
-                if frame.module_load.is_some() {
-                    return self.step_module();
-                }
-                if frame.generic_default.is_some() {
-                    return self.step_generic_default();
-                }
-                if frame.equality_run.is_some() {
-                    return self.step_equality();
-                }
-                if self.mapping_cast_failure_pending() {
-                    return self.step_mapping_cast_failure();
-                }
-                if self
-                    .frames
-                    .last()
-                    .is_some_and(|frame| frame.type_run.is_some())
-                {
-                    return self.step_type();
-                }
-                if self
-                    .frames
-                    .last()
-                    .is_some_and(|frame| frame.reflection.is_some())
-                {
-                    return self.step_reflection();
-                }
-                if self
-                    .frames
-                    .last()
-                    .is_some_and(|frame| frame.analysis.is_some())
-                {
-                    return self.step_analysis();
-                }
-                if self
-                    .frames
-                    .last()
-                    .is_some_and(|frame| frame.deep_force.is_some())
-                {
-                    return self.step_deep_force();
-                }
-                if self
-                    .frames
-                    .last()
-                    .is_some_and(|frame| frame.yaml_parse.is_some())
-                {
-                    return self.step_yaml_parse();
-                }
-                if self
-                    .frames
-                    .last()
-                    .is_some_and(|frame| frame.json_parse.is_some())
-                {
-                    return self.step_json_parse();
-                }
-                if self
-                    .frames
-                    .last()
-                    .is_some_and(|frame| frame.pcf_render.is_some())
-                {
-                    return self.step_pcf();
-                }
-                if self
-                    .frames
-                    .last()
-                    .is_some_and(|frame| frame.collection_join.is_some())
-                {
-                    return self.step_collection_join();
-                }
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_push_active_method_call(
+        &mut self,
+        method_on_stack: bool,
+        type_args: Option<Box<[CallTypeArg]>>,
+    ) -> Result<(), RuntimeError> {
+        let method = if method_on_stack {
+            match self.stack.last() {
+                Some(Value::Function(id)) => Some(*id),
+                _ => None,
             }
-        }
-        let frame_index = self
-            .frames
-            .len()
-            .checked_sub(1)
-            .ok_or_else(|| invalid("missing execution frame"))?;
-        let frame = &mut self.frames[frame_index];
-        let is_return = if frame.block == usize::MAX {
-            frame.pc += 1;
-            true
         } else {
-            let instr_ref = self
-                .program
-                .blocks
-                .get(frame.block)
-                .and_then(|block| block.get(frame.pc))
-                .ok_or_else(|| invalid("instruction pointer outside block"))?;
-            if matches!(instr_ref, Instruction::Return)
-                || (matches!(instr_ref, Instruction::EndFunctionAmendment)
-                    && frame.amendment_end == Some(frame.pc))
-            {
-                frame.pc += 1;
-                true
+            None
+        };
+        let resolved_type_args = if let Some(args) = type_args {
+            let expected = if let Some(id) = method {
+                let object = self.heap.get(id)?;
+                if let Some(function) = &object.function {
+                    self.program
+                        .metadata
+                        .get(function.block)
+                        .map_or(0, |meta| meta.type_parameter_count)
+                } else {
+                    0
+                }
             } else {
-                false
+                0
+            };
+            let caller_env = self
+                .frames
+                .last()
+                .expect("active frame")
+                .environment
+                .clone();
+            let mut runtime_args = Vec::with_capacity(args.len());
+            for arg in args.iter() {
+                let ty = arg.ty.substituted(&caller_env)?;
+                let resolved_ty = if ty.has_declared() {
+                    let Some(resolved) = self.resolve_metadata_type(&ty, &caller_env)? else {
+                        return Ok(());
+                    };
+                    resolved
+                } else {
+                    ty
+                };
+                runtime_args.push(RuntimeTypeArgument {
+                    ty: resolved_ty,
+                    span: arg.span,
+                    owner_member: arg.owner_member.clone(),
+                    source: arg.source.clone(),
+                    environment: Some(Box::new(caller_env.clone())),
+                });
             }
+            if runtime_args.len() != expected {
+                return Err(RuntimeError::new(
+                    ErrorKind::Type,
+                    expected_type_arguments_msg(expected, runtime_args.len()),
+                ));
+            }
+            Some(runtime_args)
+        } else {
+            None
         };
-        if is_return {
-            let result = self.finish_return();
-            if let Some(frame) = self.frames.get_mut(frame_index)
-                && frame
-                    .equality_run
-                    .as_ref()
-                    .is_none_or(|run| !run.retries_instruction())
-            {
-                frame.prepared_hashes = None;
+        self.frames
+            .last_mut()
+            .expect("active frame")
+            .active_method_calls
+            .push(ActiveMethodCall {
+                method,
+                type_args: resolved_type_args,
+            });
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_infer_method_argument_parent(&mut self, arg_index: usize) -> Result<(), RuntimeError> {
+        let (method_id, active_type_args) = {
+            let Some(active) = self
+                .frames
+                .last()
+                .and_then(|frame| frame.active_method_calls.last())
+            else {
+                return Err(cannot_infer_parent());
+            };
+            let Some(method_id) = active.method else {
+                return Err(cannot_infer_parent());
+            };
+            (method_id, active.type_args.clone())
+        };
+        let (fn_block, mut method_env) = {
+            let method_obj = self.heap.get(method_id)?;
+            let Some(function) = &method_obj.function else {
+                return Err(cannot_infer_parent());
+            };
+            if !function.method {
+                return Err(cannot_infer_parent());
             }
-            return result;
+            (function.block, method_obj.environment.clone())
+        };
+        let Some(meta) = self.program.metadata.get(fn_block) else {
+            return Err(cannot_infer_parent());
+        };
+        if arg_index >= meta.method_parameter_types.len() {
+            let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
+            self.stack.push(Value::Object(empty));
+            return Ok(());
         }
-        let (frame_block, frame_pc) = {
-            let frame = &self.frames[frame_index];
-            (frame.block, frame.pc)
+        let param_ty = meta.method_parameter_types[arg_index].clone();
+        if matches!(param_ty.resolved(), TypeCheck::Unknown) {
+            let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
+            self.stack.push(Value::Object(empty));
+            return Ok(());
+        }
+        if let TypeCheck::Declared { recipe, .. } = param_ty.unaliased()
+            && matches!(
+                self.program.type_recipes[*recipe].kind,
+                type_resolution::TypeRecipeKind::Module
+                    | type_resolution::TypeRecipeKind::This { .. }
+            )
+        {
+            return Err(cannot_infer_parent());
+        }
+        if let Some(type_args) = active_type_args {
+            for (index, arg) in type_args.into_iter().enumerate() {
+                method_env
+                    .method_type_arguments
+                    .insert((fn_block, index), arg);
+            }
+        } else if meta.type_parameter_count > 0 {
+            for index in 0..meta.type_parameter_count {
+                method_env.method_type_arguments.remove(&(fn_block, index));
+            }
+        }
+        let source = meta
+            .method_parameter_sources
+            .get(arg_index)
+            .and_then(Clone::clone)
+            .unwrap_or_else(|| TypeArgumentSource {
+                span: meta.declaration.unwrap_or(Span::new(0, 0)),
+                text: "".into(),
+            });
+        let origin = meta.declaration.map(|span| RuntimeFrame {
+            anonymous: false,
+            source: meta.source.clone(),
+            span,
+            member: meta.member.concat(&".default".into()),
+        });
+        self.frames
+            .last_mut()
+            .expect("active frame")
+            .generic_default = Some(Box::new(generics::GenericDefaultRun::method_arg(
+            param_ty, source, origin, method_env,
+        )));
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_emit_module_warning(
+        &mut self,
+        warning: crate::resolver::ModuleTypeWarning,
+    ) -> Result<(), RuntimeError> {
+        let frame = self.frames.last().expect("module warning frame");
+        let source = self
+            .program
+            .metadata
+            .get(frame.block)
+            .and_then(|metadata| metadata.source.clone())
+            .or_else(|| self.context.primary_source.clone());
+        let Some(source) = source else {
+            return Ok(());
         };
+        let module_name = &source.module_name;
+        let body = match &warning.kind {
+            crate::resolver::ModuleTypeWarningKind::Annotation => {
+                PklString::from("Cannot reference `module` type within an annotation body.")
+            }
+            crate::resolver::ModuleTypeWarningKind::Class => {
+                PklString::from("Cannot reference `module` type within a class body.")
+            }
+            crate::resolver::ModuleTypeWarningKind::TypeAlias => {
+                PklString::from("Cannot reference `module` type within a type alias body.")
+            }
+            crate::resolver::ModuleTypeWarningKind::ConstProperty(member) => {
+                let sep = if member.starts_with("#") { "" } else { "#" };
+                PklString::from("Cannot reference `module` type from const property `")
+                    .concat(module_name)
+                    .concat(&sep.into())
+                    .concat(member)
+                    .concat(&"`.".into())
+            }
+            crate::resolver::ModuleTypeWarningKind::ConstMethod(member) => {
+                let sep = if member.starts_with("#") { "" } else { "#" };
+                PklString::from("Cannot reference `module` type from const method `")
+                    .concat(module_name)
+                    .concat(&sep.into())
+                    .concat(member)
+                    .concat(&"`.".into())
+            }
+        };
+        let message = body.concat(&" This will be an error in a future release.".into());
+        let log_frame = tracing::source_frame(&source, warning.span)?;
+        self.log_buffer.extend(message.encode_utf16());
+        self.log_buffer.push(u16::from(b'\n'));
+        let event = Arc::new(crate::logging::LogEvent {
+            level: crate::logging::LogLevel::Warn,
+            message,
+            frame: log_frame,
+        });
+        if !self.begin_log_delivery(event)? {
+            self.frames
+                .last_mut()
+                .expect("module warning frame")
+                .module_warning_pending = true;
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_pending_run(&mut self) -> Result<bool, RuntimeError> {
+        if let Some(frame) = self.frames.last() {
+            if frame.glob.is_some() {
+                self.step_glob()?;
+                return Ok(true);
+            }
+            if frame.guest_catch.is_some() {
+                self.finish_guest_catch()?;
+                return Ok(true);
+            }
+            if frame.type_resolution.is_some() && frame.module_load.is_none() {
+                self.step_declared_type()?;
+                return Ok(true);
+            }
+            if frame.module_load.is_some() {
+                self.step_module()?;
+                return Ok(true);
+            }
+            if frame.generic_default.is_some() {
+                self.step_generic_default()?;
+                return Ok(true);
+            }
+            if frame.equality_run.is_some() {
+                self.step_equality()?;
+                return Ok(true);
+            }
+            if self.mapping_cast_failure_pending() {
+                self.step_mapping_cast_failure()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.type_run.is_some())
+            {
+                self.step_type()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.reflection.is_some())
+            {
+                self.step_reflection()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.analysis.is_some())
+            {
+                self.step_analysis()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.net_run.is_some())
+            {
+                self.step_net()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.syntax_run.is_some())
+            {
+                self.step_syntax()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.deep_force.is_some())
+            {
+                self.step_deep_force()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.yaml_parse.is_some())
+            {
+                self.step_yaml_parse()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.json_parse.is_some())
+            {
+                self.step_json_parse()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.pcf_render.is_some())
+            {
+                self.step_pcf()?;
+                return Ok(true);
+            }
+            if self
+                .frames
+                .last()
+                .is_some_and(|frame| frame.collection_join.is_some())
+            {
+                self.step_collection_join()?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_fast_simple_ref(
+        &mut self,
+        frame_block: usize,
+        frame_pc: usize,
+    ) -> Option<Result<(), RuntimeError>> {
+        enum SimpleStepOp {
+            Constant(Value),
+            LoadLocal(usize),
+            StoreLocal(usize),
+            PushLocal,
+            PopLocal,
+            LoadThis,
+            LoadOuter,
+            LoadModule,
+            Input(usize),
+            Duplicate,
+            Pop,
+            Swap,
+            NonNull,
+            StripNullDefault,
+            WrapNullableDefault(bool),
+            Observe(Span),
+            CheckInterpolate,
+            FinishInterpolation(usize),
+            ToString,
+            Jump(usize),
+            JumpIfFalse(usize),
+            JumpIfNull(usize),
+            JumpIfNotNull(usize),
+            AddIntConstant(i64),
+            Negate,
+            Not,
+            CheckBoolean,
+            Equal,
+            NotEqual,
+            Add,
+            Subtract,
+            Multiply,
+            Divide,
+            IntegerDivide,
+            Remainder,
+            Power,
+            Less,
+            LessEqual,
+            Greater,
+            GreaterEqual,
+            CheckByte,
+            MakeBytes(usize),
+            EmptyDynamic,
+            CheckLogicalLeft(bool),
+            CheckLogicalRight(bool),
+            MakeFunction {
+                block: usize,
+                arity: usize,
+                method: bool,
+                capture_custom_this: bool,
+            },
+            MakeBuiltinInstance(usize),
+            IntSeqConstructor,
+            MakeIntSeq,
+            CheckIntSeqStep,
+            BeginIntSeq(int_seq::Operation),
+            IntSeqNext(usize),
+            IntSeqAccept,
+            EndIntSeq,
+            BeginCollectionTransform(collection_transforms::Transform),
+            BeginCollectionProjection(collection_transforms::Projection),
+            RotateStackRight(usize),
+            PopActiveMethodCall,
+            CallWithActive {
+                arity: usize,
+                method: bool,
+            },
+            PublishModuleMember(usize),
+            FinishModule,
+        }
+
         let instr_ref = self
             .program
             .blocks
             .get(frame_block)
-            .and_then(|block| block.get(frame_pc))
-            .ok_or_else(|| invalid("instruction pointer outside block"))?;
-        self.frames[frame_index].pc = frame_pc + 1;
-        // Fast zero-clone dispatch for hot Copy instructions that never require
-        // type resolution, avoiding Instruction::clone() and Drop overhead.
-        enum FastDispatch {
-            Done(Result<(), RuntimeError>),
-            Slow(Instruction),
-        }
-        let dispatched = match instr_ref {
-            &Instruction::BeginCollection {
-                kind,
-                has_parent,
-                specialized,
-            } => FastDispatch::Done(self.collection_instruction(Instruction::BeginCollection {
-                kind,
-                has_parent,
-                specialized,
-            })),
-            Instruction::EndCollection => {
-                FastDispatch::Done(self.collection_instruction(Instruction::EndCollection))
+            .and_then(|block| block.get(frame_pc))?;
+        let op = match instr_ref {
+            Instruction::Constant(v) => SimpleStepOp::Constant(v.clone()),
+            &Instruction::LoadLocal(d) => SimpleStepOp::LoadLocal(d),
+            &Instruction::StoreLocal(d) => SimpleStepOp::StoreLocal(d),
+            Instruction::PushLocal => SimpleStepOp::PushLocal,
+            Instruction::PopLocal => SimpleStepOp::PopLocal,
+            Instruction::LoadThis => SimpleStepOp::LoadThis,
+            Instruction::LoadOuter => SimpleStepOp::LoadOuter,
+            Instruction::LoadModule => SimpleStepOp::LoadModule,
+            &Instruction::Input(i) => SimpleStepOp::Input(i),
+            Instruction::Duplicate => SimpleStepOp::Duplicate,
+            Instruction::Pop => SimpleStepOp::Pop,
+            Instruction::Swap => SimpleStepOp::Swap,
+            Instruction::NonNull => SimpleStepOp::NonNull,
+            Instruction::StripNullDefault => SimpleStepOp::StripNullDefault,
+            &Instruction::WrapNullableDefault { defined } => {
+                SimpleStepOp::WrapNullableDefault(defined)
             }
-            Instruction::AddCollectionProperty(member) => FastDispatch::Done(
-                self.collection_instruction(Instruction::AddCollectionProperty(member.clone())),
-            ),
-            Instruction::AddCollectionElement(member) => FastDispatch::Done(
-                self.collection_instruction(Instruction::AddCollectionElement(member.clone())),
-            ),
-            Instruction::AddCollectionEntry {
-                member,
-                check_index,
-                span,
-            } => FastDispatch::Done(
-                self.collection_instruction(Instruction::AddCollectionEntry {
-                    member: member.clone(),
-                    check_index: *check_index,
-                    span: *span,
-                }),
-            ),
-            Instruction::GetMember(name) => FastDispatch::Done(
-                self.member_access_instruction(Instruction::GetMember(name.clone())),
-            ),
-            Instruction::GetMethod(name) => FastDispatch::Done(
-                self.member_access_instruction(Instruction::GetMethod(name.clone())),
-            ),
-            Instruction::GetProperty {
-                name,
-                owner_depth,
-                local,
-            } => FastDispatch::Done(self.member_access_instruction(Instruction::GetProperty {
-                name: name.clone(),
-                owner_depth: *owner_depth,
-                local: *local,
-            })),
-            Instruction::GetMethodProperty {
-                name,
-                owner_depth,
-                local,
-            } => FastDispatch::Done(self.member_access_instruction(
-                Instruction::GetMethodProperty {
-                    name: name.clone(),
-                    owner_depth: *owner_depth,
-                    local: *local,
-                },
-            )),
-            Instruction::GetImplicitProperty(name) => FastDispatch::Done(
-                self.member_access_instruction(Instruction::GetImplicitProperty(name.clone())),
-            ),
-            Instruction::GetImplicitMethod(name) => FastDispatch::Done(
-                self.member_access_instruction(Instruction::GetImplicitMethod(name.clone())),
-            ),
-            &Instruction::Return => FastDispatch::Done(self.finish_return()),
-            &Instruction::MakeInstance { template } => {
-                FastDispatch::Done(self.step_instruction(Instruction::MakeInstance { template }))
-            }
-            &Instruction::MakeObject {
-                template,
-                has_parent,
-            } => FastDispatch::Done(self.step_instruction(Instruction::MakeObject {
-                template,
-                has_parent,
-            })),
-            &Instruction::Subscript { key_span } => {
-                FastDispatch::Done(self.collection_instruction(Instruction::Subscript { key_span }))
-            }
-            Instruction::PrepareMapEntry => {
-                FastDispatch::Done(self.collection_instruction(Instruction::PrepareMapEntry))
-            }
-            Instruction::AddMapEntry => {
-                FastDispatch::Done(self.collection_instruction(Instruction::AddMapEntry))
-            }
-            &Instruction::MakeList { length } => {
-                FastDispatch::Done(self.collection_instruction(Instruction::MakeList { length }))
-            }
-            &Instruction::OpenIterator { nullable, spread } => FastDispatch::Done(
-                self.collection_instruction(Instruction::OpenIterator { nullable, spread }),
-            ),
-            &Instruction::IteratorNext { end } => {
-                FastDispatch::Done(self.collection_instruction(Instruction::IteratorNext { end }))
-            }
-            &Instruction::EnterForScope { bindings } => FastDispatch::Done(
-                self.collection_instruction(Instruction::EnterForScope { bindings }),
-            ),
-            Instruction::LeaveForScope => {
-                FastDispatch::Done(self.collection_instruction(Instruction::LeaveForScope))
-            }
-            Instruction::SpreadMember => {
-                FastDispatch::Done(self.collection_instruction(Instruction::SpreadMember))
-            }
-            &Instruction::Call { arity, method } => {
-                FastDispatch::Done(self.step_instruction(Instruction::Call { arity, method }))
-            }
-            &Instruction::PrepareMethodCall {
-                lookup,
+            &Instruction::Observe(span) => SimpleStepOp::Observe(span),
+            Instruction::CheckInterpolate => SimpleStepOp::CheckInterpolate,
+            &Instruction::FinishInterpolation(n) => SimpleStepOp::FinishInterpolation(n),
+            Instruction::ToString => SimpleStepOp::ToString,
+            &Instruction::Jump(t) => SimpleStepOp::Jump(t),
+            &Instruction::JumpIfFalse(t) => SimpleStepOp::JumpIfFalse(t),
+            &Instruction::JumpIfNull(t) => SimpleStepOp::JumpIfNull(t),
+            &Instruction::JumpIfNotNull(t) => SimpleStepOp::JumpIfNotNull(t),
+            &Instruction::AddIntConstant(k) => SimpleStepOp::AddIntConstant(k),
+            Instruction::Negate => SimpleStepOp::Negate,
+            Instruction::Not => SimpleStepOp::Not,
+            Instruction::CheckBoolean => SimpleStepOp::CheckBoolean,
+            Instruction::Equal => SimpleStepOp::Equal,
+            Instruction::NotEqual => SimpleStepOp::NotEqual,
+            Instruction::Add => SimpleStepOp::Add,
+            Instruction::Subtract => SimpleStepOp::Subtract,
+            Instruction::Multiply => SimpleStepOp::Multiply,
+            Instruction::Divide => SimpleStepOp::Divide,
+            Instruction::IntegerDivide => SimpleStepOp::IntegerDivide,
+            Instruction::Remainder => SimpleStepOp::Remainder,
+            Instruction::Power => SimpleStepOp::Power,
+            Instruction::Less => SimpleStepOp::Less,
+            Instruction::LessEqual => SimpleStepOp::LessEqual,
+            Instruction::Greater => SimpleStepOp::Greater,
+            Instruction::GreaterEqual => SimpleStepOp::GreaterEqual,
+            Instruction::CheckByte => SimpleStepOp::CheckByte,
+            &Instruction::MakeBytes { length } => SimpleStepOp::MakeBytes(length),
+            Instruction::EmptyDynamic => SimpleStepOp::EmptyDynamic,
+            &Instruction::CheckLogicalLeft { or } => SimpleStepOp::CheckLogicalLeft(or),
+            &Instruction::CheckLogicalRight { or } => SimpleStepOp::CheckLogicalRight(or),
+            &Instruction::MakeFunction {
+                block,
                 arity,
-                after_arguments,
-            } => FastDispatch::Done(self.prepare_method_call(lookup, arity, after_arguments)),
-            &Instruction::BeginConversion(op) => FastDispatch::Done(self.begin_conversion(op)),
-            &Instruction::ConversionNext { end } => FastDispatch::Done(self.conversion_next(end)),
-            Instruction::AppendConvertedMember => {
-                FastDispatch::Done(self.append_converted_member())
+                method,
+                capture_custom_this,
+            } => SimpleStepOp::MakeFunction {
+                block,
+                arity,
+                method,
+                capture_custom_this,
+            },
+            &Instruction::MakeBuiltinInstance { template } => {
+                SimpleStepOp::MakeBuiltinInstance(template)
             }
-            Instruction::EndConversion => FastDispatch::Done(self.end_conversion()),
-            &Instruction::CollectionTransformNext { end } => {
-                FastDispatch::Done(self.collection_transform_next(end))
+            Instruction::IntSeqConstructor => SimpleStepOp::IntSeqConstructor,
+            Instruction::MakeIntSeq => SimpleStepOp::MakeIntSeq,
+            Instruction::CheckIntSeqStep => SimpleStepOp::CheckIntSeqStep,
+            &Instruction::BeginIntSeq(op) => SimpleStepOp::BeginIntSeq(op),
+            &Instruction::IntSeqNext { end } => SimpleStepOp::IntSeqNext(end),
+            Instruction::IntSeqAccept => SimpleStepOp::IntSeqAccept,
+            Instruction::EndIntSeq => SimpleStepOp::EndIntSeq,
+            &Instruction::BeginCollectionTransform(op) => {
+                SimpleStepOp::BeginCollectionTransform(op)
             }
-            &Instruction::CollectionTransformProject { next } => {
-                FastDispatch::Done(self.collection_transform_project(next))
+            &Instruction::BeginCollectionProjection(op) => {
+                SimpleStepOp::BeginCollectionProjection(op)
             }
-            Instruction::AppendStrictElement => FastDispatch::Done(self.append_strict_element()),
-            Instruction::EndCollectionTransform => {
-                FastDispatch::Done(self.end_collection_transform())
+            &Instruction::RotateStackRight(n) => SimpleStepOp::RotateStackRight(n),
+            Instruction::PopActiveMethodCall => SimpleStepOp::PopActiveMethodCall,
+            &Instruction::CallWithActive { arity, method } => {
+                SimpleStepOp::CallWithActive { arity, method }
             }
-            &Instruction::ObjectLookup(op) => FastDispatch::Done(self.object_lookup(op)),
-            &Instruction::Primitive(op) => FastDispatch::Done(self.primitive(op)),
-            Instruction::ResolvedInferredParent { cache: true, .. }
-            | Instruction::GenericConstructorParent { cache: true, .. }
-                if self
-                    .type_parent_defaults
-                    .contains_key(&(frame_block, frame_pc)) =>
-            {
-                let value = self.type_parent_defaults[&(frame_block, frame_pc)].clone();
-                self.stack.push(value);
-                FastDispatch::Done(Ok(()))
-            }
-            _ => FastDispatch::Slow(instr_ref.clone()),
+            &Instruction::PublishModuleMember { code } => SimpleStepOp::PublishModuleMember(code),
+            Instruction::FinishModule => SimpleStepOp::FinishModule,
+            _ => return None,
         };
-        let instruction = match dispatched {
-            FastDispatch::Done(result) => {
-                if let Some(frame) = self.frames.get_mut(frame_index)
-                    && frame
-                        .equality_run
-                        .as_ref()
-                        .is_none_or(|run| !run.retries_instruction())
-                {
-                    frame.prepared_hashes = None;
+        let res = match op {
+            SimpleStepOp::Constant(v) => {
+                self.stack.push(v);
+                Ok(())
+            }
+            SimpleStepOp::LoadLocal(d) => self.step_instruction(Instruction::LoadLocal(d)),
+            SimpleStepOp::StoreLocal(d) => self.step_instruction(Instruction::StoreLocal(d)),
+            SimpleStepOp::PushLocal => self.step_instruction(Instruction::PushLocal),
+            SimpleStepOp::PopLocal => self.step_instruction(Instruction::PopLocal),
+            SimpleStepOp::LoadThis => self.step_instruction(Instruction::LoadThis),
+            SimpleStepOp::LoadOuter => self.step_load_outer_instruction(),
+            SimpleStepOp::LoadModule => self.step_instruction(Instruction::LoadModule),
+            SimpleStepOp::Input(i) => self.step_instruction(Instruction::Input(i)),
+            SimpleStepOp::Duplicate => self.step_instruction(Instruction::Duplicate),
+            SimpleStepOp::Pop => self.pop().map(|_| ()),
+            SimpleStepOp::Swap => self.collection_instruction(Instruction::Swap),
+            SimpleStepOp::NonNull => self.step_instruction(Instruction::NonNull),
+            SimpleStepOp::StripNullDefault => self.step_instruction(Instruction::StripNullDefault),
+            SimpleStepOp::WrapNullableDefault(defined) => {
+                self.step_instruction(Instruction::WrapNullableDefault { defined })
+            }
+            SimpleStepOp::Observe(span) => {
+                if self.active_type_trackers == 0 {
+                    Ok(())
+                } else {
+                    self.step_instruction(Instruction::Observe(span))
                 }
-                return result;
             }
-            FastDispatch::Slow(instruction) => instruction,
+            SimpleStepOp::CheckInterpolate => self.step_instruction(Instruction::CheckInterpolate),
+            SimpleStepOp::FinishInterpolation(n) => {
+                finish_interpolation_on_stack(&mut self.stack, n, &mut self.scratch_utf8)
+            }
+            SimpleStepOp::ToString => self.step_to_string(),
+            SimpleStepOp::Jump(t) => self.jump(t),
+            SimpleStepOp::JumpIfFalse(t) => self.step_jump_if_false_instruction(t),
+            SimpleStepOp::JumpIfNull(t) => self.step_instruction(Instruction::JumpIfNull(t)),
+            SimpleStepOp::JumpIfNotNull(t) => self.step_instruction(Instruction::JumpIfNotNull(t)),
+            SimpleStepOp::AddIntConstant(k) => {
+                self.step_instruction_arithmetic(Instruction::AddIntConstant(k))
+            }
+            SimpleStepOp::Negate => self.step_instruction_arithmetic(Instruction::Negate),
+            SimpleStepOp::Not => self.step_instruction_arithmetic(Instruction::Not),
+            SimpleStepOp::CheckBoolean => {
+                self.step_instruction_arithmetic(Instruction::CheckBoolean)
+            }
+            SimpleStepOp::Equal => self.step_instruction_arithmetic(Instruction::Equal),
+            SimpleStepOp::NotEqual => self.step_instruction_arithmetic(Instruction::NotEqual),
+            SimpleStepOp::Add => self.step_instruction_arithmetic(Instruction::Add),
+            SimpleStepOp::Subtract => self.step_instruction_arithmetic(Instruction::Subtract),
+            SimpleStepOp::Multiply => self.step_instruction_arithmetic(Instruction::Multiply),
+            SimpleStepOp::Divide => self.step_instruction_arithmetic(Instruction::Divide),
+            SimpleStepOp::IntegerDivide => {
+                self.step_instruction_arithmetic(Instruction::IntegerDivide)
+            }
+            SimpleStepOp::Remainder => self.step_instruction_arithmetic(Instruction::Remainder),
+            SimpleStepOp::Power => self.step_instruction_arithmetic(Instruction::Power),
+            SimpleStepOp::Less => self.step_instruction_arithmetic(Instruction::Less),
+            SimpleStepOp::LessEqual => self.step_instruction_arithmetic(Instruction::LessEqual),
+            SimpleStepOp::Greater => self.step_instruction_arithmetic(Instruction::Greater),
+            SimpleStepOp::GreaterEqual => {
+                self.step_instruction_arithmetic(Instruction::GreaterEqual)
+            }
+            SimpleStepOp::CheckByte => self.check_byte(),
+            SimpleStepOp::MakeBytes(length) => self.step_cold_ops_make_bytes(length),
+            SimpleStepOp::EmptyDynamic => {
+                let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
+                self.stack.push(Value::Object(empty));
+                Ok(())
+            }
+            SimpleStepOp::CheckLogicalLeft(or) => self.step_cold_ops_check_logical(or, true),
+            SimpleStepOp::CheckLogicalRight(or) => self.step_cold_ops_check_logical(or, false),
+            SimpleStepOp::MakeFunction {
+                block,
+                arity,
+                method,
+                capture_custom_this,
+            } => self.step_make_function(block, arity, method, capture_custom_this),
+            SimpleStepOp::MakeBuiltinInstance(template) => self.step_make_instance(template, true),
+            SimpleStepOp::IntSeqConstructor => {
+                let value = self.int_seq_constructor();
+                self.stack.push(value);
+                Ok(())
+            }
+            SimpleStepOp::MakeIntSeq => self.make_int_seq(),
+            SimpleStepOp::CheckIntSeqStep => self.check_int_seq_step(),
+            SimpleStepOp::BeginIntSeq(op) => self.begin_int_seq(op),
+            SimpleStepOp::IntSeqNext(end) => self.int_seq_next(end),
+            SimpleStepOp::IntSeqAccept => self.int_seq_accept(),
+            SimpleStepOp::EndIntSeq => self.end_int_seq(),
+            SimpleStepOp::BeginCollectionTransform(op) => self.begin_collection_transform(op),
+            SimpleStepOp::BeginCollectionProjection(op) => self.begin_collection_projection(op),
+            SimpleStepOp::RotateStackRight(n) => {
+                self.step_instruction(Instruction::RotateStackRight(n))
+            }
+            SimpleStepOp::PopActiveMethodCall => {
+                self.frames
+                    .last_mut()
+                    .expect("active frame")
+                    .active_method_calls
+                    .pop();
+                Ok(())
+            }
+            SimpleStepOp::CallWithActive { arity, method } => {
+                self.step_call_with_active_instruction(arity, method)
+            }
+            SimpleStepOp::PublishModuleMember(code) => {
+                self.step_instruction_declarations(Instruction::PublishModuleMember { code })
+            }
+            SimpleStepOp::FinishModule => {
+                self.step_instruction_declarations(Instruction::FinishModule)
+            }
         };
+        Some(res)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn clone_type_instruction(instr: &Instruction) -> Instruction {
+        match instr {
+            Instruction::ResolveType(ty) => Instruction::ResolveType(ty.clone()),
+            Instruction::ResolvedClass(ty) => Instruction::ResolvedClass(ty.clone()),
+            Instruction::ResolvedSupertype { ty, label } => Instruction::ResolvedSupertype {
+                ty: ty.clone(),
+                label: label.clone(),
+            },
+            Instruction::BuiltinClass(ty) => Instruction::BuiltinClass(ty.clone()),
+            Instruction::BindLocal { depth, ty } => Instruction::BindLocal {
+                depth: *depth,
+                ty: ty.clone(),
+            },
+            Instruction::CheckType(ty) => Instruction::CheckType(ty.clone()),
+            Instruction::CheckTypeIfGenericArgs(ty) => {
+                Instruction::CheckTypeIfGenericArgs(ty.clone())
+            }
+            Instruction::TestType(ty) => Instruction::TestType(ty.clone()),
+            Instruction::ResolvedDefault { ty, origin } => Instruction::ResolvedDefault {
+                ty: ty.clone(),
+                origin: origin.clone(),
+            },
+            Instruction::ResolvedInferredParent {
+                ty,
+                origin,
+                cache,
+                object_method,
+            } => Instruction::ResolvedInferredParent {
+                ty: ty.clone(),
+                origin: origin.clone(),
+                cache: *cache,
+                object_method: *object_method,
+            },
+            Instruction::ValidateTypeArguments { ty, aliases } => {
+                Instruction::ValidateTypeArguments {
+                    ty: ty.clone(),
+                    aliases: aliases.clone(),
+                }
+            }
+            Instruction::GenericConstructorParent { ty, source, cache } => {
+                Instruction::GenericConstructorParent {
+                    ty: ty.clone(),
+                    source: source.clone(),
+                    cache: *cache,
+                }
+            }
+            Instruction::SetCollectionTypeDefault { ty, origin } => {
+                Instruction::SetCollectionTypeDefault {
+                    ty: ty.clone(),
+                    origin: origin.clone(),
+                }
+            }
+            _ => unreachable!("clone_type_instruction"),
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_slow_instruction(
+        &mut self,
+        frame_index: usize,
+        instruction: Instruction,
+    ) -> Result<(), RuntimeError> {
         let instruction = if matches!(
             &instruction,
             Instruction::ResolveType(_)
@@ -8464,6 +9417,7 @@ impl Vm {
                 | Instruction::BuiltinClass(_)
                 | Instruction::BindLocal { .. }
                 | Instruction::CheckType(_)
+                | Instruction::CheckTypeIfGenericArgs(_)
                 | Instruction::TestType(_)
                 | Instruction::ResolvedDefault { .. }
                 | Instruction::ResolvedInferredParent { .. }
@@ -8545,6 +9499,7 @@ impl Vm {
                 | Instruction::ResolveClassType { .. }
                 | Instruction::BindLocal { .. }
                 | Instruction::CheckType(_)
+                | Instruction::CheckTypeIfGenericArgs(_)
         ) {
             self.type_instruction(instruction)
         } else if matches!(
@@ -8579,6 +9534,321 @@ impl Vm {
             frame.prepared_hashes = None;
         }
         result
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_dispatch_collection_or_member(
+        &mut self,
+        frame_block: usize,
+        frame_pc: usize,
+    ) -> Option<Result<(), RuntimeError>> {
+        let instr_ref = &self.program.blocks[frame_block][frame_pc];
+        match instr_ref {
+            &Instruction::BeginCollection {
+                kind,
+                has_parent,
+                specialized,
+            } => Some(self.collection_instruction(Instruction::BeginCollection {
+                kind,
+                has_parent,
+                specialized,
+            })),
+            Instruction::EndCollection => {
+                Some(self.collection_instruction(Instruction::EndCollection))
+            }
+            Instruction::AddCollectionProperty(member) => Some(
+                self.collection_instruction(Instruction::AddCollectionProperty(member.clone())),
+            ),
+            Instruction::AddCollectionElement(member) => {
+                Some(self.collection_instruction(Instruction::AddCollectionElement(member.clone())))
+            }
+            Instruction::AddCollectionEntry {
+                member,
+                check_index,
+                span,
+            } => Some(
+                self.collection_instruction(Instruction::AddCollectionEntry {
+                    member: member.clone(),
+                    check_index: *check_index,
+                    span: *span,
+                }),
+            ),
+            Instruction::GetMember(name) => {
+                Some(self.member_access_instruction(Instruction::GetMember(name.clone())))
+            }
+            Instruction::GetMethod(name) => {
+                Some(self.member_access_instruction(Instruction::GetMethod(name.clone())))
+            }
+            Instruction::GetProperty {
+                name,
+                owner_depth,
+                local,
+            } => Some(self.member_access_instruction(Instruction::GetProperty {
+                name: name.clone(),
+                owner_depth: *owner_depth,
+                local: *local,
+            })),
+            Instruction::GetMethodProperty {
+                name,
+                owner_depth,
+                local,
+            } => Some(
+                self.member_access_instruction(Instruction::GetMethodProperty {
+                    name: name.clone(),
+                    owner_depth: *owner_depth,
+                    local: *local,
+                }),
+            ),
+            Instruction::GetImplicitProperty(name) => {
+                Some(self.member_access_instruction(Instruction::GetImplicitProperty(name.clone())))
+            }
+            Instruction::GetImplicitMethod(name) => {
+                Some(self.member_access_instruction(Instruction::GetImplicitMethod(name.clone())))
+            }
+            &Instruction::Subscript { key_span } => {
+                Some(self.collection_instruction(Instruction::Subscript { key_span }))
+            }
+            Instruction::PrepareMapEntry => {
+                Some(self.collection_instruction(Instruction::PrepareMapEntry))
+            }
+            Instruction::AddMapEntry => Some(self.collection_instruction(Instruction::AddMapEntry)),
+            &Instruction::MakeList { length } => {
+                Some(self.collection_instruction(Instruction::MakeList { length }))
+            }
+            &Instruction::OpenIterator { nullable, spread } => {
+                Some(self.collection_instruction(Instruction::OpenIterator { nullable, spread }))
+            }
+            &Instruction::IteratorNext { end } => {
+                Some(self.collection_instruction(Instruction::IteratorNext { end }))
+            }
+            &Instruction::EnterForScope { bindings } => {
+                Some(self.collection_instruction(Instruction::EnterForScope { bindings }))
+            }
+            Instruction::LeaveForScope => {
+                Some(self.collection_instruction(Instruction::LeaveForScope))
+            }
+            Instruction::SpreadMember => {
+                Some(self.collection_instruction(Instruction::SpreadMember))
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_dispatch_other_fast(
+        &mut self,
+        frame_block: usize,
+        frame_pc: usize,
+    ) -> Option<Result<(), RuntimeError>> {
+        let instr_ref = &self.program.blocks[frame_block][frame_pc];
+        match instr_ref {
+            &Instruction::Return => Some(self.finish_return()),
+            &Instruction::MakeInstance { template } => {
+                Some(self.step_make_instance(template, false))
+            }
+            &Instruction::MakeObject {
+                template,
+                has_parent,
+            } => Some(self.step_make_object(template, has_parent)),
+            &Instruction::Call { arity, method } => Some(self.step_call_instruction(arity, method)),
+            &Instruction::PrepareMethodCall {
+                lookup,
+                arity,
+                after_arguments,
+            } => Some(self.prepare_method_call(lookup, arity, after_arguments)),
+            &Instruction::BeginConversion(op) => Some(self.begin_conversion(op)),
+            &Instruction::ConversionNext { end } => Some(self.conversion_next(end)),
+            Instruction::AppendConvertedMember => Some(self.append_converted_member()),
+            Instruction::EndConversion => Some(self.end_conversion()),
+            &Instruction::CollectionTransformNext { end } => {
+                Some(self.collection_transform_next(end))
+            }
+            &Instruction::CollectionTransformProject { next } => {
+                Some(self.collection_transform_project(next))
+            }
+            Instruction::AppendStrictElement => Some(self.append_strict_element()),
+            Instruction::EndCollectionTransform => Some(self.end_collection_transform()),
+            &Instruction::ObjectLookup(op) => Some(self.object_lookup(op)),
+            &Instruction::Primitive(op) => Some(self.primitive(op)),
+            Instruction::ResolvedInferredParent { cache: true, .. }
+            | Instruction::GenericConstructorParent { cache: true, .. }
+                if self
+                    .type_parent_defaults
+                    .contains_key(&(frame_block, frame_pc)) =>
+            {
+                let value = self.type_parent_defaults[&(frame_block, frame_pc)].clone();
+                self.stack.push(value);
+                Some(Ok(()))
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_dispatch_fallback(
+        &mut self,
+        frame_index: usize,
+        frame_block: usize,
+        frame_pc: usize,
+    ) -> Result<(), RuntimeError> {
+        let instr_ref = &self.program.blocks[frame_block][frame_pc];
+        let is_type_instr = matches!(
+            instr_ref,
+            Instruction::ResolveType(_)
+                | Instruction::ResolvedClass(_)
+                | Instruction::ResolvedSupertype { .. }
+                | Instruction::BuiltinClass(_)
+                | Instruction::BindLocal { .. }
+                | Instruction::CheckType(_)
+                | Instruction::CheckTypeIfGenericArgs(_)
+                | Instruction::TestType(_)
+                | Instruction::ResolvedDefault { .. }
+                | Instruction::ResolvedInferredParent { .. }
+                | Instruction::ValidateTypeArguments { .. }
+                | Instruction::GenericConstructorParent { .. }
+                | Instruction::SetCollectionTypeDefault { .. }
+        );
+        let instruction = if is_type_instr {
+            Self::clone_type_instruction(instr_ref)
+        } else {
+            if let Some(result) = self.step_fast_simple_ref(frame_block, frame_pc) {
+                if let Some(frame) = self.frames.get_mut(frame_index)
+                    && frame
+                        .equality_run
+                        .as_ref()
+                        .is_none_or(|run| !run.retries_instruction())
+                {
+                    frame.prepared_hashes = None;
+                }
+                return result;
+            }
+            self.program.blocks[frame_block][frame_pc].clone()
+        };
+        self.step_slow_instruction(frame_index, instruction)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step(&mut self) -> Result<(), RuntimeError> {
+        if let Some(frame) = self.frames.last_mut() {
+            frame.fast_call_frame = false;
+            if frame.has_pending_run() && self.step_pending_run()? {
+                return Ok(());
+            }
+        }
+        let frame_index = self
+            .frames
+            .len()
+            .checked_sub(1)
+            .ok_or_else(|| invalid("missing execution frame"))?;
+        let frame = &mut self.frames[frame_index];
+        let is_return = if frame.block == usize::MAX {
+            frame.pc += 1;
+            true
+        } else {
+            let instr_ref = self
+                .program
+                .blocks
+                .get(frame.block)
+                .and_then(|block| block.get(frame.pc))
+                .ok_or_else(|| invalid("instruction pointer outside block"))?;
+            if matches!(instr_ref, Instruction::Return)
+                || (matches!(instr_ref, Instruction::EndFunctionAmendment)
+                    && frame.amendment_end == Some(frame.pc))
+            {
+                frame.pc += 1;
+                true
+            } else {
+                false
+            }
+        };
+        if is_return {
+            let result = self.finish_return();
+            if let Some(frame) = self.frames.get_mut(frame_index)
+                && frame
+                    .equality_run
+                    .as_ref()
+                    .is_none_or(|run| !run.retries_instruction())
+            {
+                frame.prepared_hashes = None;
+            }
+            return result;
+        }
+        let (frame_block, frame_pc) = {
+            let frame = &self.frames[frame_index];
+            (frame.block, frame.pc)
+        };
+        if self
+            .program
+            .blocks
+            .get(frame_block)
+            .and_then(|block| block.get(frame_pc))
+            .is_none()
+        {
+            return Err(invalid("instruction pointer outside block"));
+        }
+        self.frames[frame_index].pc = frame_pc + 1;
+        if let Some(result) = self
+            .step_dispatch_collection_or_member(frame_block, frame_pc)
+            .or_else(|| self.step_dispatch_other_fast(frame_block, frame_pc))
+        {
+            if let Some(frame) = self.frames.get_mut(frame_index)
+                && frame
+                    .equality_run
+                    .as_ref()
+                    .is_none_or(|run| !run.retries_instruction())
+            {
+                frame.prepared_hashes = None;
+            }
+            return result;
+        }
+        self.step_dispatch_fallback(frame_index, frame_block, frame_pc)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_get_member_object(
+        &mut self,
+        receiver: ObjectId,
+        name: &PklString,
+        method: bool,
+        needs_const: bool,
+    ) -> Result<(), RuntimeError> {
+        if method
+            && self.heap.get(receiver)?.collection_kind == crate::heap::CollectionKind::Set
+            && name == "contains"
+        {
+            let function = self.native_reference_method(
+                Value::Object(receiver),
+                name.as_str().expect("recognized builtin method"),
+            );
+            self.stack.push(function);
+            return Ok(());
+        }
+        if method
+            && self.heap.get(receiver)?.collection_kind == crate::heap::CollectionKind::Map
+            && matches!(name.as_str(), Some("containsKey" | "getOrNull"))
+        {
+            let function = self.native_reference_method(
+                Value::Object(receiver),
+                name.as_str().expect("recognized builtin method"),
+            );
+            self.stack.push(function);
+            return Ok(());
+        }
+        if self.reference_member(receiver, name, method)? {
+            return Ok(());
+        }
+        if needs_const {
+            self.require_const(receiver, name, false, method)?;
+        }
+        if !method && self.collection_builtin(receiver, name)? {
+            // Builtin collection properties do not force values.
+        } else {
+            self.force(receiver, receiver, name.clone(), false, true, method)?;
+        }
+        Ok(())
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
@@ -8639,54 +9909,187 @@ impl Vm {
         {
             let function = self.native_reference_method(receiver, "scalarToString");
             self.stack.push(function);
-        } else if matches!(receiver, Value::Function(_)) {
-            return Err(self.function_member_error(&receiver, name, method)?);
-        } else if matches!(receiver, Value::DataSize(_)) {
-            return Err(self.data_size_member_error(name, method));
-        } else if matches!(receiver, Value::Duration(_)) {
-            return Err(self.duration_member_error(name, method));
-        } else if matches!(receiver, Value::IntSeq(_)) {
-            return Err(self.int_seq_member_error(name, method));
-        } else if matches!(receiver, Value::Bytes(_)) {
-            return Err(self.bytes_member_error(name, method));
-        } else if let Some(error) = self.scalar_member_error(&receiver, name, method) {
-            return Err(error);
+        } else if matches!(
+            receiver,
+            Value::Function(_)
+                | Value::DataSize(_)
+                | Value::Duration(_)
+                | Value::IntSeq(_)
+                | Value::Bytes(_)
+        ) || receiver.as_object().is_err()
+        {
+            if let Some(error) = self.step_member_scalar_errors(&receiver, name, method, true)? {
+                return Err(error);
+            }
+            let _ = receiver.as_object()?;
         } else {
             let receiver = receiver.as_object()?;
-            if method
-                && self.heap.get(receiver)?.collection_kind == crate::heap::CollectionKind::Set
-                && name == "contains"
+            self.step_get_member_object(receiver, name, method, needs_const)?;
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_member_scalar_errors(
+        &self,
+        receiver: &Value,
+        name: &PklString,
+        method: bool,
+        include_function: bool,
+    ) -> Result<Option<RuntimeError>, RuntimeError> {
+        if include_function && matches!(receiver, Value::Function(_)) {
+            return Ok(Some(self.function_member_error(receiver, name, method)?));
+        }
+        if matches!(receiver, Value::DataSize(_)) {
+            return Ok(Some(self.data_size_member_error(name, method)));
+        }
+        if matches!(receiver, Value::Duration(_)) {
+            return Ok(Some(self.duration_member_error(name, method)));
+        }
+        if matches!(receiver, Value::IntSeq(_)) {
+            return Ok(Some(self.int_seq_member_error(name, method)));
+        }
+        if matches!(receiver, Value::Bytes(_)) {
+            return Ok(Some(self.bytes_member_error(name, method)));
+        }
+        Ok(self.scalar_member_error(receiver, name, method))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_infer_property_parent(&mut self) -> Result<(), RuntimeError> {
+        let scope = self.scope(0)?;
+        let name = self
+            .frames
+            .last()
+            .and_then(|frame| frame.force.as_ref())
+            .ok_or_else(|| invalid("property parent outside member"))?
+            .name
+            .clone();
+        if !self.heap.get(scope.owner)?.is_module
+            && !collections::is_typed_class(&self.heap, scope.owner)?
+        {
+            let kind = self.heap.get(scope.owner)?.collection_kind;
+            if name == "default"
+                && matches!(
+                    kind,
+                    crate::heap::CollectionKind::Listing | crate::heap::CollectionKind::Mapping
+                )
             {
-                let function = self.native_reference_method(
-                    Value::Object(receiver),
-                    name.as_str().expect("recognized builtin method"),
-                );
-                self.stack.push(function);
-                return Ok(());
-            }
-            if method
-                && self.heap.get(receiver)?.collection_kind == crate::heap::CollectionKind::Map
-                && matches!(name.as_str(), Some("containsKey" | "getOrNull"))
-            {
-                let function = self.native_reference_method(
-                    Value::Object(receiver),
-                    name.as_str().expect("recognized builtin method"),
-                );
-                self.stack.push(function);
-                return Ok(());
-            }
-            if self.reference_member(receiver, name, method)? {
-                return Ok(());
-            }
-            if needs_const {
-                self.require_const(receiver, name, false, method)?;
-            }
-            if !method && self.collection_builtin(receiver, name)? {
-                // Builtin collection properties do not force values.
+                let class =
+                    self.canonical_builtin_class(if kind == crate::heap::CollectionKind::Listing {
+                        classes::BuiltinClass::Listing
+                    } else {
+                        classes::BuiltinClass::Mapping
+                    });
+                let prototype = self.heap.get_class(class)?.prototype;
+                self.force(prototype, prototype, name, false, true, false)?;
             } else {
-                self.force(receiver, receiver, name.clone(), false, true, method)?;
+                let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
+                self.stack.push(Value::Object(empty));
+            }
+            return Ok(());
+        }
+        let mut prototype = Some(scope.owner);
+        while let Some(owner) = prototype {
+            let object = self.heap.get(owner)?;
+            if object.class_definition.is_some() {
+                break;
+            }
+            prototype = object.parent;
+        }
+        if let Some(prototype) = prototype
+            && prototype != scope.owner
+        {
+            let depth = self.frames.len();
+            self.force(prototype, prototype, name, false, true, false)?;
+            if self.frames.len() > depth {
+                self.frames
+                    .last_mut()
+                    .expect("prototype read")
+                    .force
+                    .as_mut()
+                    .expect("property force")
+                    .skip_typecheck = true;
+            }
+        } else if prototype.is_some() {
+            let mut owner = prototype;
+            let mut annotation = None;
+            while let Some(id) = owner {
+                let object = self.heap.get(id)?;
+                if let Some(member) = object.members.iter().find(|member| {
+                    !member.entry
+                        && !member.local
+                        && !member.method
+                        && member.name == name
+                        && member.ty.is_some()
+                }) {
+                    let origin = self.program.metadata.get(member.code).and_then(|metadata| {
+                        member.type_span.map(|span| RuntimeFrame {
+                            anonymous: false,
+                            source: metadata.source.clone(),
+                            span,
+                            member: metadata.member.concat(&".default".into()),
+                        })
+                    });
+                    annotation = Some((member.ty.clone().expect("property type"), origin));
+                    break;
+                }
+                owner = object.parent;
+            }
+            if let Some((ty, origin)) = annotation
+                && !matches!(ty.resolved(), TypeCheck::Unknown)
+            {
+                let frame = self.frames.last_mut().expect("property default frame");
+                let ty = ty.substituted(&frame.environment)?;
+                frame.generic_default = Some(Box::new(
+                    generics::GenericDefaultRun::inferred_parent(ty, origin, None),
+                ));
+            } else {
+                let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
+                self.stack.push(Value::Object(empty));
+            }
+        } else {
+            let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
+            self.stack.push(Value::Object(empty));
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_get_super_member(
+        &mut self,
+        name: &PklString,
+        method: bool,
+        needs_const: bool,
+    ) -> Result<(), RuntimeError> {
+        let scope = self.scope(0)?;
+        let parent = self.heap.get(scope.owner)?.parent;
+        if !method {
+            let mut owner = parent;
+            let mut found = false;
+            while let Some(id) = owner {
+                let object = self.heap.get(id)?;
+                if object.members.iter().any(|member| {
+                    !member.entry && !member.local && !member.method && member.name == *name
+                }) {
+                    found = true;
+                    break;
+                }
+                owner = object.parent;
+            }
+            if !found {
+                self.stack
+                    .push(Value::Object(self.heap.allocate(Object::default())));
+                return Ok(());
             }
         }
+        let parent = parent
+            .ok_or_else(|| RuntimeError::new(ErrorKind::MissingMember, "super has no parent"))?;
+        if needs_const {
+            self.require_const(parent, name, false, method)?;
+        }
+        // Java ReadSuperPropertyNode deliberately does not memoize super calls.
+        self.force(scope.receiver, parent, name.clone(), false, false, method)?;
         Ok(())
     }
 
@@ -8780,19 +10183,10 @@ impl Vm {
                     self.collection_join_method(receiver);
                     return Ok(());
                 }
-                if matches!(receiver, Value::DataSize(_)) {
-                    return Err(self.data_size_member_error(name, method));
-                }
-                if matches!(receiver, Value::Duration(_)) {
-                    return Err(self.duration_member_error(name, method));
-                }
-                if matches!(receiver, Value::IntSeq(_)) {
-                    return Err(self.int_seq_member_error(name, method));
-                }
-                if matches!(receiver, Value::Bytes(_)) {
-                    return Err(self.bytes_member_error(name, method));
-                }
-                if let Some(error) = self.scalar_member_error(&receiver, name, method) {
+                if receiver.as_object().is_err()
+                    && let Some(error) =
+                        self.step_member_scalar_errors(&receiver, name, method, false)?
+                {
                     return Err(error);
                 }
                 let receiver = receiver.as_object()?;
@@ -8800,109 +10194,7 @@ impl Vm {
                     self.force(receiver, receiver, name.clone(), false, true, method)?;
                 }
             }
-            Instruction::InferPropertyParent => {
-                let scope = self.scope(0)?;
-                let name = self
-                    .frames
-                    .last()
-                    .and_then(|frame| frame.force.as_ref())
-                    .ok_or_else(|| invalid("property parent outside member"))?
-                    .name
-                    .clone();
-                if !self.heap.get(scope.owner)?.is_module
-                    && !collections::is_typed_class(&self.heap, scope.owner)?
-                {
-                    let kind = self.heap.get(scope.owner)?.collection_kind;
-                    if name == "default"
-                        && matches!(
-                            kind,
-                            crate::heap::CollectionKind::Listing
-                                | crate::heap::CollectionKind::Mapping
-                        )
-                    {
-                        let class = self.canonical_builtin_class(
-                            if kind == crate::heap::CollectionKind::Listing {
-                                classes::BuiltinClass::Listing
-                            } else {
-                                classes::BuiltinClass::Mapping
-                            },
-                        );
-                        let prototype = self.heap.get_class(class)?.prototype;
-                        self.force(prototype, prototype, name, false, true, false)?;
-                    } else {
-                        let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
-                        self.stack.push(Value::Object(empty));
-                    }
-                    return Ok(());
-                }
-                let mut prototype = Some(scope.owner);
-                while let Some(owner) = prototype {
-                    let object = self.heap.get(owner)?;
-                    if object.class_definition.is_some() {
-                        break;
-                    }
-                    prototype = object.parent;
-                }
-                if let Some(prototype) = prototype
-                    && prototype != scope.owner
-                {
-                    let depth = self.frames.len();
-                    self.force(prototype, prototype, name, false, true, false)?;
-                    if self.frames.len() > depth {
-                        self.frames
-                            .last_mut()
-                            .expect("prototype read")
-                            .force
-                            .as_mut()
-                            .expect("property force")
-                            .skip_typecheck = true;
-                    }
-                } else if prototype.is_some() {
-                    // A prototype uses the aggregated declaration type, not a
-                    // superclass initializer. Ordinary instances above read
-                    // their prototype's value instead.
-                    let mut owner = prototype;
-                    let mut annotation = None;
-                    while let Some(id) = owner {
-                        let object = self.heap.get(id)?;
-                        if let Some(member) = object.members.iter().find(|member| {
-                            !member.entry
-                                && !member.local
-                                && !member.method
-                                && member.name == name
-                                && member.ty.is_some()
-                        }) {
-                            let origin =
-                                self.program.metadata.get(member.code).and_then(|metadata| {
-                                    member.type_span.map(|span| RuntimeFrame {
-                                        anonymous: false,
-                                        source: metadata.source.clone(),
-                                        span,
-                                        member: metadata.member.concat(&".default".into()),
-                                    })
-                                });
-                            annotation = Some((member.ty.clone().expect("property type"), origin));
-                            break;
-                        }
-                        owner = object.parent;
-                    }
-                    if let Some((ty, origin)) = annotation
-                        && !matches!(ty.resolved(), TypeCheck::Unknown)
-                    {
-                        let frame = self.frames.last_mut().expect("property default frame");
-                        let ty = ty.substituted(&frame.environment)?;
-                        frame.generic_default = Some(Box::new(
-                            generics::GenericDefaultRun::inferred_parent(ty, origin, None),
-                        ));
-                    } else {
-                        let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
-                        self.stack.push(Value::Object(empty));
-                    }
-                } else {
-                    let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
-                    self.stack.push(Value::Object(empty));
-                }
-            }
+            Instruction::InferPropertyParent => self.step_infer_property_parent()?,
             Instruction::GetSuperMember(ref name)
             | Instruction::GetSuperMethod(ref name)
             | Instruction::GetConstSuperMember(ref name)
@@ -8911,46 +10203,88 @@ impl Vm {
                     instruction,
                     Instruction::GetSuperMethod(_) | Instruction::GetConstSuperMethod(_)
                 );
-                let scope = self.scope(0)?;
-                let parent = self.heap.get(scope.owner)?.parent;
-                if !method {
-                    let mut owner = parent;
-                    let mut found = false;
-                    while let Some(id) = owner {
-                        let object = self.heap.get(id)?;
-                        if object.members.iter().any(|member| {
-                            !member.entry && !member.local && !member.method && member.name == *name
-                        }) {
-                            found = true;
-                            break;
-                        }
-                        owner = object.parent;
-                    }
-                    if !found {
-                        self.stack
-                            .push(Value::Object(self.heap.allocate(Object::default())));
-                        return Ok(());
-                    }
-                }
-                let parent = parent.ok_or_else(|| {
-                    RuntimeError::new(ErrorKind::MissingMember, "super has no parent")
-                })?;
-                if matches!(
+                let needs_const = matches!(
                     instruction,
                     Instruction::GetConstSuperMember(_) | Instruction::GetConstSuperMethod(_)
-                ) {
-                    self.require_const(parent, name, false, method)?;
-                }
-                // Java ReadSuperPropertyNode deliberately does not memoize super calls.
-                self.force(scope.receiver, parent, name.clone(), false, false, method)?;
+                );
+                self.step_get_super_member(name, method, needs_const)?;
             }
             _ => unreachable!("member access instruction called with non-member instruction"),
         }
         Ok(())
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_call_instruction(&mut self, arity: usize, method: bool) -> Result<(), RuntimeError> {
+        let base = self.frames.last().expect("active frame").base;
+        if self.stack.len().saturating_sub(base) < arity.saturating_add(1) {
+            return Err(invalid("call operand stack underflow"));
+        }
+        let arguments = self.stack.split_off(self.stack.len() - arity);
+        let Value::Function(id) = self.pop()? else {
+            return Err(RuntimeError::new(ErrorKind::Type, "value is not callable"));
+        };
+        self.invoke_function(id, arguments, method)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_call_with_active_instruction(
+        &mut self,
+        arity: usize,
+        method: bool,
+    ) -> Result<(), RuntimeError> {
+        let active = self
+            .frames
+            .last_mut()
+            .expect("active frame")
+            .active_method_calls
+            .pop();
+        let base = self.frames.last().expect("active frame").base;
+        if self.stack.len().saturating_sub(base) < arity.saturating_add(1) {
+            return Err(invalid("call operand stack underflow"));
+        }
+        let arguments = self.stack.split_off(self.stack.len() - arity);
+        let Value::Function(id) = self.pop()? else {
+            return Err(RuntimeError::new(ErrorKind::Type, "value is not callable"));
+        };
+        self.invoke_function_with_type_args(id, arguments, method, active.and_then(|a| a.type_args))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_load_outer_instruction(&mut self) -> Result<(), RuntimeError> {
+        let frame = self.frames.last().expect("active frame");
+        if let Some(value) = frame.environment.outer_value.clone() {
+            self.stack.push(value);
+            return Ok(());
+        }
+        let depth = usize::from(!frame.lambda);
+        let scope = frame.environment.scopes.get(depth).ok_or_else(|| {
+            RuntimeError::new(
+                ErrorKind::MissingMember,
+                "Top-level scope does not have an outer scope.",
+            )
+        })?;
+        self.stack.push(Value::Object(scope.receiver));
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_jump_if_false_instruction(&mut self, target: usize) -> Result<(), RuntimeError> {
+        match self.pop()? {
+            Value::Bool(false) => self.jump(target),
+            Value::Bool(true) => Ok(()),
+            value => Err(type_error(
+                &TypeCheck::Boolean,
+                &value,
+                &self.program.module_name,
+                &self.heap,
+            )?),
+        }
+    }
+
     /// Keep the large general dispatch frame out of collection and continuation
     /// calls; their independent bounded stacks are exercised at 256 KiB.
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn step_instruction(&mut self, instruction: Instruction) -> Result<(), RuntimeError> {
         match instruction {
             Instruction::ValidateTypeArguments { .. }
@@ -9108,21 +10442,7 @@ impl Vm {
                         .ok_or_else(|| invalid("missing custom receiver"))?,
                 );
             }
-            Instruction::LoadOuter => {
-                let frame = self.frames.last().expect("active frame");
-                if let Some(value) = frame.environment.outer_value.clone() {
-                    self.stack.push(value);
-                    return Ok(());
-                }
-                let depth = usize::from(!frame.lambda);
-                let scope = frame.environment.scopes.get(depth).ok_or_else(|| {
-                    RuntimeError::new(
-                        ErrorKind::MissingMember,
-                        "Top-level scope does not have an outer scope.",
-                    )
-                })?;
-                self.stack.push(Value::Object(scope.receiver));
-            }
+            Instruction::LoadOuter => self.step_load_outer_instruction()?,
             Instruction::LoadModule => {
                 let scope = self
                     .frames
@@ -9190,18 +10510,7 @@ impl Vm {
             Instruction::Jump(target) => {
                 self.jump(target)?;
             }
-            Instruction::JumpIfFalse(target) => match self.pop()? {
-                Value::Bool(false) => self.jump(target)?,
-                Value::Bool(true) => {}
-                value => {
-                    return Err(type_error(
-                        &TypeCheck::Boolean,
-                        &value,
-                        &self.program.module_name,
-                        &self.heap,
-                    )?);
-                }
-            },
+            Instruction::JumpIfFalse(target) => self.step_jump_if_false_instruction(target)?,
             Instruction::MakeInstance { template }
             | Instruction::MakeBuiltinInstance { template } => {
                 self.step_make_instance(
@@ -9221,16 +10530,28 @@ impl Vm {
             } => {
                 self.step_make_function(block, arity, method, capture_custom_this)?;
             }
-            Instruction::Call { arity, method } => {
-                let base = self.frames.last().expect("active frame").base;
-                if self.stack.len().saturating_sub(base) < arity.saturating_add(1) {
-                    return Err(invalid("call operand stack underflow"));
-                }
-                let arguments = self.stack.split_off(self.stack.len() - arity);
-                let Value::Function(id) = self.pop()? else {
-                    return Err(RuntimeError::new(ErrorKind::Type, "value is not callable"));
-                };
-                self.invoke_function(id, arguments, method)?;
+            Instruction::Call { arity, method } => self.step_call_instruction(arity, method)?,
+            Instruction::PushActiveMethodCall {
+                method_on_stack,
+                type_args,
+            } => {
+                self.step_push_active_method_call(method_on_stack, type_args)?;
+            }
+            Instruction::PopActiveMethodCall => {
+                self.frames
+                    .last_mut()
+                    .expect("active frame")
+                    .active_method_calls
+                    .pop();
+            }
+            Instruction::CallWithActive { arity, method } => {
+                self.step_call_with_active_instruction(arity, method)?;
+            }
+            Instruction::InferMethodArgumentParent(arg_index) => {
+                self.step_infer_method_argument_parent(arg_index)?;
+            }
+            Instruction::EmitModuleWarning(warning) => {
+                self.step_emit_module_warning(*warning)?;
             }
             Instruction::Duplicate => {
                 let value = self.pop()?;
@@ -9248,6 +10569,60 @@ impl Vm {
             Instruction::Pop => {
                 self.pop()?;
             }
+            Instruction::Negate
+            | Instruction::Not
+            | Instruction::CheckBoolean
+            | Instruction::AddIntConstant(_)
+            | Instruction::Equal
+            | Instruction::NotEqual
+            | Instruction::Add
+            | Instruction::Subtract
+            | Instruction::Multiply
+            | Instruction::Divide
+            | Instruction::Less
+            | Instruction::LessEqual
+            | Instruction::Greater
+            | Instruction::GreaterEqual
+            | Instruction::IntegerDivide
+            | Instruction::Remainder
+            | Instruction::Power => self.step_instruction_arithmetic(instruction)?,
+            Instruction::PublishModuleMember { .. }
+            | Instruction::FinishModule
+            | Instruction::CheckAnnotationClass
+            | Instruction::AppendAnnotation
+            | Instruction::BeginMemberAnnotations
+            | Instruction::InitializeDeprecation
+            | Instruction::StoreDeprecation
+            | Instruction::PublishMemberAnnotations { .. }
+            | Instruction::PublishAnnotatedClassMember { .. }
+            | Instruction::BeginTypeAlias { .. }
+            | Instruction::FinishTypeAlias
+            | Instruction::CheckTypeAliasInitialized
+            | Instruction::BuiltinTypeAlias(_)
+            | Instruction::BeginClass { .. }
+            | Instruction::SetClassParent
+            | Instruction::SetDefaultClassParent
+            | Instruction::PublishClassMember { .. }
+            | Instruction::FinishClass
+            | Instruction::DefaultClassInstance
+            | Instruction::BeginObjectMethodSignature
+            | Instruction::EndObjectMethodSignature
+            | Instruction::RequireConstProperty { .. }
+            | Instruction::Fail(_)
+            | Instruction::Undefined(_)
+            | Instruction::AbstractMember { .. }
+            | Instruction::Unsupported(_) => self.step_instruction_declarations(instruction)?,
+            other => self.step_instruction_cold_ops(other)?,
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_instruction_arithmetic(
+        &mut self,
+        instruction: Instruction,
+    ) -> Result<(), RuntimeError> {
+        match instruction {
             Instruction::Negate => {
                 let value = match self.pop()? {
                     Value::Int(value) => Value::Int(
@@ -9355,33 +10730,7 @@ impl Vm {
                     &self.program.module_name,
                 )?);
             }
-            Instruction::PublishModuleMember { .. }
-            | Instruction::FinishModule
-            | Instruction::CheckAnnotationClass
-            | Instruction::AppendAnnotation
-            | Instruction::BeginMemberAnnotations
-            | Instruction::InitializeDeprecation
-            | Instruction::StoreDeprecation
-            | Instruction::PublishMemberAnnotations { .. }
-            | Instruction::PublishAnnotatedClassMember { .. }
-            | Instruction::BeginTypeAlias { .. }
-            | Instruction::FinishTypeAlias
-            | Instruction::CheckTypeAliasInitialized
-            | Instruction::BuiltinTypeAlias(_)
-            | Instruction::BeginClass { .. }
-            | Instruction::SetClassParent
-            | Instruction::SetDefaultClassParent
-            | Instruction::PublishClassMember { .. }
-            | Instruction::FinishClass
-            | Instruction::DefaultClassInstance
-            | Instruction::BeginObjectMethodSignature
-            | Instruction::EndObjectMethodSignature
-            | Instruction::RequireConstProperty { .. }
-            | Instruction::Fail(_)
-            | Instruction::Undefined(_)
-            | Instruction::AbstractMember { .. }
-            | Instruction::Unsupported(_) => self.step_instruction_declarations(instruction)?,
-            other => self.step_instruction_cold_ops(other)?,
+            _ => unreachable!("step_instruction_arithmetic"),
         }
         Ok(())
     }
@@ -9482,8 +10831,12 @@ impl Vm {
                     .ok_or_else(|| invalid("missing module"))?
                     .as_object()?;
                 let object = self.heap.get_mut(owner)?;
+                let has_class = object.class_definition.is_some();
                 object.module_initializing = false;
                 object.class_initializing = false;
+                if has_class {
+                    self.end_class_init()?;
+                }
             }
             Instruction::CheckAnnotationClass => {
                 let Some(Value::Class(id)) = self.stack.last().cloned() else {
@@ -9688,6 +11041,7 @@ impl Vm {
                 };
                 let prototype = self.heap.get_class(id)?.prototype;
                 self.heap.get_mut(prototype)?.class_initializing = false;
+                self.end_class_init()?;
             }
             Instruction::DefaultClassInstance => {
                 let Value::Class(id) = self.pop()? else {
@@ -9740,6 +11094,194 @@ impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn step_instruction_cold_ops(&mut self, instruction: Instruction) -> Result<(), RuntimeError> {
         match instruction {
+            Instruction::ImportModule(_)
+            | Instruction::ImportGlob(_)
+            | Instruction::GlobMember
+            | Instruction::PrepareModuleImports(_)
+            | Instruction::LoadPrimary(_)
+            | Instruction::EvaluateQuery(_)
+            | Instruction::EvaluateRawQuery(_)
+            | Instruction::InitializeModuleParent
+            | Instruction::CheckModuleOutput
+            | Instruction::BootstrapStdlib
+            | Instruction::MatchModuleVersion
+            | Instruction::EncodeUtf8
+            | Instruction::EncodePklBinary
+            | Instruction::ResourceProperty(_)
+            | Instruction::ResolveEvaluatorSettingsPath
+            | Instruction::NetRcHeaders
+            | Instruction::MakeReference
+            | Instruction::PlatformCurrent
+            | Instruction::ReleaseCurrent
+            | Instruction::BenchmarkRun
+            | Instruction::AnalyzeImportGraph
+            | Instruction::ReadResource
+            | Instruction::ReadResourceOrNull
+            | Instruction::ReadResourceGlob(_) => self.step_cold_ops_io_and_module(instruction),
+            Instruction::OutputRenderer
+            | Instruction::RenderPcf { .. }
+            | Instruction::RenderPklBinary { .. }
+            | Instruction::RenderProtobuf { .. }
+            | Instruction::ProtobufRenderType
+            | Instruction::RenderXml { .. }
+            | Instruction::RenderJsonnet { .. }
+            | Instruction::RenderJson { .. }
+            | Instruction::RenderPlist { .. }
+            | Instruction::RenderYaml { .. }
+            | Instruction::RenderProperties { .. }
+            | Instruction::ReflectCall(_)
+            | Instruction::NetCall(_)
+            | Instruction::SyntaxCall(_)
+            | Instruction::SyntaxProperty(_)
+            | Instruction::JsonParse
+            | Instruction::YamlParse { .. }
+            | Instruction::MirrorProperty(_) => self.step_cold_ops_render_and_stdlib(instruction),
+            Instruction::BeginConversion(_)
+            | Instruction::ConversionNext { .. }
+            | Instruction::ConversionValue
+            | Instruction::ConversionPair
+            | Instruction::AppendConvertedMember
+            | Instruction::EndConversion
+            | Instruction::ConvertObject(_)
+            | Instruction::ReadConversionProperty
+            | Instruction::BeginLazyCollection(_)
+            | Instruction::LazyCollectionNext { .. }
+            | Instruction::LazyCollectionAccept { .. }
+            | Instruction::EndLazyCollection
+            | Instruction::BeginCollectionEvery
+            | Instruction::CollectionEveryAccept { .. }
+            | Instruction::EndCollectionEvery
+            | Instruction::BeginCollectionTransform(_)
+            | Instruction::BeginCollectionProjection(_)
+            | Instruction::CollectionKeyOrder
+            | Instruction::CollectionTransformNext { .. }
+            | Instruction::CollectionTransformProject { .. }
+            | Instruction::CollectionFlatMapNext { .. }
+            | Instruction::AppendStrictElement
+            | Instruction::EndCollectionTransform
+            | Instruction::CollectionDistinctStep { .. }
+            | Instruction::CollectionContainsStep { .. }
+            | Instruction::IntSeqConstructor
+            | Instruction::MakeIntSeq
+            | Instruction::CheckIntSeqStep
+            | Instruction::BeginIntSeq(_)
+            | Instruction::IntSeqNext { .. }
+            | Instruction::IntSeqAccept
+            | Instruction::EndIntSeq => self.step_cold_ops_collections(instruction),
+            Instruction::CheckByte => self.check_byte(),
+            Instruction::MakeBytes { length } => self.step_cold_ops_make_bytes(length),
+            Instruction::EmptyDynamic => {
+                let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
+                self.stack.push(Value::Object(empty));
+                Ok(())
+            }
+            Instruction::CheckLogicalLeft { or } => self.step_cold_ops_check_logical(or, true),
+            Instruction::CheckLogicalRight { or } => self.step_cold_ops_check_logical(or, false),
+            Instruction::ObjectDefault
+            | Instruction::ObjectDefaultProperty
+            | Instruction::CheckObjectParameters { .. }
+            | Instruction::RegexConstructor
+            | Instruction::PairConstructor
+            | Instruction::NullConstructor
+            | Instruction::CheckNullDefault => self.step_cold_ops_base_builtins(instruction),
+            other => self.step_cold_ops_misc(other),
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_cold_ops_check_logical(&mut self, or: bool, left: bool) -> Result<(), RuntimeError> {
+        let value = self.pop()?;
+        if !matches!(value, Value::Bool(_)) {
+            let operator = if or { "||" } else { "&&" };
+            let name =
+                crate::diagnostic_values::type_name(&value, &self.heap, &self.program.module_name)?;
+            let rendered = crate::diagnostic_values::render(
+                &value,
+                &self.heap,
+                &self.program.module_name,
+                80,
+            )?;
+            let error = if left {
+                RuntimeError::with_program_values(
+                    ErrorKind::Type,
+                    format!("Operator `{operator}` is not defined for left operand type `{name}`."),
+                    &[("Left operand", rendered)],
+                )
+            } else {
+                RuntimeError::with_program_values(
+                    ErrorKind::Type,
+                    format!(
+                        "Operator `{operator}` is not defined for operand types `Boolean` and `{name}`."
+                    ),
+                    &[
+                        ("Left operand", (!or).to_string().into()),
+                        ("Right operand", rendered),
+                    ],
+                )
+            };
+            return Err(error);
+        }
+        self.stack.push(value);
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_cold_ops_base_builtins(
+        &mut self,
+        instruction: Instruction,
+    ) -> Result<(), RuntimeError> {
+        match instruction {
+            Instruction::ObjectDefault => self.object_default()?,
+            Instruction::ObjectDefaultProperty => {
+                let receiver = self.conversion_receiver()?;
+                if !self.object_default_member(receiver)? {
+                    return Err(invalid("object default receiver"));
+                }
+            }
+            Instruction::CheckObjectParameters { target } => {
+                self.check_object_parameters(target)?
+            }
+            Instruction::RegexConstructor => {
+                let value = self.regex_constructor()?;
+                self.stack.push(value);
+            }
+            Instruction::PairConstructor => {
+                let value = self.pair_constructor();
+                self.stack.push(value);
+            }
+            Instruction::NullConstructor => {
+                let value = self.null_constructor();
+                self.stack.push(value);
+            }
+            Instruction::CheckNullDefault => self.check_null_default()?,
+            _ => unreachable!("step_cold_ops_base_builtins"),
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_cold_ops_make_bytes(&mut self, length: usize) -> Result<(), RuntimeError> {
+        if self.stack.len() < length {
+            return Err(invalid("Bytes literal stack"));
+        }
+        let values = self.stack.split_off(self.stack.len() - length);
+        let bytes = values
+            .into_iter()
+            .map(|value| match value {
+                Value::Int(value) => Ok(value.get() as u8),
+                _ => Err(invalid("checked Bytes argument")),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.stack.push(Value::Bytes(bytes.into()));
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_cold_ops_io_and_module(
+        &mut self,
+        instruction: Instruction,
+    ) -> Result<(), RuntimeError> {
+        match instruction {
             Instruction::ImportModule(spec) => self.begin_import(*spec)?,
             Instruction::ImportGlob(spec) => {
                 let authored = spec
@@ -9777,10 +11319,28 @@ impl Vm {
             }
             Instruction::ResourceProperty(property) => self.resource_property(property)?,
             Instruction::ResolveEvaluatorSettingsPath => self.resolve_evaluator_settings_path()?,
+            Instruction::NetRcHeaders => self.step_net_rc_headers()?,
+            Instruction::MakeReference => self.step_make_reference()?,
             Instruction::PlatformCurrent => self.platform_current()?,
             Instruction::ReleaseCurrent => self.release_current()?,
             Instruction::BenchmarkRun => self.benchmark_run()?,
             Instruction::AnalyzeImportGraph => self.begin_analysis()?,
+            Instruction::ReadResource
+            | Instruction::ReadResourceOrNull
+            | Instruction::ReadResourceGlob(_) => {
+                self.step_read_resource(instruction)?;
+            }
+            _ => unreachable!("step_cold_ops_io_and_module"),
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_cold_ops_render_and_stdlib(
+        &mut self,
+        instruction: Instruction,
+    ) -> Result<(), RuntimeError> {
+        match instruction {
             Instruction::OutputRenderer => self.output_renderer()?,
             Instruction::RenderPcf { document } => {
                 self.begin_render(document, rendering::Format::Pcf)?
@@ -9808,6 +11368,76 @@ impl Vm {
             Instruction::RenderProperties { document } => {
                 self.begin_render(document, rendering::Format::Properties)?
             }
+            Instruction::ReflectCall(operation) => self.begin_reflection(operation)?,
+            Instruction::NetCall(operation) => self.begin_net_call(operation)?,
+            Instruction::SyntaxCall(operation) => self.begin_syntax_call(operation)?,
+            Instruction::SyntaxProperty(prop) => self.begin_syntax_property(prop)?,
+            Instruction::JsonParse => self.begin_json_parse()?,
+            Instruction::YamlParse { all } => self.begin_yaml_parse(all)?,
+            Instruction::MirrorProperty(name) => self.begin_mirror_property(name)?,
+            _ => unreachable!("step_cold_ops_render_and_stdlib"),
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_cold_ops_collections(&mut self, instruction: Instruction) -> Result<(), RuntimeError> {
+        match instruction {
+            Instruction::BeginConversion(operation) => self.begin_conversion(operation)?,
+            Instruction::ConversionNext { end } => self.conversion_next(end)?,
+            Instruction::ConversionValue => self.conversion_value()?,
+            Instruction::ConversionPair => self.conversion_pair()?,
+            Instruction::AppendConvertedMember => self.append_converted_member()?,
+            Instruction::EndConversion => self.end_conversion()?,
+            Instruction::ConvertObject(operation) => self.convert_object(operation)?,
+            Instruction::ReadConversionProperty => self.read_conversion_property()?,
+            Instruction::BeginLazyCollection(operation) => self.begin_lazy_collection(operation)?,
+            Instruction::LazyCollectionNext { end } => self.lazy_collection_next(end)?,
+            Instruction::LazyCollectionAccept { next, end } => {
+                self.lazy_collection_accept(next, end)?
+            }
+            Instruction::EndLazyCollection => self.end_lazy_collection()?,
+            Instruction::BeginCollectionEvery => self.begin_collection_every()?,
+            Instruction::CollectionEveryAccept { next } => self.collection_every_accept(next)?,
+            Instruction::EndCollectionEvery => self.end_collection_every()?,
+            Instruction::BeginCollectionTransform(operation) => {
+                self.begin_collection_transform(operation)?
+            }
+            Instruction::BeginCollectionProjection(operation) => {
+                self.begin_collection_projection(operation)?
+            }
+            Instruction::CollectionKeyOrder => self.collection_key_order()?,
+            Instruction::CollectionTransformNext { end } => self.collection_transform_next(end)?,
+            Instruction::CollectionTransformProject { next } => {
+                self.collection_transform_project(next)?
+            }
+            Instruction::CollectionFlatMapNext { end } => self.collection_flat_map_next(end)?,
+            Instruction::AppendStrictElement => self.append_strict_element()?,
+            Instruction::EndCollectionTransform => self.end_collection_transform()?,
+            Instruction::CollectionDistinctStep { next, end } => {
+                self.collection_distinct_step(next, end)?
+            }
+            Instruction::CollectionContainsStep { matched } => {
+                self.collection_contains_step(matched)?
+            }
+            Instruction::IntSeqConstructor => {
+                let value = self.int_seq_constructor();
+                self.stack.push(value);
+            }
+            Instruction::MakeIntSeq => self.make_int_seq()?,
+            Instruction::CheckIntSeqStep => self.check_int_seq_step()?,
+            Instruction::BeginIntSeq(operation) => self.begin_int_seq(operation)?,
+            Instruction::IntSeqNext { end } => self.int_seq_next(end)?,
+            Instruction::IntSeqAccept => self.int_seq_accept()?,
+            Instruction::EndIntSeq => self.end_int_seq()?,
+            _ => unreachable!("step_cold_ops_collections"),
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn step_cold_ops_misc(&mut self, instruction: Instruction) -> Result<(), RuntimeError> {
+        match instruction {
             Instruction::GuestCatch { or_null } => {
                 self.begin_guest_catch(or_null)?;
             }
@@ -9855,58 +11485,7 @@ impl Vm {
             Instruction::StringRepeat => self.repeat_string()?,
             Instruction::CollectionJoin => self.begin_collection_join()?,
             Instruction::ModuleRelativePathTo => self.module_relative_path_to()?,
-            Instruction::ObjectDefault => self.object_default()?,
-            Instruction::EmptyDynamic => {
-                let empty = self.empty_object(crate::heap::CollectionKind::Dynamic);
-                self.stack.push(Value::Object(empty));
-            }
-            Instruction::ObjectDefaultProperty => {
-                let receiver = self.conversion_receiver()?;
-                if !self.object_default_member(receiver)? {
-                    return Err(invalid("object default receiver"));
-                }
-            }
-            Instruction::BeginConversion(operation) => self.begin_conversion(operation)?,
-            Instruction::ConversionNext { end } => self.conversion_next(end)?,
-            Instruction::ConversionValue => self.conversion_value()?,
-            Instruction::ConversionPair => self.conversion_pair()?,
-            Instruction::AppendConvertedMember => self.append_converted_member()?,
-            Instruction::EndConversion => self.end_conversion()?,
-            Instruction::ConvertObject(operation) => self.convert_object(operation)?,
-            Instruction::ReadConversionProperty => self.read_conversion_property()?,
-            Instruction::BeginLazyCollection(operation) => self.begin_lazy_collection(operation)?,
-            Instruction::LazyCollectionNext { end } => self.lazy_collection_next(end)?,
-            Instruction::LazyCollectionAccept { next, end } => {
-                self.lazy_collection_accept(next, end)?
-            }
-            Instruction::EndLazyCollection => self.end_lazy_collection()?,
-            Instruction::BeginCollectionEvery => self.begin_collection_every()?,
-            Instruction::CollectionEveryAccept { next } => self.collection_every_accept(next)?,
-            Instruction::EndCollectionEvery => self.end_collection_every()?,
-            Instruction::BeginCollectionTransform(operation) => {
-                self.begin_collection_transform(operation)?
-            }
-            Instruction::BeginCollectionProjection(operation) => {
-                self.begin_collection_projection(operation)?
-            }
-            Instruction::CollectionKeyOrder => self.collection_key_order()?,
-            Instruction::CollectionTransformNext { end } => self.collection_transform_next(end)?,
-            Instruction::CollectionTransformProject { next } => {
-                self.collection_transform_project(next)?
-            }
-            Instruction::CollectionFlatMapNext { end } => self.collection_flat_map_next(end)?,
-            Instruction::AppendStrictElement => self.append_strict_element()?,
-            Instruction::EndCollectionTransform => self.end_collection_transform()?,
-            Instruction::CollectionDistinctStep { next, end } => {
-                self.collection_distinct_step(next, end)?
-            }
-            Instruction::CollectionContainsStep { matched } => {
-                self.collection_contains_step(matched)?
-            }
             Instruction::StringEncode => self.encode_string()?,
-            Instruction::CheckObjectParameters { target } => {
-                self.check_object_parameters(target)?
-            }
             Instruction::PrepareFunctionAmendment { body, arity } => {
                 self.prepare_function_amendment(body, arity)?
             }
@@ -9917,35 +11496,8 @@ impl Vm {
             Instruction::InvokeAmendedParent => self.invoke_amended_parent()?,
             Instruction::ContinueFunctionAmendment => self.continue_function_amendment()?,
             Instruction::CheckMixinArgument => self.check_mixin_argument()?,
-            Instruction::RegexConstructor => {
-                let value = self.regex_constructor()?;
-                self.stack.push(value);
-            }
             Instruction::MakeRegex => self.make_regex()?,
             Instruction::RegexMatchProperty(property) => self.regex_match_property(property)?,
-            Instruction::ReflectCall(operation) => self.begin_reflection(operation)?,
-            Instruction::JsonParse => self.begin_json_parse()?,
-            Instruction::YamlParse { all } => self.begin_yaml_parse(all)?,
-            Instruction::MirrorProperty(name) => self.begin_mirror_property(name)?,
-            Instruction::IntSeqConstructor => {
-                let value = self.int_seq_constructor();
-                self.stack.push(value);
-            }
-            Instruction::MakeIntSeq => self.make_int_seq()?,
-            Instruction::CheckIntSeqStep => self.check_int_seq_step()?,
-            Instruction::BeginIntSeq(operation) => self.begin_int_seq(operation)?,
-            Instruction::IntSeqNext { end } => self.int_seq_next(end)?,
-            Instruction::IntSeqAccept => self.int_seq_accept()?,
-            Instruction::EndIntSeq => self.end_int_seq()?,
-            Instruction::PairConstructor => {
-                let value = self.pair_constructor();
-                self.stack.push(value);
-            }
-            Instruction::NullConstructor => {
-                let value = self.null_constructor();
-                self.stack.push(value);
-            }
-            Instruction::CheckNullDefault => self.check_null_default()?,
             Instruction::MakePair => {
                 let second = self.pop()?;
                 let first = self.pop()?;
@@ -9955,21 +11507,6 @@ impl Vm {
             Instruction::JavaValueString => {
                 let value = self.pop()?;
                 self.java_value_string(value)?;
-            }
-            Instruction::CheckByte => self.check_byte()?,
-            Instruction::MakeBytes { length } => {
-                if self.stack.len() < length {
-                    return Err(invalid("Bytes literal stack"));
-                }
-                let values = self.stack.split_off(self.stack.len() - length);
-                let bytes = values
-                    .into_iter()
-                    .map(|value| match value {
-                        Value::Int(value) => Ok(value.get() as u8),
-                        _ => Err(invalid("checked Bytes argument")),
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                self.stack.push(Value::Bytes(bytes.into()));
             }
             Instruction::ApplyEntryDefault => {
                 let argument = self.pop()?;
@@ -10028,51 +11565,7 @@ impl Vm {
                     .callsite_hidden = true;
                 self.invoke_function(id, vec![left], false)?;
             }
-            Instruction::CheckLogicalLeft { or } | Instruction::CheckLogicalRight { or } => {
-                let value = self.pop()?;
-                if !matches!(value, Value::Bool(_)) {
-                    let operator = if or { "||" } else { "&&" };
-                    let name = crate::diagnostic_values::type_name(
-                        &value,
-                        &self.heap,
-                        &self.program.module_name,
-                    )?;
-                    let rendered = crate::diagnostic_values::render(
-                        &value,
-                        &self.heap,
-                        &self.program.module_name,
-                        80,
-                    )?;
-                    let error = if matches!(instruction, Instruction::CheckLogicalLeft { .. }) {
-                        RuntimeError::with_program_values(
-                            ErrorKind::Type,
-                            format!(
-                                "Operator `{operator}` is not defined for left operand type `{name}`."
-                            ),
-                            &[("Left operand", rendered)],
-                        )
-                    } else {
-                        RuntimeError::with_program_values(
-                            ErrorKind::Type,
-                            format!(
-                                "Operator `{operator}` is not defined for operand types `Boolean` and `{name}`."
-                            ),
-                            &[
-                                ("Left operand", (!or).to_string().into()),
-                                ("Right operand", rendered),
-                            ],
-                        )
-                    };
-                    return Err(error);
-                }
-                self.stack.push(value);
-            }
-            Instruction::ReadResource
-            | Instruction::ReadResourceOrNull
-            | Instruction::ReadResourceGlob(_) => {
-                self.step_read_resource(instruction)?;
-            }
-            _ => unreachable!("step_instruction_cold_ops"),
+            _ => unreachable!("step_cold_ops_misc"),
         }
         Ok(())
     }
@@ -10080,6 +11573,55 @@ impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn step_to_string(&mut self) -> Result<(), RuntimeError> {
         let value = self.pop()?;
+        self.push_string_value(value)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn push_string_value(&mut self, value: Value) -> Result<(), RuntimeError> {
+        if let Value::Object(id) = value
+            && let Some(entry) = self.heap.get(id)?.foreign_map_entry.clone()
+        {
+            // Apple Pkl 0.33.0 (#1872): List/Set/Listing.join and interpolation use
+            // ToStringNode -> UnaryExpressionNode fallback -> VmUtils.getClass(operand),
+            // which raises VmBugException("Unknown Pkl data type `k=v`.") for Map.Entry.
+            let format_part = |part: &Value| -> Result<PklString, RuntimeError> {
+                if let Value::String(s) = part {
+                    Ok(s.clone())
+                } else if self.is_list(part) || self.is_set(part) {
+                    crate::diagnostic_values::render_multiline(
+                        part,
+                        &self.heap,
+                        &self.program.module_name,
+                    )
+                } else if self.is_map(part)
+                    || matches!(
+                        part,
+                        Value::Class(_) | Value::TypeAlias(_) | Value::Function(_)
+                    )
+                {
+                    crate::diagnostic_values::render_string(
+                        part,
+                        &self.heap,
+                        &self.program.module_name,
+                        usize::MAX,
+                    )
+                } else {
+                    scalar_string(part)
+                }
+            };
+            let formatted = format_part(&entry[0])?
+                .concat(&"=".into())
+                .concat(&format_part(&entry[1])?);
+            let message = PklString::from("Unknown Pkl data type `")
+                .concat(&formatted)
+                .concat(&"`.".into());
+            return Err(RuntimeError::foreign(
+                crate::java_exception::provenance::ForeignOperation::UnknownPklDataType {
+                    value: formatted,
+                },
+                message,
+            ));
+        }
         if let Value::Object(id) = value
             && self.heap.get(id)?.reference.is_some()
         {
@@ -10142,11 +11684,200 @@ impl Vm {
         Ok(())
     }
 
+    fn begin_class_init(
+        &mut self,
+        class_id: ObjectId,
+        header_span: Span,
+        source: Option<Arc<crate::value::RuntimeSource>>,
+    ) {
+        self.class_init_depth += 1;
+        self.pending_classes
+            .push_back((class_id, header_span, source));
+    }
+
+    fn clear_class_init_state(&mut self) {
+        self.class_init_depth = 0;
+        self.pending_classes.clear();
+    }
+
+    fn end_class_init(&mut self) -> Result<(), RuntimeError> {
+        self.class_init_depth = self.class_init_depth.saturating_sub(1);
+        if self.class_init_depth > 0 {
+            return Ok(());
+        }
+        while let Some((class_id, header_span, source)) = self.pending_classes.pop_front() {
+            self.check_abstract_methods(class_id, header_span, source)?;
+            self.check_method_overrides(class_id)?;
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn check_method_overrides(&self, class_id: ObjectId) -> Result<(), RuntimeError> {
+        let prototype = self.heap.get_class(class_id)?.prototype;
+        let Some(parent) = self.heap.get(prototype)?.parent else {
+            return Ok(());
+        };
+        let declared_methods: Vec<Member> = self
+            .heap
+            .get(prototype)?
+            .members
+            .iter()
+            .filter(|m| m.method && !m.local)
+            .cloned()
+            .collect();
+        for member in &declared_methods {
+            let inherited = self.inherited_member(parent, member)?;
+            let (parent_name, parent_count) = if let Some(inherited) = inherited {
+                let parent_block = self.method_function_block(inherited.code);
+                let parent_count = self
+                    .program
+                    .metadata
+                    .get(parent_block)
+                    .map_or(0, |meta| meta.type_parameter_count);
+                (self.qualified_member_name(parent_block), parent_count)
+            } else if let Some((builtin_parent, builtin_count)) =
+                self.builtin_superclass_method_info(parent, &member.name)?
+            {
+                (PklString::from(builtin_parent), builtin_count)
+            } else {
+                continue;
+            };
+            let child_block = self.method_function_block(member.code);
+            let child_count = self
+                .program
+                .metadata
+                .get(child_block)
+                .map_or(0, |meta| meta.type_parameter_count);
+            if child_count != parent_count {
+                let child_name = self.qualified_member_name(child_block);
+                let plural = if parent_count == 1 { "" } else { "s" };
+                let mut error = RuntimeError::new(
+                    ErrorKind::Type,
+                    format!(
+                        "Expected method `{child_name}` overriding `{parent_name}` to have {parent_count} type parameter{plural}, but got {child_count}."
+                    ),
+                );
+                if let Some(span) = self
+                    .program
+                    .metadata
+                    .get(child_block)
+                    .and_then(|meta| meta.declaration)
+                {
+                    error = error.at(span);
+                }
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn check_abstract_methods(
+        &self,
+        class_id: ObjectId,
+        header_span: Span,
+        source: Option<Arc<crate::value::RuntimeSource>>,
+    ) -> Result<(), RuntimeError> {
+        let class_def = self.heap.class_definition(class_id)?;
+        if class_def.abstract_ {
+            return Ok(());
+        }
+        let mut chain = Vec::new();
+        let mut current = Some(class_id);
+        let mut seen = SmallObjectIdSet::new();
+        while let Some(cid) = current {
+            if !seen.insert(cid) {
+                break;
+            }
+            chain.push(cid);
+            current = self.heap.get_class(cid)?.superclass;
+        }
+        let mut method_order: Vec<PklString> = Vec::new();
+        let mut methods: crate::heap::FastMap<PklString, (bool, Option<PklString>)> =
+            crate::heap::FastMap::default();
+        for cid in chain.into_iter().rev() {
+            let proto = self.heap.get_class(cid)?.prototype;
+            let obj = self.heap.get(proto)?;
+            for member in &obj.members {
+                if !member.method || member.local {
+                    continue;
+                }
+                if !methods.contains_key(&member.name) {
+                    method_order.push(member.name.clone());
+                }
+                let sig = self
+                    .program
+                    .metadata
+                    .get(member.code)
+                    .and_then(|meta| meta.method_signature.as_ref().map(|(s, _)| s.clone()));
+                methods.insert(member.name.clone(), (member.abstract_member(), sig));
+            }
+        }
+        let mut missing = Vec::new();
+        for name in method_order {
+            if let Some((true, sig)) = methods.get(&name) {
+                missing.push(sig.clone().unwrap_or_else(|| name.concat(&"()".into())));
+            }
+        }
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let display_name = self.heap.class_display_name(class_id)?;
+        let message = if missing.len() == 1 {
+            PklString::join(
+                &[
+                    "Class `".into(),
+                    display_name,
+                    "` should either be declared `abstract`, or should implement method `".into(),
+                    missing[0].clone(),
+                    "`.".into(),
+                ],
+                "",
+            )
+        } else {
+            PklString::join(
+                &[
+                    "Class `".into(),
+                    display_name,
+                    "` should either be declared `abstract`, or should implement the following methods:\n"
+                        .into(),
+                    PklString::join(&missing, "\n"),
+                ],
+                "",
+            )
+        };
+        // Apple Pkl 0.33.0 (#1849): VmClass.checkAbstractMethods() reports the error on the
+        // enclosing module frame (memberName = null -> module name), not `module#ClassName`.
+        let class_member = PklString::from("");
+        let top_meta = self
+            .frames
+            .last()
+            .and_then(|frame| self.program.metadata.get(frame.block));
+        let top_matches_class = top_meta.is_some_and(|meta| {
+            meta.member == class_member
+                && meta.source.as_ref().map(|s| &s.uri) == source.as_ref().map(|s| &s.uri)
+        });
+        let mut error = RuntimeError::new(ErrorKind::Type, message);
+        if top_matches_class {
+            error = error.at(header_span);
+        } else {
+            error.frames.push(RuntimeFrame {
+                anonymous: false,
+                source,
+                span: header_span,
+                member: class_member,
+            });
+        }
+        Err(error)
+    }
+
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn step_begin_class(&mut self, instruction: Instruction) -> Result<(), RuntimeError> {
         let Instruction::BeginClass {
             template,
             class,
+            header_span,
             end,
         } = instruction
         else {
@@ -10163,6 +11894,9 @@ impl Vm {
                 .environment
                 .clone();
             let declaration_code = self.frames.last().map(|frame| frame.block);
+            let source = declaration_code
+                .and_then(|code| self.program.metadata.get(code))
+                .and_then(|metadata| metadata.source.clone());
             // Primary Programs can acquire their source after bytecode
             // compilation. Resolve the missing URI from this class's
             // declaring block, never from the renderer or its caller.
@@ -10194,6 +11928,7 @@ impl Vm {
             let class = self.heap.allocate_class(id);
             self.class_singletons.insert(template, class);
             self.declaration_roots_dirty = true;
+            self.begin_class_init(class, header_span, source);
             self.stack.push(Value::Class(class));
         }
         Ok(())
@@ -10395,7 +12130,7 @@ impl Vm {
                             .map(|identity| identity.original_uri.clone())
                             .or_else(|| unit.source.as_ref().map(|source| source.uri.clone())),
                         id: unit.class_id,
-                        name: if unit.id.0 == 0 {
+                        name: if unit.id.0 == 0 && !unit.standard_library {
                             self.program.module_name.clone()
                         } else {
                             unit.name.clone()
@@ -10449,6 +12184,15 @@ impl Vm {
                     .object_class(parent)?
                     .ok_or_else(|| invalid("module superclass"))?;
                 self.heap.link_superclass(class, Some(superclass))?;
+            }
+            if self.heap.get(object)?.is_module {
+                let header_span = module
+                    .as_ref()
+                    .and_then(|unit| unit.syntax.as_ref())
+                    .and_then(|syntax| syntax.declaration.as_ref())
+                    .map_or(Span::new(0, 0), |decl| decl.span);
+                let source = module.as_ref().and_then(|unit| unit.source.clone());
+                self.begin_class_init(class, header_span, source);
             }
         } else if let Some(parent) = parent {
             let class = self.heap.object_class(parent)?;
@@ -10614,6 +12358,7 @@ impl Vm {
                 let owner = *owner;
                 self.heap.get(owner).ok().is_some_and(|owner_obj| {
                     owner_obj.environment.type_arguments.is_empty()
+                        && owner_obj.environment.method_type_arguments.is_empty()
                         && fast_eval_type_in_poll(
                             ty,
                             &value,
@@ -10646,6 +12391,7 @@ impl Vm {
                 ty = resolved;
                 if self.heap.get(owner).ok().is_some_and(|owner_obj| {
                     owner_obj.environment.type_arguments.is_empty()
+                        && owner_obj.environment.method_type_arguments.is_empty()
                         && fast_eval_type_in_poll(
                             &ty,
                             &value,
@@ -10770,6 +12516,7 @@ impl Vm {
             let fast_ok = {
                 let cast = &force.collection_casts[0];
                 cast.environment.type_arguments.is_empty()
+                    && cast.environment.method_type_arguments.is_empty()
                     && fast_eval_type_in_poll(
                         &cast.ty,
                         &value,
@@ -10928,7 +12675,8 @@ impl Vm {
     }
 }
 
-#[inline(always)]
+#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 fn fast_declaring_module(
     env: &Environment,
     heap: &Heap,
@@ -11005,7 +12753,7 @@ fn fast_strict_type_key(
     fallback_module: Option<ObjectId>,
     depth: u8,
 ) -> Option<FastStrictTypeKey> {
-    if depth >= 6 || !env.type_arguments.is_empty() {
+    if depth >= 6 || !env.type_arguments.is_empty() || !env.method_type_arguments.is_empty() {
         return None;
     }
     match ty.resolved() {
@@ -11871,7 +13619,8 @@ fn fast_eval_strict_map_in_poll(
     Some(true)
 }
 
-#[inline(always)]
+#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 #[allow(clippy::too_many_arguments)]
 fn fast_eval_type_in_poll(
     ty: &TypeCheck,
@@ -11901,7 +13650,8 @@ fn fast_eval_type_in_poll(
     )
 }
 
-#[inline(always)]
+#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 #[allow(clippy::too_many_arguments)]
 fn fast_eval_type_in_poll_budget(
     ty: &TypeCheck,
@@ -11966,6 +13716,9 @@ fn fast_eval_type_in_poll_slow(
             } else {
                 None
             }
+        }
+        TypeCheck::ClassType(inner) if !inner.has_declared() && !inner.requires_substitution() => {
+            Some(classes::accepts_class_type(inner, val, heap))
         }
         TypeCheck::Collection(kind) => Some(TypeCheck::Collection(*kind).accepts(val, heap)),
         TypeCheck::Class { id, .. } => {
@@ -12871,6 +14624,545 @@ fn poll_fast_call_speculative_int(
             false
         }
     }
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_subscript(heap: &Heap, stack: &mut identity::OperandStack) -> bool {
+    let len = stack.len();
+    let Value::Object(recv_id) = stack[len - 2] else {
+        return false;
+    };
+    let Ok(obj) = heap.get(recv_id) else {
+        return false;
+    };
+    if obj.parent.is_none() && obj.reference.is_none() {
+        if obj.collection_kind == CollectionKind::List
+            && let Value::Int(idx) = &stack[len - 1]
+            && let Ok(index) = usize::try_from(idx.get())
+            && let Some(elems) = &obj.list_elements
+            && let Some(val) = elems.get(index)
+        {
+            let cloned = val.clone();
+            stack.pop();
+            stack.pop();
+            stack.push_raw(cloned);
+            true
+        } else if obj.collection_kind == CollectionKind::Map
+            && !obj.has_object_collection_key
+            && matches!(&stack[len - 1], Value::String(_) | Value::Int(_))
+        {
+            poll_fast_subscript_map(heap, stack, recv_id)
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
+#[allow(clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_get_property(
+    frames: &[Box<Frame>],
+    stack: &mut identity::OperandStack,
+    heap: &Heap,
+    name: &PklString,
+    owner_depth: usize,
+    local: bool,
+) -> bool {
+    let frame = frames.last().unwrap();
+    let Some(&scope) = frame.environment.scopes.get(owner_depth) else {
+        return false;
+    };
+    let Ok(obj) = heap.get(scope.receiver) else {
+        return false;
+    };
+    if obj.collection_kind == CollectionKind::Dynamic
+        && obj.reference.is_none()
+        && obj.pair.is_none()
+        && obj.function.is_none()
+        && obj.native_function.is_none()
+        && (obj.class_definition.is_none() || obj.is_module)
+        && obj.member_deprecations.is_empty()
+    {
+        let Some(val) = fast_lookup_cached(obj, local.then_some(scope.owner), name, false) else {
+            return false;
+        };
+        stack.push_raw(val.clone());
+        true
+    } else {
+        false
+    }
+}
+
+#[allow(clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_get_implicit(
+    frames: &[Box<Frame>],
+    stack: &mut identity::OperandStack,
+    heap: &Heap,
+    name: &PklString,
+    method: bool,
+) -> bool {
+    let frame = frames.last().unwrap();
+    if method && frame.method_call_site.is_some() {
+        return false;
+    }
+    let recv_id = match &frame.environment.this_value {
+        Some(Value::Object(id)) => *id,
+        Some(_) => return false,
+        None => match frame.environment.scopes.first() {
+            Some(scope) => scope.receiver,
+            None => return false,
+        },
+    };
+    let Ok(obj) = heap.get(recv_id) else {
+        return false;
+    };
+    if obj.collection_kind == CollectionKind::Dynamic
+        && obj.reference.is_none()
+        && obj.pair.is_none()
+        && obj.function.is_none()
+        && obj.native_function.is_none()
+        && (obj.class_definition.is_none() || obj.is_module)
+        && obj.member_deprecations.is_empty()
+    {
+        let Some(val) = fast_lookup_cached(obj, None, name, method) else {
+            return false;
+        };
+        stack.push_raw(val.clone());
+        true
+    } else {
+        false
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_get_method_property(
+    frames: &[Box<Frame>],
+    stack: &mut identity::OperandStack,
+    heap: &Heap,
+    executable_roots: &ExecutableRoots,
+    name: &PklString,
+    owner_depth: usize,
+    local: bool,
+    block: usize,
+    pc: usize,
+    cur_exec_block: &mut usize,
+    cur_exec_root: &mut Option<ExecutableOwnerId>,
+    method_cache: &mut [(usize, usize, ObjectId, ObjectId); 2],
+    method_cache_next: &mut usize,
+) -> bool {
+    let frame = frames.last().unwrap();
+    if frame.method_call_site.is_some() {
+        return false;
+    }
+    let Some(&scope) = frame.environment.scopes.get(owner_depth) else {
+        return false;
+    };
+    if !local {
+        if method_cache[0].0 == block
+            && method_cache[0].1 == pc
+            && method_cache[0].2 == scope.receiver
+        {
+            stack.push_raw(Value::Function(method_cache[0].3));
+            return true;
+        }
+        if method_cache[1].0 == block
+            && method_cache[1].1 == pc
+            && method_cache[1].2 == scope.receiver
+        {
+            stack.push_raw(Value::Function(method_cache[1].3));
+            return true;
+        }
+    }
+    let exec_owner = if let Some(o) = frame.environment.executable_owner {
+        Some(o)
+    } else {
+        if *cur_exec_block != block {
+            *cur_exec_block = block;
+            *cur_exec_root = executable_roots.get(&block).copied();
+        }
+        *cur_exec_root
+    };
+    if let Some(owner) = exec_owner {
+        match heap.existing_method_call_cache(owner, (block, pc)) {
+            Ok(Some(cache)) if cache.is_saturated() => {
+                return false;
+            }
+            Err(_) => return false,
+            _ => {}
+        }
+    }
+    let Ok(obj) = heap.get(scope.receiver) else {
+        return false;
+    };
+    let Some(val) = fast_lookup_cached(obj, local.then_some(scope.owner), name, true) else {
+        return false;
+    };
+    if !local && let Value::Function(fn_id) = val {
+        method_cache[*method_cache_next] = (block, pc, scope.receiver, *fn_id);
+        *method_cache_next ^= 1;
+    }
+    stack.push_raw(val.clone());
+    true
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_equal(stack: &mut identity::OperandStack, negate: bool) -> bool {
+    let len = stack.len();
+    let eq = match (&stack[len - 2], &stack[len - 1]) {
+        (Value::Int(l), Value::Int(r)) => Some(l.get() == r.get()),
+        (Value::String(l), Value::String(r)) => Some(l == r),
+        (Value::Bool(l), Value::Bool(r)) => Some(l == r),
+        (l, r) if l.is_null() && r.is_null() => Some(true),
+        (l, r) if l.is_null() || r.is_null() => Some(false),
+        (
+            Value::String(_),
+            Value::Int(_)
+            | Value::Float(_)
+            | Value::Bool(_)
+            | Value::Object(_)
+            | Value::Function(_)
+            | Value::Class(_)
+            | Value::TypeAlias(_),
+        )
+        | (
+            Value::Int(_)
+            | Value::Float(_)
+            | Value::Bool(_)
+            | Value::Object(_)
+            | Value::Function(_)
+            | Value::Class(_)
+            | Value::TypeAlias(_),
+            Value::String(_),
+        )
+        | (
+            Value::Bool(_),
+            Value::Int(_)
+            | Value::Float(_)
+            | Value::Object(_)
+            | Value::Function(_)
+            | Value::Class(_)
+            | Value::TypeAlias(_),
+        )
+        | (
+            Value::Int(_)
+            | Value::Float(_)
+            | Value::Object(_)
+            | Value::Function(_)
+            | Value::Class(_)
+            | Value::TypeAlias(_),
+            Value::Bool(_),
+        )
+        | (
+            Value::Int(_),
+            Value::Object(_) | Value::Function(_) | Value::Class(_) | Value::TypeAlias(_),
+        )
+        | (
+            Value::Object(_) | Value::Function(_) | Value::Class(_) | Value::TypeAlias(_),
+            Value::Int(_),
+        ) => Some(false),
+        _ => None,
+    };
+    if let Some(eq) = eq {
+        let res = if negate { !eq } else { eq };
+        stack.pop();
+        stack.pop();
+        stack.push_raw(Value::Bool(res));
+        true
+    } else {
+        false
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_get_member(
+    heap: &mut Heap,
+    stack: &mut identity::OperandStack,
+    name: &PklString,
+) -> bool {
+    if let Some(Value::String(text)) = stack.last() {
+        let out = match name.as_str() {
+            Some("isEmpty") => Some(Value::Bool(text.is_empty())),
+            Some("isNotEmpty") => Some(Value::Bool(!text.is_empty())),
+            Some("isBlank") => Some(Value::Bool(text.is_blank())),
+            Some("isNotBlank") => Some(Value::Bool(!text.is_blank())),
+            Some("length") => text
+                .as_str()
+                .filter(|s| s.is_ascii())
+                .map(|s| Value::Int(crate::value_identity::Number::from(s.len() as i64).boxed())),
+            Some("lastIndex") => text.as_str().filter(|s| s.is_ascii()).map(|s| {
+                Value::Int(crate::value_identity::Number::from(s.len() as i64 - 1).boxed())
+            }),
+            _ => None,
+        };
+        if let Some(val) = out {
+            stack.pop();
+            stack.push_raw(val);
+            return true;
+        }
+        return false;
+    }
+    let Some(&Value::Object(recv_id)) = stack.last() else {
+        return false;
+    };
+    let Ok(obj) = heap.get(recv_id) else {
+        return false;
+    };
+    if matches!(
+        obj.collection_kind,
+        CollectionKind::List | CollectionKind::Map | CollectionKind::Set
+    ) && obj.parent.is_none()
+        && matches!(name.as_str(), Some("length" | "isEmpty" | "isNotEmpty"))
+    {
+        let val = match name.as_str() {
+            Some("length") => {
+                Value::Int(crate::value_identity::Number::from(obj.length as i64).boxed())
+            }
+            Some("isEmpty") => Value::Bool(obj.length == 0),
+            Some("isNotEmpty") => Value::Bool(obj.length != 0),
+            _ => unreachable!(),
+        };
+        let Some(Value::Object(_)) = stack.pop() else {
+            unreachable!()
+        };
+        stack.push_raw(val);
+        true
+    } else if name == "values"
+        && obj.collection_kind == CollectionKind::Map
+        && obj.parent.is_none()
+        && obj.map_key_order.is_none()
+        && obj.cache_slots.len() >= obj.collection_members.len()
+        && !obj.collection_members.is_empty()
+    {
+        poll_fast_map_values(heap, stack, recv_id)
+    } else if obj.collection_kind == CollectionKind::Dynamic
+        && obj.reference.is_none()
+        && obj.pair.is_none()
+        && obj.function.is_none()
+        && obj.native_function.is_none()
+        && (obj.class_definition.is_none() || obj.is_module)
+        && obj.member_deprecations.is_empty()
+    {
+        let Some(val) = fast_lookup_cached(obj, None, name, false) else {
+            return false;
+        };
+        let cloned = val.clone();
+        let Some(Value::Object(_)) = stack.pop() else {
+            unreachable!()
+        };
+        stack.push_raw(cloned);
+        true
+    } else {
+        false
+    }
+}
+
+#[allow(clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_make_function(
+    frames: &[Box<Frame>],
+    stack: &mut identity::OperandStack,
+    heap: &mut Heap,
+    program: &Program,
+    fn_block: usize,
+    arity: usize,
+) -> bool {
+    let Some(fn_code) = program.blocks.get(fn_block) else {
+        return false;
+    };
+    let frame = frames.last().unwrap();
+    if frame.environment.executable_owner.is_some() {
+        return false;
+    }
+    let environment = if is_non_capturing_lambda(fn_code, arity) {
+        Environment {
+            code_owner: frame.environment.code_owner,
+            ..Environment::default()
+        }
+    } else {
+        frame.environment.clone()
+    };
+    let id = heap.allocate_function(
+        Function {
+            block: fn_block,
+            arity,
+            method: false,
+            captured_this: None,
+        },
+        None,
+        environment,
+    );
+    stack.push_raw(Value::Function(id));
+    true
+}
+
+#[allow(clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_resolved_class(
+    frames: &[Box<Frame>],
+    stack: &mut identity::OperandStack,
+    heap: &Heap,
+    resolved_declarations: &ResolvedDeclMap,
+    ty: &TypeCheck,
+) -> bool {
+    let frame = frames.last().unwrap();
+    if frame.environment.type_arguments.is_empty()
+        && frame.environment.method_type_arguments.is_empty()
+        && let TypeCheck::Declared { recipe, arguments } = ty.resolved()
+        && arguments.is_empty()
+        && let Some(owner) = fast_declaring_module(&frame.environment, heap, None)
+        && let Some(type_resolution::DeclarationValue::Value(Value::Class(cls))) =
+            resolved_declarations.get(&(*recipe, owner))
+        && let Ok(cls_rec) = heap.get_class(*cls)
+        && let Ok(proto) = heap.get(cls_rec.prototype)
+        && let Some(def) = proto.class_definition.as_ref()
+        && classes::specialized_type(def.module.as_ref(), &def.name).is_none()
+    {
+        stack.push_raw(Value::Class(*cls));
+        true
+    } else {
+        false
+    }
+}
+
+#[allow(clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_reflect_call(
+    frames: &[Box<Frame>],
+    stack: &mut identity::OperandStack,
+    heap: &Heap,
+    operation: reflection::Operation,
+) -> bool {
+    let locals = &frames.last().unwrap().environment.locals;
+    let arity = operation.arity();
+    let Some(arg) = locals.len().checked_sub(arity).and_then(|s| locals.get(s)) else {
+        return false;
+    };
+    let cached = match operation {
+        reflection::Operation::Module => arg
+            .heap_id()
+            .and_then(|id| heap.get(id).ok())
+            .filter(|obj| obj.module_unit.is_some())
+            .and_then(|obj| obj.module_mirror),
+        reflection::Operation::Class => match arg {
+            Value::Class(id) => heap
+                .get_class(*id)
+                .ok()
+                .and_then(|cls| heap.get(cls.prototype).ok())
+                .and_then(|proto| proto.declaration_mirror),
+            _ => None,
+        },
+        reflection::Operation::TypeAlias => match arg {
+            Value::TypeAlias(id) => heap.get(*id).ok().and_then(|obj| obj.declaration_mirror),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(mirror_id) = cached {
+        stack.push_raw(Value::Object(mirror_id));
+        true
+    } else {
+        false
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::vec_box)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn poll_fast_call_push_frame(
+    frames: &mut Vec<Box<Frame>>,
+    frame_pool: &mut Vec<Box<Frame>>,
+    stack: &mut identity::OperandStack,
+    program: &Program,
+    id: ObjectId,
+    object: &Object,
+    function: &Function,
+    target_block: usize,
+    arity: usize,
+    fn_idx: usize,
+    pc: usize,
+) -> usize {
+    frames.last_mut().unwrap().pc = pc + 1;
+    let mut next_frame = frame_pool
+        .pop()
+        .unwrap_or_else(|| Frame::new_empty(0, 0, 0, Environment::default()));
+    let env = &mut next_frame.environment;
+    env.locals.clear();
+    let captured_len = object.environment.locals.len();
+    if captured_len > 0 {
+        env.locals.extend_from_slice(&object.environment.locals);
+    }
+    match arity {
+        0 => {
+            let Some(Value::Function(_)) = stack.pop() else {
+                unreachable!()
+            };
+        }
+        1 => {
+            let a0 = stack.pop().unwrap();
+            let Some(Value::Function(_)) = stack.pop() else {
+                unreachable!()
+            };
+            env.locals.push(a0);
+        }
+        2 => {
+            let a1 = stack.pop().unwrap();
+            let a0 = stack.pop().unwrap();
+            let Some(Value::Function(_)) = stack.pop() else {
+                unreachable!()
+            };
+            env.locals.push(a0);
+            env.locals.push(a1);
+        }
+        _ => {
+            env.locals.extend(stack.drain(fn_idx + 1..));
+            let Some(Value::Function(_)) = stack.pop() else {
+                unreachable!()
+            };
+        }
+    }
+    if !object.environment.local_owners.is_empty() {
+        env.local_owners = object.environment.local_owners.clone();
+    }
+    env.copy_locals.clear();
+    env.restore_for_bindings = false;
+    env.outer_value = object.environment.this_value.clone();
+    env.this_value = function
+        .captured_this
+        .clone()
+        .or_else(|| object.environment.this_value.clone());
+    env.custom_this = None;
+    env.executable_owner = object.environment.executable_owner;
+    env.code_owner = object.environment.code_owner;
+    if !object.environment.type_arguments.is_empty() {
+        env.type_arguments = object.environment.type_arguments.clone();
+    }
+    if !object.environment.type_argument_sources.is_empty() {
+        env.type_argument_sources = object.environment.type_argument_sources.clone();
+    }
+    if !object.environment.method_type_arguments.is_empty() {
+        env.method_type_arguments = object.environment.method_type_arguments.clone();
+        let type_param_count = program
+            .metadata
+            .get(target_block)
+            .map_or(0, |meta| meta.type_parameter_count);
+        for idx in 0..type_param_count {
+            env.method_type_arguments.remove(&(target_block, idx));
+        }
+    }
+    env.scopes = object.environment.scopes.clone();
+    let next_base = stack.len();
+    next_frame.block = target_block;
+    next_frame.pc = 0;
+    next_frame.base = next_base;
+    next_frame.lambda = !function.method;
+    next_frame.function_owner = Some(id);
+    next_frame.fast_call_frame = true;
+    next_frame.captured_locals_len = captured_len;
+    frames.push(next_frame);
+    next_base
 }
 
 #[allow(clippy::too_many_arguments, clippy::vec_box)]
@@ -14004,7 +16296,8 @@ fn is_non_capturing_lambda(code: &[Instruction], arity: usize) -> bool {
     true
 }
 
-#[inline(always)]
+#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 fn fast_lookup_cached<'a>(
     obj: &'a Object,
     owner: Option<ObjectId>,
@@ -14059,7 +16352,8 @@ fn format_i64_buf(n: i64, buf: &mut [u8; 24]) -> &str {
     std::str::from_utf8(&buf[pos..]).expect("ASCII decimal integer")
 }
 
-#[inline]
+#[cfg_attr(not(target_arch = "wasm32"), inline)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 fn format_i64_pkl_string(n: i64) -> PklString {
     let mut buf = [0u8; 24];
     PklString::from(format_i64_buf(n, &mut buf))
@@ -14561,6 +16855,8 @@ fn compile_unit_into_with_syntax(
             const_names: Default::default(),
             custom_this: Default::default(),
             custom_functions: Default::default(),
+            this_type_classes: Default::default(),
+            module_type_warnings: Vec::new(),
         };
         let unit = compile_unit_body(program, &shell, options, instrument, source, identity)?;
         program.units[unit.0 as usize].build = Some(modules::ModuleBuild {
@@ -14666,19 +16962,15 @@ fn compile_unit_body_at_with_syntax(
     program.next_declaration = declaration_base
         .checked_add(resolved.module.source.len_bytes() + 2)
         .ok_or_else(|| invalid("declaration identity limit"))?;
-    let mut declared_recipes: crate::heap::FastMap<Span, usize> = crate::heap::FastMap::default();
-    let mut module_recipes: crate::heap::FastMap<Span, usize> = crate::heap::FastMap::default();
-    if replacement.is_some() {
-        for (id, recipe) in program.type_recipes.iter_with_ids() {
-            if recipe.unit == unit {
-                if recipe.path.is_empty() && recipe.failure.is_none() {
-                    module_recipes.entry(recipe.span).or_insert(id);
-                } else {
-                    declared_recipes.entry(recipe.span).or_insert(id);
-                }
-            }
-        }
-    }
+    let (declared_recipes, module_recipes, this_recipes) = if replacement.is_some() {
+        Compiler::seed_recipe_caches(program, unit)
+    } else {
+        (
+            crate::heap::FastMap::default(),
+            crate::heap::FastMap::default(),
+            crate::heap::FastMap::default(),
+        )
+    };
     let type_lookup = build_type_lookup(resolved);
     let mut compiler = Compiler {
         resolved,
@@ -14707,6 +16999,7 @@ fn compile_unit_body_at_with_syntax(
         active_constraints: crate::heap::FastMap::default(),
         shared_constraint_roots: crate::heap::FastMap::default(),
         active_type_parameters: BTreeMap::new(),
+        method_type_parameters: Vec::new(),
         constructor_parameters_bound: false,
         parameter_spans: BTreeMap::new(),
         parameter_label_spans: BTreeMap::new(),
@@ -14716,6 +17009,7 @@ fn compile_unit_body_at_with_syntax(
         function_names: crate::heap::FastMap::default(),
         declared_recipes,
         module_recipes,
+        this_recipes,
         instrument,
         replaying_prefix_error: false,
         type_compile_depth: 0,
@@ -14785,6 +17079,9 @@ fn compile_unit_body_at_with_syntax(
         // method slots through an ordinary Module-valued renderDocument call.
         entry.push(Instruction::LoadBaseModule);
         entry.push(Instruction::Pop);
+    }
+    for warning in &resolved.module_type_warnings {
+        entry.push(Instruction::EmitModuleWarning(Box::new(warning.clone())));
     }
 
     entry.push(Instruction::PrepareModuleImports(unit));
@@ -14904,10 +17201,12 @@ fn compile_unit_body_at_with_syntax(
 struct Code {
     instructions: Vec<Instruction>,
     spans: Vec<Option<Span>>,
-    inferred_entry_parent_spans: Vec<Span>,
+    inferred_entry_parent_spans: Vec<(Span, Span, bool)>,
     let_scopes: Vec<LetScope>,
+    amendment_parent_scopes: Vec<AmendmentParentScope>,
     type_casts: Vec<usize>,
     method_arities: BTreeMap<usize, usize>,
+    call_comparison_lhs: BTreeMap<usize, PklString>,
 }
 impl Code {
     /// Instrumentation observes a literal without changing its ConstantNode
@@ -15013,6 +17312,7 @@ struct Compiler<'a> {
     /// Local-writing constraints retain their declaration call target across substitutions.
     shared_constraint_roots: crate::heap::FastMap<Span, usize>,
     active_type_parameters: BTreeMap<PklString, TypeCheck>,
+    method_type_parameters: Vec<BTreeMap<PklString, (usize, usize)>>,
     /// Alias cloning visits inline/lambda nodes, but not lazy member call targets.
     constructor_parameters_bound: bool,
     parameter_spans: BTreeMap<PklString, Span>,
@@ -15025,6 +17325,7 @@ struct Compiler<'a> {
     function_names: crate::heap::FastMap<Span, PklString>,
     declared_recipes: crate::heap::FastMap<Span, usize>,
     module_recipes: crate::heap::FastMap<Span, usize>,
+    this_recipes: crate::heap::FastMap<Span, usize>,
     instrument: bool,
     replaying_prefix_error: bool,
     type_compile_depth: usize,
@@ -15058,38 +17359,6 @@ fn authored_type_constraints(ty: &crate::syntax::Type) -> bool {
 enum ReferenceUseSite {
     Declaration,
     ExpressionCastOrTest,
-}
-
-fn reference_constrained_type(check: &TypeCheck) -> Option<&TypeCheck> {
-    let mut pending = vec![check];
-    let mut visited = BTreeSet::new();
-    while let Some(check) = pending.pop() {
-        let check = check.resolved();
-        if !visited.insert(check as *const TypeCheck) {
-            continue;
-        }
-        match check {
-            TypeCheck::Constrained { .. } => return Some(check),
-            TypeCheck::Nullable(inner)
-            | TypeCheck::Alias(inner)
-            | TypeCheck::GenericAlias(inner)
-            | TypeCheck::NamedAlias {
-                expanded: inner, ..
-            } => pending.push(inner),
-            TypeCheck::ParameterizedCollection { arguments, .. }
-            | TypeCheck::Pair { arguments }
-            | TypeCheck::CollectionBase { arguments } => {
-                pending.extend(arguments.iter().rev().map(|(ty, _)| ty))
-            }
-            TypeCheck::Union { types, .. } => pending.extend(types.iter().rev()),
-            TypeCheck::Reference { domain, referent } => {
-                pending.push(referent);
-                pending.push(domain);
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 fn append_member_name(
@@ -15168,11 +17437,16 @@ impl<'a> Compiler<'a> {
                 op: UnaryOp::Negate,
                 operand,
             } if matches!(operand.kind, ExprKind::Float(_)) => return true,
-            ExprKind::Call { callee, arguments }
-                if matches!(
+            ExprKind::Call {
+                callee,
+                type_arguments,
+                arguments,
+            } if type_arguments.is_empty()
+                && matches!(
                     &callee.kind,
                     ExprKind::Name(name) if matches!(name.as_str(), Some("List" | "Set" | "Map"))
-                ) && self.resolved.names.get(&callee.span) == Some(&Binding::ImplicitMethod) =>
+                )
+                && self.resolved.names.get(&callee.span) == Some(&Binding::ImplicitMethod) =>
             {
                 if arguments.is_empty() {
                     return true;
@@ -15192,12 +17466,16 @@ impl<'a> Compiler<'a> {
                     op: UnaryOp::Negate,
                     operand,
                 } if matches!(operand.kind, ExprKind::Float(_)) => {}
-                ExprKind::Call { callee, arguments }
-                    if matches!(
+                ExprKind::Call {
+                    callee,
+                    type_arguments,
+                    arguments,
+                } if type_arguments.is_empty()
+                    && matches!(
                         &callee.kind,
                         ExprKind::Name(name) if matches!(name.as_str(), Some("List" | "Set" | "Map"))
-                    ) && self.resolved.names.get(&callee.span)
-                        == Some(&Binding::ImplicitMethod) =>
+                    )
+                    && self.resolved.names.get(&callee.span) == Some(&Binding::ImplicitMethod) =>
                 {
                     pending.extend(arguments);
                 }
@@ -15377,12 +17655,22 @@ impl<'a> Compiler<'a> {
         });
         if initialization_error.is_none()
             && let crate::syntax::ExprKind::Function {
+                type_parameters,
                 parameters,
                 return_type,
                 method: true,
                 ..
             } = &member.expr.kind
         {
+            let pushed = !type_parameters.is_empty();
+            if pushed {
+                let scope = type_parameters
+                    .iter()
+                    .enumerate()
+                    .map(|(index, tp)| (tp.name.clone(), (usize::MAX, index)))
+                    .collect();
+                self.method_type_parameters.push(scope);
+            }
             for ty in parameters
                 .iter()
                 .filter_map(|p| p.ty.as_ref())
@@ -15392,6 +17680,9 @@ impl<'a> Compiler<'a> {
                     initialization_error = Some(error);
                     break;
                 }
+            }
+            if pushed {
+                self.method_type_parameters.pop();
             }
         }
         let mut instructions = Code::default();
@@ -15423,6 +17714,14 @@ impl<'a> Compiler<'a> {
             {
                 instructions.push_at(Instruction::ReflectCall(operation), member.name_span);
             } else if self.resolved.standard_library
+                && self
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| source.uri == "pkl:net")
+                && let Some(operation) = net::Operation::property_binding(&self.member)
+            {
+                instructions.push_at(Instruction::NetCall(operation), member.name_span);
+            } else if self.resolved.standard_library
                 && self.source.as_ref().is_some_and(|source| {
                     matches!(source.uri.as_str(), Some("pkl:platform" | "pkl:release"))
                 })
@@ -15445,6 +17744,11 @@ impl<'a> Compiler<'a> {
         } else if matches!(member.expr.kind, crate::syntax::ExprKind::Class { .. }) {
             self.class_declaration_expression(&member.expr, &mut instructions)?;
         } else {
+            if member.local
+                && let Some(ty) = &member.ty
+            {
+                self.initialize_type_resolution(ty, &mut instructions);
+            }
             self.expression_with_property_parent(&member.expr, &mut instructions, Some(member))?;
         }
         let is_constant_body =
@@ -15471,6 +17775,7 @@ impl<'a> Compiler<'a> {
         let meta = &mut self.program.metadata[code];
         meta.hidden = mod_flags & crate::syntax::ModifierKind::Hidden.flag() != 0;
         meta.constant_member = constant_member;
+        meta.constant_body = is_constant_body;
         meta.member_span = Some(member.span);
         meta.initialization_error = initialization_error;
         meta.property_typecheck = property_typecheck;
@@ -15479,7 +17784,11 @@ impl<'a> Compiler<'a> {
         meta.fixed_span = member.override_fixed_span;
         meta.const_span = member.override_const_span;
         let value_span = self.property_value_span_with_const(member, is_constant_body);
-        self.program.metadata[code].value_span = Some(value_span);
+        self.program.metadata[code].value_span = (!matches!(
+            member.expr.unparenthesized().kind,
+            crate::syntax::ExprKind::Module
+        ))
+        .then_some(value_span);
         if let crate::syntax::ExprKind::Function {
             parameters,
             method: true,
@@ -15536,6 +17845,7 @@ impl<'a> Compiler<'a> {
                 anonymous_root: false,
                 stdlib_bootstrap: false,
                 constant_member: false,
+                constant_body: false,
                 spans: code.spans,
                 member: self.member.clone(),
                 declaration,
@@ -15551,12 +17861,29 @@ impl<'a> Compiler<'a> {
                 initialization_error: None,
                 method_signature: None,
                 method_arities: code.method_arities,
+                call_comparison_lhs: code.call_comparison_lhs,
+                type_parameter_count: 0,
+                method_parameter_types: Vec::new(),
+                method_parameter_sources: Vec::new(),
                 let_scopes: code.let_scopes,
+                amendment_parent_scopes: code.amendment_parent_scopes,
                 constraint_root: None,
                 inline_constraint: false,
                 type_casts: code.type_casts,
             },
         )
+    }
+
+    fn finish_reserved_block(&mut self, block: usize, code: Code) {
+        self.program.blocks[block] = code.instructions;
+        let metadata = &mut self.program.metadata[block];
+        metadata.spans = code.spans;
+        metadata.inferred_entry_parent_spans = code.inferred_entry_parent_spans;
+        metadata.method_arities = code.method_arities;
+        metadata.call_comparison_lhs = code.call_comparison_lhs;
+        metadata.let_scopes = code.let_scopes;
+        metadata.amendment_parent_scopes = code.amendment_parent_scopes;
+        metadata.type_casts = code.type_casts;
     }
 
     // Alias annotations compile nested object bodies. Keep this path out of
@@ -15688,7 +18015,7 @@ impl<'a> Compiler<'a> {
             type_parameters,
             superclass,
             members,
-            ..
+            header_span,
         } = &expression.kind
         else {
             return Err(invalid("class expression"));
@@ -15724,6 +18051,12 @@ impl<'a> Compiler<'a> {
                 & crate::syntax::ModifierKind::Abstract.flag()
                 != 0,
         };
+        let is_local = crate::syntax::modifier_flags(&self.modifiers)
+            & crate::syntax::ModifierKind::Local.flag()
+            != 0;
+        self.program
+            .class_declarations
+            .insert(class.id, (self.unit, class.name.clone(), is_local));
         // Class definitions are forced lazily, including their member type resolution.
         let arena = modules::ArenaCheckpoint::new(self.program);
         let checkpoint = (
@@ -15748,6 +18081,7 @@ impl<'a> Compiler<'a> {
             Instruction::BeginClass {
                 template,
                 class: Box::new(class),
+                header_span: *header_span,
                 end: 0,
             },
             expression.span,
@@ -15789,17 +18123,30 @@ impl<'a> Compiler<'a> {
                         self.initialize_type_resolution(ty, output);
                     }
                     if let crate::syntax::ExprKind::Function {
+                        type_parameters,
                         parameters,
                         return_type,
                         ..
                     } = &member.expr.kind
                     {
+                        let pushed = !type_parameters.is_empty();
+                        if pushed {
+                            let scope = type_parameters
+                                .iter()
+                                .enumerate()
+                                .map(|(index, tp)| (tp.name.clone(), (usize::MAX, index)))
+                                .collect();
+                            self.method_type_parameters.push(scope);
+                        }
                         for ty in parameters
                             .iter()
                             .filter_map(|p| p.ty.as_ref())
                             .chain(return_type.iter())
                         {
                             self.initialize_type_resolution(ty, output);
+                        }
+                        if pushed {
+                            self.method_type_parameters.pop();
                         }
                     }
                     output.push_at(
@@ -15824,7 +18171,7 @@ impl<'a> Compiler<'a> {
             }
         }
         self.type_scopes.pop();
-        output.push(Instruction::FinishClass);
+        output.push_at(Instruction::FinishClass, *header_span);
         let end = output.len();
         if let Instruction::BeginClass { end: target, .. } = &mut output[begin] {
             *target = end;
@@ -15904,6 +18251,25 @@ impl<'a> Compiler<'a> {
                         .any(|modifier| modifier.kind == crate::syntax::ModifierKind::External)
                 {
                     output.push(Instruction::ResolveEvaluatorSettingsPath);
+                } else if self.resolved.standard_library
+                    && self
+                        .source
+                        .as_ref()
+                        .is_some_and(|source| source.uri == "pkl:EvaluatorSettings")
+                    && self.member == "#Http.netRcHeaders"
+                    && self
+                        .modifiers
+                        .iter()
+                        .any(|modifier| modifier.kind == crate::syntax::ModifierKind::External)
+                {
+                    let base = output.len();
+                    output.push(Instruction::LoadLocal(0));
+                    output.push(Instruction::LoadLocal(0));
+                    output.push(Instruction::TestType(Box::new(TypeCheck::String)));
+                    output.push(Instruction::Not);
+                    output.push(Instruction::JumpIfFalse(base + 6));
+                    output.push(Instruction::GetMember("text".into()));
+                    output.push(Instruction::NetRcHeaders);
                 } else if self
                     .source
                     .as_ref()
@@ -15926,6 +18292,22 @@ impl<'a> Compiler<'a> {
                     && let Some(operation) = reflection::Operation::binding(&self.member)
                 {
                     output.push(Instruction::ReflectCall(operation));
+                } else if self.resolved.standard_library
+                    && self
+                        .source
+                        .as_ref()
+                        .is_some_and(|source| source.uri == "pkl:net")
+                    && let Some(operation) = net::Operation::method_binding(&self.member)
+                {
+                    output.push(Instruction::NetCall(operation));
+                } else if self.resolved.standard_library
+                    && self
+                        .source
+                        .as_ref()
+                        .is_some_and(|source| source.uri == "pkl:syntax")
+                    && let Some(operation) = syntax_stdlib::Operation::method_binding(&self.member)
+                {
+                    output.push(Instruction::SyntaxCall(operation));
                 } else if self
                     .source
                     .as_ref()
@@ -16249,6 +18631,176 @@ fn type_error(
 ) -> Result<RuntimeError, RuntimeError> {
     type_error_at_width(expected, actual, module, heap, 80)
 }
+fn class_type_arg_display(ty: &TypeCheck, module: &PklString, heap: &Heap) -> PklString {
+    match ty.resolved() {
+        TypeCheck::Nothing => "nothing".into(),
+        TypeCheck::Unknown => "unknown".into(),
+        TypeCheck::NonNull => "NonNull".into(),
+        TypeCheck::IntegerAlias { name, .. } => name.clone(),
+        TypeCheck::StringLiteral(value) => value.quoted(),
+        TypeCheck::Nullable(inner) => {
+            let needs_parens = matches!(
+                inner.resolved(),
+                TypeCheck::Union { .. }
+                    | TypeCheck::Function {
+                        parameters: Some(_),
+                        parameterized: true,
+                        ..
+                    }
+            );
+            let inner_text = class_type_arg_display(inner, module, heap);
+            if needs_parens {
+                PklString::join(&["(".into(), inner_text, ")?".into()], "")
+            } else {
+                inner_text.concat(&"?".into())
+            }
+        }
+        TypeCheck::Union { types, .. } => {
+            let parts: Vec<_> = types
+                .iter()
+                .map(|t| class_type_arg_display(t, module, heap))
+                .collect();
+            PklString::join(&parts, " | ")
+        }
+        TypeCheck::Constrained {
+            base, constraints, ..
+        } => {
+            let base_text = class_type_arg_display(base, module, heap);
+            let parts: Vec<_> = constraints
+                .iter()
+                .map(|c| c.source.entire().to_pkl_string())
+                .collect();
+            PklString::join(
+                &[
+                    base_text,
+                    "(".into(),
+                    PklString::join(&parts, ", "),
+                    ")".into(),
+                ],
+                "",
+            )
+        }
+        TypeCheck::ClassType(inner) => PklString::join(
+            &[
+                "Class<".into(),
+                class_type_arg_display(inner, module, heap),
+                ">".into(),
+            ],
+            "",
+        ),
+        TypeCheck::ParameterizedCollection { kind, arguments } => {
+            let parts: Vec<_> = arguments
+                .iter()
+                .map(|(t, _)| class_type_arg_display(t, module, heap))
+                .collect();
+            PklString::join(
+                &[
+                    format!("{kind:?}<").into(),
+                    PklString::join(&parts, ", "),
+                    ">".into(),
+                ],
+                "",
+            )
+        }
+        TypeCheck::CollectionBase { arguments } if !arguments.is_empty() => {
+            let parts: Vec<_> = arguments
+                .iter()
+                .map(|(t, _)| class_type_arg_display(t, module, heap))
+                .collect();
+            PklString::join(
+                &[
+                    "Collection<".into(),
+                    PklString::join(&parts, ", "),
+                    ">".into(),
+                ],
+                "",
+            )
+        }
+        TypeCheck::Pair { arguments } if !arguments.is_empty() => {
+            let parts: Vec<_> = arguments
+                .iter()
+                .map(|(t, _)| class_type_arg_display(t, module, heap))
+                .collect();
+            PklString::join(
+                &["Pair<".into(), PklString::join(&parts, ", "), ">".into()],
+                "",
+            )
+        }
+        TypeCheck::Function {
+            parameters: Some(params),
+            result,
+            parameterized: true,
+            ..
+        } => {
+            let parts: Vec<_> = params
+                .iter()
+                .map(|t| class_type_arg_display(t, module, heap))
+                .collect();
+            PklString::join(
+                &[
+                    "(".into(),
+                    PklString::join(&parts, ", "),
+                    ") -> ".into(),
+                    class_type_arg_display(result, module, heap),
+                ],
+                "",
+            )
+        }
+        TypeCheck::Function {
+            parameters: None,
+            result,
+            parameterized: true,
+            ..
+        } => PklString::join(
+            &[
+                "Function<".into(),
+                class_type_arg_display(result, module, heap),
+                ">".into(),
+            ],
+            "",
+        ),
+        TypeCheck::VarArgs { element, .. } => PklString::join(
+            &[
+                "VarArgs<".into(),
+                class_type_arg_display(element, module, heap),
+                ">".into(),
+            ],
+            "",
+        ),
+        TypeCheck::Reference { domain, referent } => PklString::join(
+            &[
+                "pkl.ref#Reference<".into(),
+                class_type_arg_display(domain, module, heap),
+                ", ".into(),
+                class_type_arg_display(referent, module, heap),
+                ">".into(),
+            ],
+            "",
+        ),
+        TypeCheck::Alias(inner) | TypeCheck::GenericAlias(inner) => {
+            class_type_arg_display(inner, module, heap)
+        }
+        TypeCheck::NamedAlias {
+            name, arguments, ..
+        } => {
+            let base = crate::heap::display_class_name(module, name.clone());
+            if arguments.is_empty() {
+                base
+            } else {
+                let parts: Vec<_> = arguments
+                    .iter()
+                    .map(|t| class_type_arg_display(t, module, heap))
+                    .collect();
+                PklString::join(
+                    &[base, "<".into(), PklString::join(&parts, ", "), ">".into()],
+                    "",
+                )
+            }
+        }
+        other => type_name_value_with_heap(other, module, Some(heap)),
+    }
+}
+
 fn type_error_at_width(
     expected: &TypeCheck,
     actual: &Value,
@@ -16256,6 +18808,119 @@ fn type_error_at_width(
     heap: &Heap,
     limit: usize,
 ) -> Result<RuntimeError, RuntimeError> {
+    if let TypeCheck::ClassType(inner) = expected.unaliased() {
+        let Value::Class(actual_class_id) = actual else {
+            return type_error_at_width(
+                &TypeCheck::MetaClass("Class".into()),
+                actual,
+                module,
+                heap,
+                limit,
+            );
+        };
+        let actual_display = heap.class_display_name(*actual_class_id)?;
+        let rendered_actual = PklString::join(&["Class<".into(), actual_display, ">".into()], "");
+        return match classes::resolve_class_type_target(inner) {
+            Some(classes::ClassTypeTarget::Declared(expected_id)) => {
+                let expected_display =
+                    type_name_value_with_heap(inner.unaliased(), module, Some(heap));
+                let rendered_expected =
+                    PklString::join(&["Class<".into(), expected_display, ">".into()], "");
+                if let Some(expected_class_id) = heap.find_class(expected_id)
+                    && heap.class_qualified_name(expected_class_id)?
+                        == heap.class_qualified_name(*actual_class_id)?
+                    && let Some(expected_uri) =
+                        heap.class_definition(expected_class_id)?.origin_uri.clone()
+                    && let Some(actual_uri) =
+                        heap.class_definition(*actual_class_id)?.origin_uri.clone()
+                {
+                    let module_class = heap.class_simple_name(*actual_class_id)? == "ModuleClass";
+                    let qualifier = if module_class {
+                        "` defined by module `"
+                    } else {
+                        "` defined in module `"
+                    };
+                    return Ok(RuntimeError::new(
+                        ErrorKind::Type,
+                        PklString::join(
+                            &[
+                                "Module version conflict: Expected value of type `".into(),
+                                rendered_expected.clone(),
+                                qualifier.into(),
+                                expected_uri,
+                                "`, but got type `".into(),
+                                rendered_expected,
+                                qualifier.into(),
+                                actual_uri,
+                                "`.\n".into(),
+                            ],
+                            "",
+                        ),
+                    ));
+                }
+                Ok(RuntimeError::new(
+                    ErrorKind::Type,
+                    PklString::join(
+                        &[
+                            "Expected value of type `".into(),
+                            rendered_expected,
+                            "`, but got type `".into(),
+                            rendered_actual,
+                            "`.".into(),
+                        ],
+                        "",
+                    ),
+                ))
+            }
+            Some(classes::ClassTypeTarget::Builtin(_)) | Some(classes::ClassTypeTarget::Any) => {
+                let expected_display =
+                    type_name_value_with_heap(inner.unaliased(), module, Some(heap));
+                let rendered_expected =
+                    PklString::join(&["Class<".into(), expected_display, ">".into()], "");
+                Ok(RuntimeError::new(
+                    ErrorKind::Type,
+                    PklString::join(
+                        &[
+                            "Expected value of type `".into(),
+                            rendered_expected,
+                            "`, but got type `".into(),
+                            rendered_actual,
+                            "`.".into(),
+                        ],
+                        "",
+                    ),
+                ))
+            }
+            None => {
+                let rendered_expected = PklString::join(
+                    &[
+                        "Class<".into(),
+                        class_type_arg_display(inner, module, heap),
+                        ">".into(),
+                    ],
+                    "",
+                );
+                let mut error = RuntimeError::new(
+                    ErrorKind::Type,
+                    PklString::join(
+                        &[
+                            "Expected value of type `".into(),
+                            rendered_expected,
+                            "`, but got type `".into(),
+                            rendered_actual,
+                            "`.".into(),
+                        ],
+                        "",
+                    ),
+                );
+                error.hint = Some(
+                    "A `Class` type check can only succeed when its type argument is an un-parameterized class, `unknown`, `module`, `this`, or an alias to one of those types."
+                        .into(),
+                );
+                Ok(error)
+            }
+        };
+    }
     // Java's Simple mismatch compares the complete qualified-name string, not
     // separate module/name fields or class IDs. The failed nominal check has
     // already established that this value does not have the expected type.
@@ -16413,8 +19078,13 @@ fn type_name_value_with_heap(ty: &TypeCheck, module: &PklString, heap: Option<&H
         };
         let text: PklString = match ty {
             TypeCheck::Unknown => "unknown".into(),
+            TypeCheck::MethodParameter { name, .. } | TypeCheck::Parameter { name, .. } => {
+                name.clone()
+            }
             TypeCheck::VarArgs { .. } => "VarArgs".into(),
             TypeCheck::MetaClass(name) => name.clone(),
+            TypeCheck::ClassType(_) => "Class".into(),
+            TypeCheck::Nothing => "nothing".into(),
             TypeCheck::Function { parameters, .. } => parameters.as_ref().map_or_else(
                 || "Function".into(),
                 |p| format!("Function{}", p.len()).into(),
@@ -16427,7 +19097,7 @@ fn type_name_value_with_heap(ty: &TypeCheck, module: &PklString, heap: Option<&H
                 continue;
             }
             TypeCheck::IntegerAlias { name, .. } => name.clone(),
-            TypeCheck::RefDomain => "pkl.ref#Domain".into(),
+            TypeCheck::RefDomain => "pkl.ref#AbstractDomain".into(),
             TypeCheck::Reference { .. } => "pkl.ref#Reference".into(),
             TypeCheck::Class {
                 id,
@@ -16446,7 +19116,12 @@ fn type_name_value_with_heap(ty: &TypeCheck, module: &PklString, heap: Option<&H
                     })
                     .is_some_and(|prototype| prototype.is_module)
                 {
-                    crate::heap::display_class_name(name, "ModuleClass")
+                    let mod_name = if name == "ModuleClass" {
+                        declaring_module.as_ref().unwrap_or(module)
+                    } else {
+                        name
+                    };
+                    crate::heap::display_class_name(mod_name, "ModuleClass")
                 } else {
                     crate::heap::display_class_name(
                         declaring_module.as_ref().unwrap_or(module),
@@ -16616,7 +19291,7 @@ impl<'a> Compiler<'a> {
             unreachable!()
         };
         Ok(match path[1].as_str() {
-            Some("Domain") if arguments.is_empty() => TypeCheck::RefDomain,
+            Some("AbstractDomain") if arguments.is_empty() => TypeCheck::RefDomain,
             Some("Access") if arguments.is_empty() => TypeCheck::Class {
                 module: None,
                 id: reference::ACCESS_ID,
@@ -16626,56 +19301,16 @@ impl<'a> Compiler<'a> {
                 domain: Box::new(TypeCheck::Unknown),
                 referent: Box::new(TypeCheck::Unknown),
             },
-            Some("Reference") if arguments.len() == 2 => {
-                let domain = arguments[0].clone();
-                let referent = arguments[1].clone();
-                if let Some(TypeCheck::Constrained { constraints, .. }) =
-                    reference_constrained_type(&referent)
-                {
-                    let mut error = RuntimeError::new(
-                        ErrorKind::Type,
-                        "`Reference` referent type argument may not include type constraints.",
-                    )
-                    .at(ty.span);
-                    if let Some((mut frames, origin_aliases)) = constraints
-                        .first()
-                        .and_then(|constraint| self.constraint_origins.get(&constraint.block))
-                        .cloned()
-                    {
-                        // Aliases first expanded inside this Reference have
-                        // not yet adopted their outermost node when initial
-                        // validation runs. Already substituted type arguments
-                        // retain the alias tree from their use site instead.
-                        if origin_aliases.starts_with(&self.alias_frames) {
-                            frames.truncate(
-                                origin_aliases
-                                    .len()
-                                    .saturating_sub(self.alias_frames.len() + 1),
-                            );
-                        }
-                        frames.retain(|frame| {
-                            std::iter::once(ty.span)
-                                .chain(self.alias_frames.iter().map(|alias| alias.span))
-                                .all(|usage| {
-                                    frame.span.start < usage.start || frame.span.end > usage.end
-                                })
-                        });
-                        error.frames = frames;
-                    }
-                    return Err(error);
-                }
-                TypeCheck::Reference {
-                    domain: Box::new(domain),
-                    referent: Box::new(referent),
-                }
-            }
-            Some("Domain" | "Reference" | "Access") => {
+            Some("Reference") if arguments.len() == 2 => TypeCheck::Reference {
+                domain: Box::new(arguments[0].clone()),
+                referent: Box::new(arguments[1].clone()),
+            },
+            Some("AbstractDomain" | "Reference" | "Access") => {
                 return Err(RuntimeError::new(
                     ErrorKind::Type,
-                    format!(
-                        "Expected {} type argument(s) but got {}.",
+                    expected_type_arguments_msg(
                         if path[1] == "Reference" { 2 } else { 0 },
-                        arguments.len()
+                        arguments.len(),
                     ),
                 ));
             }
@@ -16712,18 +19347,31 @@ impl<'a> Compiler<'a> {
             }
             if methods
                 && let crate::syntax::ExprKind::Function {
+                    type_parameters,
                     parameters,
                     return_type,
                     method: true,
                     ..
                 } = &member.expr.kind
             {
+                let pushed = !type_parameters.is_empty();
+                if pushed {
+                    let scope = type_parameters
+                        .iter()
+                        .enumerate()
+                        .map(|(index, tp)| (tp.name.clone(), (usize::MAX, index)))
+                        .collect();
+                    self.method_type_parameters.push(scope);
+                }
                 for ty in parameters
                     .iter()
                     .filter_map(|parameter| parameter.ty.as_ref())
                     .chain(return_type.iter())
                 {
                     self.initialize_type_resolution(ty, output);
+                }
+                if pushed {
+                    self.method_type_parameters.pop();
                 }
             }
         }
@@ -16841,6 +19489,11 @@ impl<'a> Compiler<'a> {
                     end: output.len(),
                 };
             }
+            if matches!(&ty.kind, TypeKind::This)
+                && !self.resolved.this_type_classes.contains_key(&ty.span)
+            {
+                return Ok(());
+            }
             output.push_at(Instruction::ResolveType(Box::new(check.clone())), ty.span);
             // The actual receiver determines whether this is Reference. Its
             // substituted arguments must be validated at the authored type
@@ -16860,8 +19513,14 @@ impl<'a> Compiler<'a> {
                 arguments,
                 name_spans,
             } => {
-                let parameter =
-                    path.len() == 1 && arguments.is_empty() && parameters.contains_key(&path[0]);
+                let parameter = path.len() == 1
+                    && arguments.is_empty()
+                    && (parameters.contains_key(&path[0])
+                        || self
+                            .method_type_parameters
+                            .iter()
+                            .rev()
+                            .any(|scope| scope.contains_key(&path[0])));
                 let declaration = (!parameter && path.len() == 1)
                     .then(|| self.find_type(&path[0], self.type_scopes.len()))
                     .flatten()
@@ -17281,6 +19940,12 @@ impl<'a> Compiler<'a> {
             } = &ty.kind
             && path.len() == 1
             && !parameters.contains_key(&path[0])
+            && !(arguments.is_empty()
+                && self
+                    .method_type_parameters
+                    .iter()
+                    .rev()
+                    .any(|scope| scope.contains_key(&path[0])))
         {
             let actuals = arguments
                 .iter()
@@ -17318,6 +19983,7 @@ impl<'a> Compiler<'a> {
             TypeKind::Unknown => TypeCheck::Unknown,
             TypeKind::Nothing => TypeCheck::Nothing,
             TypeKind::Module => self.module_type(ty.span)?,
+            TypeKind::This => self.this_type(ty.span)?,
             TypeKind::Function {
                 parameters: args,
                 return_type,
@@ -17329,6 +19995,7 @@ impl<'a> Compiler<'a> {
                 ),
                 result: Box::new(self.compile_type_at(return_type, limit, aliases, parameters)?),
                 syntax: true,
+                parameterized: true,
             },
             TypeKind::String(value) => TypeCheck::StringLiteral(value.clone()),
             TypeKind::Nullable(inner) => TypeCheck::Nullable(Box::new(
@@ -17392,16 +20059,22 @@ impl<'a> Compiler<'a> {
                     self.active_constraints.remove(&expression.span);
                     result?;
                     let writes_slots = code.let_scopes.iter().any(|scope| scope.writes_slot);
+                    // Apple Pkl 0.33.0 (#1857): AstBuilder.visitConstrainedType only wraps
+                    // slot-writing constraints in ExecuteCustomThisWithRootNode when inside
+                    // a typealias (`needsFrameSlots && symbolTable.isInTypeAliasScope`).
+                    let separate_root = writes_slots && self.constraint_module;
                     code.push(Instruction::Return);
                     self.program.blocks[block] = code.instructions;
                     let metadata = &mut self.program.metadata[block];
                     metadata.spans = code.spans;
                     metadata.inferred_entry_parent_spans = code.inferred_entry_parent_spans;
                     metadata.let_scopes = code.let_scopes;
+                    metadata.amendment_parent_scopes = code.amendment_parent_scopes;
                     metadata.type_casts = code.type_casts;
                     metadata.method_arities = code.method_arities;
-                    metadata.constraint_root = writes_slots.then_some(expression.span);
-                    metadata.inline_constraint = !writes_slots;
+                    metadata.call_comparison_lhs = code.call_comparison_lhs;
+                    metadata.constraint_root = separate_root.then_some(expression.span);
+                    metadata.inline_constraint = !separate_root;
                     let mut origin = vec![RuntimeFrame {
                         anonymous: false,
                         span: ty.span,
@@ -17411,7 +20084,7 @@ impl<'a> Compiler<'a> {
                     origin.extend(self.alias_frames.iter().rev().cloned());
                     self.constraint_origins
                         .insert(block, (origin, self.alias_frames.clone()));
-                    let target = if writes_slots {
+                    let target = if separate_root {
                         *self
                             .shared_constraint_roots
                             .entry(expression.span)
@@ -17479,6 +20152,19 @@ impl<'a> Compiler<'a> {
             } if path.len() == 1 => {
                 if let Some(parameter) = parameters.get(&path[0]).filter(|_| arguments.is_empty()) {
                     parameter.clone()
+                } else if arguments.is_empty()
+                    && let Some(&(block, index)) = self
+                        .method_type_parameters
+                        .iter()
+                        .rev()
+                        .find_map(|scope| scope.get(&path[0]))
+                {
+                    TypeCheck::MethodParameter {
+                        block,
+                        index,
+                        name: path[0].clone(),
+                        span: ty.unparenthesized_span.unwrap_or(ty.span),
+                    }
                 } else if let Some((member, index)) = self.find_type(&path[0], limit) {
                     match &member.expr.kind {
                         ExprKind::Import { .. } => {
@@ -17494,10 +20180,7 @@ impl<'a> Compiler<'a> {
                             if !arguments.is_empty() {
                                 return Err(RuntimeError::new(
                                     ErrorKind::Type,
-                                    format!(
-                                        "Expected 0 type argument(s) but got {}.",
-                                        arguments.len()
-                                    ),
+                                    expected_type_arguments_msg(0, arguments.len()),
                                 ));
                             }
                             let module = self
@@ -17528,10 +20211,9 @@ impl<'a> Compiler<'a> {
                             if !arguments.is_empty() && type_parameters.len() != arguments.len() {
                                 return Err(RuntimeError::new(
                                     ErrorKind::Type,
-                                    format!(
-                                        "Expected {} type argument(s) but got {}.",
+                                    expected_type_arguments_msg(
                                         type_parameters.len(),
-                                        arguments.len()
+                                        arguments.len(),
                                     ),
                                 ));
                             }
@@ -17616,6 +20298,8 @@ impl<'a> Compiler<'a> {
                                 member: previous_member.clone(),
                                 source: self.source.clone(),
                             });
+                            let previous_method_type_parameters =
+                                std::mem::take(&mut self.method_type_parameters);
                             let reference_start = self.program.type_recipes.next_id();
                             let result = self
                                 .compile_type_at(aliased, index + 1, aliases, &substitutions)
@@ -17628,6 +20312,7 @@ impl<'a> Compiler<'a> {
                                     });
                                     error
                                 });
+                            self.method_type_parameters = previous_method_type_parameters;
                             for recipe in self.program.type_recipes.iter_from_mut(reference_start) {
                                 if let Some(Err(error)) = &mut recipe.reference {
                                     error.frames.push(RuntimeFrame {
@@ -17699,7 +20384,7 @@ impl<'a> Compiler<'a> {
                         if !arguments.is_empty() && arguments.len() != 2 {
                             return Err(RuntimeError::new(
                                 ErrorKind::Type,
-                                format!("Expected 2 type argument(s) but got {}.", arguments.len()),
+                                expected_type_arguments_msg(2, arguments.len()),
                             ));
                         }
                         let arguments = arguments
@@ -17717,7 +20402,7 @@ impl<'a> Compiler<'a> {
                         if arguments.len() != 1 {
                             return Err(RuntimeError::new(
                                 ErrorKind::Type,
-                                format!("Expected 1 type argument(s) but got {}.", arguments.len()),
+                                expected_type_arguments_msg(1, arguments.len()),
                             ));
                         }
                         return Ok(TypeCheck::VarArgs {
@@ -17734,10 +20419,14 @@ impl<'a> Compiler<'a> {
                         if arguments.len() > 1 {
                             return Err(RuntimeError::new(
                                 ErrorKind::Type,
-                                format!("Expected 1 type argument(s) but got {}.", arguments.len()),
+                                expected_type_arguments_msg(1, arguments.len()),
                             ));
                         }
-                        // Pkl 0.32.0 erases Class<T> before resolving T.
+                        if let Some(argument) = arguments.first() {
+                            return Ok(TypeCheck::ClassType(Box::new(
+                                self.compile_type_at(argument, limit, aliases, parameters)?,
+                            )));
+                        }
                         return Ok(TypeCheck::MetaClass("Class".into()));
                     }
                     if path[0] == "Function"
@@ -17752,12 +20441,10 @@ impl<'a> Compiler<'a> {
                         if !arguments.is_empty() && arguments.len() != expected {
                             return Err(RuntimeError::new(
                                 ErrorKind::Type,
-                                format!(
-                                    "Expected {expected} type argument(s) but got {}.",
-                                    arguments.len()
-                                ),
+                                expected_type_arguments_msg(expected, arguments.len()),
                             ));
                         }
+                        let parameterized = !arguments.is_empty();
                         let mut args = if arguments.is_empty() {
                             vec![TypeCheck::Unknown; expected]
                         } else {
@@ -17771,13 +20458,14 @@ impl<'a> Compiler<'a> {
                             parameters: arity.map(|_| args),
                             result,
                             syntax: false,
+                            parameterized,
                         });
                     }
                     if path[0] == "Collection" {
                         if arguments.len() > 1 {
                             return Err(RuntimeError::new(
                                 ErrorKind::Type,
-                                format!("Expected 1 type argument(s) but got {}.", arguments.len()),
+                                expected_type_arguments_msg(1, arguments.len()),
                             ));
                         }
                         let arguments = arguments
@@ -17837,10 +20525,7 @@ impl<'a> Compiler<'a> {
                         if arguments.len() != arity {
                             return Err(RuntimeError::new(
                                 ErrorKind::Type,
-                                format!(
-                                    "Expected {arity} type argument(s) but got {}.",
-                                    arguments.len()
-                                ),
+                                expected_type_arguments_msg(arity, arguments.len()),
                             ));
                         }
                         let arguments = arguments
@@ -18010,19 +20695,6 @@ impl<'a> Compiler<'a> {
         member: &crate::syntax::Member,
         output: &mut Code,
     ) -> Result<(), RuntimeError> {
-        if crate::syntax::modifier_flags(&member.modifiers)
-            & crate::syntax::ModifierKind::Abstract.flag()
-            != 0
-        {
-            output.push_at(
-                Instruction::AbstractMember {
-                    name: self.member.clone(),
-                    method: false,
-                },
-                member.span,
-            );
-            return Ok(());
-        }
         if let Some(ty) = &member.ty {
             let check = self.compile_type(ty)?;
             let origin = RuntimeFrame {
@@ -18110,7 +20782,7 @@ impl<'a> Compiler<'a> {
             {
                 output.push_at(
                     Instruction::GenericConstructorParent {
-                        cache: !check.contains_parameter(),
+                        cache: !check.contains_parameter() && !check.contains_method_parameter(),
                         ty: Box::new(check.clone()),
                         source: Box::new(TypeArgumentSource {
                             span,

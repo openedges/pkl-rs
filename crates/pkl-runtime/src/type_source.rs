@@ -86,6 +86,7 @@ mod tests {
             diagnostic: Box::new(TypeDiagnostic::Simple {
                 span: Span::new(3, 6),
                 message: "mismatch".into(),
+                hint: None,
             }),
         };
         assert_eq!(error(first.clone()), error(same_value));

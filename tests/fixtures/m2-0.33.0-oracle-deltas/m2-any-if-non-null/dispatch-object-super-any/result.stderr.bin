@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Expected method `any-if-non-null#DelegatingMethod.ifNonNull` overriding `pkl.base#Any.ifNonNull` to have 1 type parameter, but got 0.
+
+10 | class DelegatingMethod { value: Int = 7; function ifNonNull(f) = super.ifNonNull(f) }
+                                              ^^^^^^^^^^^^^^^^^^^^^
+at any-if-non-null#DelegatingMethod (file:///stage58/any-if-non-null.pkl)
+
+1 | (new DelegatingMethod {}).ifNonNull((x) -> x.value)
+         ^^^^^^^^^^^^^^^^
+at  (repl:text)
+
+1 | (new DelegatingMethod {}).ifNonNull((x) -> x.value)
+     ^^^^^^^^^^^^^^^^^^^^^^^
+at <unknown> (repl:text)

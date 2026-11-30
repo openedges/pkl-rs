@@ -151,10 +151,11 @@ nested = read("mem:nested")
     session
         .reenter(&outer, entries[1], vec![module.clone()], 0, None)
         .unwrap();
-    for (uri, value) in [("mem:a", 1), ("mem:c", 3), ("mem:b", 2)] {
-        resume(&mut session, &module, uri, Value::Int(value.into()));
-    }
+    // In Apple Pkl 0.33.0 (#1922), `Mapping.fold` uses a lazy `EntryCursor` and forces
+    // each entry value just before invoking the fold callback for that entry.
+    resume(&mut session, &module, "mem:a", Value::Int(1.into()));
     resume(&mut session, &module, "mem:callback/a", Value::string("ok"));
+    resume(&mut session, &module, "mem:b", Value::Int(2.into()));
     let callback = read(&mut session, &module, "mem:callback/b");
     session
         .reenter(&callback, entries[2], vec![module.clone()], 0, None)
@@ -182,15 +183,11 @@ nested = read("mem:nested")
     session
         .reenter(&outer, entries[1], vec![module.clone()], 0, None)
         .unwrap();
-    // Shallow receiver values remain cached; the new fold restarts its accumulator.
-    for key in ["a", "b", "c"] {
-        resume(
-            &mut session,
-            &module,
-            &format!("mem:callback/{key}"),
-            Value::string("ok"),
-        );
-    }
+    // Previously forced entry values (`a`, `b`) remain cached; `c` is forced lazily when reached.
+    resume(&mut session, &module, "mem:callback/a", Value::string("ok"));
+    resume(&mut session, &module, "mem:callback/b", Value::string("ok"));
+    resume(&mut session, &module, "mem:c", Value::Int(3.into()));
+    resume(&mut session, &module, "mem:callback/c", Value::string("ok"));
     assert_eq!(
         ready(&mut session, std::slice::from_ref(&module)),
         Ok(Value::Bytes([1, 2, 3].into()))

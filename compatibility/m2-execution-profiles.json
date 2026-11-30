@@ -1,635 +1,635 @@
 {
-  "baseline": "0.32.1",
+  "baseline": "0.33.0",
   "cases": [
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/api/analyze1.pkl",
       "input_sha256": "47c6f6721230195214d0427f78a700d4e74662d29d0cad3d658c63d6e107ba45",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "87eb8b4de3e179bb9fdaed3707f96f942c030db722c8ff6d88155ea5814693d8"
+      "upstream_case_sha256": "cf83e056880be586f5d7b306678ce7fc202e13b897e40a35d0fc089cb3a4bb03"
     },
     {
       "adapter": "language-module-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/api/list.pkl",
-      "input_sha256": "dcb20f760f2d1cafad6d88195889534e21a9b90898a49524b01d04a085488457",
+      "input_sha256": "9bda3cef0a38af7417277e0359cef6a89c12026f88126dd7f4f0f2734cd1533c",
       "profile": "compatibility/experiments/list-large-heap.json",
       "profile_sha256": "bf82b792c0e45483c94293a571d0e6b4b993d13fe34f35f1fb351fb44bdd7250",
       "scope": "Reviewed JVM 2 GiB heap allocation profile for large Paguro list evaluation; original 512 MiB CLI record remains provenance.",
-      "upstream_case_sha256": "4fef2915cc9bbe706b4b818a5ecaef834f029957b9d5ea6c2d56f1ce50f4604d"
+      "upstream_case_sha256": "75c5ebb4cfea5a855f1a49cbabc29e8b76db8d854104019e0b581109b639737a"
     },
     {
       "adapter": "language-jvm-classpath-output",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/import1b.pkl",
       "input_sha256": "7aaf723e09544493f6981867d05209f712e31a27652a86c2af2b6e214226b98c",
       "profile": "compatibility/m2-jvm-classpath.json",
-      "profile_sha256": "aaffa5a76784a0e1388997340362250f3725b4a452bc01f277faaccd7f413c87",
+      "profile_sha256": "008d26a5277e43fc529734cf654bc7a8e901a7c8ae90e5316d06fdfb2fb5ee68",
       "scope": "Reviewed JVM API/classpath setup for the unchanged original success input; the historical corpus CLI command/blocked record remains provenance, not the execution boundary.",
-      "upstream_case_sha256": "63d86e19640c461edb2e7231e8bfd4d07cf3e771c9cbfcd91a05d805f69d4045"
+      "upstream_case_sha256": "6d0cac41b00b73d92de4356ec9525c20eeecae66cb2a9c5a0696bed22e988285"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/importGlob.pkl",
       "input_sha256": "b7b8477b99902bcb2005931fb0834f51d0baadc815c87a5397aa1c4bd23ac59f",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "8e05458ab545a758428e0bb4578742ba75f6ab7300631862925238892fad9123"
+      "upstream_case_sha256": "1dd6cd6318ae4322fcdbca943b1f8702080991a02e96a31c623577818a808b51"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/readGlob.pkl",
       "input_sha256": "faa7067c94229d4b29e6050c534d7bef3bf18a0644675758399772b20e5cb501",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "2c027f9d4247d06e5f0c91c61976839e1b5e3366ca38e19afcd0d2565b20c10e"
+      "upstream_case_sha256": "90465c0fe5ac3ad30d58c5003485be632ad647c29e4885c698e2a6a8cc1709c4"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport1.error.pkl",
       "input_sha256": "a73fe5716edef14cff52d2fcaea0617268e0ff83c6425812899b8d67ee601ede",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "2a8c8e44dbc881454c1588b41d81da90bb1da059e03922923f56ab36b427c03e"
+      "upstream_case_sha256": "9e0fff688de07c3092ce5a2a8661c3fd9a6c4baa0a8729684c574f03523f6198"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport10.error.pkl",
       "input_sha256": "8ce019389b49d533649f7d55f5117b5d0b10bc2a410d7443197dc2a1d68e7f33",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "b5481543532311a6b58eaafa07da3e416bb499ceb9bbf67bac72f9d10e5b94cd"
+      "upstream_case_sha256": "63946e5a02e215e6023bda45f685d0fae992a91c155461576e599fd56d1cbe49"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport11.error.pkl",
       "input_sha256": "d16649ad71480ad3a94457827d1ee79b0f54b131bb60c3d2638f8f9bb177207d",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "3f8a419eb03526087865c340e4b3c8519f77878a50c3161cdc11b020b4d49c32"
+      "upstream_case_sha256": "1f9d37d3a324f578fb74788e5bbcff529602f5e24f98cbe58a0920b9b14050d1"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport12.error.pkl",
       "input_sha256": "b3bd4fde765e539bdc0f6b092f3f73010a9ffe2867d8d2f54089c7ddaddc8ce0",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "57473233909e5f1b2728d5da44f9b0fb24ce695679acafd7247840b8f75468d8"
+      "upstream_case_sha256": "9785639ac334397609ee57d9a5808aecd4554d1484a7e269032b0013978a60b0"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport2.error.pkl",
       "input_sha256": "4f2cbfa705a8cf6ce6309798d58a6a6daf3ccb5143f44072991691d1f93e8671",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "c8ecd266ac84293eeb5b605b100216d92162108f9dd612afac84f8b99c90e25d"
+      "upstream_case_sha256": "4d1ca93daf73deb9a704eae2111ac8bee4f70630a99cd88fdabf46dd03517409"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport3.error.pkl",
       "input_sha256": "75c1228f7729485d620367719f476a6019bd67b8376429f81fe272e10f158e5f",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "a338bdc09b82e93fca27d546d646bfe0684f2035bf8f0761e44ace0f86b6e208"
+      "upstream_case_sha256": "d1ec6c42c664c1701da8ecb4c69e3827930b1a928ff8dbc693b234ac61d596dc"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport4.error.pkl",
       "input_sha256": "2aca2b048d0fa5813a405364b1d53e1ad10ede62600a382ed864a99a67452460",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "6d4c5d38b52d12b4ea9520bab9e9a42b346112f0d1464815a75b7beba0994a90"
+      "upstream_case_sha256": "acb07ca0b8df64e45a68a6c092345284dae077a5cf659c09cf675462fd0f0a48"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport6.error.pkl",
       "input_sha256": "83e829aeb784716a15927588171730cdae3b84213be92ca15a522f4a140a3a15",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "c80225390986175beae4b9eced472c72415df8561e17cb4c0a543afe2536ac78"
+      "upstream_case_sha256": "b6f2e06daf59c6c14a06e196a3f9670f9ef3bfad5ee3cee1bdfeb60b8262653a"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport7.error.pkl",
       "input_sha256": "74a3cafb8958ebdd6fe0073c97854328c2cc8581a56fce8f2fb98108299f1f6a",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "938dae6b224df51b52413423cc2e0168e271a7434e51be1ef40f01f09d356e22"
+      "upstream_case_sha256": "caa988bbb991deec01d8ff26eb48446ed27762759b367f1be56b11bcd7df3d44"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport8.error.pkl",
       "input_sha256": "e0df4366cfe2fe249ef9723fc494ba2cf77d19a4e22c233f2795c6849aa127f0",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "2c6c2f33774235f59d0dc3311b8bd8dfa6076e95fd2d2655cf3f3562c13c1fe4"
+      "upstream_case_sha256": "4c36bff0348585e2d521e75e0feabbd6c22287af20a9e31379f265064dbe113c"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport9.error.pkl",
       "input_sha256": "880082bcacf22cb83b9455fcb495f704027409b11cfbed6518478055a063155b",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "2d8596c8ebc462574c9a9921d7ae687365a6260a5568159da97157a0314c29bc"
+      "upstream_case_sha256": "ea972a39affcd8b630c7425d33ac2cdb04f7678fb97b906fc6167774a24b04b6"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead1.error.pkl",
       "input_sha256": "11dd40d614a13f0b5c51f42143951b2270627794e4f2c94801d62ba5512162fe",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "bf243d3694316bcde4ed3e868eb6b13a390b2773d5a3fe3dea56b7e264705e44"
+      "upstream_case_sha256": "2ec8bb8f9f1e4942ce61045570f191f31ffb796c1776e99c8fc6d041fca9a409"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead2.error.pkl",
       "input_sha256": "326f1a71b9f411343bcca6157df0cf081fe8b3474f2746289b7ee90d9928d695",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "2042b9d85d53c74af8bf577555a1337fdf8db3c1d9966625cc15c7c978511ce1"
+      "upstream_case_sha256": "8e47f711288ac1063287e38f197865cee1f4b0bdd890836eb35f2c414fc7b326"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead3.error.pkl",
       "input_sha256": "7272acf5c0f80144226f4ae0240db8b905b6fccbf3ca8c1a46bcfdf2f543e90a",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "ed8a5a2bc789059025532ae22ec991264d89a115e036ace81a300de7f985fe15"
+      "upstream_case_sha256": "813996979b51f4483595414674ebffdc05675c4e3cb7125ac2fce7ca1c1750d2"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead4.error.pkl",
       "input_sha256": "340ff320ac88083a43c88eb74ca6f334799810cd1468459181bec424fb923a86",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "db85fffe0052cb24bb41829aebb7a06b720819971c865b04a5e7e29afca3786d"
+      "upstream_case_sha256": "0e5fde81e7a0207869dac98668d34ac8b388477c58d0e1ccbfced00b28acb5a3"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead8.error.pkl",
       "input_sha256": "35d0db79e4bf5679b7d9a1b962eb6c121271159632f09f96cbdfc3f4f71348b7",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "e257271bcbfa27b9c0460ad3342f77fcf7b0489510e698154393e547ce1fcea5"
+      "upstream_case_sha256": "490b18dc72eb495aaf399d40b5acd47badaef8a6cd23e03eba6fde22236a2f1f"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead9.error.pkl",
       "input_sha256": "731b83be7842c87c17be59177cd608aba732152388fa9e72f0c8b4936818b552",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "943cb3d6fd6a169348a476069310824eea2a22089681d94bd013b077d002202f"
+      "upstream_case_sha256": "05fb544f785745fa0090d438cd16d058a0dd1929abf68cd1091501e0d344e287"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/packages1.pkl",
       "input_sha256": "3447fa8ce5c25f803a34b284412b8e0a09261fdf6d85a4afae529840c17bf340",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "1a04b7b554502e83faa8b1d74740590fa8b63da82084bf55175dcea8263c6445"
+      "upstream_case_sha256": "17f029091852103bd3a972a0a65edd1d30cbcf38cacc9654826c84a1b2e6f732"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/packages2.pkl",
       "input_sha256": "a28bb62dee90a47c70945b42487981644257f8d29dffe8f37c28b16721a53d1d",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "342ac54895a6863ca3284b7a16337e2439b39197603f36a30f6aa8e54f0c5500"
+      "upstream_case_sha256": "24745b3bafe2c3959a3a48400c4bfc3206263f658cccfccae421a4f3ac3eb338"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/redirects.pkl",
       "input_sha256": "7779328c06ed515e83ee9cb4e06b31a3996b830549ed06f1cb2a38d875144046",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "168907257e2e394b9ba087646e696edd83b60d2825dd45e1f6dff221b71984fb"
+      "upstream_case_sha256": "6c19488e77d236388d3b30f4502154b8406a60e9a4a0a000ab77d0a2f931daa9"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badLocalProject/dog.pkl",
       "input_sha256": "6eea7c557762c0a87e9598735922871b10e9114d1aa8c8de30b639fc8bc6d6f4",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "b37b6a9a5bda4796f8b67015a18cd9205d21e24f80b4fe3b17c8e26fbffc9848"
+      "upstream_case_sha256": "9441bd06563e1ce8112d30270c1114da2913bd25fc038ce02f5ae9efc1629bb0"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject1/bug.pkl",
       "input_sha256": "718786b4d05680d207a116c30b24c029bfd5f2f29df5308faad46f88b4474eae",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "b3caa3b8aaff971765aa8761dcfeac47f598910557c3e70d37defd8beda230f9"
+      "upstream_case_sha256": "5bdcfa5697c2da67b3c653b06dd6fafb1a3e4db2f551955080e99a92fd73668d"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject2/bug.pkl",
       "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "56b2888be17a9a0e46a28e4ac171e4c6941a4da7995c68c9ffcc530b8473395e"
+      "upstream_case_sha256": "5bdfb58f05ab847eafa17e08367b7112ccf630cde52d1f98253646500fe6b725"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject3/bug.pkl",
       "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "04bc338381c2fdd592be6dbbbca7d841a029d5a96890b07a030591782c219dbf"
+      "upstream_case_sha256": "9961dc3f877af9169edba45be6fbe071fe255fff3e25c8d676962565a03bbeda"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject4/bug.pkl",
       "input_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "e070ea873d6bef1370fbab1a328cd251fede9b1e97687484929db31fb545a6c4"
+      "upstream_case_sha256": "742c6b72134657e5327dcfd0501cc9b6a7397e73d1af94ea9788f110651a3382"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject5/bug.pkl",
       "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "b6e3d9c0792d87aab59ad4877677893dd43bf041dabfc351e58ffa6f433ed91d"
+      "upstream_case_sha256": "56bf97b0ac68352d38cd87d1ef684eaa2f8de885b887c688c97a7e5458bc1477"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps1/bug.pkl",
       "input_sha256": "815d5df67ce323fb42b07b65965c4e410bb59ce27c8661d7c0206b899107b643",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "0939f98d9b0e2984ff6760ca4278bec46a162abcef73907491145f13cd296167"
+      "upstream_case_sha256": "6c65bbf6d46f7b1ff1d3ff960a99389c29a08105efead2d0911269e5e4a20a8f"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps2/bug.pkl",
       "input_sha256": "815d5df67ce323fb42b07b65965c4e410bb59ce27c8661d7c0206b899107b643",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "6eb0581710b04e35fa99f6a4cc2a124137965bf88d7804ca9f6c8b452c6b880c"
+      "upstream_case_sha256": "6dff0e1b6b93881968fecbdfbdf019cc863a201da17841f8e805cd1e3fdb90f2"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps3/bug.pkl",
       "input_sha256": "c7ccb2562ea8dbe9f8ef95430ab9f9f979274e2395cbc99d538ef5195a57f9b7",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "1c55773b07e955b5ab3f1ce3a3b32cb437003325119f7d77cc5b3f19df2166ab"
+      "upstream_case_sha256": "566de1383e64cd78579106ffa7b218afb259f47df82cdb3b6700bf9a9f3ce3fe"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps4/bug.pkl",
       "input_sha256": "a29ef3e4bb17d86ad40c511458d000cf1e3419913db0de1aeafd22dc8ca20bd1",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "b996ee1d20d2d24b1ff231dd64b91f7b9bc349bf137a684266a12e3a6eb9faa7"
+      "upstream_case_sha256": "dd6d0848b4a14710f01a2ea984dce9c47cf512c3816fa89172be2aab3b4efe05"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps5/bug.pkl",
       "input_sha256": "3f34db6429ab1e0aa0517382761f2adc7d422bafc93eb465c20f261f9f62d5c8",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "ec6a5255cdb11f802f69d58fc2c4747ec15822e50e24104bf8b59a706c4094a6"
+      "upstream_case_sha256": "386f3ca8dc8f6bb7e7f8727dffe37314e822eaa0c05df25b4f1f03c87e15da2a"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps6/bug.pkl",
       "input_sha256": "a84cacce06828cae613c953cc1338d24b963e993d4c110c0f11c8737dde5ac83",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "ef628651e5cf846139fb190bea942cc8daa6c066309e7d747319f11c0ff53b5e"
+      "upstream_case_sha256": "ce8c7e993de6dfce8d01bab6ef8360329b40ea6ff5b25c7802ac56709cd5e173"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps7/bug.pkl",
       "input_sha256": "162f47f3069b870e05f91973791fa6fb85242f838c374bd763c0016e2cfbf648",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "0dbaee344bc2b84ca43829cfb7520654604a87a09f682e22b45805093c639852"
+      "upstream_case_sha256": "8b1ebe7f96d435ed94252fa33ca4076a49972c5bbeb668a0b8d38a8d7b0a2bbd"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/compactTraceMode/compactTraceMode.pkl",
       "input_sha256": "3537d84d30627ab8a299678384beeefc35813cd7b8cddb34c112993115b1d233",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "a6ae3ee543b145a1eaa0356a7bc6d356a3e5ada3c4fef2b6a2aa9a14ac3ebf14"
+      "upstream_case_sha256": "2f058a5161feb4d2aa60c6e7db6a9a80f065c1adc1a50cea2a193fec44ef13e9"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings/basic.pkl",
       "input_sha256": "13df090fb26f02f911d842b57348af7f9f9e7e5304ca1c2fac39b0f3bd70e847",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "11ca047f017982f07da67cf27485a2ddf4cf0299d11925c28a71b9b4b27b9fc5"
+      "upstream_case_sha256": "5ff68155da4c28ea9cea44488aba8c337a0c7792f90d73384249a65bcbec22f7"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings/nullTraceMode.pkl",
       "input_sha256": "ca31f0f892e84744cb37c553d2be486c4a6803f301c5841251c6841d5c005e33",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "35bfbd4108dd97e99d0c8c53fd0968a8961766b0b455223d8618ddd1648eb94b"
+      "upstream_case_sha256": "8bb749eda297d07c9aa7d39992645b02d1234d74c41bea5db83c8f074138cb46"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings2/badRead.pkl",
       "input_sha256": "26ff901e92914e370cb78c6bbd6206150924a570a54ad10bf9d1670f228976ea",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "40ec73ddae8688068077e50aa76e981ca80ee5ef3d225957d3a3ad4beb8d10e0"
+      "upstream_case_sha256": "61ed44f9f2af80b513ac8d176370e313d93ef5ab6d2872fd0d7ef63cf1a807ff"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings2/goodRead.pkl",
       "input_sha256": "019725cbef9b2f38e0c8c2bf6abb28534e189639e9b591dbb1423d1072cbb85b",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "d6167236656e84fa5165e2c0d23f7f907956aa303c8df7fdb5ad8182c9f6afdf"
+      "upstream_case_sha256": "8add63ea259503df3f50c28f5a9368c9d2ed51eaf1848e9bf8f7aea97ff26933"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/missingProjectDeps/bug.pkl",
       "input_sha256": "037f3017c8e95e5cb59eac0f1fb1d005d0e5e08e8bdde5662491535dc2eaba96",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "039f9880340a2be485d61ac953dec7e4f756e2ddcae0aaadc99f488cd630a644"
+      "upstream_case_sha256": "8506bd3040e48dec34deaa497db7eed48c334ba38c9170098d004e03f1e47c91"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/notAProject/@child/theChild.pkl",
       "input_sha256": "718786b4d05680d207a116c30b24c029bfd5f2f29df5308faad46f88b4474eae",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "c3c989bd1f659e7d735c65a64b6e0c765f2e3e2b76de380ac2704d6caf0ae791"
+      "upstream_case_sha256": "9ea2100f5c2e6fcbd7204385b369ab8d6bcaabdd6da9c53aefd7d28ae824ae9d"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/notAProject/badImport.error.pkl",
       "input_sha256": "6650068befcd0925831343449f7d44e85a94e38487213670d34f2b891633dade",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "8806e87ec564ee9ac9af218b860a89ae0ef68a03dcdd6a6304e98856b9360d8d"
+      "upstream_case_sha256": "671aaec526f5ce3d54a5b2f3a28986b05e41fd34d306918abba40d42fbbcd29b"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/notAProject/goodImport.pkl",
       "input_sha256": "03c0a0f14a91bcf5100789bed217543e5d26eebd37dd8d1e99159eb32502103a",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "4d1f4bdaa6f24f064d9a3557b2e1a7d5aa0d49d62af5fbc407cadfbcb78a7a10"
+      "upstream_case_sha256": "dd025c4f2a0d9ff696110266270f64ccfedc349f89168060412439442203862b"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/packageWithSpaces/module with spaces.pkl",
       "input_sha256": "febdef644f16ce9d2385c8e1d15319d48d5f44c7a1bf83af20e48a37e02be3ac",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "7ce6d92f5bf58c2aeaa81cb9e6e8b55bc4d586555cc442ae818996e32eaf45e2"
+      "upstream_case_sha256": "eaec03371b59299f12296eecdf17617b5286ed3ce28e6d09d91d656671d721e2"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/prettyTraceMode/prettyTraceMode.pkl",
       "input_sha256": "3db56179f4a195dc76f71118b3d38946f469e22c31d987754092a068e91e5f79",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "45c9607f7be96dedf3d5750c4239ce2ccfbea31ac5a411b60d0f50a6a2ab7ba8"
+      "upstream_case_sha256": "ac707124b554f64c8032d3981761fe0d1441e2f85f5521b0ecebfa589bfeb2f9"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badImport1.error.pkl",
       "input_sha256": "ced6be68b1b19ce5f4a8bc6b4c667b822e5b605918149a1ede8383c899699504",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "0c1ddfcc15dbe45bcd3a0f7d66aa352177b29e39edab1dd1577908eea7f62a4f"
+      "upstream_case_sha256": "426a4051d38bf760b3ec0e7f398e57bcb5da9d5f5642a8843e4613f31e3a85cb"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badImport2.error.pkl",
       "input_sha256": "bf2ba038e543e527eda68995f4479ed4017fd7666849a4f39cc14c296af7e7d2",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "62a583cdba3a7cf3245a4fb74ad30664fc915be645713c3eb82c8fc94c32cac9"
+      "upstream_case_sha256": "23f97baa6beda89a7075ece7b17b465c0947dc9162436bde2765d67d421b878e"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badImport3.error.pkl",
       "input_sha256": "2228d28fb714c4e0a1c09415307ac526d1b25bf86b2e807376874ddbd9cc845e",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "66bec2c5528aa7982df7c8d9bb8ccef3d5521e55b82839e57a52c5a66334144a"
+      "upstream_case_sha256": "a1171e5c7b9fcab79d9b6d9d4b1afd8b80e9eccd62b27906ee00a063a740abcd"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badRead1.error.pkl",
       "input_sha256": "d9230a24ce74628a4971741636b2ee1d154d3fdedd45bf65d91fd8cb9279a9d9",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "922dfbd1a513c14d3adfae1e6b44bd73146122de07610a5a5ebb42f90b3f2f87"
+      "upstream_case_sha256": "5e8ba8a4b6febad84a25ebb47b3188d9771a718c4e2917e7cc35c12e0fdcea68"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/basic.pkl",
       "input_sha256": "92f975c36cbd1cacbd4ad25376acd41bee8b5d35de13b1012fe0c29b834e3f23",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "0c94a5b34251e96fdf5105c3739069c977f241003b688b26730d20142da0a116"
+      "upstream_case_sha256": "7f30c02396c9f44135d9d76bda02f9997961989a3687a4217b0eff9c2f52f46f"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/directPackageImport.error.pkl",
       "input_sha256": "1d7b972d31c47415d5703c46f725f33d12238d64695174db3bb77a13d2ff1cd3",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "3fdec1965540460b96135f2be6cd86f6cbf2fd879c8aa5ca4014fa347464e6cc"
+      "upstream_case_sha256": "e56d1a74b837749ddbf37db43ae47ec81b03c87b9fd537c28e9d60d7dc1b2130"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/globbing.pkl",
       "input_sha256": "99b17ac6fa8056cf5ed10234734068414cd641e65470d43c3f495f270ab05444",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "40b9b3235bf85307fc9db4d3b358eb928e71914df5237acd06dc82bfbd8f26c0"
+      "upstream_case_sha256": "83be6a2af596e00581e29f4ed7e9890e8924c8445cd12195bd4ffa26fed16199"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProject.pkl",
       "input_sha256": "9f87d70ad3dfddea64483e8bffebf5369812ea8f5268fd90e4c8301b33d13ba7",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "aa878f9724ee6120b1eda1f9418308e43d499e13aa95ce17e83a5fbceb70ff93"
+      "upstream_case_sha256": "b75cab7683e60817306e2e4520c17b78a73719b138d8f09c600e11cdb4a60e43"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProject2.pkl",
       "input_sha256": "339118cef042350e1bf716d7df32e506d9e14da3a767aed1e4c0f6bd2a78572c",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "fe669678e5d4f8066a4f609f847b523def68089d7bc2593b106611d49b9d1b85"
+      "upstream_case_sha256": "2b9ee4b53eb0eebc815c634132392bbd044ee4f1cdd463012891596b5f861f70"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProjectRead.pkl",
       "input_sha256": "a1c8f54a2a6248fa53500124359f85da0779b65a16461ca9ddefdc67ddbaf795",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "53875c731038d5b99d1ef72b685efcf544d2ddce1387c61ffc2fafede2376279"
+      "upstream_case_sha256": "0c49bd7b4ec624a5d125bae43d24f04fb560d3d9b4c8a0271a6a645bf16228fa"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProjectRead2.pkl",
       "input_sha256": "c73d76a0813a4c41bcc45f6f3e22fb25b0ca2902bfd92f4f77edf388b9fc295e",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "8e7a11a0bf132c7faa6b43fab65054fc66d4dce4d3b60379000c5746c2b17452"
+      "upstream_case_sha256": "840aa2509cbdfc05e9d3841f0b46291ceec1fbbab6d5edaea0163c270868f2d7"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project2/penguin.pkl",
       "input_sha256": "041345a5ad6001d0a78790c107c373cf99bcebf7391f95d818724b6ee9bb1908",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "e1f023c7e672415c2e17a8a5827d0de51a519938e6e5c68d43fdc98dd18e599e"
+      "upstream_case_sha256": "66caec6cd7ca8548df887f8536a1b115843bc3e82557575a7a5900e4fc78b804"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project3/basic.pkl",
       "input_sha256": "7e614a3daf44a0717403a5632530d1136d383a74026e6342ea0cce5360532619",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "a432f86aa8df2e28801a22547d243b57f312a98951d45a884d4d995bbd16e6ee"
+      "upstream_case_sha256": "f439363ce6f029480dc3eb61a23f9bdb2dd71f5cbf045432f0c4c4945585afbd"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project4/main.pkl",
       "input_sha256": "1e0a338d45e375de074036de226a37d780f195984c331f00a247df2a748920a4",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "5cf06c5d2388a39f1763e1840a024e5db114719bca57f0df75c2f2536e902715"
+      "upstream_case_sha256": "ff7d47bf891287dbaebb01191f7433517a406916f85992c77ef728f1bf62bc07"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project5/main.pkl",
       "input_sha256": "a3b10b56aea43110d64fcf32810b9f9ef08ff7c533f772f07f313f72f71e2cef",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "08fed69e26537d5a6a6611bdb517e0d2f03eaa165a4ba31c839cb280b353c527"
+      "upstream_case_sha256": "4fea67eddbd999b451824a59d4425ba5780fee53083a95711009e5a8cd736d7c"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children.pkl",
       "input_sha256": "f0a162f5a7aa89626cad48d27cfb3af835a7fb333a9163ef9329cd02f706ce0a",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "1a507acad88b89d3b4079fc1fa639aa4b19e1ec761d4bac5abdd515add19a420"
+      "upstream_case_sha256": "1549af750e93c5f21079c06c489566953fe6c658b54d2bd89998c372c611a193"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children/a.pkl",
       "input_sha256": "368c8ca93e1105e439fd6eb88181582ff854556d1c59ecbf4148120b2933e3e1",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "89963d991b4b15882c85e880b49974bf2aed0b5b99ef00c6ef821fbfb2b427fa"
+      "upstream_case_sha256": "95f0e6c492e14540a05ea2f821a75eff11e9b28b325a9b0dabe39d0d8eb55ccd"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children/b.pkl",
       "input_sha256": "e94e0c3a224375cecc0254315fb3cb6dd8646c92fc0cb13277335ed9530dc153",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "fe78379d225a90ed1d62b3d20199139d303fb91b318ed6c5e8199dfaebad25a5"
+      "upstream_case_sha256": "7fd43420d0ffd52069df69865ee54eaa1134aa9f5cbd6a27d32262a5dda7d6d4"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children/c.pkl",
       "input_sha256": "61932df0726e800bb18b734934bd8d3fa2d860c665faf35391196f095621e4d7",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "66b5d106b2777270540f56b73f3595587524506b2973f49eefac074594e49905"
+      "upstream_case_sha256": "65097283bf1736b24ce3ac5d3df27a32fb75ecd636b05dbfde82092c0225cc60"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project7/globWildcards.pkl",
       "input_sha256": "d303d96f817648613e4af97cf538505a92a88d79f0f2308be97d06d2c3a7f01f",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "7baf7f8902da96d9be6dd9b5afc12f30ede97e1938f9c45b721b6f1824165571"
+      "upstream_case_sha256": "38a7c05618be852de37b18e14f53dc49bd1430489c3740970c7d72e3d0beda3e"
     },
     {
       "adapter": "package-project-eval",
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project7/spacesInImport.pkl",
       "input_sha256": "6a227f74f9991e3c54707727f94ba4b07e31831bcabda48e19758e0e4bdba118",
       "profile": "compatibility/m2-package-project-eval.json",
-      "profile_sha256": "472e3b67b09fb5aefb337dfeb74688d0da3104e5fd3958332b5117757776f924",
+      "profile_sha256": "9c9d5325d20680c3201428e6c5b92afc0deee748fb10ba09593214d9c1e7a38a",
       "scope": "Reviewed package/project/HTTPS execution profile with FixtureServer over 12 upstream packages; original CLI command/blocked record remains provenance.",
-      "upstream_case_sha256": "1d06d6b9b801a64a5b1267acc67457051e8ec4851f1c8a5fa48bbddecbb2a228"
+      "upstream_case_sha256": "d1cf26cd7d3e6b86af58a37b32a1fb4b00af507a6a07239d25b4e0c15cfbaee0"
     }
   ],
   "schema": 1

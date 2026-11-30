@@ -1324,7 +1324,7 @@ pub fn build_uncompressed_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     zip
 }
 
-fn compute_crc32(bytes: &[u8]) -> u32 {
+pub(crate) fn compute_crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xffffffffu32;
     for &b in bytes {
         crc ^= b as u32;

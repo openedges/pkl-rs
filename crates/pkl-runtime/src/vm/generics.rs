@@ -36,6 +36,7 @@ impl TypeCheck {
             RebuildFunction {
                 param_count: Option<usize>,
                 syntax: bool,
+                parameterized: bool,
             },
             RebuildReference,
             RebuildParameterized {
@@ -54,6 +55,7 @@ impl TypeCheck {
             RebuildNullable,
             RebuildAlias,
             RebuildGenericAlias,
+            RebuildClassType,
             RebuildUnion {
                 string_literals: bool,
                 count: usize,
@@ -144,10 +146,12 @@ impl TypeCheck {
                             parameters,
                             result,
                             syntax,
+                            parameterized,
                         } => {
                             work.push(Work::RebuildFunction {
                                 param_count: parameters.as_ref().map(Vec::len),
                                 syntax: *syntax,
+                                parameterized: *parameterized,
                             });
                             work.push(Work::Visit(result, next_depth));
                             if let Some(params) = parameters {
@@ -200,6 +204,10 @@ impl TypeCheck {
                         }
                         GenericAlias(inner) => {
                             work.push(Work::RebuildGenericAlias);
+                            work.push(Work::Visit(inner, next_depth));
+                        }
+                        ClassType(inner) => {
+                            work.push(Work::RebuildClassType);
                             work.push(Work::Visit(inner, next_depth));
                         }
                         Union {
@@ -293,6 +301,7 @@ impl TypeCheck {
                 Work::RebuildFunction {
                     param_count,
                     syntax,
+                    parameterized,
                 } => {
                     let result = Box::new(values.pop().expect("function return"));
                     let parameters = param_count.map(|c| values.split_off(values.len() - c));
@@ -300,6 +309,7 @@ impl TypeCheck {
                         parameters,
                         result,
                         syntax,
+                        parameterized,
                     });
                 }
                 Work::RebuildReference => {
@@ -337,6 +347,10 @@ impl TypeCheck {
                 Work::RebuildGenericAlias => {
                     let inner = Box::new(values.pop().expect("generic alias inner"));
                     values.push(GenericAlias(inner));
+                }
+                Work::RebuildClassType => {
+                    let inner = Box::new(values.pop().expect("class type argument"));
+                    values.push(ClassType(inner));
                 }
                 Work::RebuildUnion {
                     string_literals,
@@ -388,7 +402,7 @@ impl TypeCheck {
         let mut ty = self;
         loop {
             ty = match ty.resolved() {
-                Self::Parameter { .. } => return true,
+                Self::Parameter { .. } | Self::MethodParameter { .. } => return true,
                 Self::NamedAlias { expanded, .. }
                 | Self::Nullable(expanded)
                 | Self::Alias(expanded)
@@ -422,6 +436,7 @@ enum DefaultTask {
     Stack,
     Probe,
     Visit(TypeCheck),
+    RestoreEnvironment(Option<Box<Environment>>),
     Nullable,
     Collection(ObjectId),
     Publish(ObjectId),
@@ -432,6 +447,8 @@ pub(super) struct GenericDefaultRun {
     tasks: Vec<DefaultTask>,
     value: Option<Value>,
     origin: Option<RuntimeFrame>,
+    environment: Option<Box<Environment>>,
+    resolved_ty: Option<TypeCheck>,
 }
 impl GenericDefaultRun {
     /// DefaultPropertyBodyNode.isUndefined probes the same type-default logic
@@ -441,6 +458,8 @@ impl GenericDefaultRun {
             tasks: vec![DefaultTask::Probe, DefaultTask::Visit(ty)],
             value: None,
             origin: None,
+            environment: None,
+            resolved_ty: None,
         }
     }
 
@@ -449,6 +468,8 @@ impl GenericDefaultRun {
             tasks: vec![DefaultTask::Stack, DefaultTask::Visit(ty)],
             value: None,
             origin,
+            environment: None,
+            resolved_ty: None,
         }
     }
     pub(super) fn inferred_parent(
@@ -460,6 +481,8 @@ impl GenericDefaultRun {
             tasks: vec![DefaultTask::InferredParent(cache), DefaultTask::Visit(ty)],
             value: None,
             origin,
+            environment: None,
+            resolved_ty: None,
         }
     }
     pub(super) fn constructor(
@@ -475,6 +498,25 @@ impl GenericDefaultRun {
             ],
             value: None,
             origin,
+            environment: None,
+            resolved_ty: None,
+        }
+    }
+    pub(super) fn method_arg(
+        ty: TypeCheck,
+        source: TypeArgumentSource,
+        origin: Option<RuntimeFrame>,
+        environment: Environment,
+    ) -> Self {
+        Self {
+            tasks: vec![
+                DefaultTask::Constructor(ty.clone(), source, None),
+                DefaultTask::Visit(ty),
+            ],
+            value: None,
+            origin,
+            environment: Some(Box::new(environment)),
+            resolved_ty: None,
         }
     }
     pub(super) fn new(target: ObjectId, ty: TypeCheck, origin: Option<RuntimeFrame>) -> Self {
@@ -482,19 +524,32 @@ impl GenericDefaultRun {
             tasks: vec![DefaultTask::Publish(target), DefaultTask::Visit(ty)],
             value: None,
             origin,
+            environment: None,
+            resolved_ty: None,
         }
     }
     pub(super) fn roots(&self, roots: &mut Vec<Value>) {
         roots.extend(self.value.iter().cloned());
-        roots.extend(self.tasks.iter().filter_map(|task| match task {
-            DefaultTask::Collection(id) | DefaultTask::Publish(id) => Some(Value::Object(*id)),
-            DefaultTask::Stack
-            | DefaultTask::Probe
-            | DefaultTask::Visit(_)
-            | DefaultTask::Nullable
-            | DefaultTask::Constructor(_, _, _)
-            | DefaultTask::InferredParent(_) => None,
-        }));
+        if let Some(env) = &self.environment {
+            typecheck::environment_roots(env, roots);
+        }
+        for task in &self.tasks {
+            match task {
+                DefaultTask::Collection(id) | DefaultTask::Publish(id) => {
+                    roots.push(Value::Object(*id));
+                }
+                DefaultTask::RestoreEnvironment(Some(env)) => {
+                    typecheck::environment_roots(env, roots);
+                }
+                DefaultTask::RestoreEnvironment(None)
+                | DefaultTask::Stack
+                | DefaultTask::Probe
+                | DefaultTask::Visit(_)
+                | DefaultTask::Nullable
+                | DefaultTask::Constructor(_, _, _)
+                | DefaultTask::InferredParent(_) => {}
+            }
+        }
     }
 }
 impl Vm {
@@ -516,12 +571,15 @@ impl Vm {
             .ok_or_else(|| invalid("empty default run"))?;
         let task = if let DefaultTask::Visit(ty) = task {
             if ty.has_declared() {
-                let environment = self
-                    .frames
-                    .last()
-                    .expect("default frame")
-                    .environment
-                    .clone();
+                let environment = match &run.environment {
+                    Some(env) => (**env).clone(),
+                    None => self
+                        .frames
+                        .last()
+                        .expect("default frame")
+                        .environment
+                        .clone(),
+                };
                 run.tasks.push(DefaultTask::Visit(ty.clone()));
                 self.frames
                     .last_mut()
@@ -546,6 +604,9 @@ impl Vm {
             task
         };
         match task {
+            DefaultTask::RestoreEnvironment(previous) => {
+                run.environment = previous;
+            }
             DefaultTask::Probe => {
                 self.stack.push(Value::Bool(run.value.is_some()));
                 return Ok(());
@@ -594,9 +655,15 @@ impl Vm {
                     self.stack.push(value);
                     return Ok(());
                 }
+                if run.resolved_ty.is_none()
+                    && matches!(ty.unaliased(), TypeCheck::MethodParameter { .. })
+                {
+                    return Err(cannot_infer_parent());
+                }
                 // TypeAliasTypeNode delegates getVmClass, while composite
                 // nodes (including ConstrainedTypeNode) do not expose a class.
-                let base = ty.unaliased();
+                let effective = run.resolved_ty.as_ref().unwrap_or(&ty);
+                let base = effective.unaliased();
                 let class = if let Some(class) = classes::BuiltinClass::from_type(base) {
                     Some(self.canonical_builtin_class(class))
                 } else if let TypeCheck::Class { id, .. } = base {
@@ -614,13 +681,35 @@ impl Vm {
                                 .concat(&"`.".into()),
                         );
                         error.hint = Some("Abstract classes cannot be instantiated.\nInstead, instantiate a concrete subclass.".into());
+                        if let Some(origin) = &run.origin
+                            && run.environment.is_some()
+                        {
+                            error.frames.push(RuntimeFrame {
+                                anonymous: true,
+                                source: origin.source.clone(),
+                                span: source.span,
+                                member: PklString::default(),
+                            });
+                            return Err(error);
+                        }
                         return Err(error.at(source.span));
                     }
                     if self.class_external(class)? {
-                        return Err(collections::external_amendment_error(
+                        let mut error = collections::external_amendment_error(
                             &self.heap.class_display_name(class)?,
-                        )
-                        .at(source.span));
+                        );
+                        if let Some(origin) = &run.origin
+                            && run.environment.is_some()
+                        {
+                            error.frames.push(RuntimeFrame {
+                                anonymous: true,
+                                source: origin.source.clone(),
+                                span: source.span,
+                                member: PklString::default(),
+                            });
+                            return Err(error);
+                        }
+                        return Err(error.at(source.span));
                     }
                 }
                 return Err(RuntimeError::new(
@@ -780,6 +869,26 @@ impl Vm {
                         }
                     }
                 }
+                TypeCheck::MethodParameter { block, index, .. } => {
+                    let arg = {
+                        let env = match &run.environment {
+                            Some(env) => env.as_ref(),
+                            None => &self.frames.last().expect("default frame").environment,
+                        };
+                        env.method_type_arguments.get(&(block, index)).cloned()
+                    };
+                    if let Some(arg) = arg {
+                        run.resolved_ty = Some(arg.ty.clone());
+                        if let Some(arg_env) = arg.environment {
+                            run.tasks
+                                .push(DefaultTask::RestoreEnvironment(run.environment.take()));
+                            run.environment = Some(arg_env);
+                        }
+                        run.tasks.push(DefaultTask::Visit(arg.ty));
+                    } else {
+                        run.value = None;
+                    }
+                }
                 TypeCheck::Parameter { .. } => {
                     return Err(invalid("unbound generic default parameter"));
                 }
@@ -795,6 +904,22 @@ impl Vm {
 }
 
 impl TypeCheck {
+    pub(super) fn contains_method_parameter(&self) -> bool {
+        let mut pending = vec![self];
+        let mut visited = BTreeSet::new();
+        while let Some(ty) = pending.pop() {
+            let ty = ty.resolved();
+            if !visited.insert(ty as *const Self) {
+                continue;
+            }
+            if matches!(ty, Self::MethodParameter { .. }) {
+                return true;
+            }
+            pending.extend(ty.type_children());
+        }
+        false
+    }
+
     pub(super) fn contains_parameter(&self) -> bool {
         let mut pending = vec![self];
         let mut visited = BTreeSet::new();
@@ -835,6 +960,7 @@ impl TypeCheck {
             | Self::Nullable(inner)
             | Self::Alias(inner)
             | Self::GenericAlias(inner)
+            | Self::ClassType(inner)
             | Self::Constrained { base: inner, .. } => Box::new(std::iter::once(inner.as_ref())),
             Self::ParameterizedCollection { arguments, .. }
             | Self::Pair { arguments }
@@ -862,54 +988,12 @@ impl TypeCheck {
 
     pub(super) fn validate_reference_arguments(
         &self,
-        span: Span,
-        aliases: &[RuntimeFrame],
-        origins: &BTreeMap<usize, (Vec<RuntimeFrame>, Vec<RuntimeFrame>)>,
+        _span: Span,
+        _aliases: &[RuntimeFrame],
+        _origins: &BTreeMap<usize, (Vec<RuntimeFrame>, Vec<RuntimeFrame>)>,
     ) -> Result<(), RuntimeError> {
-        let mut pending = vec![(self, false)];
-        let mut visited = BTreeSet::new();
-        while let Some((ty, complete)) = pending.pop() {
-            let ty = ty.resolved();
-            if !complete {
-                if !visited.insert(ty as *const Self) {
-                    continue;
-                }
-                pending.push((ty, true));
-                let children: Vec<_> = ty.type_children().collect();
-                pending.extend(children.into_iter().rev().map(|child| (child, false)));
-                continue;
-            }
-            if let Self::Reference { referent, .. } = ty
-                && let Some(Self::Constrained { constraints, .. }) =
-                    reference_constrained_type(referent)
-            {
-                let mut error = RuntimeError::new(
-                    ErrorKind::Type,
-                    "`Reference` referent type argument may not include type constraints.",
-                )
-                .at(span);
-                // Keep the compiler's existing origin-frame policy for actual
-                // arguments; do not fabricate source locations from their values.
-                if let Some((mut frames, origin_aliases)) = constraints
-                    .first()
-                    .and_then(|constraint| origins.get(&constraint.block))
-                    .cloned()
-                {
-                    if origin_aliases.starts_with(aliases) {
-                        frames.truncate(origin_aliases.len().saturating_sub(aliases.len() + 1));
-                    }
-                    frames.retain(|frame| {
-                        std::iter::once(span)
-                            .chain(aliases.iter().map(|alias| alias.span))
-                            .all(|usage| {
-                                frame.span.start < usage.start || frame.span.end > usage.end
-                            })
-                    });
-                    error.frames = frames;
-                }
-                return Err(error);
-            }
-        }
+        // Pkl 0.33.0 (#1849): constraints in Reference referent type arguments
+        // are allowed and erased during reference normalization.
         Ok(())
     }
 }
@@ -978,7 +1062,8 @@ impl Drop for SharedTypeCheck {
             | TypeCheck::MetaClass(_)
             | TypeCheck::Collection(_)
             | TypeCheck::Class { .. }
-            | TypeCheck::Parameter { .. } => return,
+            | TypeCheck::Parameter { .. }
+            | TypeCheck::MethodParameter { .. } => return,
             TypeCheck::Declared { arguments, .. } if arguments.is_empty() => return,
             _ => {}
         }
@@ -1012,7 +1097,8 @@ impl Drop for SharedTypeCheck {
                 TypeCheck::VarArgs { element: inner, .. }
                 | TypeCheck::Nullable(inner)
                 | TypeCheck::Alias(inner)
-                | TypeCheck::GenericAlias(inner) => pending.push(*inner),
+                | TypeCheck::GenericAlias(inner)
+                | TypeCheck::ClassType(inner) => pending.push(*inner),
                 TypeCheck::ParameterizedCollection { arguments, .. }
                 | TypeCheck::Pair { arguments }
                 | TypeCheck::CollectionBase { arguments } => {
@@ -1096,7 +1182,8 @@ impl TypeCheck {
             | Self::IntegerAlias { .. }
             | Self::MetaClass(_)
             | Self::Collection(_)
-            | Self::Class { .. } => return false,
+            | Self::Class { .. }
+            | Self::MethodParameter { .. } => return false,
             Self::Declared { arguments, .. } if arguments.is_empty() => return false,
             Self::Parameter { .. } => return true,
             Self::Shared(node) => return node.node().has_parameters,

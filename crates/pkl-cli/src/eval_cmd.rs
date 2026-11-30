@@ -3,9 +3,10 @@
 
 use crate::env::{
     ResolvedSourceArg, build_ca_cert_source, build_effective_settings, build_http_client_config,
-    build_native_host, build_standalone_package_resolver, discover_optional_project,
-    effective_working_dir, format_module_host_error, load_project_file, load_user_settings,
-    normalize_lexical, normalize_source_module, read_stdin_utf8, resolve_path, resolve_use_color,
+    build_native_host, build_native_host_with_profiler, build_standalone_package_resolver,
+    discover_optional_project, effective_working_dir, format_module_host_error, load_project_file,
+    load_user_settings, normalize_lexical, normalize_source_module, read_stdin_utf8, resolve_path,
+    resolve_use_color, start_cpu_profiler,
 };
 use crate::help::{
     HELP_ANALYZE_IMPORTS, HELP_DOWNLOAD_PACKAGE, HELP_EVAL, HELP_PROJECT_PACKAGE,
@@ -14,7 +15,8 @@ use crate::help::{
 use crate::options::{CliError, ParsedCliOptions, SubcommandKind, parse_options};
 use crate::test_cmd::run_project_api_tests;
 use pkl_host_native::{
-    CancelFlag, NativeHost, NativeHttpClient, NativePackagerHost, NativeStreamingOutputFilesOutcome,
+    CancelFlag, CpuProfiler, DiskPackageCache, NativeHost, NativeHttpClient, NativePackagerHost,
+    NativeStreamingOutputFilesOutcome,
 };
 use pkl_runtime::evaluation::frontend::{DiagnosticProfile, ModuleEvalOptions, check_path_spec};
 use pkl_runtime::host::security::SecurityPolicy;
@@ -174,7 +176,8 @@ pub fn cmd_eval(args: &[String]) -> Result<i32, CliError> {
     modules.sort_by(|a, b| a.uri.cmp(&b.uri));
 
     let use_color = resolve_use_color(effective.color);
-    let host = build_native_host(
+    let cpu_profiler = opts.profile_cpu_output.as_ref().map(|_| CpuProfiler::new());
+    let host = build_native_host_with_profiler(
         &opts,
         &working_dir,
         project.as_ref(),
@@ -182,7 +185,9 @@ pub fn cmd_eval(args: &[String]) -> Result<i32, CliError> {
         effective_headers.as_ref(),
         &[],
         use_color,
+        cpu_profiler.clone(),
     )?;
+    let _profiler_guard = start_cpu_profiler(cpu_profiler.as_ref(), &opts, &working_dir)?;
 
     let eval_options = ModuleEvalOptions {
         properties: Vec::new(),
@@ -194,6 +199,7 @@ pub fn cmd_eval(args: &[String]) -> Result<i32, CliError> {
     };
 
     let result = run_eval_modes(&opts, &working_dir, &modules, &host, &eval_options);
+    drop(_profiler_guard);
     host.close();
     result
 }
@@ -670,7 +676,11 @@ pub fn cmd_project_package(args: &[String]) -> Result<i32, CliError> {
         )
         .map_err(CliError::err)?,
     );
-    let packager_host = NativePackagerHost::new(http.clone(), policy);
+    let cache = effective
+        .module_cache_dir
+        .clone()
+        .map(DiskPackageCache::new);
+    let packager_host = NativePackagerHost::new(http.clone(), policy).with_cache(cache);
 
     let result = ProjectPackager::new(
         &projects,
@@ -679,6 +689,7 @@ pub fn cmd_project_package(args: &[String]) -> Result<i32, CliError> {
         opts.skip_publish_check,
         &packager_host,
     )
+    .with_install(opts.install)
     .create_packages();
     http.close();
 

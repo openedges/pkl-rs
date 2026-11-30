@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Expected a function with 1 parameters, but got 2.
+
+1 | ((two) { x -> amended = x }).apply(2, 3)
+      ^^^
+at  (repl:text)

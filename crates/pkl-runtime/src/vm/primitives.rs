@@ -507,265 +507,371 @@ impl Vm {
         Ok(error)
     }
 
-    pub(super) fn primitive_member(
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn primitive_string_property(
         &mut self,
         receiver: &Value,
-        name: &PklString,
-        method: bool,
+        text: &PklString,
+        name: &str,
     ) -> Result<bool, RuntimeError> {
-        let Some(name) = name.as_str() else {
-            return Ok(false);
-        };
-        if method && name == "every" && self.collection_every_method(receiver.clone())? {
+        if self.string_extra_property(text, name)? {
             return Ok(true);
         }
-        if !method {
-            if let Value::Regex(regex) = receiver {
-                let value = match name {
-                    "pattern" => Some(Value::String(regex.pattern().clone())),
-                    "groupCount" => Some(Value::Int((regex.group_count() as i64).into())),
-                    _ => None,
-                };
-                if let Some(value) = value {
-                    self.stack.push(value);
-                    return Ok(true);
-                }
+        if matches!(name, "chars" | "codePoints") {
+            if text.is_empty() {
+                let empty = self.empty_strict_collection(crate::heap::CollectionKind::List);
+                self.stack.push(Value::Object(empty));
+                return Ok(true);
             }
-            let numeric = match receiver {
-                Value::Int(value) => match name {
-                    "inv" => Some(Value::Int((!value.get()).into())),
-                    "sign" => Some(Value::Int(value.get().signum().into())),
-                    "abs" => Some(Value::Int(
-                        value
-                            .get()
-                            .checked_abs()
-                            .ok_or_else(|| {
-                                RuntimeError::new(ErrorKind::Arithmetic, "Integer overflow.")
-                            })?
-                            .into(),
-                    )),
-                    "ceil" | "floor" => Some(Value::Int(value.get().into())),
-                    _ => None,
-                },
-                Value::Float(value) => {
-                    let number = value.get();
-                    let result = match name {
-                        // StrictMath.signum retains both zero signs and NaN.
-                        "sign" if number == 0.0 || number.is_nan() => Some(number),
-                        "sign" => Some(number.signum()),
-                        "abs" => Some(number.abs()),
-                        "ceil" => Some(number.ceil()),
-                        "floor" => Some(number.floor()),
-                        _ => None,
+            let len = text.code_point_len();
+            if len > super::collections::MAX_MATERIALIZED_REPEAT_LIST {
+                return Err(RuntimeError::new(
+                    ErrorKind::Type,
+                    format!(
+                        "List size ({len}) exceeds maximum supported length ({}).",
+                        super::collections::MAX_MATERIALIZED_REPEAT_LIST
+                    ),
+                ));
+            }
+            let mut elems = Vec::new();
+            if elems.try_reserve(len).is_err() {
+                return Err(RuntimeError::new(
+                    ErrorKind::Type,
+                    "List size exceeds available memory.",
+                ));
+            }
+            let mut extra_bytes = len.saturating_mul(std::mem::size_of::<Value>());
+            // Java String.codePoints combines valid pairs and preserves
+            // unpaired UTF-16 units. Iterate once, without replacement.
+            for point in char::decode_utf16(text.encode_utf16()) {
+                let value = if name == "chars" {
+                    let s: PklString = match point {
+                        Ok(point) => point.to_string().into(),
+                        Err(point) => PklString::from_utf16(vec![point.unpaired_surrogate()]),
                     };
-                    result.map(|number| Value::Float(number.into()))
-                }
+                    extra_bytes = extra_bytes.saturating_add(s.as_str().map_or(16, str::len));
+                    Value::String(s)
+                } else {
+                    Value::Int(
+                        match point {
+                            Ok(point) => i64::from(u32::from(point)),
+                            Err(point) => i64::from(point.unpaired_surrogate()),
+                        }
+                        .into(),
+                    )
+                };
+                elems.push(value);
+            }
+            self.heap.note_external_allocation(extra_bytes);
+            let list_id = self.heap.allocate_strict_list(elems);
+            self.stack.push(Value::Object(list_id));
+            return Ok(true);
+        }
+        let value = match name {
+            "length" => Some(Value::Int((text.code_point_len() as i64).into())),
+            "lastIndex" => Some(Value::Int((text.code_point_len() as i64 - 1).into())),
+            "isEmpty" => Some(Value::Bool(text.is_empty())),
+            "isNotEmpty" => Some(Value::Bool(!text.is_empty())),
+            "isBlank" => Some(Value::Bool(text.is_blank())),
+            "isNotBlank" => Some(Value::Bool(!text.is_blank())),
+            "isRegex" => Some(Value::Bool(
+                crate::pkl_regex::PklRegex::is_valid_pattern(text)
+                    .map_err(|error| regex::backend_error(error, text))?,
+            )),
+            "isValidUrl" => Some(Value::Bool(net::is_valid_url(text))),
+            "isBase64" => Some(Value::Bool(resources::decode_base64(text).is_ok())),
+            "base64" => Some(Value::String(resources::base64(
+                text.to_java_utf8().as_bytes(),
+            ))),
+            "base64Decoded" | "base64DecodedBytes" => {
+                let bytes = resources::decode_base64(text).map_err(|message| {
+                    let rendered = crate::diagnostic_values::render_string(
+                        receiver,
+                        &self.heap,
+                        &self.program.module_name,
+                        80,
+                    )
+                    .expect("rendering a String does not read the heap");
+                    RuntimeError::with_program_values(
+                        ErrorKind::Arithmetic,
+                        message,
+                        &[("String", rendered)],
+                    )
+                })?;
+                Some(if name == "base64Decoded" {
+                    Value::String(crate::resources::decode_utf8(&bytes))
+                } else {
+                    Value::Bytes(bytes.into())
+                })
+            }
+            _ => None,
+        };
+        if let Some(value) = value {
+            self.stack.push(value);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn primitive_quantity_property(
+        &mut self,
+        receiver: &Value,
+        name: &str,
+    ) -> Result<bool, RuntimeError> {
+        if let Some(unit) = crate::data_size::DataSizeUnit::parse(name) {
+            let number = match receiver {
+                Value::Int(value) => Some(value.get() as f64),
+                Value::Float(value) => Some(value.get()),
                 _ => None,
             };
-            if let Some(value) = numeric {
+            if let Some(value) = number {
+                self.stack
+                    .push(Value::DataSize(crate::data_size::DataSize::new(
+                        value, unit,
+                    )));
+                return Ok(true);
+            }
+        }
+        if let Value::DataSize(size) = receiver {
+            let value = size.value();
+            let result = match name {
+                "value" if crate::duration::is_mathematical_integer_fitting_long(value) => {
+                    Value::Int((value as i64).into())
+                }
+                "value" => Value::Float(value.into()),
+                "unit" => Value::String(size.unit().symbol_value()),
+                "isPositive" => Value::Bool(value >= 0.0),
+                "isBinaryUnit" => Value::Bool(size.unit().is_binary()),
+                "isDecimalUnit" => Value::Bool(size.unit().is_decimal()),
+                _ => return Ok(false),
+            };
+            self.stack.push(result);
+            return Ok(true);
+        }
+        if let Some(unit) = crate::duration::DurationUnit::parse(name) {
+            let number = match receiver {
+                Value::Int(value) => Some(value.get() as f64),
+                Value::Float(value) => Some(value.get()),
+                _ => None,
+            };
+            if let Some(value) = number {
+                self.stack
+                    .push(Value::Duration(crate::duration::Duration::new(value, unit)));
+                return Ok(true);
+            }
+        }
+        if let Value::Duration(duration) = receiver {
+            let value = duration.value();
+            let result = match name {
+                "value" => {
+                    if crate::duration::is_mathematical_integer_fitting_long(value) {
+                        Value::Int((value as i64).into())
+                    } else {
+                        Value::Float(value.into())
+                    }
+                }
+                "isoString" => Value::String(
+                    duration
+                        .iso_string()
+                        .ok_or_else(|| {
+                            RuntimeError::new(
+                                ErrorKind::Arithmetic,
+                                format!(
+                                    "Cannot convert duration `{duration}` to ISO 8601 duration."
+                                ),
+                            )
+                        })?
+                        .into(),
+                ),
+                "unit" => Value::String(duration.unit().symbol_value()),
+                "isPositive" => Value::Bool(value >= 0.0),
+                _ => return Ok(false),
+            };
+            self.stack.push(result);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn primitive_collection_method_error(&self, class: &str, name: &str) -> RuntimeError {
+        let mut error = RuntimeError::new(
+            ErrorKind::MissingMember,
+            PklString::from("Cannot find method `")
+                .concat(&PklString::from(name))
+                .concat(&format!("` in class `{class}`.").into()),
+        );
+        let arity = self
+            .frames
+            .last()
+            .and_then(|frame| {
+                self.program
+                    .metadata
+                    .get(frame.block)?
+                    .method_arities
+                    .get(&frame.pc.saturating_sub(1))
+            })
+            .copied()
+            .unwrap_or(0) as isize;
+        if class != "List" {
+            let (properties, methods) = crate::diagnostic_names::collection_members(class);
+            error.hint = crate::diagnostic::member_suggestions(name, arity, &properties, &methods);
+        } else {
+            error.hint = crate::diagnostic::member_suggestions(
+                name,
+                arity,
+                &crate::diagnostic_names::LIST_PROPERTIES
+                    .iter()
+                    .map(|name| (*name).to_owned())
+                    .collect::<Vec<_>>(),
+                &crate::diagnostic_names::LIST_METHODS
+                    .iter()
+                    .map(|(name, signature, arity)| {
+                        ((*name).to_owned(), (*signature).to_owned(), *arity)
+                    })
+                    .collect::<Vec<_>>(),
+            );
+        }
+        error
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn primitive_method_lookup(
+        &mut self,
+        receiver: &Value,
+        class: &str,
+        name: &str,
+    ) -> Result<bool, RuntimeError> {
+        if matches!(receiver, Value::DataSize(_) | Value::Duration(_))
+            && matches!(name, "getClass" | "toString")
+        {
+            let function = self.native_reference_method(
+                receiver.clone(),
+                if name == "toString" {
+                    "scalarToString"
+                } else {
+                    name
+                },
+            );
+            self.stack.push(function);
+            return Ok(true);
+        }
+        let Some(block) = self.program.primitive_methods.get(class, name) else {
+            return Ok(false);
+        };
+        let arity = if class == "Mapping" && name == "containsKey" {
+            1
+        } else if class == "Map" && name == "put" {
+            2
+        } else if class == "Map" && name == "remove" {
+            1
+        } else if class == "List" && list_ops::method_arity(name).is_some() {
+            list_ops::method_arity(name).unwrap()
+        } else if matches!(class, "List" | "Set") && set_sequence::method_arity(name).is_some() {
+            set_sequence::method_arity(name).unwrap()
+        } else if matches!(class, "List" | "Set") && set_order::method_arity(name).is_some() {
+            set_order::method_arity(name).unwrap()
+        } else {
+            match name {
+                "toFixed" if matches!(class, "Int" | "Float") => 1,
+                "shl" | "shr" | "ushr" | "and" | "or" if class == "Int" => 1,
+                "replaceRange" if class == "String" => 3,
+                "padStart" | "padEnd" if class == "String" => 2,
+                "takeWhile" | "takeLastWhile" | "dropWhile" | "dropLastWhile"
+                    if class == "String" =>
+                {
+                    1
+                }
+                "isBetween" | "fold" | "foldIndexed" | "splitLimit" | "replaceAll"
+                | "replaceFirst" | "replaceLast" | "replaceAllMapped" | "replaceFirstMapped"
+                | "replaceLastMapped" | "substring" | "substringOrNull" => 2,
+                "step" | "map" | "findMatchesIn" | "matchEntire" | "split" | "toRadixString"
+                | "applyToList" | "take" | "takeLast" | "drop" => 1,
+                "contains" | "matches" | "startsWith" | "endsWith" | "indexOf"
+                | "indexOfOrNull" | "lastIndexOf" | "lastIndexOfOrNull" | "dropLast" | "xor"
+                | "implies" | "toDataSize" | "toDuration" | "toUnit" | "getOrNull"
+                | "decodeToString" | "any" | "containsValue" | "distinctBy" | "isDistinctBy" => 1,
+                _ => 0,
+            }
+        };
+        let id = self.heap.allocate_function(
+            Function {
+                block,
+                arity,
+                method: true,
+                captured_this: Some(receiver.clone()),
+            },
+            None,
+            Environment::default(),
+        );
+        self.stack.push(Value::Function(id));
+        Ok(true)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn primitive_numeric_and_regex_property(
+        &mut self,
+        receiver: &Value,
+        name: &str,
+    ) -> Result<bool, RuntimeError> {
+        if let Value::Regex(regex) = receiver {
+            let value = match name {
+                "pattern" => Some(Value::String(regex.pattern().clone())),
+                "groupCount" => Some(Value::Int((regex.group_count() as i64).into())),
+                _ => None,
+            };
+            if let Some(value) = value {
                 self.stack.push(value);
                 return Ok(true);
             }
-            if let Value::String(text) = receiver {
-                if self.string_extra_property(text, name)? {
-                    return Ok(true);
-                }
-                if matches!(name, "chars" | "codePoints") {
-                    if text.is_empty() {
-                        let empty = self.empty_strict_collection(crate::heap::CollectionKind::List);
-                        self.stack.push(Value::Object(empty));
-                        return Ok(true);
-                    }
-                    let len = text.code_point_len();
-                    if len > super::collections::MAX_MATERIALIZED_REPEAT_LIST {
-                        return Err(RuntimeError::new(
-                            ErrorKind::Type,
-                            format!(
-                                "List size ({len}) exceeds maximum supported length ({}).",
-                                super::collections::MAX_MATERIALIZED_REPEAT_LIST
-                            ),
-                        ));
-                    }
-                    let mut elems = Vec::new();
-                    if elems.try_reserve(len).is_err() {
-                        return Err(RuntimeError::new(
-                            ErrorKind::Type,
-                            "List size exceeds available memory.",
-                        ));
-                    }
-                    let mut extra_bytes = len.saturating_mul(std::mem::size_of::<Value>());
-                    // Java String.codePoints combines valid pairs and preserves
-                    // unpaired UTF-16 units. Iterate once, without replacement.
-                    for point in char::decode_utf16(text.encode_utf16()) {
-                        let value = if name == "chars" {
-                            let s: PklString = match point {
-                                Ok(point) => point.to_string().into(),
-                                Err(point) => {
-                                    PklString::from_utf16(vec![point.unpaired_surrogate()])
-                                }
-                            };
-                            extra_bytes =
-                                extra_bytes.saturating_add(s.as_str().map_or(16, str::len));
-                            Value::String(s)
-                        } else {
-                            Value::Int(
-                                match point {
-                                    Ok(point) => i64::from(u32::from(point)),
-                                    Err(point) => i64::from(point.unpaired_surrogate()),
-                                }
-                                .into(),
-                            )
-                        };
-                        elems.push(value);
-                    }
-                    self.heap.note_external_allocation(extra_bytes);
-                    let list_id = self.heap.allocate_strict_list(elems);
-                    self.stack.push(Value::Object(list_id));
-                    return Ok(true);
-                }
-                let value = match name {
-                    "length" => Some(Value::Int((text.code_point_len() as i64).into())),
-                    "lastIndex" => Some(Value::Int((text.code_point_len() as i64 - 1).into())),
-                    "isEmpty" => Some(Value::Bool(text.is_empty())),
-                    "isNotEmpty" => Some(Value::Bool(!text.is_empty())),
-                    "isBlank" => Some(Value::Bool(text.is_blank())),
-                    "isNotBlank" => Some(Value::Bool(!text.is_blank())),
-                    "isRegex" => Some(Value::Bool(
-                        crate::pkl_regex::PklRegex::is_valid_pattern(text)
-                            .map_err(|error| regex::backend_error(error, text))?,
-                    )),
-                    "isBase64" => Some(Value::Bool(resources::decode_base64(text).is_ok())),
-                    "base64" => Some(Value::String(resources::base64(
-                        text.to_java_utf8().as_bytes(),
-                    ))),
-                    "base64Decoded" | "base64DecodedBytes" => {
-                        let bytes = resources::decode_base64(text).map_err(|message| {
-                            let rendered = crate::diagnostic_values::render_string(
-                                receiver,
-                                &self.heap,
-                                &self.program.module_name,
-                                80,
-                            )
-                            .expect("rendering a String does not read the heap");
-                            RuntimeError::with_program_values(
-                                ErrorKind::Arithmetic,
-                                message,
-                                &[("String", rendered)],
-                            )
-                        })?;
-                        Some(if name == "base64Decoded" {
-                            Value::String(crate::resources::decode_utf8(&bytes))
-                        } else {
-                            Value::Bytes(bytes.into())
-                        })
-                    }
-                    _ => None,
-                };
-                if let Some(value) = value {
-                    self.stack.push(value);
-                    return Ok(true);
-                }
-            }
-            if let Some(unit) = crate::data_size::DataSizeUnit::parse(name) {
-                let number = match receiver {
-                    Value::Int(value) => Some(value.get() as f64),
-                    Value::Float(value) => Some(value.get()),
-                    _ => None,
-                };
-                if let Some(value) = number {
-                    self.stack
-                        .push(Value::DataSize(crate::data_size::DataSize::new(
-                            value, unit,
-                        )));
-                    return Ok(true);
-                }
-            }
-            if let Value::DataSize(size) = receiver {
-                let value = size.value();
-                let result = match name {
-                    "value" if value.is_finite() && value.fract() == 0.0 => {
-                        Value::Int((value as i64).into())
-                    }
-                    "value" => Value::Float(value.into()),
-                    "unit" => Value::String(size.unit().symbol_value()),
-                    "isPositive" => Value::Bool(value >= 0.0),
-                    "isBinaryUnit" => Value::Bool(size.unit().is_binary()),
-                    "isDecimalUnit" => Value::Bool(size.unit().is_decimal()),
-                    _ => return Ok(false),
-                };
-                self.stack.push(result);
-                return Ok(true);
-            }
-            if let Some(unit) = crate::duration::DurationUnit::parse(name) {
-                let number = match receiver {
-                    Value::Int(value) => Some(value.get() as f64),
-                    Value::Float(value) => Some(value.get()),
-                    _ => None,
-                };
-                if let Some(value) = number {
-                    self.stack
-                        .push(Value::Duration(crate::duration::Duration::new(value, unit)));
-                    return Ok(true);
-                }
-            }
-            if let Value::Duration(duration) = receiver {
-                let value = duration.value();
-                let result = match name {
-                    "value" => {
-                        if value.is_finite() && value.fract() == 0.0 {
-                            Value::Int((value as i64).into())
-                        } else {
-                            Value::Float(value.into())
-                        }
-                    }
-                    "isoString" => Value::String(
-                        duration
-                            .iso_string()
-                            .ok_or_else(|| {
-                                RuntimeError::new(
-                                    ErrorKind::Arithmetic,
-                                    format!(
-                                        "Cannot convert duration `{duration}` to ISO 8601 duration."
-                                    ),
-                                )
-                            })?
-                            .into(),
-                    ),
-                    "unit" => Value::String(duration.unit().symbol_value()),
-                    "isPositive" => Value::Bool(value >= 0.0),
-                    _ => return Ok(false),
-                };
-                self.stack.push(result);
-                return Ok(true);
-            }
         }
-        if !method && let Value::IntSeq(sequence) = receiver {
-            return Ok(self.int_seq_property(sequence, name));
-        }
-        if !method && let Value::Bytes(bytes) = receiver {
-            return self.bytes_property(bytes, name);
-        }
-        let class = match receiver {
-            Value::Bool(_) => "Boolean",
-            Value::Int(_) => "Int",
-            Value::Float(_) => "Float",
-            Value::DataSize(_) => "DataSize",
-            Value::Duration(_) => "Duration",
-            Value::Bytes(_) => "Bytes",
-            Value::IntSeq(_) => "IntSeq",
-            Value::String(_) => "String",
-            Value::Regex(_) => "Regex",
-            Value::Function(_) => "Function",
-            Value::Object(id) => match self.heap.get(*id)?.collection_kind {
-                crate::heap::CollectionKind::List => "List",
-                crate::heap::CollectionKind::Set => "Set",
-                crate::heap::CollectionKind::Map => "Map",
-                crate::heap::CollectionKind::Listing => "Listing",
-                crate::heap::CollectionKind::Mapping => "Mapping",
-                crate::heap::CollectionKind::Dynamic => return Ok(false),
+        let numeric = match receiver {
+            Value::Int(value) => match name {
+                "inv" => Some(Value::Int((!value.get()).into())),
+                "sign" => Some(Value::Int(value.get().signum().into())),
+                "abs" => Some(Value::Int(
+                    value
+                        .get()
+                        .checked_abs()
+                        .ok_or_else(|| {
+                            RuntimeError::new(ErrorKind::Arithmetic, "Integer overflow.")
+                        })?
+                        .into(),
+                )),
+                "ceil" | "floor" => Some(Value::Int(value.get().into())),
+                _ => None,
             },
-            _ => return Ok(false),
+            Value::Float(value) => {
+                let number = value.get();
+                let result = match name {
+                    // StrictMath.signum retains both zero signs and NaN.
+                    "sign" if number == 0.0 || number.is_nan() => Some(number),
+                    "sign" => Some(number.signum()),
+                    "abs" => Some(number.abs()),
+                    "ceil" => Some(number.ceil()),
+                    "floor" => Some(number.floor()),
+                    _ => None,
+                };
+                result.map(|number| Value::Float(number.into()))
+            }
+            _ => None,
         };
+        if let Some(value) = numeric {
+            self.stack.push(value);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn primitive_collection_and_bool_property(
+        &mut self,
+        receiver: &Value,
+        class: &'static str,
+        name: &str,
+        method: bool,
+    ) -> Result<bool, RuntimeError> {
         if !method && class == "Mapping" && name == "keys" {
             let block = self.program.primitive_methods.expect("Mapping", "keys");
             let id = self.heap.allocate(Object {
@@ -793,57 +899,25 @@ impl Vm {
                         ))))
                 || (class == "Mapping" && name == "keys"))
         {
-            let mut error = RuntimeError::new(
-                ErrorKind::MissingMember,
-                PklString::from("Cannot find method `")
-                    .concat(&PklString::from(name))
-                    .concat(&format!("` in class `{class}`.").into()),
-            );
-            let arity = self
-                .frames
-                .last()
-                .and_then(|frame| {
-                    self.program
-                        .metadata
-                        .get(frame.block)?
-                        .method_arities
-                        .get(&frame.pc.saturating_sub(1))
-                })
-                .copied()
-                .unwrap_or(0) as isize;
-            if class != "List" {
-                let (properties, methods) = crate::diagnostic_names::collection_members(class);
-                error.hint =
-                    crate::diagnostic::member_suggestions(name, arity, &properties, &methods);
-            } else {
-                error.hint = crate::diagnostic::member_suggestions(
-                    name,
-                    arity,
-                    &crate::diagnostic_names::LIST_PROPERTIES
-                        .iter()
-                        .map(|name| (*name).to_owned())
-                        .collect::<Vec<_>>(),
-                    &crate::diagnostic_names::LIST_METHODS
-                        .iter()
-                        .map(|(name, signature, arity)| {
-                            ((*name).to_owned(), (*signature).to_owned(), *arity)
-                        })
-                        .collect::<Vec<_>>(),
-                );
-            }
-            return Err(error);
+            return Err(self.primitive_collection_method_error(class, name));
         }
         if !method
-            && ((matches!(class, "List" | "Set")
-                && matches!(
-                    name,
-                    "first" | "firstOrNull" | "last" | "lastOrNull" | "single" | "singleOrNull"
-                ))
-                || (matches!(class, "List" | "Set")
-                    && matches!(
-                        name,
-                        "rest" | "restOrNull" | "min" | "minOrNull" | "max" | "maxOrNull"
-                    )))
+            && matches!(class, "List" | "Set")
+            && matches!(
+                name,
+                "first"
+                    | "firstOrNull"
+                    | "last"
+                    | "lastOrNull"
+                    | "single"
+                    | "singleOrNull"
+                    | "rest"
+                    | "restOrNull"
+                    | "min"
+                    | "minOrNull"
+                    | "max"
+                    | "maxOrNull"
+            )
         {
             let block = self.program.primitive_methods.expect(class, name);
             let id = self.heap.allocate(Object {
@@ -859,73 +933,7 @@ impl Vm {
             return Ok(true);
         }
         if method {
-            if matches!(receiver, Value::DataSize(_) | Value::Duration(_))
-                && matches!(name, "getClass" | "toString")
-            {
-                let function = self.native_reference_method(
-                    receiver.clone(),
-                    if name == "toString" {
-                        "scalarToString"
-                    } else {
-                        name
-                    },
-                );
-                self.stack.push(function);
-                return Ok(true);
-            }
-            let Some(block) = self.program.primitive_methods.get(class, name) else {
-                return Ok(false);
-            };
-            let arity = if class == "Mapping" && name == "containsKey" {
-                1
-            } else if class == "Map" && name == "put" {
-                2
-            } else if class == "Map" && name == "remove" {
-                1
-            } else if class == "List" && list_ops::method_arity(name).is_some() {
-                list_ops::method_arity(name).unwrap()
-            } else if matches!(class, "List" | "Set") && set_sequence::method_arity(name).is_some()
-            {
-                set_sequence::method_arity(name).unwrap()
-            } else if matches!(class, "List" | "Set") && set_order::method_arity(name).is_some() {
-                set_order::method_arity(name).unwrap()
-            } else {
-                match name {
-                    "toFixed" if matches!(class, "Int" | "Float") => 1,
-                    "shl" | "shr" | "ushr" | "and" | "or" if class == "Int" => 1,
-                    "replaceRange" if class == "String" => 3,
-                    "padStart" | "padEnd" if class == "String" => 2,
-                    "takeWhile" | "takeLastWhile" | "dropWhile" | "dropLastWhile"
-                        if class == "String" =>
-                    {
-                        1
-                    }
-                    "isBetween" | "fold" | "foldIndexed" | "splitLimit" | "replaceAll"
-                    | "replaceFirst" | "replaceLast" | "replaceAllMapped"
-                    | "replaceFirstMapped" | "replaceLastMapped" | "substring"
-                    | "substringOrNull" => 2,
-                    "step" | "map" | "findMatchesIn" | "matchEntire" | "split"
-                    | "toRadixString" | "applyToList" | "take" | "takeLast" | "drop" => 1,
-                    "contains" | "matches" | "startsWith" | "endsWith" | "indexOf"
-                    | "indexOfOrNull" | "lastIndexOf" | "lastIndexOfOrNull" | "dropLast"
-                    | "xor" | "implies" | "toDataSize" | "toDuration" | "toUnit" | "getOrNull"
-                    | "decodeToString" | "any" | "containsValue" | "distinctBy"
-                    | "isDistinctBy" => 1,
-                    _ => 0,
-                }
-            };
-            let id = self.heap.allocate_function(
-                Function {
-                    block,
-                    arity,
-                    method: true,
-                    captured_this: Some(receiver.clone()),
-                },
-                None,
-                Environment::default(),
-            );
-            self.stack.push(Value::Function(id));
-            return Ok(true);
+            return self.primitive_method_lookup(receiver, class, name);
         }
         let property = match receiver {
             Value::Int(value) => match name {
@@ -954,6 +962,69 @@ impl Vm {
             Ok(false)
         }
     }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn primitive_member(
+        &mut self,
+        receiver: &Value,
+        name: &PklString,
+        method: bool,
+    ) -> Result<bool, RuntimeError> {
+        let Some(name) = name.as_str() else {
+            return Ok(false);
+        };
+        if method && name == "every" && self.collection_every_method(receiver.clone())? {
+            return Ok(true);
+        }
+        if !method {
+            if matches!(receiver, Value::Regex(_) | Value::Int(_) | Value::Float(_))
+                && self.primitive_numeric_and_regex_property(receiver, name)?
+            {
+                return Ok(true);
+            }
+            if let Value::String(text) = receiver
+                && self.primitive_string_property(receiver, text, name)?
+            {
+                return Ok(true);
+            }
+            if matches!(
+                receiver,
+                Value::Int(_) | Value::Float(_) | Value::DataSize(_) | Value::Duration(_)
+            ) && self.primitive_quantity_property(receiver, name)?
+            {
+                return Ok(true);
+            }
+            if let Value::IntSeq(sequence) = receiver {
+                return Ok(self.int_seq_property(sequence, name));
+            }
+            if let Value::Bytes(bytes) = receiver {
+                return self.bytes_property(bytes, name);
+            }
+        }
+        let class = match receiver {
+            Value::Bool(_) => "Boolean",
+            Value::Int(_) => "Int",
+            Value::Float(_) => "Float",
+            Value::DataSize(_) => "DataSize",
+            Value::Duration(_) => "Duration",
+            Value::Bytes(_) => "Bytes",
+            Value::IntSeq(_) => "IntSeq",
+            Value::String(_) => "String",
+            Value::Regex(_) => "Regex",
+            Value::Function(_) => "Function",
+            Value::Object(id) => match self.heap.get(*id)?.collection_kind {
+                crate::heap::CollectionKind::List => "List",
+                crate::heap::CollectionKind::Set => "Set",
+                crate::heap::CollectionKind::Map => "Map",
+                crate::heap::CollectionKind::Listing => "Listing",
+                crate::heap::CollectionKind::Mapping => "Mapping",
+                crate::heap::CollectionKind::Dynamic => return Ok(false),
+            },
+            _ => return Ok(false),
+        };
+        self.primitive_collection_and_bool_property(receiver, class, name, method)
+    }
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn primitive(&mut self, operation: Operation) -> Result<(), RuntimeError> {
         let receiver = self
             .frames

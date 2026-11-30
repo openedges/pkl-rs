@@ -3,7 +3,6 @@
 use super::*;
 use crate::syntax::{DeclarationRecipe, DeclarationSource, Type, TypeKind, TypeParameter};
 use crate::value::RuntimeSource;
-use crate::vm::classes::BuiltinClass;
 use std::sync::OnceLock;
 
 #[derive(Clone, Debug)]
@@ -485,6 +484,7 @@ impl Vm {
                     TypeKind::Unknown => Kind::UnknownType,
                     TypeKind::Nothing => Kind::NothingType,
                     TypeKind::Module => Kind::ModuleType,
+                    TypeKind::This => Kind::ThisType,
                     TypeKind::Nullable(_) => Kind::NullableType,
                     TypeKind::Union { .. } => Kind::UnionType,
                     TypeKind::Function { .. } => Kind::FunctionType,
@@ -503,7 +503,7 @@ impl Vm {
                 };
                 if matches!(
                     kind,
-                    Kind::UnknownType | Kind::NothingType | Kind::ModuleType
+                    Kind::UnknownType | Kind::NothingType | Kind::ModuleType | Kind::ThisType
                 ) {
                     run.make(kind, Vec::new());
                 } else if let TypeKind::String(value) = &ty.kind {
@@ -660,22 +660,11 @@ impl Vm {
                 }
             }
             Task::ExplicitTypeArguments { arguments, context } => {
-                let referent = run
+                let _referent = run
                     .values
                     .pop()
                     .ok_or_else(|| invalid("explicit type arguments referent"))?;
-                let erased = if let Value::Class(class) = referent {
-                    self.canonical_type_class(class)? == Some(BuiltinClass::Class)
-                } else {
-                    false
-                };
-                if erased {
-                    run.tasks.push(Task::BuildList(1));
-                    run.tasks
-                        .push(Task::Make(Payload::fields(Kind::UnknownType, vec![])));
-                } else {
-                    run.type_list(arguments, &context);
-                }
+                run.type_list(arguments, &context);
             }
             Task::DefaultArguments => {
                 let referent = run
@@ -990,7 +979,9 @@ impl Vm {
                     let flags = self.reflection_property_chain(&declaration)?.iter().fold(
                         0,
                         |flags, declaration| {
-                            flags | crate::syntax::modifier_flags(&declaration.syntax.modifiers)
+                            flags
+                                | (crate::syntax::modifier_flags(&declaration.syntax.modifiers)
+                                    & !crate::syntax::ModifierKind::Abstract.flag())
                         },
                     );
                     run.values.push(self.reflection_modifier_set(flags, false)?);
@@ -1033,10 +1024,16 @@ impl Vm {
                 },
             })),
             "annotations" => run.tasks.push(Task::Annotations(declaration.clone())),
-            "modifiers" => run.values.push(self.reflection_modifier_set(
-                crate::syntax::modifier_flags(&declaration.syntax.modifiers),
-                class,
-            )?),
+            "modifiers" => {
+                let mut flags = crate::syntax::modifier_flags(&declaration.syntax.modifiers);
+                if matches!(
+                    declaration.syntax.recipe,
+                    DeclarationRecipe::Property { .. }
+                ) {
+                    flags &= !crate::syntax::ModifierKind::Abstract.flag();
+                }
+                run.values.push(self.reflection_modifier_set(flags, class)?);
+            }
             "typeParameters" => {
                 run.tasks
                     .push(Task::BuildList(declaration.parameters().len()));
@@ -1201,6 +1198,7 @@ impl Vm {
                 for member in &syntax.members {
                     if let crate::syntax::ExprKind::Import {
                         uri,
+                        glob: false,
                         clause_alias: Some(_),
                         ..
                     } = &member.expr.kind
@@ -1612,7 +1610,7 @@ impl Vm {
     ) -> Result<(), RuntimeError> {
         let flags = crate::syntax::modifier_flags(&declaration.syntax.modifiers);
         use crate::syntax::ModifierKind as M;
-        if flags & (M::Abstract.flag() | M::External.flag()) != 0 {
+        if flags & M::External.flag() != 0 {
             run.values.push(Value::Null);
             return Ok(());
         }
@@ -1842,7 +1840,7 @@ output {
         };
         assert_eq!(
             String::from_utf8(bytes.to_vec()).unwrap(),
-            "https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L993|https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L1582|custom://transformed"
+            "https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L995|https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L1600|custom://transformed"
         );
         assert_eq!(host_transformed_uris, vec!["file:///reflect-loc-test.pkl"]);
         session.close();

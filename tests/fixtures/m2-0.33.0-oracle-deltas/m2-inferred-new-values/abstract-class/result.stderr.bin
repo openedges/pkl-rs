@@ -1,0 +1,9 @@
+–– Pkl Error ––
+Cannot instantiate abstract class `inferred-new-values#AbstractThing`.
+
+1 | new AbstractThing {}
+        ^^^^^^^^^^^^^
+at  (repl:text)
+
+Abstract classes cannot be instantiated.
+Instead, instantiate a concrete subclass.

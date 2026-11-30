@@ -208,6 +208,7 @@ fn module_output_renderer_supports_all_nine_output_formats() {
 
 #[test]
 fn value_and_bytes_renderer_abstract_methods_report_abstract_invocation() {
+    // Pkl 0.33.0 enforces unimplemented abstract methods on concrete subclasses.
     let val_err = eval_expr_err(
         "class MyR extends ValueRenderer {}\nr = new MyR {}.renderValue(1)\n",
         "r",
@@ -215,37 +216,17 @@ fn value_and_bytes_renderer_abstract_methods_report_abstract_invocation() {
     assert_eq!(val_err.kind, ErrorKind::Type);
     assert_eq!(
         val_err.message,
-        "Cannot invoke abstract method `pkl.base#ValueRenderer.renderValue`."
+        "Class `main#MyR` should either be declared `abstract`, or should implement the following methods:\nrenderDocument(value)\nrenderValue(value)"
     );
 
-    let val_doc_err = eval_expr_err(
-        "class MyR extends ValueRenderer {}\nr = new MyR {}.renderDocument(1)\n",
-        "r",
-    );
-    assert_eq!(val_doc_err.kind, ErrorKind::Type);
-    assert_eq!(
-        val_doc_err.message,
-        "Cannot invoke abstract method `pkl.base#ValueRenderer.renderDocument`."
-    );
-
-    let bytes_doc_err = eval_expr_err(
+    let bytes_err = eval_expr_err(
         "class MyB extends BytesRenderer {}\nr = new MyB {}.renderDocument(1)\n",
         "r",
     );
-    assert_eq!(bytes_doc_err.kind, ErrorKind::Type);
+    assert_eq!(bytes_err.kind, ErrorKind::Type);
     assert_eq!(
-        bytes_doc_err.message,
-        "Cannot invoke abstract method `pkl.base#BytesRenderer.renderDocument`."
-    );
-
-    let bytes_val_err = eval_expr_err(
-        "class MyB extends BytesRenderer {}\nr = new MyB {}.renderValue(1)\n",
-        "r",
-    );
-    assert_eq!(bytes_val_err.kind, ErrorKind::Type);
-    assert_eq!(
-        bytes_val_err.message,
-        "Cannot invoke abstract method `pkl.base#BytesRenderer.renderValue`."
+        bytes_err.message,
+        "Class `main#MyB` should either be declared `abstract`, or should implement the following methods:\nrenderDocument(value)\nrenderValue(value)"
     );
 }
 

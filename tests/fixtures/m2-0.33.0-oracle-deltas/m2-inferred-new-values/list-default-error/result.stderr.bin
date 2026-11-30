@@ -1,0 +1,14 @@
+–– Pkl Error ––
+list-default-first
+
+1 | (new Listing { default = (_) -> throw("list-default-first"); 1 }) { [0] = new { marker = "value" } }[0]
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at repl:text.default.<function#1> (repl:text)
+
+1 | (new Listing { default = (_) -> throw("list-default-first"); 1 }) { [0] = new { marker = "value" } }[0]
+                                                                              ^^^^^^^^^^^^^^^^^^^^^^^^
+at repl:text[0] (repl:text)
+
+1 | (new Listing { default = (_) -> throw("list-default-first"); 1 }) { [0] = new { marker = "value" } }[0]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

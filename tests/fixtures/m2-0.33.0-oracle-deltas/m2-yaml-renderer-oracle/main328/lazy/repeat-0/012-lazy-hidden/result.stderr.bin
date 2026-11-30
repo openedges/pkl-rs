@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Modifier `hidden` is not applicable to object members.
+
+1 | `THE REPL TEXT EXPR` = r.renderDocument(new Dynamic {hidden bad=throw("hidden");x=1})
+                                                         ^^^^^^
+at repl:text#`THE REPL TEXT EXPR` (repl:text)

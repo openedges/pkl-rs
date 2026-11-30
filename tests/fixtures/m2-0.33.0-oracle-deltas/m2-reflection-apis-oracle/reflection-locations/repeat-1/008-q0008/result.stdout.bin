@@ -1,0 +1,1 @@
+new pkl.reflect#UnionType { members = List(new pkl.reflect#StringLiteralType { value = "🙂" }, new pkl.reflect#StringLiteralType { value = "x" }) }

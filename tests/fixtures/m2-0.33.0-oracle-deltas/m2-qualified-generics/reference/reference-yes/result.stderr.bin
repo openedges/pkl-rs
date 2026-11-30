@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+3 | class D extends ref.Domain {
+                        ^^^^^^
+at qualified-generics#D (file:///stage70/qualified-generics.pkl)
+
+1 | ref.Reference(d, Int, null) is ref.Reference<D, Int>
+                                                 ^
+at  (repl:text)

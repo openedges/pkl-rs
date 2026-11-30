@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline": {
-    "version": "0.32.1",
-    "revision": "9ed02459c136435a50ea32619c33258c149cf95f"
+    "version": "0.33.0",
+    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408"
   },
   "scope": "Reviewed M4 Host I/O, URI, modulepath, HTTP/HTTPS/CA/redirect/proxy/headers/rewrites, security/rootDir, external readers (0x26-0x32), PklProject/settings/resolve/package/cache, and offline Pantry dev+packaged provenance mappings. Non-M4/M5/JVM-only items are explicitly separated and never counted as passes.",
   "deferred_categories": {
@@ -17,6 +17,10 @@
       {
         "prefix": "build-logic/src/main/resources/",
         "reason": "Upstream Gradle build-logic license header templates (non-runtime)."
+      },
+      {
+        "prefix": "pkl-commons-test/src/main/resources/",
+        "reason": "Upstream test-only JAR fixture moved from pkl-server/src/test/ in Pkl 0.33.0."
       },
       {
         "prefix": "pkl-core/src/main/resources/META-INF/services/",
@@ -83,6 +87,7 @@
     "--http-no-proxy",
     "--http-proxy",
     "--http-rewrite",
+    "--install",
     "--module-path",
     "--no-cache",
     "--no-project",
@@ -359,9 +364,9 @@
     },
     "m4:pantry:development-tree": {
       "lane": "pantry-dev",
-      "description": "All 29 Pantry packages in development tree form: 29 package-api-tests, 44 project-test, 1 module-names, 51 example candidates, and 1 pkl.tar shell suite (126 offline executions)",
+      "description": "All 30 Pantry packages in development tree form: 30 package-api-tests, 45 project-test, 1 module-names, 52 example candidates, and 1 pkl.tar shell suite (129 offline executions)",
       "dynamic_lane": "pantry-dev",
-      "expected_dynamic_count": 126,
+      "expected_dynamic_count": 129,
       "case_ids": [],
       "implementation_links": [
         { "path": "crates/pkl-runtime/src/packages/packager.rs", "symbol": "ProjectPackager" },

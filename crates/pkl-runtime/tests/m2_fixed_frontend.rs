@@ -63,22 +63,15 @@ fn fixed_modifier_rejections_keep_the_invalid_or_redundant_token() {
 }
 
 #[test]
-fn abstract_fixed_body_diagnostics_use_only_the_header_and_declaration_frame() {
-    // Complete Java captures: target/m2/stage11-platform-java-01.
-    for (source, expected) in [
-        (
-            "abstract class C { abstract fixed value: Int = 42 }\nresult = 42\n",
-            "–– Pkl Error ––\nAbstract members cannot have a body.\n\n1 | abstract class C { abstract fixed value: Int = 42 }\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#C.value (file:///m2-platform.pkl)\n",
-        ),
-        (
-            "abstract class C { abstract fixed value = 42 }\nresult = 42\n",
-            "–– Pkl Error ––\nAbstract members cannot have a body.\n\n1 | abstract class C { abstract fixed value = 42 }\n                       ^^^^^^^^^^^^^^^^^^^^\nat m2-platform#C.value (file:///m2-platform.pkl)\n",
-        ),
+fn abstract_fixed_properties_may_declare_default_bodies_in_0_33_0() {
+    // Pkl 0.33.0 (#1885 / #1895): abstract properties are allowed to have default values.
+    for source in [
+        "abstract class C { abstract fixed value: Int = 42 }\nresult = 42\n",
+        "abstract class C { abstract fixed value = 42 }\nresult = 42\n",
     ] {
         assert_eq!(
-            scalar_expression(source, "file:///m2-platform.pkl", "m2-platform", "result")
-                .unwrap_err(),
-            expected
+            scalar_expression(source, "file:///m2-platform.pkl", "m2-platform", "result"),
+            Ok("42".to_owned())
         );
     }
 }
@@ -101,26 +94,16 @@ fn repeated_fixed_tokens_preserve_the_upstream_const_carry_and_const_barrier() {
 }
 
 #[test]
-fn abstract_fixed_amendments_are_distinct_from_assignment_bodies() {
+fn abstract_fixed_amendments_and_assignment_bodies_are_accepted_in_0_33_0() {
     let source = "open class Base { fixed value = new Dynamic { x = 1 } }\nabstract class Child extends Base { abstract fixed value { x = 2 } }\nclass GrandChild extends Child\nresult = new GrandChild {}.value.x\n";
     assert_eq!(
         scalar_expression(source, "file:///m2-platform.pkl", "m2-platform", "result"),
         Ok("2".to_owned())
     );
     let source = "open class Base { fixed value = new Dynamic { x = 1 } }\nabstract class Child extends Base { abstract fixed value = (super.value) { x = 2 } }\nresult = 42\n";
-    let error = resolve_module(&parse_module(source).unwrap()).unwrap_err();
-    assert_eq!(error.message, "Abstract members cannot have a body.");
-    let start = source.find("abstract fixed").unwrap();
     assert_eq!(
-        error.span,
-        Span::new(start, start + "abstract fixed value".len())
-    );
-    assert_eq!(
-        error
-            .member
-            .as_deref()
-            .and_then(pkl_runtime::value::PklString::as_str),
-        Some("Child.value")
+        scalar_expression(source, "file:///m2-platform.pkl", "m2-platform", "result"),
+        Ok("42".to_owned())
     );
 }
 

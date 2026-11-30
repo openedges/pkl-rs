@@ -48,10 +48,15 @@ at  (repl:text)
             r########"–– Pkl Error ––
 Cannot instantiate, or amend an instance of, external class `Int`.
 
+2 | class Child extends Parent { value { x = 1 } { y = 2 } }
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+at amendment-declarations#Child.value (file:///stage64/amendment-declarations.pkl)
+
 To create an instance of an external class, use its literal syntax or constructor method.
 Examples:
 * `123` uses literal syntax to create an instance of class `Int`.
-* `Pair(1, 2)` uses the `Pair()` constructor method to create an instance of class `Pair`."########,
+* `Pair(1, 2)` uses the `Pair()` constructor method to create an instance of class `Pair`.
+"########,
         ),
         (
             r########"const-class-property-amend"########,
@@ -71,6 +76,10 @@ Property `child` must be declared const, because it overrides a const property o
 3 | test = (new Child {}).child
                 ^^^^^
 at amendment-declarations#test (file:///stage64/amendment-declarations.pkl)
+
+3 | test = (new Child {}).child
+            ^^^^^^^^^^^^
+at <unknown> (file:///stage64/amendment-declarations.pkl)
 
 1 | test
     ^^^^
@@ -97,6 +106,10 @@ To make a class extensible, add an `open` modifier: `open class MyClass { ... }`
                ^^^
 at amendment-declarations#test (file:///stage64/amendment-declarations.pkl)
 
+2 | test = new Bad {}
+           ^^^^^^^^^^
+at <unknown> (file:///stage64/amendment-declarations.pkl)
+
 1 | test
     ^^^^
 at  (repl:text)
@@ -120,6 +133,10 @@ Property `child` must be declared fixed, because it overrides a fixed property o
 3 | test = (new Child {}).child
                 ^^^^^
 at amendment-declarations#test (file:///stage64/amendment-declarations.pkl)
+
+3 | test = (new Child {}).child
+            ^^^^^^^^^^^^
+at <unknown> (file:///stage64/amendment-declarations.pkl)
 
 1 | test
     ^^^^

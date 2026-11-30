@@ -25,7 +25,8 @@ impl Hasher for FxHasher {
         self.0
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn write(&mut self, mut bytes: &[u8]) {
         while bytes.len() >= 8 {
             let chunk = u64::from_ne_bytes([
@@ -392,6 +393,11 @@ impl<K: Ord, V> CowBTreeMap<K, V> {
         K: std::borrow::Borrow<Q>,
     {
         self.0.as_ref().is_some_and(|m| m.contains_key(key))
+    }
+
+    #[inline]
+    pub fn values(&self) -> impl Iterator<Item = &V> {
+        self.0.iter().flat_map(|m| m.values())
     }
 
     #[inline]
@@ -893,6 +899,8 @@ pub struct Environment {
     pub type_arguments: CowBTreeMap<(usize, PklString), crate::vm::TypeCheck>,
     /// Source sections follow actual arguments without participating in type identity.
     pub type_argument_sources: CowBTreeMap<(usize, PklString), crate::vm::TypeArgumentSource>,
+    /// Runtime type arguments passed to enclosing generic method invocations (`(block, param_index)`).
+    pub method_type_arguments: CowBTreeMap<(usize, usize), crate::vm::RuntimeTypeArgument>,
     /// Innermost first; immutable captured lexical object scopes.
     pub scopes: ScopeList,
 }
@@ -919,7 +927,15 @@ impl Member {
     const IMPORT: u32 = 0x80;
     const GLOB: u32 = 0x1000;
     pub(crate) fn declaration_flags(member: &crate::syntax::Member) -> u32 {
-        crate::syntax::modifier_flags(&member.modifiers)
+        let mut flags = crate::syntax::modifier_flags(&member.modifiers);
+        if !matches!(
+            member.expr.kind,
+            crate::syntax::ExprKind::Class { .. }
+                | crate::syntax::ExprKind::Function { method: true, .. }
+        ) {
+            flags &= !crate::syntax::ModifierKind::Abstract.flag();
+        }
+        flags
             | match member.expr.kind {
                 crate::syntax::ExprKind::Import {
                     clause_alias: Some(_),
@@ -1215,6 +1231,10 @@ pub struct Object {
     pub(crate) glob: Option<Arc<crate::vm::glob::Payload>>,
     /// Immutable match result has no heap edges; factory reads declaration owner.
     pub regex_match: Option<Arc<crate::pkl_regex::RegexMatchData>>,
+    /// Cached parsed URL components for `pkl:net#Url` instances (#1834).
+    pub(crate) parsed_url: Option<Arc<crate::vm::net::ParsedUrl>>,
+    /// Lazy syntax CST/span/location payload for `pkl:syntax` instances (#1835).
+    pub(crate) syntax_data: Option<Box<crate::vm::syntax_stdlib::SyntaxObjectData>>,
     /// Recursive force publishes this mark before traversing children.
     pub forced: bool,
     /// VmDynamic caches its first regular-member count, including a reentrant
@@ -1262,7 +1282,7 @@ pub struct Object {
     pub member_deprecations: ThinBTreeMap<usize, crate::value::PklString>,
     /// Temporary annotation-list metadata, before declaration publication.
     #[doc(hidden)]
-    pub deprecation: Option<crate::value::PklString>,
+    pub deprecation: Option<Box<crate::value::PklString>>,
     /// Actual declaration of a materialized method call target.
     #[doc(hidden)]
     pub method_declaration: Option<(ObjectId, usize)>,
@@ -1353,7 +1373,8 @@ impl Object {
             + self.evaluating_overflow.len()
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn is_evaluating(&self, key: &CacheKey) -> bool {
         match &self.evaluating_key {
             None => false,
@@ -1365,7 +1386,8 @@ impl Object {
         }
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub fn cache_get(&self, key: &CacheKey) -> Option<CacheEntry<'_>> {
         if self.is_evaluating(key) {
             return Some(CacheEntry::Evaluating);
@@ -1787,7 +1809,8 @@ impl Heap {
         None
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn slot_ref(&self, index: usize) -> Option<&Slot> {
         if index >= self.base_len {
             self.slots.get(index - self.base_len)
@@ -1799,7 +1822,8 @@ impl Heap {
         }
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn slot_mut(&mut self, index: usize) -> &mut Slot {
         if index >= self.base_len {
             &mut self.slots[index - self.base_len]
@@ -1926,7 +1950,8 @@ impl Heap {
         id
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub fn get_class(&self, id: ObjectId) -> Result<&ClassRecord, RuntimeError> {
         if id.index >= self.base_len
             && id.heap == self.identity
@@ -1939,7 +1964,8 @@ impl Heap {
         self.get_class_slow(id)
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn get_class_slow(&self, id: ObjectId) -> Result<&ClassRecord, RuntimeError> {
         if id.index < self.base_len
             && id.heap == self.base_id
@@ -2650,7 +2676,8 @@ impl Heap {
         None
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn entry(&self, id: ObjectId) -> Result<&Entry, RuntimeError> {
         if self.owner().owns(id)
             && let Some(slot) = self.slot_ref(id.index)
@@ -2662,7 +2689,8 @@ impl Heap {
         Err(stale_handle_error())
     }
 
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub fn get(&self, id: ObjectId) -> Result<&Object, RuntimeError> {
         if id.index >= self.base_len
             && id.heap == self.identity
@@ -2675,7 +2703,8 @@ impl Heap {
         self.get_slow(id)
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn get_slow(&self, id: ObjectId) -> Result<&Object, RuntimeError> {
         if id.index < self.base_len
             && id.heap == self.base_id
@@ -2702,7 +2731,8 @@ impl Heap {
     }
 
     /// Tight inlined lookup for verified hot loops that bail cleanly on `None`.
-    #[inline(always)]
+    #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(crate) fn get_fast(&self, id: ObjectId) -> Option<&Object> {
         if id.index >= self.base_len {
             if id.heap != self.identity {
@@ -2721,7 +2751,8 @@ impl Heap {
         }
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn get_fast_base(&self, id: ObjectId) -> Option<&Object> {
         if id.heap != self.base_id {
             return None;
@@ -2740,7 +2771,8 @@ impl Heap {
         }
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub fn get_mut(&mut self, id: ObjectId) -> Result<&mut Object, RuntimeError> {
         if id.index >= self.base_len {
             if id.heap != self.identity {
@@ -2848,30 +2880,40 @@ fn trace_environment_edges(
     environment: &Environment,
     out: &mut Vec<ObjectId>,
 ) {
-    if let Some(slot) = environment.custom_this {
-        push_id(owner, out, slot.0);
-    }
-    if let Some(exec) = environment.executable_owner {
-        push_id(owner, out, exec.0);
-    }
-    if let Some(exec) = environment.code_owner {
-        push_id(owner, out, exec.0);
-    }
-    for &(exec, _) in environment.local_owners.values() {
-        push_id(owner, out, exec.0);
-    }
-    for scope in &environment.scopes {
-        push_id(owner, out, scope.receiver);
-        push_id(owner, out, scope.owner);
-    }
-    for value in &environment.locals {
-        push_value(owner, bytes_lists, out, value);
-    }
-    if let Some(value) = &environment.this_value {
-        push_value(owner, bytes_lists, out, value);
-    }
-    if let Some(value) = &environment.outer_value {
-        push_value(owner, bytes_lists, out, value);
+    let mut stack = vec![environment];
+    while let Some(environment) = stack.pop() {
+        if let Some(slot) = environment.custom_this {
+            push_id(owner, out, slot.0);
+        }
+        if let Some(exec) = environment.executable_owner {
+            push_id(owner, out, exec.0);
+        }
+        if let Some(exec) = environment.code_owner {
+            push_id(owner, out, exec.0);
+        }
+        for &(exec, _) in environment.local_owners.values() {
+            push_id(owner, out, exec.0);
+        }
+        for scope in &environment.scopes {
+            push_id(owner, out, scope.receiver);
+            push_id(owner, out, scope.owner);
+        }
+        for value in &environment.locals {
+            push_value(owner, bytes_lists, out, value);
+        }
+        if let Some(value) = &environment.this_value {
+            push_value(owner, bytes_lists, out, value);
+        }
+        if let Some(value) = &environment.outer_value {
+            push_value(owner, bytes_lists, out, value);
+        }
+        if !environment.method_type_arguments.is_empty() {
+            for arg in environment.method_type_arguments.values() {
+                if let Some(env) = &arg.environment {
+                    stack.push(env.as_ref());
+                }
+            }
+        }
     }
 }
 
@@ -2926,6 +2968,11 @@ fn trace_entry_edges(
             |out, id| push_id(identity, out, id),
             |out, value| push_value(identity, bytes_lists, out, value),
         );
+    }
+    if let Some(syntax_data) = &object.syntax_data
+        && let Some(parent_vm) = syntax_data.parent_vm()
+    {
+        push_id(identity, out, parent_vm);
     }
     if let Some(parent) = object.parent {
         push_id(identity, out, parent);

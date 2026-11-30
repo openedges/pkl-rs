@@ -910,9 +910,10 @@ fn amended_function_failures_match_complete_java_diagnostics() {
         probe.evaluate_module_source(uri, Some(source), expression, 0, None).unwrap();
         let failure = public_event(&mut probe);
         assert_eq!(failure.kind, "error", "{failure:?}");
+        let expected_utf8 = historical_0_32_0::project_utf8(expected);
         assert_eq!(
             failure.error.unwrap(),
-            std::str::from_utf8(expected)
+            std::str::from_utf8(&expected_utf8)
                 .unwrap()
                 .encode_utf16()
                 .collect::<Vec<_>>()

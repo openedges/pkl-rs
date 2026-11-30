@@ -16,7 +16,6 @@ use crate::schema::{
 };
 use crate::syntax::{DeclarationRecipe, DeclarationSource, Type, TypeKind};
 use crate::value::RuntimeSource;
-use crate::vm::classes::BuiltinClass;
 use crate::vm::reflection::{builtin_index, existing_unit_syntax};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
@@ -743,7 +742,11 @@ impl VmSchemaExtractor {
         alias_queue: &mut Vec<ObjectId>,
     ) -> Result<(), RuntimeError> {
         match &ty.kind {
-            TypeKind::Unknown | TypeKind::Nothing | TypeKind::Module | TypeKind::String(_) => {}
+            TypeKind::Unknown
+            | TypeKind::Nothing
+            | TypeKind::Module
+            | TypeKind::This
+            | TypeKind::String(_) => {}
             TypeKind::Nullable(inner) => {
                 self.collect_type_deps(
                     vm,
@@ -821,7 +824,7 @@ impl VmSchemaExtractor {
                     return Ok(());
                 };
 
-                let mut is_erased_class = false;
+                let is_erased_class = false;
                 if path.len() == 1 {
                     let name = &path[0];
                     if let Some((owner, local)) =
@@ -830,8 +833,6 @@ impl VmSchemaExtractor {
                         if let Some(val) = cached_member_value(vm, owner, name, local)? {
                             match val {
                                 Value::Class(cid) => {
-                                    is_erased_class =
-                                        vm.canonical_type_class(cid)? == Some(BuiltinClass::Class);
                                     class_queue.push(cid);
                                 }
                                 Value::TypeAlias(tid) => alias_queue.push(tid),
@@ -870,8 +871,6 @@ impl VmSchemaExtractor {
                             if let Some(val) = cached_member_value(vm, owner, type_name, local)? {
                                 match val {
                                     Value::Class(cid) => {
-                                        is_erased_class = vm.canonical_type_class(cid)?
-                                            == Some(BuiltinClass::Class);
                                         class_queue.push(cid);
                                     }
                                     Value::TypeAlias(tid) => alias_queue.push(tid),
@@ -1866,6 +1865,7 @@ impl<'a> SchemaBuilder<'a> {
             PType::Unknown => PType::Unknown,
             PType::Nothing => PType::Nothing,
             PType::Module => PType::Module,
+            PType::This => PType::This,
             PType::StringLiteral(s) => PType::StringLiteral(s.clone()),
             PType::TypeVariable(tp) => PType::TypeVariable(tp.clone()),
             PType::Nullable(inner) => PType::Nullable(Box::new(self.remap_base_type(base, inner))),
@@ -2257,7 +2257,8 @@ impl<'a> SchemaBuilder<'a> {
                 decl.syntax.header_span,
                 decl.syntax.declaration_span,
             );
-            let flags = crate::syntax::modifier_flags(&decl.syntax.modifiers);
+            let flags = crate::syntax::modifier_flags(&decl.syntax.modifiers)
+                & !crate::syntax::ModifierKind::Abstract.flag();
             let modifiers = export_modifiers(flags, false);
             let raw_anns = existing_decl_annotations(self.vm, &decl)?;
             let annotations = self.decode_values(&raw_anns);
@@ -2462,6 +2463,7 @@ impl<'a> SchemaBuilder<'a> {
             TypeKind::Unknown => Ok(PType::Unknown),
             TypeKind::Nothing => Ok(PType::Nothing),
             TypeKind::Module => Ok(PType::Module),
+            TypeKind::This => Ok(PType::This),
             TypeKind::String(lit) => Ok(PType::StringLiteral(lit.to_java_utf8())),
             TypeKind::Nullable(inner) => Ok(PType::Nullable(Box::new(self.export_type_bounded(
                 inner,
@@ -2529,19 +2531,17 @@ impl<'a> SchemaBuilder<'a> {
                     })?;
                 match val {
                     Value::Class(class_obj_id) => {
-                        let is_erased = self.vm.canonical_type_class(class_obj_id)?
-                            == Some(BuiltinClass::Class);
                         let class_id = self.export_class(class_obj_id)?;
                         let class_info = self.store.class(class_id).info.clone();
-                        let type_arguments = if is_erased {
-                            Vec::new()
-                        } else {
-                            let mut args = Vec::with_capacity(arguments.len());
-                            for a in arguments {
-                                args.push(self.export_type_bounded(a, ctx, depth + 1, nodes)?);
-                            }
-                            args
-                        };
+                        let mut type_arguments = Vec::with_capacity(arguments.len());
+                        for a in arguments {
+                            type_arguments.push(self.export_type_bounded(
+                                a,
+                                ctx,
+                                depth + 1,
+                                nodes,
+                            )?);
+                        }
                         Ok(PType::Class {
                             class_id,
                             class_info,
@@ -2799,7 +2799,11 @@ fn substitute_type_params(
                             work.push(SubWork::Visit(a, depth + 1));
                         }
                     }
-                    PType::Unknown | PType::Nothing | PType::Module | PType::StringLiteral(_) => {
+                    PType::Unknown
+                    | PType::Nothing
+                    | PType::Module
+                    | PType::This
+                    | PType::StringLiteral(_) => {
                         out.push(cur.clone());
                     }
                 }

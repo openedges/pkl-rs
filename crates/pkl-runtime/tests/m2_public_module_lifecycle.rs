@@ -657,11 +657,7 @@ fn builtin_ref_after_custom_selection_inherits_module_to_string() {
     let mut p = SourceProbe::new_module_evaluator("compact", false, false, false).unwrap();
     for (custom, expression, expected) in [
         (true, "import(\"pkl:ref\").label", "custom-ref"),
-        (
-            false,
-            "import(\"pkl:ref\").toString()",
-            "new ModuleClass {}",
-        ),
+        (false, "import(\"pkl:ref\").toString()", "new pkl.ref {}"),
         (true, "import(\"pkl:ref\").label", "custom-ref"),
     ] {
         p.evaluate_module_source("memo:/main.pkl", Some("stable=7"), expression, 0, None)

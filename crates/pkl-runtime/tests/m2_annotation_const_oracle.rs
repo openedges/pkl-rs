@@ -12,15 +12,8 @@ use std::{
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-annotation-const-oracle")
 }
-fn units(raw: &[u8]) -> Vec<u16> {
-    historical_0_32_0::project_utf16be_units(raw)
-}
 fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
-    units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && historical_0_32_0::project_utf8(&fs::read(path.join(format!("{name}.bin"))).unwrap())
-            == PklString::from_utf16(actual.to_vec())
-                .to_java_utf8()
-                .as_bytes()
+    historical_0_32_0::matches_field_at(path, name, actual)
 }
 fn capture(path: Option<&Path>, name: &str, value: &[u16]) {
     if let Some(path) = path {
@@ -61,7 +54,13 @@ fn run(program: &str, count: usize, power_assertions: bool) {
             assert_eq!(columns.len(), 3);
             assert_eq!(columns[0], "string");
             let id = columns[1];
-            let expected = input.join(format!("repeat-{repeat}")).join(columns[2]);
+            let expected = historical_0_32_0::oracle_0_33_0_row(
+                "m2-annotation-const-oracle",
+                program,
+                repeat,
+                columns[2],
+            )
+            .unwrap_or_else(|| input.join(format!("repeat-{repeat}")).join(columns[2]));
             let expression = fs::read_to_string(expected.join("expression.bin")).unwrap();
             assert!(field(
                 &expected,
@@ -167,38 +166,12 @@ fn run(program: &str, count: usize, power_assertions: bool) {
                 fs::write(p.join("logs.count.bin"), format!("{logs}\n")).unwrap();
             }
             let expected_logs = fs::read(expected.join("logs.count.bin")).unwrap();
-            // Pkl 0.32.1 (#1760 / 0237938b) exposes module imports (here `import "pkl:reflect"`)
-            // in session expressions, so these two queries now evaluate `reflect.Class(C)`
-            // directly instead of failing with `Cannot find property \`reflect\`.` as in 0.32.0.
-            // Expected outputs verified against live Apple Pkl 0.32.1 (`pkl-tools-0.32.1.jar`).
-            let equal = if program == "supplement-annotation-qualified-value" && id == "q0000" {
-                actual_status == "success\n"
-                    && stdout == "7".encode_utf16().collect::<Vec<_>>()
-                    && stderr.is_empty()
-                    && expected_logs == format!("{logs}\n").as_bytes()
-                    && row_logs_match
-            } else if program == "supplement-annotation-qualified-nonconst-value" && id == "q0000" {
-                let expected_err = format!(
-                    "–– Pkl Error ––\nCannot reference property `mutable` from here because it is not `const`.\n\n\
-                     5 | @Ann {{ v = module.mutable }}\n               ^^^^^^^^^^^^^^\n\
-                     at stage108.annotation_qualified_nonconst#C.v ({uri})\n\n\
-                     To fix, do either of:\n\
-                     1. Add modifier `const` to property `mutable`\n\
-                     2. Self-import this module, and reference this property from the import.\n\n\
-                     1 | reflect.Class(C).annotations[0].v.toString()\n    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat  (repl:text)\n"
-                );
-                actual_status == "error\n"
-                    && stdout.is_empty()
-                    && stderr == expected_err.encode_utf16().collect::<Vec<_>>()
-                    && expected_logs == format!("{logs}\n").as_bytes()
-                    && row_logs_match
-            } else {
-                fs::read(expected.join("result.status.bin")).unwrap() == actual_status.as_bytes()
-                    && field(&expected, "result.stdout", stdout)
-                    && field(&expected, "result.stderr", stderr)
-                    && expected_logs == format!("{logs}\n").as_bytes()
-                    && row_logs_match
-            };
+            let equal = fs::read(expected.join("result.status.bin")).unwrap()
+                == actual_status.as_bytes()
+                && field(&expected, "result.stdout", stdout)
+                && field(&expected, "result.stderr", stderr)
+                && expected_logs == format!("{logs}\n").as_bytes()
+                && row_logs_match;
             eprintln!(
                 "annotation-const-row program={program} repeat={repeat} id={id} exact_match={equal}"
             );

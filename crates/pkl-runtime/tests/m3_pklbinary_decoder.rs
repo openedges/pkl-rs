@@ -555,7 +555,7 @@ class Sample {
   name: String = "alpha"
 }
 
-class MyDomain extends ref.Domain {
+class MyDomain extends ref.AbstractDomain {
   function renderReference(r) = "rendered"
 }
 
@@ -587,7 +587,7 @@ class Root {
   aliasVal: TypeAlias = Alias
   funcVal: Function = (x) -> x + 1
   bytesVal: Bytes = Bytes(0, 127, 255)
-  refVal: Any = ref.Reference(new MyDomain {}, Sample, "payload").name
+  refVal: Any = ref.Reference<MyDomain, Sample>(new MyDomain {}, "payload").name
 }
 
 output {

@@ -84,7 +84,8 @@ impl SlotPolicy {
                     string_literals: false,
                     ..
                 }
-                | TypeCheck::Parameter { .. } => return Self::Adaptive,
+                | TypeCheck::Parameter { .. }
+                | TypeCheck::MethodParameter { .. } => return Self::Adaptive,
                 _ => return Self::Fixed(SlotKind::Object),
             };
         }
@@ -92,6 +93,7 @@ impl SlotPolicy {
 }
 
 impl Vm {
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn bind_local(
         &mut self,
         depth: Option<usize>,

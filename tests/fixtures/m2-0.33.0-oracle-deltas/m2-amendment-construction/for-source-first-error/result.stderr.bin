@@ -1,0 +1,6 @@
+–– Pkl Error ––
+source
+
+1 | (moduleBase) { for (x in List(throw("source"))) { [x] = x } }
+                                  ^^^^^^^^^^^^^^^
+at  (repl:text)

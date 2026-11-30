@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Unexpected token `{`. Expected `=`.
+
+1 | new Dynamic { value: Int { 1 } }
+                             ^
+at  (repl:text)

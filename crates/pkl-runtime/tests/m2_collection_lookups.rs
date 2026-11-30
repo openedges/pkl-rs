@@ -1,5 +1,7 @@
 //! Complete independent Java 0.32.0 string observations, capture-03/repeat-0.
 //! Authority: m2-collection-lookups/oracle-evidence.tar.gz.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::SourceProbe;
@@ -693,6 +695,7 @@ getOrNull(key)
         } else {
             event.error
         };
+        let expected = historical_0_32_0::project_u16_slice(&expected);
         if event.kind != kind || actual.as_ref() != Some(&expected) {
             failures.push(format!(
                 "{id}: {expression}\nexpected {kind}: {expected:?}\nactual {}: {}",

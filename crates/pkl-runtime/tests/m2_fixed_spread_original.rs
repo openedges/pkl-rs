@@ -91,13 +91,18 @@ fn verify_scalar(
         Ok(value) => (0, value.into_bytes(), Vec::new()),
         Err(error) => (1, Vec::new(), error.into_bytes()),
     };
-    assert_eq!(actual.0, expected.0, "{name}: mapped API exit");
-    assert_eq!(actual.1, expected.1, "{name}: complete stdout");
-    assert_eq!(
-        actual.2,
-        historical_0_32_0::project_utf8(expected.2),
-        "{name}: complete stderr"
-    );
+    let (expected_exit, expected_stdout, expected_stderr) =
+        historical_0_32_0::oracle_0_33_0_cli(&format!("m2-fixed-spread-original/{name}"))
+            .unwrap_or_else(|| {
+                (
+                    expected.0,
+                    expected.1.to_vec(),
+                    historical_0_32_0::project_utf8(expected.2),
+                )
+            });
+    assert_eq!(actual.0, expected_exit, "{name}: mapped API exit");
+    assert_eq!(actual.1, expected_stdout, "{name}: complete stdout");
+    assert_eq!(actual.2, expected_stderr, "{name}: complete stderr");
 }
 
 #[test]

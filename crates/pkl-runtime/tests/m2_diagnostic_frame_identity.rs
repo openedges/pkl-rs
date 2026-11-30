@@ -118,14 +118,14 @@ result = x["\u{d800}"].checked
 
 #[test]
 fn local_type_frames_follow_declaration_origin_for_direct_and_aliased_types() {
-    // Fresh pinned Java controls establish two frames for typed module/class
-    // locals and one for directly checked anonymous object locals.
+    // Pkl 0.33.0 (#1914): failed typealias checks add the alias-definition frame
+    // in addition to the declaration type and value frames.
     for (source, member, expected) in [
         ("local bad: Int = \"wrong\"\nresult = bad\n", "#bad", 2),
         (
             "typealias Fn = (Int) -> String\nlocal bad: Fn = () -> \"bad\"\nresult = bad\n",
             "#bad",
-            2,
+            3,
         ),
         (
             "class C { local bad: Int = \"wrong\"; checked = bad }\nx = new C {}\nresult = x.checked\n",
@@ -135,7 +135,7 @@ fn local_type_frames_follow_declaration_origin_for_direct_and_aliased_types() {
         (
             "typealias Fn = (Int) -> String\nclass C { local bad: Fn = () -> \"bad\"; checked = bad }\nx = new C {}\nresult = x.checked\n",
             "#C.bad",
-            2,
+            3,
         ),
         (
             "x = new { local bad: Int = \"wrong\"; checked = bad }\nresult = x.checked\n",
@@ -145,7 +145,7 @@ fn local_type_frames_follow_declaration_origin_for_direct_and_aliased_types() {
         (
             "typealias Fn = (Int) -> String\nx = new { local bad: Fn = () -> \"bad\"; checked = bad }\nresult = x.checked\n",
             "#x.bad",
-            1,
+            2,
         ),
     ] {
         let program = compile(source);

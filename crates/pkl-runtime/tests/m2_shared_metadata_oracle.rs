@@ -1,4 +1,6 @@
-//! Complete Java generic Reference metadata observations.
+//! Complete Java generic Reference metadata observations (with live 0.33.0 deltas).
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
@@ -20,7 +22,9 @@ fn generic_reference_metadata_matches_java() {
             "output.text"
         );
         for (mode, power) in [("on", true), ("off", false)] {
-            let expected = input.join(mode);
+            let expected =
+                historical_0_32_0::oracle_0_33_0_path(&format!("m2-shared-metadata/{case}/{mode}"))
+                    .unwrap_or_else(|| input.join(mode));
             let mut probe =
                 SourceProbe::new_module_evaluator("compact", true, false, power).unwrap();
             probe

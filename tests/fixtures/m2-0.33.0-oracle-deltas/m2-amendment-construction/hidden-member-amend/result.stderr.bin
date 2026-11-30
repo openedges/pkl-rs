@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Modifier `hidden` is not applicable to object members.
+
+1 | `THE REPL TEXT EXPR` = (new Dynamic { hidden item = new Dynamic { x = 1 } }) { item { y = 2 } }
+                                          ^^^^^^
+at repl:text#`THE REPL TEXT EXPR` (repl:text)

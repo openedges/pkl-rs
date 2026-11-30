@@ -1,4 +1,6 @@
 //! Exact Java guest catch payloads. Terminal and constructor boundaries are explicit.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -46,6 +48,11 @@ fn fixture(group: &str, id: &str) -> PathBuf {
         .join(id)
 }
 fn expected(group: &str, id: &str, repeat: usize) -> PathBuf {
+    if let Some(dir) =
+        historical_0_32_0::oracle_0_33_0_path(&format!("m2-guest-catch/{group}/{id}/calls"))
+    {
+        return dir;
+    }
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/m2-guest-catch")
         .join(group)

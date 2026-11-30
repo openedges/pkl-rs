@@ -1,5 +1,7 @@
 //! Complete independent Java 0.32.0 string observations, capture-06/repeat-0.
 //! Authority: m2-base-constructor-constraints/oracle-evidence.tar.gz.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::SourceProbe;
@@ -235,9 +237,14 @@ toString
         } else {
             event.error
         };
-        if event.kind != kind || actual.as_ref() != Some(&expected) {
+        let (expected_kind, expected) = historical_0_32_0::oracle_0_33_0_outcome(&format!(
+            "m2-base-constructor-constraints/{id}"
+        ))
+        .map(|(k, u, _)| (k, u))
+        .unwrap_or_else(|| (kind, historical_0_32_0::project_u16_slice(&expected)));
+        if event.kind != expected_kind || actual.as_ref() != Some(&expected) {
             failures.push(format!(
-                "{id}: {expression}\nexpected {kind}: {expected:?}\nactual {}: {}",
+                "{id}: {expression}\nexpected {expected_kind}: {expected:?}\nactual {}: {}",
                 event.kind,
                 actual
                     .map(|v| String::from_utf16_lossy(&v))

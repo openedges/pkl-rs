@@ -183,13 +183,13 @@ fn references_encode_domain_data_and_path_without_rendering_or_forcing_the_refer
     let actual = output(
         r#"import "pkl:pklbinary"
 import "pkl:ref"
-class D extends ref.Domain {
+class D extends ref.AbstractDomain {
  function renderReference(r): String = throw("not a text renderer")
 }
 class Holder { value: Int=throw("referent body") }
 output {
  renderer=new pklbinary.Renderer { converters { [Int]=(v)->v+10 } }
- value=ref.Reference(new D {}, Holder, 2)
+ value=ref.Reference<D, Holder>(new D {}, 2)
 }
 "#,
     );

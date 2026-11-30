@@ -23,11 +23,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Returns Pkl's default module cache directory (`$HOME/.pkl/cache` or `$USERPROFILE/.pkl/cache`).
+/// Returns Pkl 0.33.0's system module cache directory (`IoUtils.getSystemModuleCacheDir()`):
+/// `$XDG_CACHE_HOME/pkl`, `%LOCALAPPDATA%/pkl/Cache` on Windows, or `~/.cache/pkl`.
 pub fn default_module_cache_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|home| PathBuf::from(home).join(".pkl").join("cache"))
+    crate::dirs::system_module_cache_dir()
 }
 
 /// Native [`PackageTransport`] backed directly by [`NativeHttpClient`] and [`SecurityPolicy`].
@@ -169,12 +168,39 @@ impl DiskPackageCache {
         ))
     }
 
+    /// Installs a newly packaged artifact into the local cache (`PackageResolvers.java:703`),
+    /// atomically replacing any existing cached files and setting read-only permissions.
+    pub fn install_package(
+        &self,
+        package: &PackageUri,
+        metadata_bytes: &[u8],
+        zip_bytes: &[u8],
+    ) -> Result<(PathBuf, PathBuf), ModuleHostError> {
+        let Some((_, meta_path, zip_path)) = self.resolve_paths(package) else {
+            return Err(ModuleHostError::Io(
+                format!("Failed to resolve cache path for package `{package}`.").into(),
+            ));
+        };
+        self.write_atomic_readonly_inner(&meta_path, metadata_bytes, true)?;
+        self.write_atomic_readonly_inner(&zip_path, zip_bytes, true)?;
+        Ok((meta_path, zip_path))
+    }
+
     fn write_atomic_readonly(
         &self,
         target_path: &Path,
         bytes: &[u8],
     ) -> Result<(), ModuleHostError> {
-        if target_path.exists() {
+        self.write_atomic_readonly_inner(target_path, bytes, false)
+    }
+
+    fn write_atomic_readonly_inner(
+        &self,
+        target_path: &Path,
+        bytes: &[u8],
+        overwrite: bool,
+    ) -> Result<(), ModuleHostError> {
+        if !overwrite && target_path.exists() {
             return Ok(());
         }
         let Some(parent) = target_path.parent() else {
@@ -292,12 +318,18 @@ impl DiskPackageCache {
             }
         }
 
+        #[cfg(not(unix))]
+        if overwrite && target_path.exists() {
+            let _ = remove_possibly_readonly(target_path);
+        }
+
         match fs::rename(&tmp_path, target_path) {
             Ok(()) => Ok(()),
             Err(err) => {
                 let _ = remove_possibly_readonly(&tmp_path);
-                // Another concurrent writer may have raced and won; accept if target now exists.
-                if target_path.is_file() {
+                // Another concurrent writer may have raced and won; accept if target now exists
+                // when not explicitly overwriting via `--install`.
+                if !overwrite && target_path.is_file() {
                     Ok(())
                 } else {
                     Err(ModuleHostError::Io(
@@ -449,16 +481,24 @@ impl PackageCacheStore for DiskPackageCache {
 }
 
 /// Native [`PackagerHost`] for `pkl project package`, using [`NativePackageTransport`]
-/// for optional publish checks (zero `/usr/bin/curl`).
+/// for optional publish checks (zero `/usr/bin/curl`) and optional [`DiskPackageCache`]
+/// for `--install`.
 pub struct NativePackagerHost {
     transport: NativePackageTransport,
+    cache: Option<DiskPackageCache>,
 }
 
 impl NativePackagerHost {
     pub fn new(http: Arc<NativeHttpClient>, policy: Arc<SecurityPolicy>) -> Self {
         Self {
             transport: NativePackageTransport::new(http, policy),
+            cache: None,
         }
+    }
+
+    pub fn with_cache(mut self, cache: Option<DiskPackageCache>) -> Self {
+        self.cache = cache;
+        self
     }
 }
 
@@ -512,6 +552,27 @@ impl PackagerHost for NativePackagerHost {
 
     fn transport(&self) -> Option<&dyn PackageTransport> {
         Some(&self.transport)
+    }
+
+    fn supports_install(&self) -> bool {
+        self.cache.is_some()
+    }
+
+    fn install_package(
+        &self,
+        package: &PackageUri,
+        metadata_bytes: &[u8],
+        zip_bytes: &[u8],
+    ) -> Result<(PathBuf, PathBuf), ModuleHostError> {
+        let Some(ref cache) = self.cache else {
+            return Err(ModuleHostError::EvalError {
+                message:
+                    "Cannot install package to module cache dir when module cache is disabled."
+                        .into(),
+                hint: None,
+            });
+        };
+        cache.install_package(package, metadata_bytes, zip_bytes)
     }
 }
 

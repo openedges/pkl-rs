@@ -20,10 +20,35 @@ fn literal_value(expression: &Expr) -> Option<Value> {
 // and clone. Revisit this layout with compiler memory measurements.
 #[allow(clippy::large_enum_variant)]
 enum InferredParent {
-    DeclaredType(TypeCheck, RuntimeFrame, bool),
+    DeclaredType(TypeCheck, RuntimeFrame, bool, bool),
+    LetBinding(TypeCheck, TypeArgumentSource, RuntimeFrame),
+    MethodArgument(usize),
+    Fail(RuntimeError, Span),
     Property,
     Entry,
     EmptyDynamic,
+}
+
+fn expr_has_inferred_new(body: &Expr) -> bool {
+    let mut bodies = vec![body];
+    while let Some(body) = bodies.pop() {
+        match &body.kind {
+            ExprKind::Object { parent: None, .. } => return true,
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                bodies.push(else_branch);
+                bodies.push(then_branch);
+            }
+            ExprKind::Let { body, .. } | ExprKind::Trace(body) | ExprKind::Parenthesized(body) => {
+                bodies.push(body)
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn register_inferred_parents(
@@ -38,16 +63,16 @@ fn register_inferred_parents(
                 parents.insert(body.span, parent.clone());
             }
             ExprKind::If {
-                condition,
                 then_branch,
                 else_branch,
+                ..
             } => {
                 bodies.push(else_branch);
                 bodies.push(then_branch);
-                bodies.push(condition);
             }
-            ExprKind::Let { body, .. } => bodies.push(body),
-            ExprKind::Trace(value) => bodies.push(value),
+            ExprKind::Let { body, .. } | ExprKind::Trace(body) | ExprKind::Parenthesized(body) => {
+                bodies.push(body)
+            }
             _ => {}
         }
     }
@@ -61,8 +86,15 @@ enum Work<'a> {
     BinaryRight(BinaryOp, &'a Expr),
     LogicalEnd(BinaryOp, usize),
     NullableMember(&'a Expr, &'a PklString),
-    Lookup(&'a Expr, &'a Expr, &'a [Expr], usize),
-    CallEnd(usize, bool, Option<usize>, Option<(usize, Span)>),
+    Lookup(
+        &'a Expr,
+        &'a Expr,
+        &'a [crate::syntax::Type],
+        &'a [Expr],
+        usize,
+        bool,
+    ),
+    CallEnd(usize, bool, Option<usize>, Option<(usize, Span)>, bool),
     LocalMethodCall(&'a Expr, usize, Span),
     Cast(TypeCheck, Span),
     IfThen(&'a Expr, &'a Expr, &'a Expr),
@@ -71,7 +103,7 @@ enum Work<'a> {
     LetValue(&'a Expr),
     LetEnd(&'a Expr, usize, PklString),
     FunctionBegin(&'a Expr),
-    FunctionEnd(&'a Expr, PklString, Code, Vec<usize>),
+    FunctionEnd(Box<FunctionCompilation<'a>>),
     ObjectBody(
         &'a [crate::syntax::ObjectMember],
         &'a [crate::syntax::Parameter],
@@ -80,9 +112,20 @@ enum Work<'a> {
         Option<Span>,
     ),
     CollectionBody(&'a Expr),
+    AmendmentParentEnd(&'a Expr, usize),
     ObjectEnd(Vec<crate::syntax::Member>, Option<Span>, usize, bool, bool),
     PropertyBegin(&'a crate::syntax::Member),
     PropertyEnd(Box<PropertyCompilation<'a>>),
+}
+
+struct FunctionCompilation<'a> {
+    expression: &'a Expr,
+    previous: PklString,
+    parent: Code,
+    pending: Vec<usize>,
+    reserved_block: Option<usize>,
+    param_types: Vec<TypeCheck>,
+    param_sources: Vec<Option<TypeArgumentSource>>,
 }
 
 struct PropertyCompilation<'a> {
@@ -111,9 +154,17 @@ impl Compiler<'_> {
     // Resolve the method namespace first so authored shadows stay observable.
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn power_literal_constructor(&self, expression: &Expr) -> bool {
-        let ExprKind::Call { callee, arguments } = &expression.kind else {
+        let ExprKind::Call {
+            callee,
+            type_arguments,
+            arguments,
+        } = &expression.kind
+        else {
             return false;
         };
+        if !type_arguments.is_empty() {
+            return false;
+        }
         let ExprKind::Name(name) = &callee.kind else {
             return false;
         };
@@ -174,8 +225,12 @@ impl Compiler<'_> {
                             &receiver.unparenthesized().kind,
                             ExprKind::Int(_) | ExprKind::Float(_)
                         ) => {}
-                ExprKind::Call { callee, arguments }
-                    if self.resolved.names.get(&callee.span) == Some(&Binding::ImplicitMethod) =>
+                ExprKind::Call {
+                    callee,
+                    type_arguments,
+                    arguments,
+                } if type_arguments.is_empty()
+                    && self.resolved.names.get(&callee.span) == Some(&Binding::ImplicitMethod) =>
                 {
                     let ExprKind::Name(name) = &callee.kind else {
                         return false;
@@ -214,6 +269,7 @@ impl Compiler<'_> {
                     span: self.type_source_span(ty),
                     member: self.member.concat(&".default".into()),
                 },
+                false,
                 false,
             )
         } else if !member.local {
@@ -412,20 +468,29 @@ impl Compiler<'_> {
                             Instruction::JumpIfFalse(output.len())
                         };
                     }
-                    Work::Lookup(expression, callee, arguments, lookup_start) => {
+                    Work::Lookup(
+                        expression,
+                        callee,
+                        type_arguments,
+                        arguments,
+                        lookup_start,
+                        has_inferred_arg,
+                    ) => {
                         self.compile_work_lookup(
                             expression,
                             callee,
+                            type_arguments,
                             arguments,
                             lookup_start,
+                            has_inferred_arg,
                             output,
                             &mut work,
-                        );
+                        )?;
                     }
                     Work::LocalMethodCall(callee, arity, span) => {
                         self.compile_work_local_method_call(callee, arity, span, output);
                     }
-                    Work::CallEnd(arity, method, nullable_branch, method_site) => {
+                    Work::CallEnd(arity, method, nullable_branch, method_site, active_call) => {
                         if let Some((lookup, span)) = method_site {
                             output.push_at(
                                 Instruction::PrepareMethodCall {
@@ -436,7 +501,11 @@ impl Compiler<'_> {
                                 span,
                             );
                         }
-                        output.push(Instruction::Call { arity, method });
+                        if active_call {
+                            output.push(Instruction::CallWithActive { arity, method });
+                        } else {
+                            output.push(Instruction::Call { arity, method });
+                        }
                         if let Some(branch) = nullable_branch {
                             output[branch] = Instruction::JumpIfNull(output.len());
                         }
@@ -508,6 +577,7 @@ impl Compiler<'_> {
                     Work::FunctionBegin(..)
                     | Work::FunctionEnd(..)
                     | Work::CollectionBody(..)
+                    | Work::AmendmentParentEnd(..)
                     | Work::ObjectBody(..)
                     | Work::ObjectEnd(..)
                     | Work::PropertyBegin(..)
@@ -536,24 +606,67 @@ impl Compiler<'_> {
                                 unreachable!()
                             };
                             let span = Span::new(expression.span.start, expression.span.start + 3);
+                            let parent_start = output.len();
+                            let empty = members.is_empty();
+                            let is_method_arg = matches!(parent, InferredParent::MethodArgument(_));
                             let defined = match parent {
-                                InferredParent::DeclaredType(ty, origin, cache) => {
+                                InferredParent::DeclaredType(ty, origin, cache, object_method) => {
+                                    let cache = cache && !ty.contains_method_parameter();
                                     output.push_at(
                                         Instruction::ResolvedInferredParent {
                                             ty: Box::new(ty),
                                             origin: Some(Box::new(origin)),
+                                            cache,
+                                            object_method,
+                                        },
+                                        span,
+                                    );
+                                    true
+                                }
+                                InferredParent::LetBinding(ty, source, _origin) => {
+                                    let cache =
+                                        !ty.contains_parameter() && !ty.contains_method_parameter();
+                                    output.push_at(
+                                        Instruction::GenericConstructorParent {
+                                            ty: Box::new(ty),
+                                            source: Box::new(source),
                                             cache,
                                         },
                                         span,
                                     );
                                     true
                                 }
+                                InferredParent::MethodArgument(arg_index) => {
+                                    output.inferred_entry_parent_spans.push((
+                                        span,
+                                        expression.span,
+                                        empty,
+                                    ));
+                                    output.push_at(
+                                        Instruction::InferMethodArgumentParent(arg_index),
+                                        span,
+                                    );
+                                    true
+                                }
+                                InferredParent::Fail(error, err_span) => {
+                                    output.push_at(Instruction::Fail(Box::new(error)), err_span);
+                                    true
+                                }
                                 InferredParent::Property => {
+                                    output.inferred_entry_parent_spans.push((
+                                        span,
+                                        expression.span,
+                                        empty,
+                                    ));
                                     output.push_at(Instruction::InferPropertyParent, span);
                                     true
                                 }
                                 InferredParent::Entry => {
-                                    output.inferred_entry_parent_spans.push(span);
+                                    output.inferred_entry_parent_spans.push((
+                                        span,
+                                        expression.span,
+                                        empty,
+                                    ));
                                     output.push_at(Instruction::EntryDefault, span);
                                     output.push_at(Instruction::EntryKey, span);
                                     output.push_at(Instruction::ApplyEntryDefault, span);
@@ -565,6 +678,21 @@ impl Compiler<'_> {
                                 }
                             };
                             if defined {
+                                if output.len() > parent_start && !is_method_arg {
+                                    output.amendment_parent_scopes.push(AmendmentParentScope {
+                                        body: parent_start..output.len(),
+                                        frame: RuntimeFrame {
+                                            anonymous: empty,
+                                            source: self.source.clone(),
+                                            span: expression.span,
+                                            member: if empty {
+                                                "<unknown>".into()
+                                            } else {
+                                                self.member.clone()
+                                            },
+                                        },
+                                    });
+                                }
                                 if members.iter().all(|member| {
                                     matches!(member, crate::syntax::ObjectMember::Property(_))
                                 }) {
@@ -616,8 +744,13 @@ impl Compiler<'_> {
                             self.type_alias_expression(expression, output)
                                 .map_err(|error| error.at(expression.span))?;
                         } else {
-                            self.schedule_expression(expression, output, &mut work)
-                                .map_err(|error| error.at(expression.span))?;
+                            self.schedule_expression(
+                                expression,
+                                output,
+                                &mut work,
+                                &mut inferred_parents,
+                            )
+                            .map_err(|error| error.at(expression.span))?;
                         }
                     }
                 }
@@ -633,15 +766,44 @@ impl Compiler<'_> {
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn compile_call_type_arguments(
+        &mut self,
+        type_arguments: &[crate::syntax::Type],
+    ) -> Result<Option<Vec<CallTypeArg>>, RuntimeError> {
+        if type_arguments.is_empty() {
+            return Ok(None);
+        }
+        let mut compiled = Vec::with_capacity(type_arguments.len());
+        for (index, ty) in type_arguments.iter().enumerate() {
+            let check = match self.compile_type(ty) {
+                Ok(check) => check,
+                Err(error) => self.deferred_type_error(error, ty.span)?,
+            };
+            compiled.push(CallTypeArg {
+                ty: check,
+                span: self.type_source_span(ty),
+                owner_member: self
+                    .member
+                    .concat(&format!(".<typearg#{}>", index + 1).into()),
+                source: self.source.clone(),
+            });
+        }
+        Ok(Some(compiled))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[allow(clippy::too_many_arguments)]
     fn compile_work_lookup<'a>(
-        &self,
+        &mut self,
         expression: &'a Expr,
         callee: &'a Expr,
+        type_arguments: &'a [crate::syntax::Type],
         arguments: &'a [Expr],
         lookup_start: usize,
+        has_inferred_arg: bool,
         output: &mut Code,
         work: &mut Vec<Work<'a>>,
-    ) {
+    ) -> Result<(), RuntimeError> {
         let mut nullable_branch = None;
         let method = match &callee.kind {
             ExprKind::Member(receiver, name) | ExprKind::NullableMember(receiver, name) => {
@@ -694,6 +856,16 @@ impl Compiler<'_> {
         }) {
             let lookup = lookup_start + lookup;
             output.method_arities.insert(lookup, arguments.len());
+            if !type_arguments.is_empty() {
+                let lhs = self
+                    .resolved
+                    .module
+                    .source
+                    .entire()
+                    .range(callee.span.start..callee.span.end)
+                    .to_pkl_string();
+                output.call_comparison_lhs.insert(lookup, lhs);
+            }
             method_site = Some((lookup, expression.span));
             if matches!(callee.kind, ExprKind::Name(_)) {
                 // The pinned implicit InvokeMethodVirtualNode
@@ -711,13 +883,26 @@ impl Compiler<'_> {
                 span,
             );
         }
+        let active_call = !type_arguments.is_empty() || has_inferred_arg;
+        if active_call {
+            let compiled_type_args = self.compile_call_type_arguments(type_arguments)?;
+            output.push_at(
+                Instruction::PushActiveMethodCall {
+                    method_on_stack: method,
+                    type_args: compiled_type_args.map(Vec::into_boxed_slice),
+                },
+                expression.span,
+            );
+        }
         work.push(Work::CallEnd(
             arguments.len(),
             method,
             nullable_branch,
             method_site,
+            active_call,
         ));
         work.extend(arguments.iter().rev().map(Work::Visit));
+        Ok(())
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
@@ -789,9 +974,6 @@ impl Compiler<'_> {
                 else {
                     unreachable!()
                 };
-                if !type_parameters.is_empty() {
-                    return Err(unsupported_type("generic methods").at(expression.span));
-                }
                 let previous = self.member.clone();
                 if !method {
                     self.member =
@@ -829,6 +1011,17 @@ impl Compiler<'_> {
                             })
                             .clone();
                 }
+                let reserved_block = if *method && !type_parameters.is_empty() {
+                    let block = self.block(Code::default(), Some(*header_span))?;
+                    let mut scope = BTreeMap::new();
+                    for (index, tp) in type_parameters.iter().enumerate() {
+                        scope.insert(tp.name.clone(), (block, index));
+                    }
+                    self.method_type_parameters.push(scope);
+                    Some(block)
+                } else {
+                    None
+                };
                 let mut failed = false;
                 if !method {
                     for ty in parameters
@@ -843,6 +1036,9 @@ impl Compiler<'_> {
                     }
                 }
                 if failed {
+                    if reserved_block.is_some() {
+                        self.method_type_parameters.pop();
+                    }
                     self.member = previous;
                 } else {
                     let mut instructions = Code::default();
@@ -864,10 +1060,15 @@ impl Compiler<'_> {
                                     member: self.member.concat(&".default".into()),
                                 },
                                 true,
+                                !self.super_method_allowed,
                             )
                         };
                         register_inferred_parents(body, parent, ctx.inferred_parents);
                     }
+                    let mut param_types =
+                        Vec::with_capacity(if *method { parameters.len() } else { 0 });
+                    let mut param_sources =
+                        Vec::with_capacity(if *method { parameters.len() } else { 0 });
                     for (index, parameter) in parameters.iter().enumerate() {
                         let depth = parameters.len() - 1 - index;
                         instructions.push(Instruction::LoadLocal(depth));
@@ -875,6 +1076,22 @@ impl Compiler<'_> {
                             Some(ty) => (self.compile_type(ty)?, self.type_source_span(ty)),
                             None => (TypeCheck::Unknown, parameter.span),
                         };
+                        if *method {
+                            param_types.push(ty.clone());
+                            param_sources.push(parameter.ty.as_ref().map(|ty| {
+                                TypeArgumentSource {
+                                    span: ty.span,
+                                    text: crate::source::SourceText::from(
+                                        self.resolved
+                                            .module
+                                            .source
+                                            .entire()
+                                            .range(ty.span.start..ty.span.end)
+                                            .to_pkl_string(),
+                                    ),
+                                }
+                            }));
+                        }
                         instructions.push_at(
                             Instruction::BindLocal {
                                 depth: Some(depth),
@@ -890,13 +1107,31 @@ impl Compiler<'_> {
                     let parent = std::mem::replace(ctx.output, instructions);
                     let pending = std::mem::take(ctx.pending_spans);
                     ctx.work
-                        .push(Work::FunctionEnd(expression, previous, parent, pending));
+                        .push(Work::FunctionEnd(Box::new(FunctionCompilation {
+                            expression,
+                            previous,
+                            parent,
+                            pending,
+                            reserved_block,
+                            param_types,
+                            param_sources,
+                        })));
                     ctx.work.push(Work::Visit(body));
                     return Ok(true);
                 }
             }
-            Work::FunctionEnd(expression, previous, parent, pending) => {
+            Work::FunctionEnd(state) => {
+                let FunctionCompilation {
+                    expression,
+                    previous,
+                    parent,
+                    pending,
+                    reserved_block,
+                    param_types,
+                    param_sources,
+                } = *state;
                 let ExprKind::Function {
+                    type_parameters,
                     parameters,
                     return_type,
                     body,
@@ -916,11 +1151,18 @@ impl Compiler<'_> {
                 // checks; URI spelling alone never grants this policy.
                 let check_return_type =
                     !(*method && self.resolved.standard_library && self.super_method_allowed);
-                if check_return_type && let Some(ty) = return_type {
-                    ctx.output.push_at(
-                        Instruction::CheckType(Box::new(self.compile_type(ty)?)),
-                        self.type_source_span(ty),
-                    );
+                if let Some(ty) = return_type {
+                    if check_return_type {
+                        ctx.output.push_at(
+                            Instruction::CheckType(Box::new(self.compile_type(ty)?)),
+                            self.type_source_span(ty),
+                        );
+                    } else if !type_parameters.is_empty() {
+                        ctx.output.push_at(
+                            Instruction::CheckTypeIfGenericArgs(Box::new(self.compile_type(ty)?)),
+                            self.type_source_span(ty),
+                        );
+                    }
                 }
                 ctx.output.push(Instruction::Return);
                 // The declaration/signature is authored, but Java's
@@ -931,6 +1173,9 @@ impl Compiler<'_> {
                         ctx.output[index],
                         Instruction::JsonParse
                             | Instruction::YamlParse { .. }
+                            | Instruction::NetCall(_)
+                            | Instruction::SyntaxCall(_)
+                            | Instruction::NetRcHeaders
                             | Instruction::RenderJsonnet { .. }
                             | Instruction::RenderXml { .. }
                             | Instruction::RenderPklBinary { .. }
@@ -941,15 +1186,28 @@ impl Compiler<'_> {
                     }
                 }
                 let instructions = std::mem::replace(ctx.output, parent);
-                let block = self.block(
-                    instructions,
-                    Some(if *method {
-                        *header_span
-                    } else {
-                        expression.span
-                    }),
-                )?;
-                self.program.metadata[block].value_span = Some(self.executable_value_span(body));
+                let block = if let Some(block) = reserved_block {
+                    self.finish_reserved_block(block, instructions);
+                    self.method_type_parameters.pop();
+                    block
+                } else {
+                    self.block(
+                        instructions,
+                        Some(if *method {
+                            *header_span
+                        } else {
+                            expression.span
+                        }),
+                    )?
+                };
+                let value_span = self.executable_value_span(body);
+                let metadata = &mut self.program.metadata[block];
+                metadata.value_span = Some(value_span);
+                if *method {
+                    metadata.type_parameter_count = type_parameters.len();
+                    metadata.method_parameter_types = param_types;
+                    metadata.method_parameter_sources = param_sources;
+                }
                 self.member = previous;
                 *ctx.pending_spans = pending;
                 *ctx.emitted_start = ctx.output.len();
@@ -996,6 +1254,27 @@ impl Compiler<'_> {
                         }
                     }
                 }
+            }
+            Work::AmendmentParentEnd(expression, start) => {
+                let empty = matches!(
+                    &expression.kind,
+                    ExprKind::Object { members, .. } if members.is_empty()
+                );
+                ctx.output
+                    .amendment_parent_scopes
+                    .push(AmendmentParentScope {
+                        body: start..ctx.output.len(),
+                        frame: RuntimeFrame {
+                            anonymous: empty,
+                            source: self.source.clone(),
+                            span: expression.span,
+                            member: if empty {
+                                "<unknown>".into()
+                            } else {
+                                self.member.clone()
+                            },
+                        },
+                    });
             }
             Work::ObjectBody(members, parameters, kind, has_parent, parent_span) => {
                 let mut begin = ctx.output.len();
@@ -1120,12 +1399,22 @@ impl Compiler<'_> {
                 });
                 if initialization_error.is_none()
                     && let crate::syntax::ExprKind::Function {
+                        type_parameters,
                         parameters,
                         return_type,
                         method: true,
                         ..
                     } = &member.expr.kind
                 {
+                    let pushed = !type_parameters.is_empty();
+                    if pushed {
+                        let scope = type_parameters
+                            .iter()
+                            .enumerate()
+                            .map(|(index, tp)| (tp.name.clone(), (usize::MAX, index)))
+                            .collect();
+                        self.method_type_parameters.push(scope);
+                    }
                     for ty in parameters
                         .iter()
                         .filter_map(|p| p.ty.as_ref())
@@ -1135,6 +1424,9 @@ impl Compiler<'_> {
                             initialization_error = Some(error);
                             break;
                         }
+                    }
+                    if pushed {
+                        self.method_type_parameters.pop();
                     }
                 }
                 let mut instructions = Code::default();
@@ -1160,6 +1452,11 @@ impl Compiler<'_> {
                 } else if matches!(member.expr.kind, crate::syntax::ExprKind::Uninitialized) {
                     self.default_property(member, &mut instructions)?;
                 } else {
+                    if member.local
+                        && let Some(ty) = &member.ty
+                    {
+                        self.initialize_type_resolution(ty, &mut instructions);
+                    }
                     visit = true;
                 }
 
@@ -1196,9 +1493,9 @@ impl Compiler<'_> {
                     pending,
                 } = *state;
                 let mut instructions = std::mem::replace(ctx.output, parent);
-                let constant_member = !(member.local && member.ty.is_some())
-                    && self.constant_member_body(&member.expr)
-                    && instructions.box_constant_result();
+                let is_constant_body = !(member.local && member.ty.is_some())
+                    && self.constant_member_body(&member.expr);
+                let constant_member = is_constant_body && instructions.box_constant_result();
                 let property_typecheck = member.ty.as_ref().map(|_| instructions.len());
                 if let Some(ty) = &member.ty {
                     instructions.push_at(
@@ -1225,7 +1522,10 @@ impl Compiler<'_> {
                     .iter()
                     .any(|m| m.kind == crate::syntax::ModifierKind::Hidden);
                 self.program.metadata[code].constant_member = constant_member;
-                self.program.metadata[code].value_span = Some(self.property_value_span(member));
+                self.program.metadata[code].constant_body = is_constant_body;
+                self.program.metadata[code].value_span =
+                    (!matches!(member.expr.unparenthesized().kind, ExprKind::Module))
+                        .then(|| self.property_value_span(member));
                 self.program.metadata[code].member_span = Some(member.span);
                 self.program.metadata[code].initialization_error = initialization_error;
                 self.program.metadata[code].property_typecheck = property_typecheck;
@@ -1412,6 +1712,7 @@ impl Compiler<'_> {
         expression: &'a Expr,
         output: &mut Code,
         work: &mut Vec<Work<'a>>,
+        inferred_parents: &mut FastMap<Span, InferredParent>,
     ) -> Result<(), RuntimeError> {
         match &expression.kind {
             ExprKind::Annotation { .. } => self.annotation_expression(expression, output)?,
@@ -1420,6 +1721,7 @@ impl Compiler<'_> {
                 members,
                 parameters,
             } => {
+                let parent_start = output.len();
                 let check = match self.compile_type(ty) {
                     Ok(check) => check,
                     Err(error) => {
@@ -1448,7 +1750,7 @@ impl Compiler<'_> {
                 // deferred alias or module can suspend without recursive evaluation.
                 output.push_at(
                     Instruction::GenericConstructorParent {
-                        cache: !check.contains_parameter(),
+                        cache: !check.contains_parameter() && !check.contains_method_parameter(),
                         ty: Box::new(check.clone()),
                         source: Box::new(TypeArgumentSource {
                             span: ty.span,
@@ -1464,6 +1766,20 @@ impl Compiler<'_> {
                     },
                     expression.span,
                 );
+                let empty = members.is_empty();
+                output.amendment_parent_scopes.push(AmendmentParentScope {
+                    body: parent_start..output.len(),
+                    frame: RuntimeFrame {
+                        anonymous: empty,
+                        source: self.source.clone(),
+                        span: expression.span,
+                        member: if empty {
+                            "<unknown>".into()
+                        } else {
+                            self.member.clone()
+                        },
+                    },
+                });
                 // Java adds a result cast only for an explicit declared type
                 // with arguments, not for arbitrary composite type syntax.
                 if matches!(&ty.kind, crate::syntax::TypeKind::Named { arguments, .. } if !arguments.is_empty())
@@ -1498,6 +1814,7 @@ impl Compiler<'_> {
                     parent.as_ref().map(|parent| parent.unparenthesized().span),
                 ));
                 if let Some(parent) = parent {
+                    work.push(Work::AmendmentParentEnd(expression, output.len()));
                     work.push(Work::Visit(parent));
                 }
             }
@@ -1507,6 +1824,7 @@ impl Compiler<'_> {
                 // each amendment would exhaust small native thread stacks.
                 work.push(Work::CollectionBody(expression));
                 if let Some(parent) = parent {
+                    work.push(Work::AmendmentParentEnd(expression, output.len()));
                     work.push(Work::Visit(parent));
                 }
             }
@@ -1518,7 +1836,44 @@ impl Compiler<'_> {
                 work.push(Work::IfThen(condition, then_branch, else_branch));
                 work.push(Work::Visit(condition));
             }
-            ExprKind::Let { value, .. } => {
+            ExprKind::Let { ty, value, .. } => {
+                if expr_has_inferred_new(value) {
+                    let parent = if let Some(ty) = ty {
+                        self.initialize_type_resolution(ty, output);
+                        match self.compile_type(ty) {
+                            Ok(check) if matches!(check.resolved(), TypeCheck::Unknown) => {
+                                InferredParent::EmptyDynamic
+                            }
+                            Ok(check) => InferredParent::LetBinding(
+                                check,
+                                TypeArgumentSource {
+                                    span: ty.span,
+                                    text: crate::source::SourceText::from(
+                                        self.resolved
+                                            .module
+                                            .source
+                                            .entire()
+                                            .range(ty.span.start..ty.span.end)
+                                            .to_pkl_string(),
+                                    ),
+                                },
+                                RuntimeFrame {
+                                    anonymous: false,
+                                    source: self.source.clone(),
+                                    span: expression.span,
+                                    member: self.member.clone(),
+                                },
+                            ),
+                            Err(error) => {
+                                let span = error.span.unwrap_or(ty.span);
+                                InferredParent::Fail(error, span)
+                            }
+                        }
+                    } else {
+                        InferredParent::EmptyDynamic
+                    };
+                    register_inferred_parents(value, parent, inferred_parents);
+                }
                 work.push(Work::LetValue(expression));
                 work.push(Work::Visit(value));
             }
@@ -1723,7 +2078,11 @@ impl Compiler<'_> {
                     }
                 }
             }
-            ExprKind::Call { callee, arguments } => {
+            ExprKind::Call {
+                callee,
+                type_arguments,
+                arguments,
+            } => {
                 if !self.super_method_allowed
                     && matches!(
                         &callee.kind,
@@ -1744,9 +2103,33 @@ impl Compiler<'_> {
                     });
                     return Err(error);
                 }
+                let has_inferred_arg = arguments.iter().any(expr_has_inferred_new);
+                if has_inferred_arg {
+                    for (arg_index, argument) in arguments.iter().enumerate() {
+                        if expr_has_inferred_new(argument) {
+                            register_inferred_parents(
+                                argument,
+                                InferredParent::MethodArgument(arg_index),
+                                inferred_parents,
+                            );
+                        }
+                    }
+                }
                 if let ExprKind::Name(name) = &callee.kind
                     && self.resolved.names.get(&callee.span) == Some(&Binding::ImplicitMethod)
                 {
+                    let is_intrinsic =
+                        matches!(name.as_str(), Some("Bytes" | "Map" | "Set" | "List"));
+                    if is_intrinsic && has_inferred_arg {
+                        output.push_at(
+                            Instruction::PushActiveMethodCall {
+                                method_on_stack: false,
+                                type_args: None,
+                            },
+                            expression.span,
+                        );
+                        work.push(Work::Emit(Instruction::PopActiveMethodCall, None));
+                    }
                     match name.as_str() {
                         Some("Bytes") => {
                             if arguments.is_empty() {
@@ -1865,8 +2248,6 @@ impl Compiler<'_> {
                         local: true,
                     }) = self.resolved.names.get(&callee.span)
                 {
-                    // AbstractInvokeMethodLexicalNode checks const, evaluates
-                    // arguments, then requests the local method's call target.
                     if self.resolved.const_names.contains(&callee.span) {
                         output.push_at(
                             Instruction::RequireConstProperty {
@@ -1878,15 +2259,74 @@ impl Compiler<'_> {
                             expression.span,
                         );
                     }
-                    work.push(Work::LocalMethodCall(
-                        callee,
-                        arguments.len(),
+                    if type_arguments.is_empty() && !has_inferred_arg {
+                        // AbstractInvokeMethodLexicalNode checks const, evaluates
+                        // arguments, then requests the local method's call target.
+                        work.push(Work::LocalMethodCall(
+                            callee,
+                            arguments.len(),
+                            expression.span,
+                        ));
+                        work.extend(arguments.iter().rev().map(Work::Visit));
+                        return Ok(());
+                    }
+                    // When type arguments or inferred `new {}` arguments are present,
+                    // resolve the local method before evaluating arguments so type
+                    // arguments and parameter types are available to `evalArgs`.
+                    let lookup = output.len();
+                    output.push_at(
+                        Instruction::GetMethodProperty {
+                            name: name.clone(),
+                            owner_depth: *owner_depth,
+                            local: true,
+                        },
                         expression.span,
+                    );
+                    output.method_arities.insert(lookup, arguments.len());
+                    if !type_arguments.is_empty() {
+                        let lhs = self
+                            .resolved
+                            .module
+                            .source
+                            .entire()
+                            .range(callee.span.start..callee.span.end)
+                            .to_pkl_string();
+                        output.call_comparison_lhs.insert(lookup, lhs);
+                    }
+                    output.push_at(
+                        Instruction::PrepareMethodCall {
+                            lookup,
+                            arity: 0,
+                            after_arguments: false,
+                        },
+                        expression.span,
+                    );
+                    let compiled_type_args = self.compile_call_type_arguments(type_arguments)?;
+                    output.push_at(
+                        Instruction::PushActiveMethodCall {
+                            method_on_stack: true,
+                            type_args: compiled_type_args.map(Vec::into_boxed_slice),
+                        },
+                        expression.span,
+                    );
+                    work.push(Work::CallEnd(
+                        arguments.len(),
+                        true,
+                        None,
+                        Some((lookup, expression.span)),
+                        true,
                     ));
                     work.extend(arguments.iter().rev().map(Work::Visit));
                     return Ok(());
                 }
-                work.push(Work::Lookup(expression, callee, arguments, output.len()));
+                work.push(Work::Lookup(
+                    expression,
+                    callee,
+                    type_arguments,
+                    arguments,
+                    output.len(),
+                    has_inferred_arg,
+                ));
                 match &callee.kind {
                     ExprKind::Member(receiver, _)
                         if matches!(receiver.unparenthesized().kind, ExprKind::Super) => {}

@@ -32,8 +32,8 @@ pub(super) struct BaseSnapshot {
 }
 
 fn build_base_snapshot() -> BaseSnapshot {
-    let mut program = (*Program::session_shared()).clone();
-    program.blocks[0] = vec![Instruction::LoadBaseModule, Instruction::Return];
+    let program =
+        Program::build_uncached(vec![vec![Instruction::LoadBaseModule, Instruction::Return]]);
     let mut vm = Vm::with_context(Arc::new(program), EvaluationContext::default());
     vm.start(0, Vec::new())
         .expect("pkl:base snapshot start succeeds");
@@ -64,6 +64,9 @@ fn build_base_snapshot() -> BaseSnapshot {
     )));
     program_mut.base_alias_definitions =
         Some(Arc::new(std::mem::take(&mut program_mut.alias_definitions)));
+    program_mut.base_class_declarations = Some(Arc::new(std::mem::take(
+        &mut program_mut.class_declarations,
+    )));
     program_mut.module_name = PklString::default();
     program_mut.module_template = None;
     program_mut.entry = 0;
@@ -118,6 +121,8 @@ impl Vm {
             instructions: 0,
             member_evaluations: 0,
             code_validation: Ok(()),
+            class_init_depth: 0,
+            pending_classes: std::collections::VecDeque::new(),
             power_assertions: false,
             pure_standard_host: false,
             inline_module_depth: 0,
@@ -162,6 +167,7 @@ impl Vm {
             fast_int_locals: Vec::new(),
             fast_int_calls: Vec::new(),
             scratch_utf8: String::new(),
+            profiling_enabled: false,
             platform_metadata,
             monotonic_clock: None,
         }

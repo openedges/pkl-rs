@@ -279,7 +279,9 @@ fn expression_anchors(
                 anchor = Some(next_token(text, receiver.span.end, false));
                 children.extend([receiver.as_ref(), key.as_ref()]);
             }
-            ExprKind::Call { callee, arguments } => {
+            ExprKind::Call {
+                callee, arguments, ..
+            } => {
                 anchor = match &callee.kind {
                     ExprKind::NullableMember(receiver, _) | ExprKind::Member(receiver, _) => {
                         Some(next_token(text, receiver.span.end, true))

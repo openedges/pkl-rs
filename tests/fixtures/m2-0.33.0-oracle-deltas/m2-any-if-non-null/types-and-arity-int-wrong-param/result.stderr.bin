@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Expected value of type `String`, but got type `Int`.
+Value: 10
+
+1 | 10.ifNonNull((x: String) -> x)
+                     ^^^^^^
+at repl:text.<function#1> (repl:text)
+
+1 | 10.ifNonNull((x: String) -> x)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

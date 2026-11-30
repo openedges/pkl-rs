@@ -1,0 +1,10 @@
+–– Pkl Error ––
+later
+
+1 | ((new Dynamic { lazy = throw("later") }) { when (false) { [1] = 2 } }).lazy
+                           ^^^^^^^^^^^^^^
+at repl:text.lazy (repl:text)
+
+1 | ((new Dynamic { lazy = throw("later") }) { when (false) { [1] = 2 } }).lazy
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

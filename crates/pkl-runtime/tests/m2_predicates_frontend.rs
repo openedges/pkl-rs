@@ -178,16 +178,15 @@ fn condition_validation_precedes_replacement_validation() {
 }
 
 #[test]
-fn eager_predicate_lookup_preserves_the_skipped_const_barrier() {
-    // Pinned Java accepts the direct non-const lexical read but rejects that
-    // same read inside a lambda. The target const object remains a barrier
-    // even though eager lexical lookup cannot see its declarations.
+fn eager_predicate_lookup_enforces_enclosing_const_barrier_in_0_33_0() {
+    // Pkl 0.33.0 (#1911): predicate expressions inside const amendments enforce
+    // const checks on both direct lexical reads and nested lambdas.
     let source = "x = 1 const p = new Listing { 1 } const q = (p) { [[x == 1 && (() -> x == 1).apply()]] = 2 }";
     let resolved = resolve_module(&parse_module(source).unwrap()).unwrap();
     let direct = span(source, "x == 1 &&").start;
     let closure = span(source, "x == 1).apply").start;
     assert!(
-        !resolved
+        resolved
             .const_names
             .contains(&Span::new(direct, direct + 1))
     );

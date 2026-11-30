@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+2 | class D extends ref.Domain {
+                        ^^^^^^
+at number-reference-supplement#D (file:///stage78/number-reference-supplement.pkl)
+
+1 | module.refInt.sign is ref.Reference<D, Float>
+                                        ^
+at  (repl:text)

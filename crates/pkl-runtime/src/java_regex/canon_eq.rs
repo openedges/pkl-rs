@@ -9,10 +9,65 @@ use super::input::Input;
 use super::unicode::is_nonspacing_mark;
 use super::{CompileError, CompileErrorKind};
 
-const CCC_RUNS: &[u8] = include_bytes!("canon-ccc.bin");
-const DECOMP_DATA: &[u8] = include_bytes!("canon-decomp.bin");
-const COMP_PAIRS: &[u8] = include_bytes!("canon-comp.bin");
-const GRAPHEME_RUNS: &[u8] = include_bytes!("grapheme-runs.bin");
+#[cfg(not(target_arch = "wasm32"))]
+fn ccc_runs() -> &'static [u8] {
+    include_bytes!("canon-ccc.bin")
+}
+#[cfg(target_arch = "wasm32")]
+fn ccc_runs() -> &'static [u8] {
+    static DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        crate::stdlib_sources::decompress_lz(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/java_regex/canon-ccc.bin.lz"
+        )))
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn decomp_data() -> &'static [u8] {
+    include_bytes!("canon-decomp.bin")
+}
+#[cfg(target_arch = "wasm32")]
+fn decomp_data() -> &'static [u8] {
+    static DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        crate::stdlib_sources::decompress_lz(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/java_regex/canon-decomp.bin.lz"
+        )))
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn comp_pairs() -> &'static [u8] {
+    include_bytes!("canon-comp.bin")
+}
+#[cfg(target_arch = "wasm32")]
+fn comp_pairs() -> &'static [u8] {
+    static DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        crate::stdlib_sources::decompress_lz(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/java_regex/canon-comp.bin.lz"
+        )))
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn grapheme_runs() -> &'static [u8] {
+    include_bytes!("grapheme-runs.bin")
+}
+#[cfg(target_arch = "wasm32")]
+fn grapheme_runs() -> &'static [u8] {
+    static DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        crate::stdlib_sources::decompress_lz(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/java_regex/grapheme-runs.bin.lz"
+        )))
+    })
+}
 
 // Hangul algorithmic constants (Unicode Standard §3.12)
 const S_BASE: u32 = 0xAC00;
@@ -35,18 +90,19 @@ pub fn combining_class(cp: u32) -> u8 {
     if cp > 0x10FFFF {
         return 0;
     }
-    let count = CCC_RUNS.len() / 5;
+    let ccc_runs = ccc_runs();
+    let count = ccc_runs.len() / 5;
     let mut lo = 0usize;
     let mut hi = count;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        if u32_be(CCC_RUNS, mid * 5) < cp {
+        if u32_be(ccc_runs, mid * 5) < cp {
             lo = mid + 1;
         } else {
             hi = mid;
         }
     }
-    if lo < count { CCC_RUNS[lo * 5 + 4] } else { 0 }
+    if lo < count { ccc_runs[lo * 5 + 4] } else { 0 }
 }
 
 fn decompose_codepoint_nfd(cp: u32, out: &mut Vec<u32>) {
@@ -62,25 +118,26 @@ fn decompose_codepoint_nfd(cp: u32, out: &mut Vec<u32>) {
         }
         return;
     }
-    let count = u32_be(DECOMP_DATA, 0) as usize;
+    let decomp_data = decomp_data();
+    let count = u32_be(decomp_data, 0) as usize;
     let mut lo = 0usize;
     let mut hi = count;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        let key = u32_be(DECOMP_DATA, 4 + mid * 8);
+        let key = u32_be(decomp_data, 4 + mid * 8);
         if key < cp {
             lo = mid + 1;
         } else {
             hi = mid;
         }
     }
-    if lo < count && u32_be(DECOMP_DATA, 4 + lo * 8) == cp {
-        let meta = u32_be(DECOMP_DATA, 4 + lo * 8 + 4);
+    if lo < count && u32_be(decomp_data, 4 + lo * 8) == cp {
+        let meta = u32_be(decomp_data, 4 + lo * 8 + 4);
         let len = (meta >> 24) as usize;
         let off = (meta & 0x00FF_FFFF) as usize;
         let pool_base = 4 + count * 8;
         for i in 0..len {
-            out.push(u32_be(DECOMP_DATA, pool_base + (off + i) * 4));
+            out.push(u32_be(decomp_data, pool_base + (off + i) * 4));
         }
     } else {
         out.push(cp);
@@ -101,13 +158,14 @@ fn compose_pair(a: u32, b: u32) -> Option<u32> {
         return Some(a + (b - T_BASE));
     }
     let target = (u64::from(a) << 32) | u64::from(b);
-    let count = COMP_PAIRS.len() / 12;
+    let comp_pairs = comp_pairs();
+    let count = comp_pairs.len() / 12;
     let mut lo = 0usize;
     let mut hi = count;
     while lo < hi {
         let mid = (lo + hi) / 2;
         let p = mid * 12;
-        let key = (u64::from(u32_be(COMP_PAIRS, p)) << 32) | u64::from(u32_be(COMP_PAIRS, p + 4));
+        let key = (u64::from(u32_be(comp_pairs, p)) << 32) | u64::from(u32_be(comp_pairs, p + 4));
         if key < target {
             lo = mid + 1;
         } else {
@@ -116,9 +174,9 @@ fn compose_pair(a: u32, b: u32) -> Option<u32> {
     }
     if lo < count {
         let p = lo * 12;
-        let key = (u64::from(u32_be(COMP_PAIRS, p)) << 32) | u64::from(u32_be(COMP_PAIRS, p + 4));
+        let key = (u64::from(u32_be(comp_pairs, p)) << 32) | u64::from(u32_be(comp_pairs, p + 4));
         if key == target {
-            return Some(u32_be(COMP_PAIRS, p + 8));
+            return Some(u32_be(comp_pairs, p + 8));
         }
     }
     None
@@ -244,19 +302,20 @@ fn grapheme_type(cp: u32) -> u8 {
     if cp > 0x10FFFF {
         return 0;
     }
-    let count = GRAPHEME_RUNS.len() / 5;
+    let grapheme_runs = grapheme_runs();
+    let count = grapheme_runs.len() / 5;
     let mut lo = 0usize;
     let mut hi = count;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        if u32_be(GRAPHEME_RUNS, mid * 5) < cp {
+        if u32_be(grapheme_runs, mid * 5) < cp {
             lo = mid + 1;
         } else {
             hi = mid;
         }
     }
     if lo < count {
-        GRAPHEME_RUNS[lo * 5 + 4]
+        grapheme_runs[lo * 5 + 4]
     } else {
         0
     }

@@ -147,6 +147,7 @@ pub(super) fn blocks(
                             parameters: Some(vec![TypeCheck::Any]),
                             result: Box::new(TypeCheck::Any),
                             syntax: true,
+                            parameterized: true,
                         },
                     )
                 } else if matches!(kind, StartsWith | EndsWith | Zip) {

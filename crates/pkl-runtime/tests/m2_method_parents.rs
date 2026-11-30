@@ -158,13 +158,10 @@ fn missing_defaults_remain_lazy_and_first_errors_precede_amendment_members() {
         evaluate("function make(): Any = if (false) new {} else 7\nresult = make()"),
         Ok(Value::Int(7.into()))
     );
+    // Pkl 0.33.0: `if (new {})` condition position does not inherit method return type.
     let source = "class C {}\nfunction make(): C = if (new {}) new {} else new {}\nresult = make()";
-    let error = evaluate(source).unwrap_err();
-    assert_eq!(error.kind, ErrorKind::Type);
-    assert_eq!(
-        error.message,
-        "Expected value of type `Boolean`, but got type `#C`.\nValue: new C {}"
-    );
+    let error = resolve_module(&parse_module(source).unwrap()).unwrap_err();
+    assert_eq!(error.message, "Cannot tell which parent to amend.");
     let source = "class C { child: Int }\nfunction make(): C = new { child = let (n = 1) new {} }\nresult = make().child";
     let error = evaluate(source).unwrap_err();
     assert_eq!(error.message, "Cannot tell which parent to amend.");

@@ -33,7 +33,7 @@ fn pipe_command_prefixes_unknown_and_help() {
     let (code, out, err) = run_pipe(default_config(false), &[":h\n", ":bogus\n", ":q\n"]);
     assert_eq!(code, 0);
     assert!(err.is_empty(), "stderr: {err}");
-    assert!(out.starts_with("Welcome to Pkl 0.32.1.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> "));
+    assert!(out.starts_with("Welcome to Pkl 0.33.0.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> "));
     assert!(out.contains("Multi-line programs can be copy-pasted into the REPL.\n\npkl0> Unknown command: \x1b[1mbogus\x1b[22m\npkl0> "));
 }
 
@@ -44,7 +44,7 @@ fn pipe_error_preamble_and_recovery() {
     assert!(err.is_empty(), "stderr: {err}");
     assert_eq!(
         out,
-        "Welcome to Pkl 0.32.1.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> –– Pkl Error ––\nCannot find property \x1b[1mfoo\x1b[22m.\n\n1 | foo\n    ^^^\nat  (repl:pkl0)\n\npkl1> 3\npkl2> "
+        "Welcome to Pkl 0.33.0.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> –– Pkl Error ––\nCannot find property \x1b[1mfoo\x1b[22m.\n\n1 | foo\n    ^^^\nat  (repl:pkl0)\n\npkl1> 3\npkl2> "
     );
 }
 
@@ -70,7 +70,7 @@ fn pipe_props_env_and_pretty_trace_stderr() {
     );
     assert_eq!(
         out,
-        "Welcome to Pkl 0.32.1.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> \"repl\"\npkl1> \"hello\"\npkl2> new Dynamic {\n  a = 1\n  b = 2\n}\npkl3> "
+        "Welcome to Pkl 0.33.0.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> \"repl\"\npkl1> \"hello\"\npkl2> new Dynamic {\n  a = 1\n  b = 2\n}\npkl3> "
     );
 }
 
@@ -84,7 +84,7 @@ fn pipe_color_always_highlights_values_and_errors_without_faint_prompt() {
     assert!(err.is_empty(), "stderr: {err}");
     assert_eq!(
         out,
-        "Welcome to Pkl 0.32.1.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> \x1b[32m5\x1b[0m.ms\npkl1> \x1b[33m\"hello\"\x1b[0m\npkl2> \x1b[31m–– Pkl Error ––\x1b[0m\n\x1b[1;31mCannot find property \x1b[1mfoo\x1b[22m.\x1b[0m\n\n\x1b[33m\x1b[0m\x1b[2m1 | \x1b[0mfoo\n\x1b[33m\x1b[0m    \x1b[31m^^^\x1b[0m\n\x1b[33m\x1b[0m\x1b[2mat  (repl:pkl2\x1b[0m\x1b[2m)\n\x1b[0m\npkl3> "
+        "Welcome to Pkl 0.33.0.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> \x1b[32m5\x1b[0m.ms\npkl1> \x1b[33m\"hello\"\x1b[0m\npkl2> \x1b[31m–– Pkl Error ––\x1b[0m\n\x1b[1;31mCannot find property \x1b[1mfoo\x1b[22m.\x1b[0m\n\n\x1b[33m\x1b[0m\x1b[2m1 | \x1b[0mfoo\n\x1b[33m\x1b[0m    \x1b[31m^^^\x1b[0m\n\x1b[33m\x1b[0m\x1b[2mat  (repl:pkl2\x1b[0m\x1b[2m)\n\x1b[0m\npkl3> "
     );
 }
 
@@ -105,7 +105,7 @@ fn pipe_load_clear_reset_and_eof() {
     assert!(err.is_empty(), "stderr: {err}");
     assert_eq!(
         out,
-        "Welcome to Pkl 0.32.1.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> pkl1> pkl1> \"hello from file\"\npkl2> 198\npkl3> pkl0> –– Pkl Error ––\nCannot find property \x1b[1mloadedGreeting\x1b[22m.\n\n1 | loadedGreeting\n    ^^^^^^^^^^^^^^\nat  (repl:pkl0)\n\npkl1> "
+        "Welcome to Pkl 0.33.0.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> pkl1> pkl1> \"hello from file\"\npkl2> 198\npkl3> pkl0> –– Pkl Error ––\nCannot find property \x1b[1mloadedGreeting\x1b[22m.\n\n1 | loadedGreeting\n    ^^^^^^^^^^^^^^\nat  (repl:pkl0)\n\npkl1> "
     );
 }
 
@@ -126,6 +126,6 @@ fn pipe_lazy_force_and_unclosed_brace_recovery() {
     assert!(err.is_empty(), "stderr: {err}");
     assert_eq!(
         out,
-        "Welcome to Pkl 0.32.1.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> pkl1> new Dynamic {\n  a = ?\n  b = ?\n}\npkl2> new Dynamic {\n  a = 1\n  b = 3\n}\npkl3> –– Pkl Error ––\nMissing \x1b[1m}\x1b[22m delimiter.\n\n1 | broken = new {\n    ^\nat repl:pkl3 (repl:pkl3)\n\npkl4> 3\npkl5> "
+        "Welcome to Pkl 0.33.0.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information.\n\npkl0> pkl1> new Dynamic {\n  a = ?\n  b = ?\n}\npkl2> new Dynamic {\n  a = 1\n  b = 3\n}\npkl3> –– Pkl Error ––\nMissing \x1b[1m}\x1b[22m delimiter.\n\n1 | broken = new {\n    ^\nat repl:pkl3 (repl:pkl3)\n\npkl4> 3\npkl5> "
     );
 }

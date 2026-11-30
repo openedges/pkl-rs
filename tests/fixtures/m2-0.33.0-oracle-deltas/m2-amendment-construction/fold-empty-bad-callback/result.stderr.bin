@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Expected value of type `Function2`, but got type `Int`.
+Value: 1
+
+2255 | external function fold<Result>(initial: Result, operator: (Result, Element) -> Result): Result
+                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Listing.fold (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L2255)
+
+1 | (new Listing {}).fold(7, 1)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

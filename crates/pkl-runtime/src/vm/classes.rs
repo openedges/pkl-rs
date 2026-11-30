@@ -110,6 +110,107 @@ pub(super) fn runtime_class(value: &Value, heap: &Heap) -> Result<RuntimeClass, 
     Ok(RuntimeClass::Builtin(class))
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum ClassTypeTarget {
+    Any,
+    Builtin(BuiltinClass),
+    Declared(usize),
+}
+
+pub(super) fn resolve_class_type_target(ty: &TypeCheck) -> Option<ClassTypeTarget> {
+    let inner = ty.unaliased();
+    match inner {
+        TypeCheck::Any
+        | TypeCheck::Unknown
+        | TypeCheck::Parameter { .. }
+        | TypeCheck::MethodParameter { .. } => Some(ClassTypeTarget::Any),
+        TypeCheck::Null => Some(ClassTypeTarget::Builtin(BuiltinClass::Null)),
+        TypeCheck::Boolean => Some(ClassTypeTarget::Builtin(BuiltinClass::Boolean)),
+        TypeCheck::Int => Some(ClassTypeTarget::Builtin(BuiltinClass::Int)),
+        TypeCheck::Float => Some(ClassTypeTarget::Builtin(BuiltinClass::Float)),
+        TypeCheck::Number => Some(ClassTypeTarget::Builtin(BuiltinClass::Number)),
+        TypeCheck::String => Some(ClassTypeTarget::Builtin(BuiltinClass::String)),
+        TypeCheck::Bytes => Some(ClassTypeTarget::Builtin(BuiltinClass::Bytes)),
+        TypeCheck::Duration => Some(ClassTypeTarget::Builtin(BuiltinClass::Duration)),
+        TypeCheck::MetaClass(name) if name == "Class" => {
+            Some(ClassTypeTarget::Builtin(BuiltinClass::Class))
+        }
+        TypeCheck::MetaClass(name) if name == "TypeAlias" => {
+            Some(ClassTypeTarget::Builtin(BuiltinClass::TypeAlias))
+        }
+        TypeCheck::Collection(kind) => Some(ClassTypeTarget::Builtin(
+            BuiltinClass::from_collection_kind(*kind),
+        )),
+        TypeCheck::CollectionBase { arguments } if arguments.is_empty() => {
+            Some(ClassTypeTarget::Builtin(BuiltinClass::Collection))
+        }
+        TypeCheck::Pair { arguments } if arguments.is_empty() => {
+            Some(ClassTypeTarget::Builtin(BuiltinClass::Pair))
+        }
+        TypeCheck::Function {
+            parameters,
+            parameterized: false,
+            syntax: false,
+            ..
+        } => Some(ClassTypeTarget::Builtin(BuiltinClass::Function(
+            parameters.as_ref().map(Vec::len),
+        ))),
+        TypeCheck::RefDomain => Some(ClassTypeTarget::Builtin(BuiltinClass::Domain)),
+        TypeCheck::Class { id, .. } => {
+            if let Some(builtin) = BuiltinClass::from_type(inner) {
+                Some(ClassTypeTarget::Builtin(builtin))
+            } else {
+                Some(ClassTypeTarget::Declared(*id))
+            }
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn class_is_subclass_of(
+    actual_class: ObjectId,
+    expected_id: usize,
+    heap: &Heap,
+) -> bool {
+    if heap.class_has_ancestor_id(actual_class, expected_id) {
+        return true;
+    }
+    if expected_id == output::MODULE
+        || expected_id == TYPED
+        || expected_id == OBJECT
+        || expected_id == BuiltinClass::Any.id()
+    {
+        let mut current = actual_class;
+        for _ in 0..1024 {
+            let Ok(record) = heap.get_class(current) else {
+                return false;
+            };
+            if let Some(sup) = record.superclass {
+                current = sup;
+            } else {
+                return heap
+                    .get_fast(record.prototype)
+                    .is_some_and(|obj| obj.is_module);
+            }
+        }
+    }
+    false
+}
+
+pub(super) fn accepts_class_type(arg: &TypeCheck, value: &Value, heap: &Heap) -> bool {
+    let Value::Class(actual_class) = value else {
+        return false;
+    };
+    match resolve_class_type_target(arg) {
+        Some(ClassTypeTarget::Any) => true,
+        Some(ClassTypeTarget::Builtin(builtin)) => {
+            class_is_subclass_of(*actual_class, builtin.id(), heap)
+        }
+        Some(ClassTypeTarget::Declared(id)) => class_is_subclass_of(*actual_class, id, heap),
+        None => false,
+    }
+}
+
 #[inline]
 pub(super) fn accepts_nominal(id: usize, value: &Value, heap: &Heap) -> bool {
     if id == TYPED {
@@ -270,13 +371,16 @@ impl BuiltinClass {
             }
             Self::Collection => TypeCheck::CollectionBase { arguments },
             Self::Pair => TypeCheck::Pair { arguments },
-            Self::Class => TypeCheck::MetaClass("Class".into()),
+            Self::Class => {
+                TypeCheck::ClassType(Box::new(arguments.pop().expect("Class argument").0))
+            }
             Self::Function(arity) => {
                 let result = Box::new(arguments.pop().expect("function result argument").0);
                 TypeCheck::Function {
                     parameters: arity.map(|_| arguments.into_iter().map(|(ty, _)| ty).collect()),
                     result,
                     syntax: false,
+                    parameterized: true,
                 }
             }
             Self::Reference => {
@@ -305,6 +409,7 @@ impl BuiltinClass {
             TypeCheck::Bytes => Self::Bytes,
             TypeCheck::Duration => Self::Duration,
             TypeCheck::MetaClass(name) if name == "Class" => Self::Class,
+            TypeCheck::ClassType(_) => Self::Class,
             TypeCheck::MetaClass(name) if name == "TypeAlias" => Self::TypeAlias,
             TypeCheck::Function { parameters, .. } => {
                 Self::Function(parameters.as_ref().map(Vec::len))
@@ -339,7 +444,18 @@ impl BuiltinClass {
         })
     }
 
-    fn id(self) -> usize {
+    pub(super) fn from_collection_kind(kind: CollectionKind) -> Self {
+        match kind {
+            CollectionKind::Dynamic => Self::Dynamic,
+            CollectionKind::Listing => Self::Listing,
+            CollectionKind::Mapping => Self::Mapping,
+            CollectionKind::List => Self::List,
+            CollectionKind::Set => Self::Set,
+            CollectionKind::Map => Self::Map,
+        }
+    }
+
+    pub(super) fn id(self) -> usize {
         usize::MAX
             - match self {
                 Self::Domain => 0,
@@ -378,10 +494,23 @@ impl BuiltinClass {
 
     fn name(self) -> String {
         match self {
+            Self::Domain => "AbstractDomain".into(),
             Self::Function(None) => "Function".into(),
             Self::Function(Some(n)) => format!("Function{n}"),
             Self::Ordinary(id) => builtins::name(id).expect("ordinary builtin").into(),
             _ => format!("{self:?}"),
+        }
+    }
+
+    pub(super) fn is_superclass_of(self, mut other: Self) -> bool {
+        loop {
+            if self == other {
+                return true;
+            }
+            let Some(parent) = other.parent() else {
+                return false;
+            };
+            other = parent;
         }
     }
 
@@ -456,6 +585,7 @@ impl Vm {
             .filter(|key| self.builtin_classes.get(key) == Some(&class)))
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn class_member(
         &mut self,
         receiver: &Value,

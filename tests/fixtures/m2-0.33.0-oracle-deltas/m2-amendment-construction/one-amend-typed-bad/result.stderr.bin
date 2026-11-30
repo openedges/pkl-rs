@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Expected value of type `String`, but got type `Int`.
+Value: 2
+
+1 | ((one) { x: String -> amended = x }).apply(2)
+                ^^^^^^
+at repl:text.<function> (repl:text)
+
+1 | ((one) { x: String -> amended = x }).apply(2)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

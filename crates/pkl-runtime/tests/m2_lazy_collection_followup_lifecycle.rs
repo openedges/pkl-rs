@@ -101,9 +101,9 @@ nested = read("mem:nested")
     session
         .reenter(&parent, entries[2], vec![module.clone()], 0, None)
         .unwrap();
-    // Unlike strict List.contains, Listing uses query.equals(stored).
-    resume(&mut session, &module, "mem:query", Value::Int(7.into()));
+    // Apple Pkl 0.33.0 (#1922): Listing.contains uses stored.equals(query).
     resume(&mut session, &module, "mem:stored", Value::Int(7.into()));
+    resume(&mut session, &module, "mem:query", Value::Int(7.into()));
     assert_eq!(
         ready(&mut session, std::slice::from_ref(&module)),
         Ok(Value::Bool(true))
@@ -203,18 +203,20 @@ nested = read("mem:nested")
     session
         .reenter(&parent, entries[1], vec![module.clone()], 0, None)
         .unwrap();
-    resume(&mut session, &module, "mem:key/1", Value::Int(0.into()));
-    let key = read(&mut session, &module, "mem:key/2");
+    // Apple Pkl 0.33.0 (#1922): Listing.distinctBy uses Graal EconomicSet, which
+    // linearly compares against existing keys (key.equals(existing)) for <= 4 entries.
+    let key2 = read(&mut session, &module, "mem:key/2");
     session
-        .reenter(&key, entries[2], vec![module.clone()], 0, None)
+        .reenter(&key2, entries[2], vec![module.clone()], 0, None)
         .unwrap();
     resume(&mut session, &module, "mem:nested", Value::string("nested"));
     assert_eq!(
         ready(&mut session, std::slice::from_ref(&module)),
         Ok(Value::string("nested"))
     );
-    assert_eq!(read(&mut session, &module, "mem:key/2"), key);
-    session.resume(&key, Ok(Value::Int(0.into())), 0).unwrap();
+    assert_eq!(read(&mut session, &module, "mem:key/2"), key2);
+    session.resume(&key2, Ok(Value::Int(0.into())), 0).unwrap();
+    resume(&mut session, &module, "mem:key/1", Value::Int(0.into()));
     resume(&mut session, &module, "mem:key/3", Value::Int(1.into()));
     assert_eq!(
         ready(&mut session, std::slice::from_ref(&module)),
@@ -243,9 +245,9 @@ result = items.contains(query)"#,
             r#"query = new Dynamic { x = 1 }
 items = new Listing { new Dynamic { x = read("mem:pending") } }
 result = items.contains(query)"#,
-            r#"result = (new Listing { 1 }).distinctBy((v) -> new Dynamic { x = read("mem:pending") })"#,
-            r#"result = (new Listing { 1 }).isDistinctBy((v) -> new Dynamic { x = read("mem:pending") })"#,
-            r#"result = (new Listing { new Dynamic { x = read("mem:pending") } }).distinct"#,
+            r#"result = (new Listing { 1; 2 }).distinctBy((v) -> new Dynamic { x = read("mem:pending") })"#,
+            r#"result = (new Listing { 1; 2 }).isDistinctBy((v) -> new Dynamic { x = read("mem:pending") })"#,
+            r#"result = (new Listing { new Dynamic { x = 1 }; new Dynamic { x = read("mem:pending") } }).distinct"#,
             r#"result = (new Listing { 1 }).foldIndexed(0, (i, a, v) -> read("mem:pending"))"#,
             r#"result = (new Listing { new Dynamic { x = read("mem:pending") } }).join(",")"#,
         ] {

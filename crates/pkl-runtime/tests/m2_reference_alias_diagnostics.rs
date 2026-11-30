@@ -1,4 +1,6 @@
 //! Full Java diagnostics for alias-body and authored-use Reference validation.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
@@ -7,7 +9,7 @@ use pkl_runtime::{probe::SourceProbe, value::PklString};
 fn reference_alias_frames_match_java_and_retry_without_retained_roots() {
     let rows = [
         (
-            "exact-nested-alias",
+            "00-exact-nested-alias",
             include_str!(
                 "../../../tests/fixtures/m2-reference-alias-diagnostics/00-exact-nested-alias.pkl"
             ),
@@ -19,7 +21,7 @@ fn reference_alias_frames_match_java_and_retry_without_retained_roots() {
             ) as &[u8],
         ),
         (
-            "constraint-at-usage",
+            "01-constraint-at-usage",
             include_str!(
                 "../../../tests/fixtures/m2-reference-alias-diagnostics/01-constraint-at-usage.pkl"
             ),
@@ -31,7 +33,7 @@ fn reference_alias_frames_match_java_and_retry_without_retained_roots() {
             ) as &[u8],
         ),
         (
-            "direct-constrained-reference",
+            "02-direct-constrained-reference",
             include_str!(
                 "../../../tests/fixtures/m2-reference-alias-diagnostics/02-direct-constrained-reference.pkl"
             ),
@@ -43,7 +45,7 @@ fn reference_alias_frames_match_java_and_retry_without_retained_roots() {
             ) as &[u8],
         ),
         (
-            "valid-unconstrained-reference",
+            "03-valid-unconstrained-reference",
             include_str!(
                 "../../../tests/fixtures/m2-reference-alias-diagnostics/03-valid-unconstrained-reference.pkl"
             ),
@@ -56,9 +58,18 @@ fn reference_alias_frames_match_java_and_retry_without_retained_roots() {
         ),
     ];
     for (id, source, utf8, utf16) in rows {
-        let (pairs, tail) = utf16.as_chunks::<2>();
-        assert!(tail.is_empty(), "{id}: complete Java UTF-16 units");
-        let expected: Vec<u16> = pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect();
+        let (_expected_kind, expected, expected_utf8) = historical_0_32_0::oracle_0_33_0_outcome(
+            &format!("m2-reference-alias-diagnostics/{id}"),
+        )
+        .unwrap_or_else(|| {
+            let (pairs, tail) = utf16.as_chunks::<2>();
+            assert!(tail.is_empty(), "{id}: complete Java UTF-16 units");
+            (
+                "error",
+                pairs.iter().map(|pair| u16::from_be_bytes(*pair)).collect(),
+                utf8.to_vec(),
+            )
+        });
         let mut probe = SourceProbe::new_module_evaluator("compact", true, false, false).unwrap();
         // Reissue the same failed query in one evaluator. Signature validation
         // must preserve its alias origin after failure and GC, as on first use.
@@ -98,7 +109,7 @@ fn reference_alias_frames_match_java_and_retry_without_retained_roots() {
             );
             assert_eq!(
                 PklString::from_utf16(actual).to_java_utf8().as_bytes(),
-                utf8,
+                expected_utf8.as_slice(),
                 "{id}, attempt {attempt}: full UTF-8 diagnostic"
             );
         }

@@ -119,10 +119,10 @@ def classify_inventory_items(root: Path, inventory: dict, corpus: dict, mappings
         raise ValueError(f"expected 6 cli_argument items, got {len(arg_items)}")
     arg_by_mod = dict(sorted(Counter(i["module"] for i in arg_items).items()))
 
-    # 3. cli_option (86, strictly ID-and-module-aware!)
+    # 3. cli_option (91, strictly ID-and-module-aware!)
     opt_items = [i for i in items if i["category"] == "cli_option"]
-    if len(opt_items) != 86:
-        raise ValueError(f"expected 86 cli_option items, got {len(opt_items)}")
+    if len(opt_items) != 91:
+        raise ValueError(f"expected 91 cli_option items, got {len(opt_items)}")
     m3_opt_syms = set(mappings["cli_options_m3_symbols"])
     m4_opt_syms = set(mappings["cli_options_m4_symbols"])
     exc_opt_mods = set(excl["cli_option_modules"])
@@ -163,10 +163,10 @@ def classify_inventory_items(root: Path, inventory: dict, corpus: dict, mappings
         raise ValueError(f"expected 119 protocol_field items, got {len(pfield_items)}")
     pfield_counts = Counter("m5-required" if i["module"] == "pkl-server" else "m4-required" for i in pfield_items)
 
-    # 6. resource (27, incl. 17 pkl-doc web assets)
+    # 6. resource (28, incl. 17 pkl-doc web assets)
     res_items = [i for i in items if i["category"] == "resource"]
-    if len(res_items) != 27:
-        raise ValueError(f"expected 27 resource items, got {len(res_items)}")
+    if len(res_items) != 28:
+        raise ValueError(f"expected 28 resource items, got {len(res_items)}")
     res_counts = Counter()
     pkldoc_assets: list[dict] = []
     vendored_dir_rel = mappings.get("pkldoc_vendored_assets_dir")
@@ -210,6 +210,8 @@ def classify_inventory_items(root: Path, inventory: dict, corpus: dict, mappings
             })
         elif path.startswith("build-logic/src/main/resources/"):
             res_counts["non-applicable-build"] += 1
+        elif path.startswith("pkl-commons-test/src/main/resources/"):
+            res_counts["non-applicable-test"] += 1
         elif path.startswith("pkl-core/src/main/resources/META-INF/services/"):
             res_counts["excluded-jvm-spi"] += 1
         elif i["module"] == "pkl-commons-cli":

@@ -1,0 +1,26 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+4 | class Domain extends ref.Domain {
+                             ^^^^^^
+at stage95.typed#Domain (file:///stage95-plist/typed-reach.pkl)
+
+7 | local domain = new Domain {}
+                       ^^^^^^
+at stage95.typed#domain (file:///stage95-plist/typed-reach.pkl)
+
+7 | local domain = new Domain {}
+                   ^^^^^^^^^^^^^
+at <unknown> (file:///stage95-plist/typed-reach.pkl)
+
+8 | hidden referenceValue = ref.Reference(domain, Int, null)
+                                          ^^^^^^
+at stage95.typed#referenceValue (file:///stage95-plist/typed-reach.pkl)
+
+33 | function q006(): String = (new PListRenderer {}).renderValue(module.referenceValue)
+                                                                  ^^^^^^^^^^^^^^^^^^^^^
+at stage95.typed#q006 (file:///stage95-plist/typed-reach.pkl)
+
+1 | q006()
+    ^^^^^^
+at  (repl:text)

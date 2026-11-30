@@ -1,0 +1,10 @@
+–– Pkl Error ––
+later-value
+
+1 | (new Listing { 1; throw("later-value") }).fold(0, (acc, it) -> throw("callback-first"))
+                      ^^^^^^^^^^^^^^^^^^^^
+at repl:text[#2] (repl:text)
+
+1 | (new Listing { 1; throw("later-value") }).fold(0, (acc, it) -> throw("callback-first"))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

@@ -1,0 +1,30 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+2 | class D extends ref.Domain { function renderReference(r): String = "ok" }
+                        ^^^^^^
+at reference-stage10-reference-amendment-invalid#D (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/reference-stage10-reference-amendment-invalid.pkl)
+
+3 | local d = new D {}
+                  ^
+at reference-stage10-reference-amendment-invalid#d (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/reference-stage10-reference-amendment-invalid.pkl)
+
+3 | local d = new D {}
+              ^^^^^^^^
+at <unknown> (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/reference-stage10-reference-amendment-invalid.pkl)
+
+4 | local r = ref.Reference(d, String, null)
+                            ^
+at reference-stage10-reference-amendment-invalid#r (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/reference-stage10-reference-amendment-invalid.pkl)
+
+5 | result = (r) {}
+              ^
+at reference-stage10-reference-amendment-invalid#result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/reference-stage10-reference-amendment-invalid.pkl)
+
+5 | result = (r) {}
+             ^^^^^^
+at <unknown> (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/reference-stage10-reference-amendment-invalid.pkl)
+
+1 | result
+    ^^^^^^
+at  (repl:text)

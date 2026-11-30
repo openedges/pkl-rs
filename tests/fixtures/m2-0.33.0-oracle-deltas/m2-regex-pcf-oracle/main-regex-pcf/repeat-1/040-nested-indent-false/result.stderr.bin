@@ -1,0 +1,13 @@
+–– Pkl Error ––
+Cannot instantiate abstract class `Any`.
+
+473 | external function renderDocument(value: Any): String
+                                              ^^^
+at  (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L473)
+
+Abstract classes cannot be instantiated.
+Instead, instantiate a concrete subclass.
+
+1 | (new PcfRenderer { indent = "----"; useCustomStringDelimiters = false }).renderDocument(new { nested { pattern = Regex(patterns[9]) } })
+                                                                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at repl:text (repl:text)

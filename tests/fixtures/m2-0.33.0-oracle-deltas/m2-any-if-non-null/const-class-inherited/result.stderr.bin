@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Cannot call method `ifNonNull` from here because it is not `const`.
+
+18 | class ConstMethod { value: Int = 9; const function run() = this.ifNonNull((x) -> x.value) }
+                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at any-if-non-null#ConstMethod.run (file:///stage58/any-if-non-null.pkl)
+
+To fix, do either of:
+1. Add modifier `const` to method `ifNonNull`
+2. Self-import this module, and reference this method from the import.
+
+1 | (new ConstMethod {}).run()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

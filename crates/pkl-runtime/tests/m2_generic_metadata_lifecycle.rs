@@ -234,7 +234,7 @@ fn deep_arguments_survive_captured_closures_gc_failure_retry_and_evaluator_isola
 #[test]
 fn deep_default_and_reference_consumers_are_stack_safe() {
     let source = format!(
-        "import \"pkl:ref\"\nclass D extends ref.Domain {{}}\nclass C {{ marker = 7 }}\ntypealias Defaults<T> = Int(if (this < 0) (new Mapping<String,T> {{[\"k\"] {{}}}})[\"k\"] is T else (this - 1) is Defaults<Mapping<String,T>>)\ntypealias References<T> = Int(if (this < 0) !(this is ref.Reference<D,T>) else (this - 1) is References<List<T>>)\ndefaults: Defaults<C> = {DEPTH}\nreferences: References<Int> = {DEPTH}\n"
+        "import \"pkl:ref\"\nclass D extends ref.AbstractDomain {{ function renderReference(r) = \"\" }}\nclass C {{ marker = 7 }}\ntypealias Defaults<T> = Int(if (this < 0) (new Mapping<String,T> {{[\"k\"] {{}}}})[\"k\"] is T else (this - 1) is Defaults<Mapping<String,T>>)\ntypealias References<T> = Int(if (this < 0) !(this is ref.Reference<D,T>) else (this - 1) is References<List<T>>)\ndefaults: Defaults<C> = {DEPTH}\nreferences: References<Int> = {DEPTH}\n"
     );
     let program = program(&source);
     isolated(

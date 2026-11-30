@@ -3110,7 +3110,8 @@ enum FastObjectKind<'a> {
     },
 }
 
-#[inline(always)]
+#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 fn fast_lookup_member_cached<'a>(
     obj: &'a Object,
     name: &PklString,
@@ -3656,6 +3657,7 @@ impl Vm {
         Ok(true)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn build_pure_scalar_set(&mut self, values: Vec<Value>) -> Option<ObjectId> {
         let len = values.len();
         if len == 0 {
@@ -3734,6 +3736,253 @@ impl Vm {
         Some(id)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn try_eval_pure_member_binary(instr: &Instruction, stack: &mut Vec<Value>) -> Option<()> {
+        match instr {
+            Instruction::Add => {
+                let right = stack.pop()?;
+                let left = stack.pop()?;
+                let res = match (left, right) {
+                    (Value::Int(a), Value::Int(b)) => {
+                        Value::Int(crate::numeric::add(a.get(), b.get()).ok()?.into())
+                    }
+                    (Value::Int(a), Value::Float(b)) => {
+                        Value::Float((a.get() as f64 + b.get()).into())
+                    }
+                    (Value::Float(a), Value::Int(b)) => {
+                        Value::Float((a.get() + b.get() as f64).into())
+                    }
+                    (Value::Float(a), Value::Float(b)) => Value::Float((a.get() + b.get()).into()),
+                    (Value::String(a), Value::String(b)) => Value::string(a.concat(&b)),
+                    _ => return None,
+                };
+                stack.push(res);
+            }
+            Instruction::Subtract => {
+                let right = stack.pop()?;
+                let left = stack.pop()?;
+                let res = match (left, right) {
+                    (Value::Int(a), Value::Int(b)) => {
+                        Value::Int(crate::numeric::subtract(a.get(), b.get()).ok()?.into())
+                    }
+                    (Value::Int(a), Value::Float(b)) => {
+                        Value::Float((a.get() as f64 - b.get()).into())
+                    }
+                    (Value::Float(a), Value::Int(b)) => {
+                        Value::Float((a.get() - b.get() as f64).into())
+                    }
+                    (Value::Float(a), Value::Float(b)) => Value::Float((a.get() - b.get()).into()),
+                    _ => return None,
+                };
+                stack.push(res);
+            }
+            Instruction::Multiply => {
+                let right = stack.pop()?;
+                let left = stack.pop()?;
+                let res = match (left, right) {
+                    (Value::Int(a), Value::Int(b)) => {
+                        Value::Int(crate::numeric::multiply(a.get(), b.get()).ok()?.into())
+                    }
+                    (Value::Int(a), Value::Float(b)) => {
+                        Value::Float((a.get() as f64 * b.get()).into())
+                    }
+                    (Value::Float(a), Value::Int(b)) => {
+                        Value::Float((a.get() * b.get() as f64).into())
+                    }
+                    (Value::Float(a), Value::Float(b)) => Value::Float((a.get() * b.get()).into()),
+                    _ => return None,
+                };
+                stack.push(res);
+            }
+            Instruction::Divide => {
+                let right = stack.pop()?;
+                let left = stack.pop()?;
+                let (a, b) = match (left, right) {
+                    (Value::Int(a), Value::Int(b)) => (a.get() as f64, b.get() as f64),
+                    (Value::Int(a), Value::Float(b)) => (a.get() as f64, b.get()),
+                    (Value::Float(a), Value::Int(b)) => (a.get(), b.get() as f64),
+                    (Value::Float(a), Value::Float(b)) => (a.get(), b.get()),
+                    _ => return None,
+                };
+                if b == 0.0 {
+                    return None;
+                }
+                stack.push(Value::Float((a / b).into()));
+            }
+            Instruction::Remainder => {
+                let right = stack.pop()?;
+                let left = stack.pop()?;
+                let Value::Int(a) = left else {
+                    return None;
+                };
+                let Value::Int(b) = right else {
+                    return None;
+                };
+                let rem = crate::numeric::remainder(a.get(), b.get()).ok()?;
+                stack.push(Value::Int(rem.into()));
+            }
+            Instruction::Equal | Instruction::NotEqual => {
+                let neg = matches!(instr, Instruction::NotEqual);
+                let right = stack.pop()?;
+                let left = stack.pop()?;
+                let eq = match (&left, &right) {
+                    (Value::Int(a), Value::Int(b)) => a.get() == b.get(),
+                    (Value::Bool(a), Value::Bool(b)) => a == b,
+                    (Value::String(a), Value::String(b)) => a == b,
+                    _ => return None,
+                };
+                stack.push(Value::Bool(eq ^ neg));
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn try_eval_pure_member_interp(
+        scratch_utf8: &mut String,
+        stack: &mut Vec<Value>,
+        count: usize,
+    ) -> Option<()> {
+        if stack.len() < count {
+            return None;
+        }
+        let start = stack.len() - count;
+        scratch_utf8.clear();
+        for part in &stack[start..] {
+            match part {
+                Value::String(s) => {
+                    let text = s.as_str()?;
+                    scratch_utf8.push_str(text);
+                }
+                Value::Int(n) => {
+                    let mut buf = [0u8; 24];
+                    scratch_utf8.push_str(super::format_i64_buf(n.get(), &mut buf));
+                }
+                _ => return None,
+            }
+        }
+        stack.truncate(start);
+        let result = PklString::from(scratch_utf8.as_str());
+        stack.push(Value::string(result));
+        Some(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn try_eval_pure_member_bytes(stack: &mut Vec<Value>, length: usize) -> Option<()> {
+        if stack.len() < length {
+            return None;
+        }
+        let start = stack.len() - length;
+        let mut bytes = Vec::with_capacity(length);
+        for v in stack.drain(start..) {
+            let Value::Int(n) = v else {
+                return None;
+            };
+            bytes.push(n.get() as u8);
+        }
+        stack.push(Value::Bytes(bytes.into()));
+        Some(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn try_eval_pure_member_quantity(stack: &mut Vec<Value>, name: &PklString) -> Option<()> {
+        let name_str = name.as_str()?;
+        let val = stack.pop()?;
+        let num = match val {
+            Value::Int(n) => n.get() as f64,
+            Value::Float(f) => f.get(),
+            _ => return None,
+        };
+        if let Some(unit) = crate::duration::DurationUnit::parse(name_str) {
+            stack.push(Value::Duration(crate::duration::Duration::new(num, unit)));
+        } else {
+            let unit = crate::data_size::DataSizeUnit::parse(name_str)?;
+            stack.push(Value::DataSize(crate::data_size::DataSize::new(num, unit)));
+        }
+        Some(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn try_eval_pure_member_collection(
+        &mut self,
+        code_id: usize,
+        idx: usize,
+        restore_for_bindings: bool,
+        stack: &mut Vec<Value>,
+        building_set: &mut Option<Vec<Value>>,
+    ) -> Option<()> {
+        let trailing_is_return = |instructions: &[Instruction], mut j: usize| -> bool {
+            while j < instructions.len() {
+                match &instructions[j] {
+                    Instruction::Observe(_) | Instruction::ObserveNativeLiteral { .. } => j += 1,
+                    Instruction::Return => return j + 1 == instructions.len(),
+                    _ => return false,
+                }
+            }
+            false
+        };
+        match &self.program.blocks[code_id][idx] {
+            Instruction::BeginCollection {
+                kind: CollectionKind::Set,
+                has_parent: false,
+                ..
+            } if !restore_for_bindings && building_set.is_none() => {
+                *building_set = Some(Vec::with_capacity(4));
+                Some(())
+            }
+            Instruction::PrepareSetElement if building_set.is_some() => {
+                if !matches!(
+                    stack.last(),
+                    Some(Value::String(_) | Value::Int(_) | Value::Bool(_) | Value::Float(_))
+                ) {
+                    return None;
+                }
+                Some(())
+            }
+            Instruction::AddSetElement if building_set.is_some() => {
+                let val = stack.pop()?;
+                let set = building_set.as_mut()?;
+                if !set
+                    .iter()
+                    .any(|old| equality::same_key(&self.heap, &val, old))
+                {
+                    if set.len() >= 4 {
+                        return None;
+                    }
+                    set.push(val);
+                }
+                Some(())
+            }
+            Instruction::EndCollection
+                if building_set.is_some()
+                    && trailing_is_return(&self.program.blocks[code_id], idx + 1) =>
+            {
+                let elems = building_set.take()?;
+                let id = self.build_pure_scalar_set(elems)?;
+                stack.push(Value::Object(id));
+                Some(())
+            }
+            Instruction::MakeList { length }
+                if !restore_for_bindings
+                    && building_set.is_none()
+                    && trailing_is_return(&self.program.blocks[code_id], idx + 1) =>
+            {
+                let length = *length;
+                if stack.len() < length {
+                    return None;
+                }
+                let start = stack.len() - length;
+                let values: Vec<Value> = stack.drain(start..).collect();
+                let id = self.build_strict_list(values);
+                stack.push(Value::Object(id));
+                Some(())
+            }
+            _ => None,
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn try_eval_pure_member(
         &mut self,
         receiver: ObjectId,
@@ -3760,16 +4009,6 @@ impl Vm {
                 .get(cache_key)
                 .unwrap_or(&object.environment);
             (env.locals.len(), env.restore_for_bindings)
-        };
-        let trailing_is_return = |instructions: &[Instruction], mut j: usize| -> bool {
-            while j < instructions.len() {
-                match &instructions[j] {
-                    Instruction::Observe(_) | Instruction::ObserveNativeLiteral { .. } => j += 1,
-                    Instruction::Return => return j + 1 == instructions.len(),
-                    _ => return false,
-                }
-            }
-            false
         };
         let mut stack: Vec<Value> = Vec::with_capacity(8);
         let mut building_set: Option<Vec<Value>> = None;
@@ -3813,105 +4052,14 @@ impl Vm {
                     let sum = crate::numeric::add(a.get(), *k).ok()?;
                     stack.push(Value::Int(sum.into()));
                 }
-                Instruction::Add => {
-                    let right = stack.pop()?;
-                    let left = stack.pop()?;
-                    let res = match (left, right) {
-                        (Value::Int(a), Value::Int(b)) => {
-                            Value::Int(crate::numeric::add(a.get(), b.get()).ok()?.into())
-                        }
-                        (Value::Int(a), Value::Float(b)) => {
-                            Value::Float((a.get() as f64 + b.get()).into())
-                        }
-                        (Value::Float(a), Value::Int(b)) => {
-                            Value::Float((a.get() + b.get() as f64).into())
-                        }
-                        (Value::Float(a), Value::Float(b)) => {
-                            Value::Float((a.get() + b.get()).into())
-                        }
-                        (Value::String(a), Value::String(b)) => Value::string(a.concat(&b)),
-                        _ => return None,
-                    };
-                    stack.push(res);
-                }
-                Instruction::Subtract => {
-                    let right = stack.pop()?;
-                    let left = stack.pop()?;
-                    let res = match (left, right) {
-                        (Value::Int(a), Value::Int(b)) => {
-                            Value::Int(crate::numeric::subtract(a.get(), b.get()).ok()?.into())
-                        }
-                        (Value::Int(a), Value::Float(b)) => {
-                            Value::Float((a.get() as f64 - b.get()).into())
-                        }
-                        (Value::Float(a), Value::Int(b)) => {
-                            Value::Float((a.get() - b.get() as f64).into())
-                        }
-                        (Value::Float(a), Value::Float(b)) => {
-                            Value::Float((a.get() - b.get()).into())
-                        }
-                        _ => return None,
-                    };
-                    stack.push(res);
-                }
-                Instruction::Multiply => {
-                    let right = stack.pop()?;
-                    let left = stack.pop()?;
-                    let res = match (left, right) {
-                        (Value::Int(a), Value::Int(b)) => {
-                            Value::Int(crate::numeric::multiply(a.get(), b.get()).ok()?.into())
-                        }
-                        (Value::Int(a), Value::Float(b)) => {
-                            Value::Float((a.get() as f64 * b.get()).into())
-                        }
-                        (Value::Float(a), Value::Int(b)) => {
-                            Value::Float((a.get() * b.get() as f64).into())
-                        }
-                        (Value::Float(a), Value::Float(b)) => {
-                            Value::Float((a.get() * b.get()).into())
-                        }
-                        _ => return None,
-                    };
-                    stack.push(res);
-                }
-                Instruction::Divide => {
-                    let right = stack.pop()?;
-                    let left = stack.pop()?;
-                    let (a, b) = match (left, right) {
-                        (Value::Int(a), Value::Int(b)) => (a.get() as f64, b.get() as f64),
-                        (Value::Int(a), Value::Float(b)) => (a.get() as f64, b.get()),
-                        (Value::Float(a), Value::Int(b)) => (a.get(), b.get() as f64),
-                        (Value::Float(a), Value::Float(b)) => (a.get(), b.get()),
-                        _ => return None,
-                    };
-                    if b == 0.0 {
-                        return None;
-                    }
-                    stack.push(Value::Float((a / b).into()));
-                }
-                Instruction::Remainder => {
-                    let right = stack.pop()?;
-                    let left = stack.pop()?;
-                    let Value::Int(a) = left else {
-                        return None;
-                    };
-                    let Value::Int(b) = right else {
-                        return None;
-                    };
-                    let rem = crate::numeric::remainder(a.get(), b.get()).ok()?;
-                    stack.push(Value::Int(rem.into()));
-                }
-                Instruction::Equal | Instruction::NotEqual => {
-                    let neg = matches!(instr, Instruction::NotEqual);
-                    let right = stack.pop()?;
-                    let left = stack.pop()?;
-                    let eq = match (&left, &right) {
-                        (Value::Int(a), Value::Int(b)) => a.get() == b.get(),
-                        (Value::Bool(a), Value::Bool(b)) => a == b,
-                        (Value::String(a), Value::String(b)) => a == b,
-                        _ => return None,
-                    };
-                    stack.push(Value::Bool(eq ^ neg));
+                Instruction::Add
+                | Instruction::Subtract
+                | Instruction::Multiply
+                | Instruction::Divide
+                | Instruction::Remainder
+                | Instruction::Equal
+                | Instruction::NotEqual => {
+                    Self::try_eval_pure_member_binary(instr, &mut stack)?;
                 }
                 Instruction::CheckInterpolate => {
                     if !matches!(stack.last(), Some(Value::String(_) | Value::Int(_))) {
@@ -3919,29 +4067,7 @@ impl Vm {
                     }
                 }
                 Instruction::FinishInterpolation(count) => {
-                    let count = *count;
-                    if stack.len() < count {
-                        return None;
-                    }
-                    let start = stack.len() - count;
-                    self.scratch_utf8.clear();
-                    for part in &stack[start..] {
-                        match part {
-                            Value::String(s) => {
-                                let text = s.as_str()?;
-                                self.scratch_utf8.push_str(text);
-                            }
-                            Value::Int(n) => {
-                                let mut buf = [0u8; 24];
-                                self.scratch_utf8
-                                    .push_str(super::format_i64_buf(n.get(), &mut buf));
-                            }
-                            _ => return None,
-                        }
-                    }
-                    stack.truncate(start);
-                    let result = PklString::from(self.scratch_utf8.as_str());
-                    stack.push(Value::string(result));
+                    Self::try_eval_pure_member_interp(&mut self.scratch_utf8, &mut stack, *count)?;
                 }
                 Instruction::CheckByte => {
                     let Some(Value::Int(n)) = stack.last() else {
@@ -3952,84 +4078,23 @@ impl Vm {
                     }
                 }
                 Instruction::MakeBytes { length } => {
-                    let length = *length;
-                    if stack.len() < length {
-                        return None;
-                    }
-                    let start = stack.len() - length;
-                    let mut bytes = Vec::with_capacity(length);
-                    for v in stack.drain(start..) {
-                        let Value::Int(n) = v else {
-                            return None;
-                        };
-                        bytes.push(n.get() as u8);
-                    }
-                    stack.push(Value::Bytes(bytes.into()));
+                    Self::try_eval_pure_member_bytes(&mut stack, *length)?;
                 }
                 Instruction::GetMember(name) => {
-                    let name_str = name.as_str()?;
-                    let val = stack.pop()?;
-                    let num = match val {
-                        Value::Int(n) => n.get() as f64,
-                        Value::Float(f) => f.get(),
-                        _ => return None,
-                    };
-                    if let Some(unit) = crate::duration::DurationUnit::parse(name_str) {
-                        stack.push(Value::Duration(crate::duration::Duration::new(num, unit)));
-                    } else {
-                        let unit = crate::data_size::DataSizeUnit::parse(name_str)?;
-                        stack.push(Value::DataSize(crate::data_size::DataSize::new(num, unit)));
-                    }
+                    Self::try_eval_pure_member_quantity(&mut stack, name)?;
                 }
-                Instruction::BeginCollection {
-                    kind: CollectionKind::Set,
-                    has_parent: false,
-                    ..
-                } if !restore_for_bindings && building_set.is_none() => {
-                    building_set = Some(Vec::with_capacity(4));
-                }
-                Instruction::PrepareSetElement if building_set.is_some() => {
-                    if !matches!(
-                        stack.last(),
-                        Some(Value::String(_) | Value::Int(_) | Value::Bool(_) | Value::Float(_))
-                    ) {
-                        return None;
-                    }
-                }
-                Instruction::AddSetElement if building_set.is_some() => {
-                    let val = stack.pop()?;
-                    let set = building_set.as_mut()?;
-                    if !set
-                        .iter()
-                        .any(|old| equality::same_key(&self.heap, &val, old))
-                    {
-                        if set.len() >= 4 {
-                            return None;
-                        }
-                        set.push(val);
-                    }
-                }
-                Instruction::EndCollection
-                    if building_set.is_some()
-                        && trailing_is_return(&self.program.blocks[member.code], idx + 1) =>
-                {
-                    let elems = building_set.take()?;
-                    let id = self.build_pure_scalar_set(elems)?;
-                    stack.push(Value::Object(id));
-                }
-                Instruction::MakeList { length }
-                    if !restore_for_bindings
-                        && building_set.is_none()
-                        && trailing_is_return(&self.program.blocks[member.code], idx + 1) =>
-                {
-                    let length = *length;
-                    if stack.len() < length {
-                        return None;
-                    }
-                    let start = stack.len() - length;
-                    let values: Vec<Value> = stack.drain(start..).collect();
-                    let id = self.build_strict_list(values);
-                    stack.push(Value::Object(id));
+                Instruction::BeginCollection { .. }
+                | Instruction::PrepareSetElement
+                | Instruction::AddSetElement
+                | Instruction::EndCollection
+                | Instruction::MakeList { .. } => {
+                    self.try_eval_pure_member_collection(
+                        member.code,
+                        idx,
+                        restore_for_bindings,
+                        &mut stack,
+                        &mut building_set,
+                    )?;
                 }
                 Instruction::Return => {
                     if building_set.is_none() && stack.len() == 1 {
@@ -4268,346 +4333,345 @@ impl Vm {
             )
     }
 
-    fn extract_fast_object<'a>(
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn extract_fast_set<'a>(
+        obj: &'a crate::heap::Object,
+        scratch: &mut Vec<FastMember<'a>>,
+    ) -> Option<FastObjectKind<'a>> {
+        if obj.length != obj.collection_members.len() {
+            return None;
+        }
+        let base = scratch.len();
+        let slots_aligned = obj.cache_slots.len() == obj.collection_members.len();
+        for (idx, cm) in obj.collection_members.iter().enumerate() {
+            if cm.kind != CollectionMemberKind::Element {
+                scratch.truncate(base);
+                return None;
+            }
+            let val = if slots_aligned
+                && obj.cache_slots[idx].key.entry
+                && !obj.cache_slots[idx].key.method
+                && obj.cache_slots[idx].key.owner.is_none()
+                && obj.cache_slots[idx].key.name == cm.name
+            {
+                &obj.cache_slots[idx].value
+            } else if let Some(val) = fast_lookup_member_cached(obj, &cm.name, true) {
+                val
+            } else {
+                scratch.truncate(base);
+                return None;
+            };
+            scratch.push(FastMember::Element(idx as i64, val));
+        }
+        Some(FastObjectKind::StrictSet(obj.collection_members.len()))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn extract_fast_map<'a>(
+        obj: &'a crate::heap::Object,
+        scratch: &mut Vec<FastMember<'a>>,
+    ) -> Option<FastObjectKind<'a>> {
+        let base = scratch.len();
+        if let Some(order) = obj.map_key_order.as_deref() {
+            if order.len() != obj.length {
+                return None;
+            }
+            for cm in order {
+                let Some(val) = fast_lookup_member_cached(obj, &cm.name, true) else {
+                    scratch.truncate(base);
+                    return None;
+                };
+                scratch.push(FastMember::Entry(&cm.key, val));
+            }
+            return Some(FastObjectKind::StrictMap(order.len()));
+        }
+        let order = obj.map_index().insertion_order();
+        if order.len() != obj.length {
+            return None;
+        }
+        let slots_aligned = obj.cache_slots.len() == obj.collection_members.len();
+        for &slot_idx in order {
+            let Some(cm) = obj.collection_members.get(slot_idx) else {
+                scratch.truncate(base);
+                return None;
+            };
+            let val = if slots_aligned
+                && obj.cache_slots[slot_idx].key.entry
+                && !obj.cache_slots[slot_idx].key.method
+                && obj.cache_slots[slot_idx].key.owner.is_none()
+                && obj.cache_slots[slot_idx].key.name == cm.name
+            {
+                &obj.cache_slots[slot_idx].value
+            } else if let Some(val) = fast_lookup_member_cached(obj, &cm.name, true) {
+                val
+            } else {
+                scratch.truncate(base);
+                return None;
+            };
+            scratch.push(FastMember::Entry(&cm.key, val));
+        }
+        Some(FastObjectKind::StrictMap(order.len()))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn extract_fast_typed<'a>(
         &'a self,
         id: ObjectId,
+        obj: &'a crate::heap::Object,
         scratch: &mut Vec<FastMember<'a>>,
         check_xml_marker: bool,
     ) -> Option<FastObjectKind<'a>> {
-        let obj = self.heap.get_fast(id)?;
-        if obj.pair.is_some()
-            || obj.reference.is_some()
-            || obj.foreign_map_entry.is_some()
-            || obj.function.is_some()
-            || obj.native_function.is_some()
+        if obj.collection_kind != CollectionKind::Dynamic
+            || obj.collection_cast.is_some()
+            || obj.class_definition.is_some()
+            || obj.instance_class.is_none()
+            || collections::is_typed_class(&self.heap, id).ok() != Some(true)
+            || self.is_render_directive(id).ok() != Some(false)
+            || self.is_pcf_render_directive(id).ok() != Some(false)
+            || (self.modules_stdlib.get("pkl:jsonnet").is_some()
+                && self.jsonnet_wrapper(id).ok() != Some(None))
+            || (check_xml_marker
+                && self.modules_stdlib.get("pkl:xml").is_some()
+                && self.xml_wrapper(id).ok() != Some(None))
         {
             return None;
         }
-        match obj.collection_kind {
-            CollectionKind::List if obj.parent.is_none() => {
-                if let Some(elems) = &obj.list_elements {
-                    return Some(FastObjectKind::StrictList(elems.as_slice()));
-                }
-                if obj.length == 0 && obj.collection_members.is_empty() {
-                    return Some(FastObjectKind::EmptyList);
-                }
+        let mut chain = [id; 16];
+        let mut chain_len = 0usize;
+        let mut cur = Some(id);
+        while let Some(anc_id) = cur {
+            if chain_len >= chain.len() || chain[..chain_len].contains(&anc_id) {
                 return None;
             }
-            CollectionKind::Set if obj.parent.is_none() => {
-                if obj.length != obj.collection_members.len() {
-                    return None;
-                }
-                let base = scratch.len();
-                let slots_aligned = obj.cache_slots.len() == obj.collection_members.len();
-                for (idx, cm) in obj.collection_members.iter().enumerate() {
-                    if cm.kind != CollectionMemberKind::Element {
-                        scratch.truncate(base);
-                        return None;
-                    }
-                    let val = if slots_aligned
-                        && obj.cache_slots[idx].key.entry
-                        && !obj.cache_slots[idx].key.method
-                        && obj.cache_slots[idx].key.owner.is_none()
-                        && obj.cache_slots[idx].key.name == cm.name
-                    {
-                        &obj.cache_slots[idx].value
-                    } else if let Some(val) = fast_lookup_member_cached(obj, &cm.name, true) {
-                        val
-                    } else {
-                        scratch.truncate(base);
-                        return None;
-                    };
-                    scratch.push(FastMember::Element(idx as i64, val));
-                }
-                return Some(FastObjectKind::StrictSet(obj.collection_members.len()));
-            }
-            CollectionKind::Map if obj.parent.is_none() => {
-                let base = scratch.len();
-                if let Some(order) = obj.map_key_order.as_deref() {
-                    if order.len() != obj.length {
-                        return None;
-                    }
-                    for cm in order {
-                        let Some(val) = fast_lookup_member_cached(obj, &cm.name, true) else {
-                            scratch.truncate(base);
-                            return None;
-                        };
-                        scratch.push(FastMember::Entry(&cm.key, val));
-                    }
-                    return Some(FastObjectKind::StrictMap(order.len()));
-                }
-                let order = obj.map_index().insertion_order();
-                if order.len() != obj.length {
-                    return None;
-                }
-                let slots_aligned = obj.cache_slots.len() == obj.collection_members.len();
-                for &slot_idx in order {
-                    let Some(cm) = obj.collection_members.get(slot_idx) else {
-                        scratch.truncate(base);
-                        return None;
-                    };
-                    let val = if slots_aligned
-                        && obj.cache_slots[slot_idx].key.entry
-                        && !obj.cache_slots[slot_idx].key.method
-                        && obj.cache_slots[slot_idx].key.owner.is_none()
-                        && obj.cache_slots[slot_idx].key.name == cm.name
-                    {
-                        &obj.cache_slots[slot_idx].value
-                    } else if let Some(val) = fast_lookup_member_cached(obj, &cm.name, true) {
-                        val
-                    } else {
-                        scratch.truncate(base);
-                        return None;
-                    };
-                    scratch.push(FastMember::Entry(&cm.key, val));
-                }
-                return Some(FastObjectKind::StrictMap(order.len()));
-            }
-            CollectionKind::List | CollectionKind::Set | CollectionKind::Map => return None,
-            CollectionKind::Dynamic | CollectionKind::Listing | CollectionKind::Mapping => {}
-        }
-
-        if !obj.member_annotations.is_empty() {
-            return None;
-        }
-
-        if !obj.is_module {
-            let expected_builtin = match obj.collection_kind {
-                CollectionKind::Dynamic => classes::BuiltinClass::Dynamic,
-                CollectionKind::Listing => classes::BuiltinClass::Listing,
-                CollectionKind::Mapping => classes::BuiltinClass::Mapping,
-                _ => return None,
-            };
-            if !self.instance_class_is_none_or_builtin(obj.instance_class, expected_builtin)
-                || !self.parent_is_empty_builtin(obj.parent, obj.collection_kind, expected_builtin)
+            let anc = self.heap.get_fast(anc_id)?;
+            if !anc.member_annotations.is_empty()
+                || anc.collection_cast.is_some()
+                || anc.members.iter().any(|m| !m.local && !m.method && m.entry)
             {
-                // Fast path for non-module Typed class instances with all visible
-                // properties already cached on the receiver and no property annotations.
-                if obj.collection_kind == CollectionKind::Dynamic
-                    && obj.collection_cast.is_none()
-                    && obj.class_definition.is_none()
-                    && obj.instance_class.is_some()
-                    && collections::is_typed_class(&self.heap, id).ok() == Some(true)
-                    && self.is_render_directive(id).ok() == Some(false)
-                    && self.is_pcf_render_directive(id).ok() == Some(false)
-                    && (self.modules_stdlib.get("pkl:jsonnet").is_none()
-                        || self.jsonnet_wrapper(id).ok() == Some(None))
-                    && (!check_xml_marker
-                        || self.modules_stdlib.get("pkl:xml").is_none()
-                        || self.xml_wrapper(id).ok() == Some(None))
-                {
-                    let mut chain = [id; 16];
-                    let mut chain_len = 0usize;
-                    let mut cur = Some(id);
-                    while let Some(anc_id) = cur {
-                        if chain_len >= chain.len() || chain[..chain_len].contains(&anc_id) {
-                            return None;
-                        }
-                        let anc = self.heap.get_fast(anc_id)?;
-                        if !anc.member_annotations.is_empty()
-                            || anc.collection_cast.is_some()
-                            || anc.members.iter().any(|m| !m.local && !m.method && m.entry)
-                        {
-                            return None;
-                        }
-                        chain[chain_len] = anc_id;
-                        chain_len += 1;
-                        cur = anc.parent;
-                    }
-                    let base = scratch.len();
-                    let mut seen_hidden: [Option<&PklString>; 64] = [None; 64];
-                    let mut hidden_len = 0usize;
-                    for &anc_id in chain[..chain_len].iter().rev() {
-                        let anc = self.heap.get_fast(anc_id)?;
-                        for m in anc.members.iter() {
-                            if m.local || m.method {
-                                continue;
-                            }
-                            if seen_hidden[..hidden_len].contains(&Some(&m.name))
-                                || scratch[base..].iter().any(
-                                    |prev| matches!(prev, FastMember::Property(n, _) if *n == &m.name),
-                                )
-                            {
-                                continue;
-                            }
-                            if check_xml_marker && m.name == "_isXmlElement" {
-                                scratch.truncate(base);
-                                return None;
-                            }
-                            if m.hidden() || m.external() || m.definition() || m.import() {
-                                if hidden_len >= seen_hidden.len() {
-                                    scratch.truncate(base);
-                                    return None;
-                                }
-                                seen_hidden[hidden_len] = Some(&m.name);
-                                hidden_len += 1;
-                                continue;
-                            }
-                            if scratch.len() - base >= 128 {
-                                scratch.truncate(base);
-                                return None;
-                            }
-                            let Some(val) = fast_lookup_member_cached(obj, &m.name, false) else {
-                                scratch.truncate(base);
-                                return None;
-                            };
-                            scratch.push(FastMember::Property(&m.name, val));
-                        }
-                    }
-                    let count = scratch.len() - base;
-                    return Some(FastObjectKind::PlainTyped { count });
-                }
                 return None;
             }
-            let mut non_local_non_method = 0usize;
-            for m in obj.members.iter() {
+            chain[chain_len] = anc_id;
+            chain_len += 1;
+            cur = anc.parent;
+        }
+        let base = scratch.len();
+        let mut seen_hidden: [Option<&PklString>; 64] = [None; 64];
+        let mut hidden_len = 0usize;
+        for &anc_id in chain[..chain_len].iter().rev() {
+            let anc = self.heap.get_fast(anc_id)?;
+            for m in anc.members.iter() {
                 if m.local || m.method {
                     continue;
                 }
-                if m.hidden()
-                    || m.external()
-                    || m.definition()
-                    || m.import()
-                    || (!m.entry && m.name == "default")
-                    || (check_xml_marker && !m.entry && m.name == "_isXmlElement")
+                if seen_hidden[..hidden_len].contains(&Some(&m.name))
+                    || scratch[base..]
+                        .iter()
+                        .any(|prev| matches!(prev, FastMember::Property(n, _) if *n == &m.name))
                 {
+                    continue;
+                }
+                if check_xml_marker && m.name == "_isXmlElement" {
+                    scratch.truncate(base);
                     return None;
                 }
-                non_local_non_method += 1;
-            }
-            let base = scratch.len();
-            let mut has_elements = false;
-            let mut has_keyed = false;
-            if !obj.collection_members.is_empty() {
-                if non_local_non_method != obj.collection_members.len() {
+                if m.hidden() || m.external() || m.definition() || m.import() {
+                    if hidden_len >= seen_hidden.len() {
+                        scratch.truncate(base);
+                        return None;
+                    }
+                    seen_hidden[hidden_len] = Some(&m.name);
+                    hidden_len += 1;
+                    continue;
+                }
+                if scratch.len() - base >= 128 {
+                    scratch.truncate(base);
                     return None;
                 }
-                let slots_aligned = obj.cache_slots.len() == obj.collection_members.len();
-                for (idx, cm) in obj.collection_members.iter().enumerate() {
-                    let is_entry = cm.kind != CollectionMemberKind::Property;
-                    let aligned_hit = slots_aligned
-                        && obj.cache_slots[idx].key.entry == is_entry
-                        && !obj.cache_slots[idx].key.method
-                        && obj.cache_slots[idx].key.owner.is_none()
-                        && obj.cache_slots[idx].key.name == cm.name;
-                    let val = if aligned_hit {
-                        &obj.cache_slots[idx].value
-                    } else if let Some(val) = fast_lookup_member_cached(obj, &cm.name, is_entry) {
-                        val
-                    } else {
-                        scratch.truncate(base);
-                        return None;
-                    };
-                    match cm.kind {
-                        CollectionMemberKind::Property => {
-                            if cm.name == "default"
-                                || (check_xml_marker && cm.name == "_isXmlElement")
-                            {
-                                scratch.truncate(base);
-                                return None;
-                            }
-                            if !aligned_hit
-                                && (scratch.len() - base > 32
-                                    || scratch[base..].iter().any(|prev| {
-                                        matches!(prev, FastMember::Property(n, _) if *n == &cm.name)
-                                    }))
-                            {
-                                scratch.truncate(base);
-                                return None;
-                            }
-                            has_keyed = true;
-                            scratch.push(FastMember::Property(&cm.name, val));
-                        }
-                        CollectionMemberKind::Entry => {
-                            if !matches!(
-                                &cm.key,
-                                Value::String(_) | Value::Int(_) | Value::Bool(_) | Value::Float(_)
-                            ) {
-                                scratch.truncate(base);
-                                return None;
-                            }
-                            has_keyed = true;
-                            scratch.push(FastMember::Entry(&cm.key, val));
-                        }
-                        CollectionMemberKind::Element => {
-                            let Value::Int(i) = &cm.key else {
-                                scratch.truncate(base);
-                                return None;
-                            };
-                            has_elements = true;
-                            scratch.push(FastMember::Element(i.get(), val));
-                        }
-                    }
-                }
-            } else {
-                let slots_aligned = obj.cache_slots.len() == obj.members.len();
-                for (idx, m) in obj.members.iter().enumerate() {
-                    if m.local || m.method {
-                        continue;
-                    }
-                    if m.entry {
-                        scratch.truncate(base);
-                        return None;
-                    }
-                    let aligned_hit = slots_aligned
-                        && !obj.cache_slots[idx].key.entry
-                        && !obj.cache_slots[idx].key.method
-                        && obj.cache_slots[idx].key.owner.is_none()
-                        && obj.cache_slots[idx].key.name == m.name;
-                    let val = if aligned_hit {
-                        &obj.cache_slots[idx].value
-                    } else if let Some(val) = fast_lookup_member_cached(obj, &m.name, false) {
-                        val
-                    } else {
-                        scratch.truncate(base);
-                        return None;
-                    };
-                    if !aligned_hit
-                        && (scratch.len() - base > 32
-                            || scratch[base..].iter().any(
-                                |prev| matches!(prev, FastMember::Property(n, _) if *n == &m.name),
-                            ))
-                    {
-                        scratch.truncate(base);
-                        return None;
-                    }
-                    has_keyed = true;
-                    scratch.push(FastMember::Property(&m.name, val));
-                }
+                let Some(val) = fast_lookup_member_cached(obj, &m.name, false) else {
+                    scratch.truncate(base);
+                    return None;
+                };
+                scratch.push(FastMember::Property(&m.name, val));
             }
-            let count = scratch.len() - base;
-            return match obj.collection_kind {
-                CollectionKind::Dynamic => {
-                    if let Some(expected) = obj.dynamic_regular_member_count
-                        && expected != count
-                    {
-                        scratch.truncate(base);
-                        return None;
-                    }
-                    Some(FastObjectKind::PlainDynamic {
-                        count,
-                        has_elements,
-                        has_keyed,
-                    })
-                }
-                CollectionKind::Listing => {
-                    if has_keyed || count != obj.length {
-                        scratch.truncate(base);
-                        return None;
-                    }
-                    Some(FastObjectKind::PlainListing(count))
-                }
-                CollectionKind::Mapping => {
-                    if has_elements {
-                        scratch.truncate(base);
-                        return None;
-                    }
-                    Some(FastObjectKind::PlainMapping(count))
-                }
-                _ => unreachable!(),
-            };
         }
+        let count = scratch.len() - base;
+        Some(FastObjectKind::PlainTyped { count })
+    }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn extract_fast_non_module<'a>(
+        &'a self,
+        id: ObjectId,
+        obj: &'a Object,
+        scratch: &mut Vec<FastMember<'a>>,
+        check_xml_marker: bool,
+    ) -> Option<FastObjectKind<'a>> {
+        let expected_builtin = match obj.collection_kind {
+            CollectionKind::Dynamic => classes::BuiltinClass::Dynamic,
+            CollectionKind::Listing => classes::BuiltinClass::Listing,
+            CollectionKind::Mapping => classes::BuiltinClass::Mapping,
+            _ => return None,
+        };
+        if !self.instance_class_is_none_or_builtin(obj.instance_class, expected_builtin)
+            || !self.parent_is_empty_builtin(obj.parent, obj.collection_kind, expected_builtin)
+        {
+            return self.extract_fast_typed(id, obj, scratch, check_xml_marker);
+        }
+        let mut non_local_non_method = 0usize;
+        for m in obj.members.iter() {
+            if m.local || m.method {
+                continue;
+            }
+            if m.hidden()
+                || m.external()
+                || m.definition()
+                || m.import()
+                || (!m.entry && m.name == "default")
+                || (check_xml_marker && !m.entry && m.name == "_isXmlElement")
+            {
+                return None;
+            }
+            non_local_non_method += 1;
+        }
+        let base = scratch.len();
+        let mut has_elements = false;
+        let mut has_keyed = false;
+        if !obj.collection_members.is_empty() {
+            if non_local_non_method != obj.collection_members.len() {
+                return None;
+            }
+            let slots_aligned = obj.cache_slots.len() == obj.collection_members.len();
+            for (idx, cm) in obj.collection_members.iter().enumerate() {
+                let is_entry = cm.kind != CollectionMemberKind::Property;
+                let aligned_hit = slots_aligned
+                    && obj.cache_slots[idx].key.entry == is_entry
+                    && !obj.cache_slots[idx].key.method
+                    && obj.cache_slots[idx].key.owner.is_none()
+                    && obj.cache_slots[idx].key.name == cm.name;
+                let val = if aligned_hit {
+                    &obj.cache_slots[idx].value
+                } else if let Some(val) = fast_lookup_member_cached(obj, &cm.name, is_entry) {
+                    val
+                } else {
+                    scratch.truncate(base);
+                    return None;
+                };
+                match cm.kind {
+                    CollectionMemberKind::Property => {
+                        if cm.name == "default" || (check_xml_marker && cm.name == "_isXmlElement")
+                        {
+                            scratch.truncate(base);
+                            return None;
+                        }
+                        if !aligned_hit
+                            && (scratch.len() - base > 32
+                                || scratch[base..].iter().any(|prev| {
+                                    matches!(prev, FastMember::Property(n, _) if *n == &cm.name)
+                                }))
+                        {
+                            scratch.truncate(base);
+                            return None;
+                        }
+                        has_keyed = true;
+                        scratch.push(FastMember::Property(&cm.name, val));
+                    }
+                    CollectionMemberKind::Entry => {
+                        if !matches!(
+                            &cm.key,
+                            Value::String(_) | Value::Int(_) | Value::Bool(_) | Value::Float(_)
+                        ) {
+                            scratch.truncate(base);
+                            return None;
+                        }
+                        has_keyed = true;
+                        scratch.push(FastMember::Entry(&cm.key, val));
+                    }
+                    CollectionMemberKind::Element => {
+                        let Value::Int(i) = &cm.key else {
+                            scratch.truncate(base);
+                            return None;
+                        };
+                        has_elements = true;
+                        scratch.push(FastMember::Element(i.get(), val));
+                    }
+                }
+            }
+        } else {
+            let slots_aligned = obj.cache_slots.len() == obj.members.len();
+            for (idx, m) in obj.members.iter().enumerate() {
+                if m.local || m.method {
+                    continue;
+                }
+                if m.entry {
+                    scratch.truncate(base);
+                    return None;
+                }
+                let aligned_hit = slots_aligned
+                    && !obj.cache_slots[idx].key.entry
+                    && !obj.cache_slots[idx].key.method
+                    && obj.cache_slots[idx].key.owner.is_none()
+                    && obj.cache_slots[idx].key.name == m.name;
+                let val = if aligned_hit {
+                    &obj.cache_slots[idx].value
+                } else if let Some(val) = fast_lookup_member_cached(obj, &m.name, false) {
+                    val
+                } else {
+                    scratch.truncate(base);
+                    return None;
+                };
+                if !aligned_hit
+                    && (scratch.len() - base > 32
+                        || scratch[base..].iter().any(
+                            |prev| matches!(prev, FastMember::Property(n, _) if *n == &m.name),
+                        ))
+                {
+                    scratch.truncate(base);
+                    return None;
+                }
+                has_keyed = true;
+                scratch.push(FastMember::Property(&m.name, val));
+            }
+        }
+        let count = scratch.len() - base;
+        match obj.collection_kind {
+            CollectionKind::Dynamic => {
+                if let Some(expected) = obj.dynamic_regular_member_count
+                    && expected != count
+                {
+                    scratch.truncate(base);
+                    return None;
+                }
+                Some(FastObjectKind::PlainDynamic {
+                    count,
+                    has_elements,
+                    has_keyed,
+                })
+            }
+            CollectionKind::Listing => {
+                if has_keyed || count != obj.length {
+                    scratch.truncate(base);
+                    return None;
+                }
+                Some(FastObjectKind::PlainListing(count))
+            }
+            CollectionKind::Mapping => {
+                if has_elements {
+                    scratch.truncate(base);
+                    return None;
+                }
+                Some(FastObjectKind::PlainMapping(count))
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn extract_fast_plain_module<'a>(
+        &'a self,
+        id: ObjectId,
+        obj: &'a Object,
+        scratch: &mut Vec<FastMember<'a>>,
+    ) -> Option<FastObjectKind<'a>> {
         // Plain top-level module whose parent is None, `pkl.base#Module` prototype, or `pkl:base`.
         if obj.collection_kind != CollectionKind::Dynamic
             || self.is_render_directive(id).ok() != Some(false)
@@ -4724,6 +4788,53 @@ impl Vm {
         }
         let count = scratch.len() - base;
         Some(FastObjectKind::PlainModule { class, count })
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn extract_fast_object<'a>(
+        &'a self,
+        id: ObjectId,
+        scratch: &mut Vec<FastMember<'a>>,
+        check_xml_marker: bool,
+    ) -> Option<FastObjectKind<'a>> {
+        let obj = self.heap.get_fast(id)?;
+        if obj.pair.is_some()
+            || obj.reference.is_some()
+            || obj.foreign_map_entry.is_some()
+            || obj.function.is_some()
+            || obj.native_function.is_some()
+        {
+            return None;
+        }
+        match obj.collection_kind {
+            CollectionKind::List if obj.parent.is_none() => {
+                if let Some(elems) = &obj.list_elements {
+                    return Some(FastObjectKind::StrictList(elems.as_slice()));
+                }
+                if obj.length == 0 && obj.collection_members.is_empty() {
+                    return Some(FastObjectKind::EmptyList);
+                }
+                return None;
+            }
+            CollectionKind::Set if obj.parent.is_none() => {
+                return Self::extract_fast_set(obj, scratch);
+            }
+            CollectionKind::Map if obj.parent.is_none() => {
+                return Self::extract_fast_map(obj, scratch);
+            }
+            CollectionKind::List | CollectionKind::Set | CollectionKind::Map => return None,
+            CollectionKind::Dynamic | CollectionKind::Listing | CollectionKind::Mapping => {}
+        }
+
+        if !obj.member_annotations.is_empty() {
+            return None;
+        }
+
+        if !obj.is_module {
+            self.extract_fast_non_module(id, obj, scratch, check_xml_marker)
+        } else {
+            self.extract_fast_plain_module(id, obj, scratch)
+        }
     }
 
     fn is_unmodified_default_renderer(&self, receiver: ObjectId, format: Format) -> bool {

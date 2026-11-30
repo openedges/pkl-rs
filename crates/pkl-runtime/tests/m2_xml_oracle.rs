@@ -76,16 +76,13 @@ fn check_text(
         .flat_map(u16::to_be_bytes)
         .collect::<Vec<_>>();
     check_bytes(
-        &historical_0_32_0::project_utf8(&bytes(folder, &format!("{stem}.bin"))),
+        &historical_0_32_0::read_utf8_at(folder, stem),
         actual.to_java_utf8().as_bytes(),
         &format!("{case}/{mode}/{stem} UTF-8"),
         mismatches,
     );
     check_bytes(
-        &historical_0_32_0::project_utf16be_bytes(&bytes(
-            folder,
-            &format!("{stem}.code-units.bin"),
-        )),
+        &historical_0_32_0::read_utf16be_bytes_at(folder, stem),
         &actual_units,
         &format!("{case}/{mode}/{stem} UTF-16"),
         mismatches,
@@ -108,7 +105,10 @@ fn java_xml_matches_full_expression_results() {
         assert_eq!(module, "main");
         assert_eq!(expression, "output.text");
         for (mode, power_assertions) in [("on", true), ("off", false)] {
-            let oracle = input.join(mode);
+            let orig = input.join(mode);
+            let oracle =
+                historical_0_32_0::oracle_0_33_0_path(&format!("m2-xml-oracle/{case}/{mode}"))
+                    .unwrap_or_else(|| orig.clone());
             let actual = scalar_expression_text_with_options(
                 source.as_str(),
                 uri.as_str(),
@@ -127,7 +127,7 @@ fn java_xml_matches_full_expression_results() {
                 &mut mismatches,
             );
             check_text(
-                &oracle,
+                &orig,
                 "expression",
                 &PklString::from(expression.as_str()),
                 case,
@@ -152,8 +152,8 @@ fn java_xml_matches_full_expression_results() {
             );
             // Java exception classes are retained as provenance; Rust has no
             // corresponding Java class to compare. Require both captured files.
-            let _ = bytes(&oracle, "result.error-class.bin");
-            let _ = bytes(&oracle, "result.error-class.code-units.bin");
+            let _ = bytes(&orig, "result.error-class.bin");
+            let _ = bytes(&orig, "result.error-class.code-units.bin");
         }
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));

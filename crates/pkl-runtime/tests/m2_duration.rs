@@ -46,7 +46,7 @@ output {{ text = List(value.toString(), fraction.{unit}.toString(), value.value,
         output(
             r#"output { text = List(9007199254740993.s, 9223372036854775807.s, (-0.0).ms, (1.25).h.value, (-0.0).s.value, Infinity.s, NaN.d).toString() }"#
         ),
-        b"List(9007199254740992.s, 9223372036854775807.s, 0.ms, 1.25, 0, Infinity.s, NaN.d)"
+        b"List(9007199254740992.s, 9.223372036854776E18.s, 0.ms, 1.25, 0, Infinity.s, NaN.d)"
     );
 }
 
@@ -95,10 +95,7 @@ fn normalized_duration_keys_preserve_java_nan_zero_and_overflow_observations() {
             "Map(nan,1,nan,2,nanOther,3).toString()",
             "Map(NaN.s, 2, NaN.s, 3)",
         ),
-        (
-            "Set(1e300.d,Infinity.s).toString()",
-            "Set(9223372036854775807.d)",
-        ),
+        ("Set(1e300.d,Infinity.s).toString()", "Set(1.0E300.d)"),
     ] {
         assert_eq!(
             output(&format!(

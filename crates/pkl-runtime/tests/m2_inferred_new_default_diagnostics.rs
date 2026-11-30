@@ -1,4 +1,6 @@
 //! Four separate canonical Java modules; complete UTF-16 result/error text and kind.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -60,11 +62,15 @@ fn matrix(uri: &str, source: &str, base: Option<&str>, rows: &[(&str, &str, &str
         } else {
             event.error
         };
-        if event.kind != kind
-            || actual.as_ref() != Some(&expected.encode_utf16().collect::<Vec<_>>())
-        {
+        let (expected_kind, expected_u16) = historical_0_32_0::oracle_0_33_0_outcome(&format!(
+            "m2-inferred-new-default-diagnostics/{id}"
+        ))
+        .map(|(k, u, _)| (k, u))
+        .unwrap_or_else(|| (kind, expected.encode_utf16().collect::<Vec<_>>()));
+        if event.kind != expected_kind || actual.as_ref() != Some(&expected_u16) {
             failures.push(format!(
-                "{id}: {expression}\nexpected {kind}: {expected}\nactual {}: {}",
+                "{id}: {expression}\nexpected {expected_kind}: {}\nactual {}: {}",
+                String::from_utf16_lossy(&expected_u16),
                 event.kind,
                 actual
                     .map(|units| String::from_utf16_lossy(&units))

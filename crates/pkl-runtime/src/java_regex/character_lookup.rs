@@ -1,8 +1,35 @@
 //! Unicode 15.0.0 character metadata and simple case-delta tables generated
 //! directly from official Unicode Consortium UCD 15.0.0 files (`Unicode-3.0`).
 //! See `UNICODE-15.0.0-PROVENANCE.md`.
-const RUNS: &[u8] = include_bytes!("metadata-runs.bin");
-const CASES: &[u8] = include_bytes!("case-deltas.bin");
+#[cfg(not(target_arch = "wasm32"))]
+fn runs_table() -> &'static [u8] {
+    include_bytes!("metadata-runs.bin")
+}
+#[cfg(target_arch = "wasm32")]
+fn runs_table() -> &'static [u8] {
+    static DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        crate::stdlib_sources::decompress_lz(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/java_regex/metadata-runs.bin.lz"
+        )))
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn cases_table() -> &'static [u8] {
+    include_bytes!("case-deltas.bin")
+}
+#[cfg(target_arch = "wasm32")]
+fn cases_table() -> &'static [u8] {
+    static DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        crate::stdlib_sources::decompress_lz(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/java_regex/case-deltas.bin.lz"
+        )))
+    })
+}
 #[derive(Clone, Copy)]
 pub struct CharacterRecord {
     pub category: u8,
@@ -26,11 +53,12 @@ pub fn character_record(cp: u32) -> Option<CharacterRecord> {
     if cp > 0x10ffff {
         return None;
     }
+    let runs = runs_table();
     let mut lo = 0usize;
-    let mut hi = RUNS.len() / 13;
+    let mut hi = runs.len() / 13;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        if u32_be(RUNS, mid * 13) < cp {
+        if u32_be(runs, mid * 13) < cp {
             lo = mid + 1;
         } else {
             hi = mid;
@@ -38,30 +66,31 @@ pub fn character_record(cp: u32) -> Option<CharacterRecord> {
     }
     let p = lo * 13;
     let mut deltas = (0i32, 0i32, 0i32);
+    let cases = cases_table();
     lo = 0;
-    hi = CASES.len() / 16;
+    hi = cases.len() / 16;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        if u32_be(CASES, mid * 16) < cp {
+        if u32_be(cases, mid * 16) < cp {
             lo = mid + 1;
         } else {
             hi = mid;
         }
     }
-    if lo < CASES.len() / 16 && u32_be(CASES, lo * 16) == cp {
+    if lo < cases.len() / 16 && u32_be(cases, lo * 16) == cp {
         let q = lo * 16;
         deltas = (
-            i32_be(CASES, q + 4),
-            i32_be(CASES, q + 8),
-            i32_be(CASES, q + 12),
+            i32_be(cases, q + 4),
+            i32_be(cases, q + 8),
+            i32_be(cases, q + 12),
         );
     }
     let mapped = |delta: i32| (i64::from(cp) + i64::from(delta)) as u32;
     Some(CharacterRecord {
-        category: RUNS[p + 4],
-        script_id: u16_be(RUNS, p + 5),
-        block_id: u16_be(RUNS, p + 7),
-        predicate_bits: u32_be(RUNS, p + 9),
+        category: runs[p + 4],
+        script_id: u16_be(runs, p + 5),
+        block_id: u16_be(runs, p + 7),
+        predicate_bits: u32_be(runs, p + 9),
         lower: mapped(deltas.0),
         upper: mapped(deltas.1),
         title: mapped(deltas.2),

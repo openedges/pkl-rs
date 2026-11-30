@@ -1,0 +1,15 @@
+–– Pkl Error ––
+Type constraint `length == 1` violated.
+Value: ""
+
+1246 | typealias Char = String(length == 1)
+                               ^^^^^^^^^^^
+at pkl.base#String.padEnd (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L1246)
+
+1620 | external function padEnd(width: Int, char: Char)
+                                                  ^^^^
+at pkl.base#String.padEnd (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L1620)
+
+1 | ("x".padEnd(0, "")).toString()
+     ^^^^^^^^^^^^^^^^^
+at  (repl:text)

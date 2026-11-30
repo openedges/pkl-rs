@@ -1,0 +1,15 @@
+–– Pkl Error ––
+Type constraint `isValidUrl` violated.
+Value: "not a parsed URI"
+
+1724 | typealias Uri = String(isValidUrl)
+                              ^^^^^^^^^^
+at base-alias-oracle#result (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L1724)
+
+2 | result: base.Uri = "not a parsed URI"
+                       ^^^^^^^^^^^^^^^^^^
+at base-alias-oracle#result (file:///stage71/base-alias-oracle.pkl)
+
+1 | result
+    ^^^^^^
+at  (repl:text)

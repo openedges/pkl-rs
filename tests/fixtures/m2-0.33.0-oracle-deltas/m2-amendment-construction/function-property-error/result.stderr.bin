@@ -1,0 +1,10 @@
+–– Pkl Error ––
+callback
+
+1 | (one) { x -> amended = throw("callback") }.apply(2).amended
+                           ^^^^^^^^^^^^^^^^^
+at repl:text.amended (repl:text)
+
+1 | (one) { x -> amended = throw("callback") }.apply(2).amended
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

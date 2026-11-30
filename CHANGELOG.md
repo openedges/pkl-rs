@@ -6,6 +6,44 @@ This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+## [0.33.0] — 2026-11-30
+
+Compatibility baseline upgrade targeting **Apple Pkl `0.33.0`** across all workspace crates (`0.33.0`), `pkl`/`pkldoc` binaries, `@openedges/pkl-wasm`, and `@openedges/pkl-napi`.
+
+### Compatibility Baseline
+
+- Upgraded reference submodules, locks, embedded stdlib modules, and pinned SHA-256 oracles to **Apple Pkl `0.33.0`**:
+  - `external/pkl` @ `5ee1f296e3503abd8ac8e9b27d197b2f779ea408` (`0.33.0`, short commit `5ee1f29`)
+  - `external/pkl-pantry` @ `59304320887069fe98e5454d63dcade1267c0196`
+  - All 25 embedded `pkl:*` standard library modules under `crates/pkl-runtime/src/stdlib/` (adding `pkl:net` and `pkl:syntax`; `588` builtins)
+  - Official Maven Central `org.pkl-lang:pkl-tools:0.33.0` (`30,960,941 B`, SHA-256 `ec9a5680...4a7dc0621`) and Official Apple Pkl `0.33.0` `native-image` executables (`pkl-macos-aarch64` `88,494,016 B`, SHA-256 `e39c157d...743849b2`; `pkldoc-macos-aarch64` `86,111,064 B`, SHA-256 `f5a3a210...86dae9c4`) in [oracle.lock.json](oracle.lock.json).
+  - Updated all workspace crate versions, `Cargo.lock`, npm manifests (`@openedges/pkl-wasm`, `@openedges/pkl-napi`), CLI/runtime version banners (`pkl-rs 0.33.0`, `pkldoc-rs 0.33.0`, `User-Agent: pkl-rs/0.33.0`), legal notices (`NOTICE`, `THIRD-PARTY-NOTICES.md`), and all 12 compatibility manifests in lockstep (`tools/check_release_version.py --tag v0.33.0` PASS).
+
+### Added & Changed (Apple Pkl `0.33.0` Language, Stdlib, CLI & Tooling)
+
+- **Generic Methods & `This` Self Type (`crates/pkl-runtime`, `crates/pkl-formatter`, `crates/pkl-doc`)**: Implemented generic method declarations (`function foo<T>(...)`), override type-parameter arity checking, type-argument inference/substitution, runtime type checks, `This` self-type resolution/checking in classes and modules, and `pkldoc` HTML documentation generation for generic methods and `This` self types.
+- **Language Semantics & Parser (`crates/pkl-runtime`)**: Enforced `abstract` methods on concrete classes while removing `abstract` properties per Pkl `0.33.0`, supported inferred `new { ... }` in `let` bindings and method arguments, aligned EOF block-comment parsing, merged `-0.0` / `0.0` signed-zero hash buckets in `Map`/`Set`, and updated `Map` duplicate-key overwrite, `join`/`toString`, and lazy collection operations.
+- **New & Updated Standard Library Modules (`crates/pkl-runtime/src/stdlib/`, `crates/pkl-runtime/src/vm/`)**: Added `pkl:net` and `pkl:syntax` (25 embedded `pkl:*` modules, 588 builtins), updated `pkl:ref` (`abstract class Domain` and two-argument `Reference<Domain, Type>`), and synced all `0.33.0` stdlib additions across `pkl:base`, `pkl:reflect`, `pkl:Command`, `pkl:Project`, and `pkl:EvaluatorSettings`.
+- **CLI & `pkldoc` (`crates/pkl-cli`, `crates/pkl-doc`)**: Added `0.33.0` CPU profiler CLI flags/reporting, updated `pkl project package` options and `pkl:Command` breadcrumb diagnostics, and aligned `pkldoc` templates/metadata with `0.33.0` (preserving `pkl-rs` brand favicons).
+
+### Performance
+
+- **Wasm Memory & TurboFan/Liftoff Optimization (`crates/pkl-runtime`, `.cargo/config.toml`)**:
+  - Outlined cold/startup TurboFan & Liftoff hotspots (`Vm::step`, `poll_fast_run`, `collection_instruction`, `Resolver::visit`, `try_pack_columnar_value`, `heap.rs`, `collections.rs`, `rendering.rs`, `parser.rs`, `primitives.rs`, `collection_conversions.rs`, `collection_transforms.rs`) under `#[cfg_attr(target_arch = "wasm32", inline(never))]` with `#[cfg_attr(not(target_arch = "wasm32"), inline(always))]` on hot native paths (zero native regression), eliminated `<Instruction as Clone>::clone` from `Vm::step`/`try_eval_pure_member`, and bypassed `core::str::pattern::StrSearcher`/`TwoWaySearcher` in `SourceText::find` on `wasm32` (cutting TurboFan peak compilation memory by 80%: `31.80 MiB → 6.47 MiB`).
+  - Added build-time zero-dependency LZ77 compression (16 KiB window, round-trip verified in `build.rs`) for all 25 `stdlib/*.pkl` files and `java_regex` Unicode/character-name tables on `wasm32`, added a literal-pattern fast path in `host/security.rs` (skipping regex compilation for default plain module/resource allowlists), avoided retaining a duplicate session `Program` in `build_base_snapshot()`, and configured a `256 KiB` Wasm stack (`-C link-arg=-zstack-size=262144`).
+  - Reduced `wasm-node-typed-conversion` peak RSS by **`-25.2 MiB`** (`178.61 → 153.42 MiB`, **`0.974x`** vs. Temurin 21 `157.54 MiB` in `m7-bench` / **`0.934x`** in `m7-js`), reduced `typed-conversion` Wasm linear memory from `4.94 → 3.19 MiB`, and shrank `pkl_wasm_bg.wasm` to **`5,428,571 B` raw / `2,023,998 B` (`1.930 MiB`) gzip-9** (`<= 2.50 MiB` budget, `wasm_opt_applied: false`).
+
+### Verification Summary (Local macOS `arm64`, Pinned `rustc 1.98.1`, Final `0.33.0` Source)
+
+- **Atomic Sealed M7 Release Bundle (`target/ga-0.33.0/sealed-v2`, local verification — not hosted CI)**:
+  - **Benchmarks (`sealed-v2/bench`, `--profile full --baseline both`, `--verify-strict` Exit `0`)**:
+    - **15 / 15 PASS** vs. SHA-256 pinned Official Apple Pkl `0.33.0` `native-image` (**`0.052x–0.927x` time**, **`0.135x–0.767x` peak RSS**, 100% raw-byte parity; `pkldoc-single-package:cold-cli` `0.927x` time / `0.752x` RSS).
+    - **34 / 34 PASS** vs. live pinned Eclipse Adoptium Temurin `21.0.13.1+2-LTS` (**`0.011x–0.801x` time**, **`0.039x–0.974x` non-browser peak RSS**, including `import-graph:persistent` `0.97 us` [`0.184x` / `0.054x`], `import-graph:fresh-evaluator` `197.28 us` [`0.801x` / `0.069x`], `stdlib-collections:fresh-evaluator` `102.76 us` [`0.366x` / `0.058x`], and `wasm-node-typed-conversion` `7.83 us` [`0.161x` / `0.974x`]).
+    - **18 / 18 PASS** vs. archived M0 GraalVM CE `25.0.1` Core-6 (**`0.012x–0.894x` time**, **`0.016x–0.063x` RSS**; `import-graph:persistent` `0.894x`, `import-graph:fresh-evaluator` `0.871x`).
+  - **3-Browser JS/Wasm Analysis (`sealed-v2/js-analysis`, `--profile full`) & Smoke (`sealed-v2/browser-smoke`)**: **10 / 10 PASS** across `napi-node` (`0.228x`/`0.328x`, RSS `0.386x`/`0.872x`), `wasm-node` (`0.430x`/`0.169x`, RSS `0.500x`/`0.934x`), `chromium` (`0.409x`/`0.171x`), `firefox` (`0.580x`/`0.294x`), and `webkit` (`0.343x`/`0.114x`) + 3-browser functional smoke PASS (`pkl_wasm_bg.wasm` `1.930 MiB` gzip-9, `3.19 MiB` linear memory on `typed-conversion`).
+  - **Stability & Compatibility**: **18 / 18 bounded** memory reclamation soak (`sealed-v2/soak`, `--verify-strict` Exit `0`), **215 / 215 PASS** seeded differential fuzz (`sealed-v2/fuzz`, `--verify-strict` Exit `0`), **M6 `80/80` + `6/6` `capability-blocked` + 3-browser smoke** (`compat-v4/m6/diff`, `sealed-v2/browser-smoke`), **M5 `154/154`** (`compat/m5`), **M4 `432/432`** all 5 lanes & 29 Pantry packages (`compat/m4`), **M3 `118/118`** + `1,921` stdlib census (`compat/m3`), **M2 full corpus (`1,074/1,074` `LanguageSnippetTests` + `68/68` `package-project-eval`/`jvm-classpath` + `m2_class_lifecycle` + `m2_identifier_tables`, `compat/m2`, `compat-v2`, `compat-v3`)**, full Rust workspace tests (including loopback `pkl-host-native` `21/21`, `pkl_0_33_0_compatibility`, `cli_parity` `13/13`, `pkldoc_cli` `11/11`), `@openedges/pkl-wasm@0.33.0` (`13/13`), `@openedges/pkl-napi@0.33.0` (`14/14`), all manifests (`--check`), `cargo xtask verify`, `fmt`, and `clippy` (workspace + `wasm32`).
+  - **Unified Local Gate (`m7_manifest.py --local-checkpoint`)**: **Exit `0`** (`integrity_passed: true`, `local_strict_gates_passed: true`, verified `darwin-arm64`, `browser-chromium`, `browser-firefox`, `browser-webkit`). Cross-OS hosted CI 7 targets (`darwin-x64`, `linux-{x64,arm64}-{gnu,musl}`, `win32-x64-msvc`, `hosted-ci`) remain for `.github/workflows/release.yml` on tag `v0.33.0`.
+
 ## [0.32.1] — 2026-11-29
 
 Compatibility baseline upgrade targeting **Apple Pkl `0.32.1`** across all workspace crates (`0.32.1`), `pkl`/`pkldoc` binaries, `@openedges/pkl-wasm`, and `@openedges/pkl-napi`.

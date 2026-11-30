@@ -115,3 +115,16 @@ pub(crate) fn wrong_headers(target: &str) -> String {
 pub(crate) fn dangling_doc_comment() -> String {
     "Dangling documentation comment.\n\nDocumentation comments must be attached to modules, classes, typealiases, methods, or properties.".to_string()
 }
+
+pub(crate) fn too_deeply_nested() -> String {
+    "Code is nested too deeply, or contains too many chained operations.".to_string()
+}
+
+pub(crate) fn type_parameter_variance_not_allowed() -> String {
+    "Variance modifiers may only be applied to type parameters on classes or typealiases."
+        .to_string()
+}
+
+pub(crate) fn max_backtrack_count() -> String {
+    "Too much backtracking occurred during parsing.".to_string()
+}

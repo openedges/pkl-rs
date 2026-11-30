@@ -52,7 +52,7 @@ function loadNativeAddon() {
 
 const native = loadNativeAddon();
 
-const PKL_VERSION = native.productPklVersion ? native.productPklVersion() : "0.32.1";
+const PKL_VERSION = native.productPklVersion ? native.productPklVersion() : "0.33.0";
 const MAX_U64 = (1n << 64n) - 1n;
 const MIN_I64 = -(1n << 63n);
 const MAX_I64 = (1n << 63n) - 1n;

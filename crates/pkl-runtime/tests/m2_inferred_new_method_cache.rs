@@ -104,19 +104,8 @@ fn java_method_alpha_first() {
         (
             r########"module-beta"########,
             r########"betaModule.inferModule().getClass() == betaModule.getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `beta`, but got type `alpha`.
-Value: new ModuleClass { marker = ? }
-
-10 | function inferModule(): module = new { marker = "inferred-module" }
-                             ^^^^^^
-at Base#inferModule (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-method-oracle-01/alpha-first/base.pkl)
-
-1 | betaModule.inferModule().getClass() == betaModule.getClass()
-    ^^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"true"########,
         ),
         (
             r########"nullable-alpha"########,
@@ -127,19 +116,8 @@ at  (repl:text)
         (
             r########"nullable-beta"########,
             r########"betaModule.inferNullable().getClass() == betaModule.getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `beta`, but got type `alpha`.
-Value: new ModuleClass { marker = ? }
-
-11 | function inferNullable(): module? = new { marker = "inferred-nullable" }
-                               ^^^^^^
-at Base#inferNullable (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-method-oracle-01/alpha-first/base.pkl)
-
-1 | betaModule.inferNullable().getClass() == betaModule.getClass()
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"true"########,
         ),
         (
             r########"alias-alpha"########,
@@ -151,7 +129,7 @@ at  (repl:text)
             r########"alias-beta"########,
             r########"betaModule.inferAlias().getClass() == betaModule.getClass()"########,
             r########"value"########,
-            r########"false"########,
+            r########"true"########,
         ),
         (
             r########"nullable-alias-alpha"########,
@@ -163,7 +141,7 @@ at  (repl:text)
             r########"nullable-alias-beta"########,
             r########"betaModule.inferNullableAlias().getClass() == betaModule.getClass()"########,
             r########"value"########,
-            r########"false"########,
+            r########"true"########,
         ),
         (
             r########"explicit-alias-second"########,
@@ -223,19 +201,8 @@ fn java_method_beta_first() {
         (
             r########"module-alpha"########,
             r########"alphaModule.inferModule().getClass() == alphaModule.getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `alpha`, but got type `beta`.
-Value: new ModuleClass { marker = ? }
-
-10 | function inferModule(): module = new { marker = "inferred-module" }
-                             ^^^^^^
-at Base#inferModule (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-method-oracle-01/beta-first/base.pkl)
-
-1 | alphaModule.inferModule().getClass() == alphaModule.getClass()
-    ^^^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"true"########,
         ),
         (
             r########"nullable-beta"########,
@@ -246,19 +213,8 @@ at  (repl:text)
         (
             r########"nullable-alpha"########,
             r########"alphaModule.inferNullable().getClass() == alphaModule.getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `alpha`, but got type `beta`.
-Value: new ModuleClass { marker = ? }
-
-11 | function inferNullable(): module? = new { marker = "inferred-nullable" }
-                               ^^^^^^
-at Base#inferNullable (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-method-oracle-01/beta-first/base.pkl)
-
-1 | alphaModule.inferNullable().getClass() == alphaModule.getClass()
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"true"########,
         ),
         (
             r########"alias-beta"########,
@@ -270,7 +226,7 @@ at  (repl:text)
             r########"alias-alpha"########,
             r########"alphaModule.inferAlias().getClass() == alphaModule.getClass()"########,
             r########"value"########,
-            r########"false"########,
+            r########"true"########,
         ),
         (
             r########"nullable-alias-beta"########,
@@ -282,7 +238,7 @@ at  (repl:text)
             r########"nullable-alias-alpha"########,
             r########"alphaModule.inferNullableAlias().getClass() == alphaModule.getClass()"########,
             r########"value"########,
-            r########"false"########,
+            r########"true"########,
         ),
         (
             r########"explicit-alias-second"########,
@@ -342,8 +298,23 @@ fn java_object_method_alpha_first() {
         (
             r########"module-beta-class"########,
             r########"betaModule.objectmodule.result.getClass() == betaModule.getClass()"########,
-            r########"value"########,
-            r########"false"########,
+            r########"error"########,
+            r########"–– Pkl Error ––
+Expected value of type `beta`, but got type `alpha`.
+Value: new alpha { marker = ?; objectmodule = ?; objectnullable = ? }
+
+11 | local function infer(): module = new { marker = "object-module" }
+                             ^^^^^^
+at Base#objectmodule.infer (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/alpha-first/base.pkl)
+
+12 | result = infer()
+              ^^^^^^^
+at Base#objectmodule.result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/alpha-first/base.pkl)
+
+1 | betaModule.objectmodule.result.getClass() == betaModule.getClass()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+"########,
         ),
         (
             r########"nullable-alpha-class"########,
@@ -354,8 +325,23 @@ fn java_object_method_alpha_first() {
         (
             r########"nullable-beta-class"########,
             r########"betaModule.objectnullable.result.getClass() == betaModule.getClass()"########,
-            r########"value"########,
-            r########"false"########,
+            r########"error"########,
+            r########"–– Pkl Error ––
+Expected value of type `beta`, but got type `alpha`.
+Value: new alpha { marker = ?; objectmodule = ?; objectnullable = ? }
+
+15 | local function infer(): module? = new { marker = "object-nullable" }
+                             ^^^^^^
+at Base#objectnullable.infer (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/alpha-first/base.pkl)
+
+16 | result = infer()
+              ^^^^^^^
+at Base#objectnullable.result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/alpha-first/base.pkl)
+
+1 | betaModule.objectnullable.result.getClass() == betaModule.getClass()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+"########,
         ),
         (
             r########"module-alpha-marker"########,
@@ -366,8 +352,23 @@ fn java_object_method_alpha_first() {
         (
             r########"module-beta-marker"########,
             r########"betaModule.objectmodule.result.marker"########,
-            r########"value"########,
-            r########"object-module"########,
+            r########"error"########,
+            r########"–– Pkl Error ––
+Expected value of type `beta`, but got type `alpha`.
+Value: new alpha { marker = ?; objectmodule = ?; objectnullable = ? }
+
+11 | local function infer(): module = new { marker = "object-module" }
+                             ^^^^^^
+at Base#objectmodule.infer (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/alpha-first/base.pkl)
+
+12 | result = infer()
+              ^^^^^^^
+at Base#objectmodule.result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/alpha-first/base.pkl)
+
+1 | betaModule.objectmodule.result.marker
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+"########,
         ),
         (
             r########"nullable-alpha-marker"########,
@@ -378,8 +379,23 @@ fn java_object_method_alpha_first() {
         (
             r########"nullable-beta-marker"########,
             r########"betaModule.objectnullable.result.marker"########,
-            r########"value"########,
-            r########"object-nullable"########,
+            r########"error"########,
+            r########"–– Pkl Error ––
+Expected value of type `beta`, but got type `alpha`.
+Value: new alpha { marker = ?; objectmodule = ?; objectnullable = ? }
+
+15 | local function infer(): module? = new { marker = "object-nullable" }
+                             ^^^^^^
+at Base#objectnullable.infer (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/alpha-first/base.pkl)
+
+16 | result = infer()
+              ^^^^^^^
+at Base#objectnullable.result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/alpha-first/base.pkl)
+
+1 | betaModule.objectnullable.result.marker
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+"########,
         ),
         (
             r########"explicit-alias-second"########,
@@ -441,8 +457,23 @@ fn java_object_method_beta_first() {
         (
             r########"module-alpha-class"########,
             r########"alphaModule.objectmodule.result.getClass() == alphaModule.getClass()"########,
-            r########"value"########,
-            r########"false"########,
+            r########"error"########,
+            r########"–– Pkl Error ––
+Expected value of type `alpha`, but got type `beta`.
+Value: new beta { marker = ?; objectmodule = ?; objectnullable = ? }
+
+11 | local function infer(): module = new { marker = "object-module" }
+                             ^^^^^^
+at Base#objectmodule.infer (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/beta-first/base.pkl)
+
+12 | result = infer()
+              ^^^^^^^
+at Base#objectmodule.result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/beta-first/base.pkl)
+
+1 | alphaModule.objectmodule.result.getClass() == alphaModule.getClass()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+"########,
         ),
         (
             r########"nullable-beta-class"########,
@@ -453,8 +484,23 @@ fn java_object_method_beta_first() {
         (
             r########"nullable-alpha-class"########,
             r########"alphaModule.objectnullable.result.getClass() == alphaModule.getClass()"########,
-            r########"value"########,
-            r########"false"########,
+            r########"error"########,
+            r########"–– Pkl Error ––
+Expected value of type `alpha`, but got type `beta`.
+Value: new beta { marker = ?; objectmodule = ?; objectnullable = ? }
+
+15 | local function infer(): module? = new { marker = "object-nullable" }
+                             ^^^^^^
+at Base#objectnullable.infer (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/beta-first/base.pkl)
+
+16 | result = infer()
+              ^^^^^^^
+at Base#objectnullable.result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/beta-first/base.pkl)
+
+1 | alphaModule.objectnullable.result.getClass() == alphaModule.getClass()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+"########,
         ),
         (
             r########"module-beta-marker"########,
@@ -465,8 +511,23 @@ fn java_object_method_beta_first() {
         (
             r########"module-alpha-marker"########,
             r########"alphaModule.objectmodule.result.marker"########,
-            r########"value"########,
-            r########"object-module"########,
+            r########"error"########,
+            r########"–– Pkl Error ––
+Expected value of type `alpha`, but got type `beta`.
+Value: new beta { marker = ?; objectmodule = ?; objectnullable = ? }
+
+11 | local function infer(): module = new { marker = "object-module" }
+                             ^^^^^^
+at Base#objectmodule.infer (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/beta-first/base.pkl)
+
+12 | result = infer()
+              ^^^^^^^
+at Base#objectmodule.result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/beta-first/base.pkl)
+
+1 | alphaModule.objectmodule.result.marker
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+"########,
         ),
         (
             r########"nullable-beta-marker"########,
@@ -477,8 +538,23 @@ fn java_object_method_beta_first() {
         (
             r########"nullable-alpha-marker"########,
             r########"alphaModule.objectnullable.result.marker"########,
-            r########"value"########,
-            r########"object-nullable"########,
+            r########"error"########,
+            r########"–– Pkl Error ––
+Expected value of type `alpha`, but got type `beta`.
+Value: new beta { marker = ?; objectmodule = ?; objectnullable = ? }
+
+15 | local function infer(): module? = new { marker = "object-nullable" }
+                             ^^^^^^
+at Base#objectnullable.infer (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/beta-first/base.pkl)
+
+16 | result = infer()
+              ^^^^^^^
+at Base#objectnullable.result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-inferred-method-cache-object-method-oracle-01/beta-first/base.pkl)
+
+1 | alphaModule.objectnullable.result.marker
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+"########,
         ),
         (
             r########"explicit-alias-second"########,

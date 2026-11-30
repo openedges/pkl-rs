@@ -194,6 +194,102 @@ impl Lexer<'_> {
         self.next_with_comments(string_start_only, false)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn lex_quoted_identifier(&mut self) -> Result<Kind, Diagnostic> {
+        let begin = self.cursor;
+        while self
+            .peek_character()
+            .is_some_and(|ch| !matches!(ch, SourceCharacter::Scalar('`' | '\n' | '\r')))
+        {
+            self.advance_character();
+        }
+        let end = self.cursor;
+        if let Some(terminator @ ('\n' | '\r')) = self.peek() {
+            // lexQuotedIdentifier reports its unconsumed lookahead.
+            return Err(Diagnostic::language(
+                DiagnosticOrigin::Lexer,
+                DiagnosticKind::Syntax,
+                Span::new(end, end + terminator.len_utf8()),
+                format!("Unexpected character `{terminator}`. Did you mean `backquote`?"),
+            ));
+        }
+        if self.peek_character().is_none() {
+            // Java unexpectedChar(EOF) points at the last UTF-16 unit,
+            // with zero length. Keep a valid UTF-8 anchor and separately
+            // retain an inside-surrogate column when the last scalar is
+            // supplementary; never invent a UTF-8 continuation boundary.
+            let (anchor, last) = self
+                .source
+                .range(..end)
+                .characters()
+                .next_back()
+                .expect("quoted identifier begins before EOF");
+            return Err(Diagnostic::language(
+                DiagnosticOrigin::Lexer,
+                DiagnosticKind::Syntax,
+                Span::new(anchor, anchor),
+                "Unexpected character `EOF`. Did you mean `backquote`?",
+            )
+            .with_highlight_offset_utf16(last.len_utf16() - 1));
+        }
+        self.advance(); // Closing backquote; quoted names have no escapes.
+        Ok(Kind::QuotedName(
+            self.source.range(begin..end).to_pkl_string(),
+        ))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn lex_string_token(
+        &mut self,
+        start: usize,
+        ch: char,
+        string_start_only: bool,
+    ) -> Result<Kind, Diagnostic> {
+        if let Some((end, error)) = self.cached_string_error(start) {
+            self.cursor = end;
+            let has_opener =
+                ch == '"' || self.source.range(start..).bytes().find(|&b| b != b'#') == Some(b'"');
+            if !string_start_only
+                && has_opener
+                && error.provenance.disposition
+                    != crate::diagnostic::FailureDisposition::LimitExceeded
+            {
+                Ok(Kind::StringError(Box::new(error)))
+            } else {
+                Err(error)
+            }
+        } else if string_start_only {
+            Ok(Kind::StringStart(ch))
+        } else {
+            self.string(start, ch)
+        }
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn lex_invalid_token_char(
+        &self,
+        start: usize,
+        ch: char,
+        character: SourceCharacter,
+    ) -> Diagnostic {
+        if !ch.is_ascii() {
+            return self.invalid_identifier(start, character);
+        }
+        if ch == '&' || ch == '~' {
+            return self.unexpected_unicode_character(
+                &ch.to_string(),
+                if ch == '&' { "&&" } else { "~/" },
+            );
+        }
+        Diagnostic::language(
+            DiagnosticOrigin::Lexer,
+            DiagnosticKind::Syntax,
+            Span::new(start, self.cursor),
+            format!("Invalid identifier `{ch}`."),
+        )
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn next_with_comments(
         &mut self,
         string_start_only: bool,
@@ -231,18 +327,16 @@ impl Lexer<'_> {
             } else if bytes.get(self.cursor..self.cursor + 2) == Some(b"/*") {
                 let start = self.cursor;
                 self.cursor += 2;
-                let end = self.source.range(self.cursor..).find("*/");
-                self.cursor = end.map_or(self.source.len_bytes(), |end| self.cursor + end + 2);
-                // The pinned lexer reports EOF even when a block comment's
-                // closing delimiter is the final source token.
-                if self.cursor == self.source.len_bytes() {
+                let Some(end) = self.source.range(self.cursor..).find("*/") else {
+                    self.cursor = self.source.len_bytes();
                     return Err(Diagnostic::language(
                         DiagnosticOrigin::Lexer,
                         DiagnosticKind::Syntax,
                         Span::new(self.cursor, self.cursor),
                         "Unexpected end of file.",
                     ));
-                }
+                };
+                self.cursor += end + 2;
                 if comments {
                     return Ok(Token {
                         kind: Kind::BlockComment,
@@ -265,44 +359,7 @@ impl Lexer<'_> {
             SourceCharacter::Surrogate(_) => return Err(self.invalid_identifier(start, character)),
         };
         let kind = if ch == '`' {
-            let begin = self.cursor;
-            while self
-                .peek_character()
-                .is_some_and(|ch| !matches!(ch, SourceCharacter::Scalar('`' | '\n' | '\r')))
-            {
-                self.advance_character();
-            }
-            let end = self.cursor;
-            if let Some(terminator @ ('\n' | '\r')) = self.peek() {
-                // lexQuotedIdentifier reports its unconsumed lookahead.
-                return Err(Diagnostic::language(
-                    DiagnosticOrigin::Lexer,
-                    DiagnosticKind::Syntax,
-                    Span::new(end, end + terminator.len_utf8()),
-                    format!("Unexpected character `{terminator}`. Did you mean `backquote`?"),
-                ));
-            }
-            if self.peek_character().is_none() {
-                // Java unexpectedChar(EOF) points at the last UTF-16 unit,
-                // with zero length. Keep a valid UTF-8 anchor and separately
-                // retain an inside-surrogate column when the last scalar is
-                // supplementary; never invent a UTF-8 continuation boundary.
-                let (anchor, last) = self
-                    .source
-                    .range(..end)
-                    .characters()
-                    .next_back()
-                    .expect("quoted identifier begins before EOF");
-                return Err(Diagnostic::language(
-                    DiagnosticOrigin::Lexer,
-                    DiagnosticKind::Syntax,
-                    Span::new(anchor, anchor),
-                    "Unexpected character `EOF`. Did you mean `backquote`?",
-                )
-                .with_highlight_offset_utf16(last.len_utf16() - 1));
-            }
-            self.advance(); // Closing backquote; quoted names have no escapes.
-            Kind::QuotedName(self.source.range(begin..end).to_pkl_string())
+            self.lex_quoted_identifier()?
         } else if is_identifier_start(ch) {
             while let Some(&b) = bytes.get(self.cursor) {
                 if b < 0x80 {
@@ -342,24 +399,7 @@ impl Lexer<'_> {
             }
             Kind::Shebang
         } else if ch == '"' || ch == '#' {
-            if let Some((end, error)) = self.cached_string_error(start) {
-                self.cursor = end;
-                let has_opener = ch == '"'
-                    || self.source.range(start..).bytes().find(|&b| b != b'#') == Some(b'"');
-                if !string_start_only
-                    && has_opener
-                    && error.provenance.disposition
-                        != crate::diagnostic::FailureDisposition::LimitExceeded
-                {
-                    Kind::StringError(Box::new(error))
-                } else {
-                    return Err(error);
-                }
-            } else if string_start_only {
-                Kind::StringStart(ch)
-            } else {
-                self.string(start, ch)?
-            }
+            self.lex_string_token(start, ch, string_start_only)?
         } else if let Some(operator) = match ch {
             '.' if bytes.get(start..start + 4) == Some(b"...?") => Some("...?"),
             '.' if bytes.get(start..start + 3) == Some(b"...") => Some("..."),
@@ -406,21 +446,8 @@ impl Lexer<'_> {
                 | '@'
         ) {
             Kind::Symbol(ch)
-        } else if !ch.is_ascii() {
-            return Err(self.invalid_identifier(start, character));
         } else {
-            if ch == '&' || ch == '~' {
-                return Err(self.unexpected_unicode_character(
-                    &ch.to_string(),
-                    if ch == '&' { "&&" } else { "~/" },
-                ));
-            }
-            return Err(Diagnostic::language(
-                DiagnosticOrigin::Lexer,
-                DiagnosticKind::Syntax,
-                Span::new(start, self.cursor),
-                format!("Invalid identifier `{ch}`."),
-            ));
+            return Err(self.lex_invalid_token_char(start, ch, character));
         };
         Ok(Token {
             kind,
@@ -437,6 +464,7 @@ impl Lexer<'_> {
         )
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn number(&mut self, start: usize, first: char) -> Result<Kind, Diagnostic> {
         if first == '0' {
             let radix = match self.peek() {
@@ -573,6 +601,7 @@ impl Lexer<'_> {
         Some(ch)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn invalid_identifier(&self, start: usize, character: SourceCharacter) -> Diagnostic {
         let mut message = PklStringBuilder::default();
         message.push_str("Invalid identifier `");
@@ -641,7 +670,7 @@ enum ExpressionFrame {
     Unary(usize, UnaryOp),
     Binary(Expr, BinaryOp),
     Subscript(Expr),
-    Arguments(Expr, Vec<Expr>),
+    Arguments(Expr, Vec<Type>, Vec<Expr>),
     IfCondition(usize),
     IfThen(usize, Expr),
     IfElse(usize, Expr, Expr),
@@ -685,6 +714,8 @@ struct TokenGap {
     newlines: usize,
 }
 
+const MAX_SPECULATIVE_TOKEN_COUNT: usize = 5_000_000;
+
 #[derive(Clone)]
 struct Parser<'a> {
     lexer: Lexer<'a>,
@@ -701,6 +732,10 @@ struct Parser<'a> {
     folded_integer_spans: std::collections::BTreeMap<Span, Span>,
     interpolation_spans: std::collections::BTreeMap<Span, Span>,
     skip_class_bodies: bool,
+    type_arg_candidates: Option<Vec<usize>>,
+    failed_type_arg_attempts: std::collections::BTreeSet<usize>,
+    speculative_token_count: usize,
+    pub(super) is_speculative_parse: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -772,6 +807,10 @@ impl<'a> Parser<'a> {
             folded_integer_spans: std::collections::BTreeMap::new(),
             interpolation_spans: std::collections::BTreeMap::new(),
             skip_class_bodies,
+            type_arg_candidates: None,
+            failed_type_arg_attempts: std::collections::BTreeSet::new(),
+            speculative_token_count: 0,
+            is_speculative_parse: false,
         })
     }
 
@@ -802,10 +841,25 @@ impl<'a> Parser<'a> {
             folded_integer_spans: std::collections::BTreeMap::new(),
             interpolation_spans: std::collections::BTreeMap::new(),
             skip_class_bodies: false,
+            type_arg_candidates: None,
+            failed_type_arg_attempts: std::collections::BTreeSet::new(),
+            speculative_token_count: 0,
+            is_speculative_parse: false,
         })
     }
 
     fn advance(&mut self) -> Result<Token, Diagnostic> {
+        if self.is_speculative_parse {
+            if self.speculative_token_count > MAX_SPECULATIVE_TOKEN_COUNT {
+                return Err(Diagnostic::language(
+                    DiagnosticOrigin::Parser,
+                    DiagnosticKind::Syntax,
+                    self.token.span,
+                    "Too much backtracking occurred during parsing.",
+                ));
+            }
+            self.speculative_token_count += 1;
+        }
         let (next, gap) = Self::read_token(&mut self.lexer, false, false)?;
         self.previous_end = self.token.span.end;
         self.gap = gap;
@@ -1301,7 +1355,7 @@ impl<'a> Parser<'a> {
         self.member_path.push(name.clone());
         let mut amendment_body_span = None;
         let (expr, ty) = if class {
-            let type_parameters = self.type_parameters()?;
+            let type_parameters = self.type_parameters(true)?;
             let superclass = if self.is_name("extends") {
                 self.advance()?;
                 Some(self.type_expression()?)
@@ -1349,7 +1403,7 @@ impl<'a> Parser<'a> {
                 None,
             )
         } else if alias {
-            let type_parameters = self.type_parameters()?;
+            let type_parameters = self.type_parameters(true)?;
             let header_span = Span::new(start, self.previous_end);
             self.expect('=')?;
             let ty = self.type_expression()?;
@@ -1367,7 +1421,7 @@ impl<'a> Parser<'a> {
             )
         } else if method {
             let type_parameters_start = self.token.span.start;
-            let type_parameters = self.type_parameters()?;
+            let type_parameters = self.type_parameters(false)?;
             let type_parameters_span = (!type_parameters.is_empty())
                 .then(|| Box::new(Span::new(type_parameters_start, self.previous_end)));
             let parameters = self.parameters()?;
@@ -1499,7 +1553,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn type_parameters(&mut self) -> Result<Vec<TypeParameter>, Diagnostic> {
+    fn type_parameters(&mut self, allow_variance: bool) -> Result<Vec<TypeParameter>, Diagnostic> {
         if !self.is_symbol('<') {
             return Ok(Vec::new());
         }
@@ -1508,9 +1562,25 @@ impl<'a> Parser<'a> {
         loop {
             let start = self.token.span.start;
             let variance = if self.is_name("in") {
+                if !allow_variance {
+                    return Err(Diagnostic::language(
+                        DiagnosticOrigin::Parser,
+                        DiagnosticKind::Syntax,
+                        self.token.span,
+                        "Variance modifiers may only be applied to type parameters on classes or typealiases.",
+                    ));
+                }
                 self.advance()?;
                 Variance::In
             } else if self.is_name("out") {
+                if !allow_variance {
+                    return Err(Diagnostic::language(
+                        DiagnosticOrigin::Parser,
+                        DiagnosticKind::Syntax,
+                        self.token.span,
+                        "Variance modifiers may only be applied to type parameters on classes or typealiases.",
+                    ));
+                }
                 self.advance()?;
                 Variance::Out
             } else {
@@ -1532,6 +1602,142 @@ impl<'a> Parser<'a> {
         }
         self.expect('>')?;
         Ok(parameters)
+    }
+
+    fn is_type_arg_candidate(&mut self, offset: usize) -> bool {
+        if self.type_arg_candidates.is_none() {
+            const BRACKET: usize = usize::MAX;
+            let mut lexer = self.lexer.clone();
+            let mut found = Vec::new();
+            let mut pending = vec![self.token.span.start];
+            let mut current_pending = usize::MAX;
+            while let Ok(token) = lexer.next_with_comments(false, true) {
+                match token.kind {
+                    Kind::Eof => break,
+                    Kind::LineComment | Kind::BlockComment | Kind::Symbol(';') => continue,
+                    _ => {}
+                }
+                if current_pending != usize::MAX {
+                    if token.kind == Kind::Symbol('(') {
+                        found.push(current_pending);
+                    }
+                    current_pending = usize::MAX;
+                }
+                match token.kind {
+                    Kind::Symbol('<') => pending.push(token.span.start),
+                    Kind::Symbol('>') => {
+                        if pending.last().is_some_and(|&v| v != BRACKET) {
+                            current_pending = pending.pop().unwrap();
+                        }
+                    }
+                    Kind::Symbol('(' | '[' | '{') => pending.push(BRACKET),
+                    Kind::Symbol(')' | ']' | '}') => {
+                        while let Some(top) = pending.pop() {
+                            if top == BRACKET {
+                                break;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            found.sort_unstable();
+            self.type_arg_candidates = Some(found);
+        }
+        self.type_arg_candidates
+            .as_ref()
+            .is_some_and(|candidates| candidates.binary_search(&offset).is_ok())
+    }
+
+    fn try_parse_type_argument_list(&mut self) -> Result<Option<Vec<Type>>, Diagnostic> {
+        let lt_offset = self.token.span.start;
+        if !self.is_symbol('<')
+            || !self.same_line()
+            || self.failed_type_arg_attempts.contains(&lt_offset)
+            || !self.is_type_arg_candidate(lt_offset)
+        {
+            return Ok(None);
+        }
+        let saved_lexer = self.lexer.clone();
+        let saved_token = self.token.clone();
+        let saved_gap = self.gap;
+        let saved_depth = self.depth;
+        let saved_previous_end = self.previous_end;
+        let saved_expectation = self.expectation.clone();
+        let saved_expressions = self.expressions;
+        let saved_pending_len = self.pending.len();
+        let saved_folded = std::mem::take(&mut self.folded_integer_spans);
+        let saved_interpolations = std::mem::take(&mut self.interpolation_spans);
+        let saved_undo = self.entry_counts_undo.replace(Vec::new());
+        let saved_is_speculative = self.is_speculative_parse;
+        self.is_speculative_parse = true;
+
+        let parsed = (|| -> Result<Vec<Type>, Diagnostic> {
+            self.advance()?;
+            if self.is_symbol('>') {
+                let mut error = self.unexpected(None);
+                error.message.push_str(" Expected a type.");
+                return Err(error);
+            }
+            let mut types = Vec::new();
+            loop {
+                types.push(self.type_inner(None)?);
+                if !self.is_symbol(',') {
+                    break;
+                }
+                self.advance()?;
+                if self.is_symbol('>') {
+                    break;
+                }
+            }
+            self.expect('>')?;
+            Ok(types)
+        })();
+
+        self.is_speculative_parse = saved_is_speculative;
+
+        match parsed {
+            Ok(type_args) if self.is_symbol('(') && self.same_line() => {
+                let mut new_folded =
+                    std::mem::replace(&mut self.folded_integer_spans, saved_folded);
+                self.folded_integer_spans.append(&mut new_folded);
+                let mut new_interpolations =
+                    std::mem::replace(&mut self.interpolation_spans, saved_interpolations);
+                self.interpolation_spans.append(&mut new_interpolations);
+                let new_undo = std::mem::replace(&mut self.entry_counts_undo, saved_undo);
+                if let (Some(parent_undo), Some(added_undo)) =
+                    (&mut self.entry_counts_undo, new_undo)
+                {
+                    parent_undo.extend(added_undo);
+                }
+                Ok(Some(type_args))
+            }
+            Err(err) if self.speculative_token_count > MAX_SPECULATIVE_TOKEN_COUNT => Err(err),
+            _ => {
+                if let Some(undo) = self.entry_counts_undo.take() {
+                    for (key, prev) in undo.into_iter().rev() {
+                        if prev == 0 {
+                            self.entry_counts.remove(&key);
+                        } else {
+                            self.entry_counts.insert(key, prev);
+                        }
+                    }
+                }
+                self.entry_counts_undo = saved_undo;
+                self.folded_integer_spans = saved_folded;
+                self.interpolation_spans = saved_interpolations;
+                self.pending.truncate(saved_pending_len);
+                self.lexer = saved_lexer;
+                self.token = saved_token;
+                self.gap = saved_gap;
+                self.depth = saved_depth;
+                self.previous_end = saved_previous_end;
+                self.expectation = saved_expectation;
+                self.expressions = saved_expressions;
+                self.failed_type_arg_attempts.insert(lt_offset);
+                Ok(None)
+            }
+        }
     }
 
     fn expression_expected(
@@ -1585,6 +1791,9 @@ impl<'a> Parser<'a> {
     }
 
     fn expression_step(&mut self) -> Result<(), Diagnostic> {
+        if self.is_speculative_parse {
+            return Ok(());
+        }
         self.expressions += 1;
         if self.expressions > 65_536 {
             return Err(Diagnostic::limit(
@@ -1776,338 +1985,15 @@ impl<'a> Parser<'a> {
         {
             return Ok(flow);
         }
-        if machine.current.is_none() {
-            self.expression_step()?;
-            let span = self.token.span;
-            if self.is_symbol('(') {
-                let mut look = self.lexer.clone();
-                let (t1, _) = Self::read_token(&mut look, false, false)?;
-                let t1_is_underscore = matches!(t1.kind, Kind::Name)
-                    && Self::slice_str(self.lexer.source, t1.span) == "_";
-                let t1_is_ident = !t1_is_underscore
-                    && (matches!(t1.kind, Kind::QuotedName(_))
-                        || (matches!(t1.kind, Kind::Name)
-                            && !is_keyword(Self::slice_str(self.lexer.source, t1.span))));
-                let mut committed = t1_is_underscore || t1.kind == Kind::Symbol(')');
-                let mut single_ident_lambda = false;
-                if t1_is_ident {
-                    let (t2, _) = Self::read_token(&mut look, false, false)?;
-                    if matches!(t2.kind, Kind::Symbol(',' | ':')) {
-                        committed = true;
-                    } else if t2.kind == Kind::Symbol(')')
-                        && let Ok((t3, _)) = Self::read_token(&mut look, false, false)
-                    {
-                        single_ident_lambda = matches!(t3.kind, Kind::Operator("->"));
-                    }
-                }
-                if committed || single_ident_lambda {
-                    let parameters = self.parameters()?;
-                    if !self.is_operator("->") {
-                        return Err(self.unexpected(Some("->")));
-                    }
-                    let header = Span::new(span.start, self.previous_end);
-                    self.advance()?;
-                    self.enter_expression_scope()?;
-                    machine.frames.push((
-                        machine.minimum,
-                        self.expectation.clone(),
-                        ExpressionFrame::Function(span.start, header, parameters),
-                    ));
-                    machine.minimum = 0;
-                    return Ok(ExpressionFlow::Continue);
-                } else {
-                    self.advance()?;
-                    machine.frames.push((
-                        machine.minimum,
-                        self.expectation.replace(")".into()),
-                        ExpressionFrame::Group(span.start),
-                    ));
-                    machine.minimum = 0;
-                    return Ok(ExpressionFlow::Continue);
-                }
-            }
-            if self.is_name("new") {
-                self.advance()?;
-                return Ok(ExpressionFlow::New { start: span.start });
-            }
-            if self.is_name("if") {
-                self.enter_expression_scope()?;
-                self.advance()?;
-                self.expect('(')?;
-                machine.frames.push((
-                    machine.minimum,
-                    self.expectation.replace(")".into()),
-                    ExpressionFrame::IfCondition(span.start),
-                ));
-                machine.minimum = 0;
-                return Ok(ExpressionFlow::Continue);
-            }
-            if self.is_name("let") {
-                self.enter_expression_scope()?;
-                self.advance()?;
-                self.expect('(')?;
-                let name = if self.is_name("_") {
-                    self.advance()?;
-                    PklString::from("_")
-                } else {
-                    self.identifier()?.0
-                };
-                let ty = self.type_annotation()?;
-                self.expect('=')?;
-                machine.frames.push((
-                    machine.minimum,
-                    self.expectation.replace(")".into()),
-                    ExpressionFrame::LetValue(span.start, name, ty),
-                ));
-                machine.minimum = 0;
-                return Ok(ExpressionFlow::Continue);
-            }
-            if self.is_name("throw") {
-                self.advance()?;
-                self.expect('(')?;
-                machine.frames.push((
-                    machine.minimum,
-                    self.expectation.replace(")".into()),
-                    ExpressionFrame::Throw(span.start),
-                ));
-                machine.minimum = 0;
-                return Ok(ExpressionFlow::Continue);
-            }
-            if self.is_name("trace") {
-                self.advance()?;
-                self.expect('(')?;
-                machine.frames.push((
-                    machine.minimum,
-                    self.expectation.replace(")".into()),
-                    ExpressionFrame::Trace(span.start),
-                ));
-                machine.minimum = 0;
-                return Ok(ExpressionFlow::Continue);
-            }
-            if self.is_name("read?") {
-                self.advance()?;
-                self.expect('(')?;
-                machine.frames.push((
-                    machine.minimum,
-                    self.expectation.replace(")".into()),
-                    ExpressionFrame::ReadResourceOrNull(span.start),
-                ));
-                machine.minimum = 0;
-                return Ok(ExpressionFlow::Continue);
-            }
-            if self.is_symbol('-') || self.is_symbol('!') {
-                let negate = self.is_symbol('-');
-                self.advance()?;
-                if negate && matches!(self.token.kind, Kind::Int) {
-                    let (next, _) = Self::read_token(&mut self.lexer.clone(), false, false)?;
-                    if !matches!(
-                        next.kind,
-                        Kind::Symbol('.' | '[') | Kind::Operator("?." | "!!")
-                    ) {
-                        let token_span = self.token.span;
-                        let text = self.token_str();
-                        let value = self.integer_literal(text, true, token_span);
-                        let end = self.advance()?.span.end;
-                        self.folded_integer_spans
-                            .insert(Span::new(span.start, end), token_span);
-                        machine.current = Some(Expr {
-                            kind: ExprKind::Int(value),
-                            span: Span::new(span.start, end),
-                        });
-                    }
-                }
-                if machine.current.is_none() {
-                    machine.frames.push((
-                        machine.minimum,
-                        self.expectation.clone(),
-                        ExpressionFrame::Unary(
-                            span.start,
-                            if negate {
-                                UnaryOp::Negate
-                            } else {
-                                UnaryOp::Not
-                            },
-                        ),
-                    ));
-                    machine.minimum = 11;
-                    return Ok(ExpressionFlow::Continue);
-                }
-            } else if self.is_name("read") {
-                self.advance()?;
-                let glob = self.is_symbol('*');
-                if glob {
-                    self.advance()?;
-                }
-                self.expect('(')?;
-                machine.frames.push((
-                    machine.minimum,
-                    self.expectation.replace(")".into()),
-                    if glob {
-                        ExpressionFrame::ReadResourceGlob(span.start)
-                    } else {
-                        ExpressionFrame::ReadResource(span.start)
-                    },
-                ));
-                machine.minimum = 0;
-                return Ok(ExpressionFlow::Continue);
-            } else {
-                return Ok(ExpressionFlow::Primary);
-            }
+        if machine.current.is_none()
+            && let Some(flow) = self.expression_machine_prefix(machine)?
+        {
+            return Ok(flow);
         }
         self.expression_step()?;
         let mut left = machine.current.take().expect("expression machine value");
-        'postfix: {
-            if machine.finish_expression {
-                machine.finish_expression = false;
-                break 'postfix;
-            }
-            if self.is_symbol('.') || self.is_operator("?.") {
-                let nullable = self.is_operator("?.");
-                self.advance()?;
-                let (name, span) = self.identifier()?;
-                let start = left.span.start;
-                left = Expr {
-                    kind: if nullable {
-                        ExprKind::NullableMember(Box::new(left), name)
-                    } else {
-                        ExprKind::Member(Box::new(left), name)
-                    },
-                    span: Span::new(start, span.end),
-                };
-                machine.current = Some(left);
-                return Ok(ExpressionFlow::Continue);
-            }
-            if self.is_operator("!!") {
-                let end = self.advance()?.span.end;
-                let span = Span::new(left.span.start, end);
-                left = Expr {
-                    kind: ExprKind::NonNull(Box::new(left)),
-                    span,
-                };
-                machine.current = Some(left);
-                return Ok(ExpressionFlow::Continue);
-            }
-            // `super[...]` is an atom in the pinned grammar, so its required
-            // bracket does not use the postfix continuation restriction.
-            if self.is_symbol('[') && (matches!(left.kind, ExprKind::Super) || self.same_line()) {
-                self.advance()?;
-                machine.frames.push((
-                    machine.minimum,
-                    self.expectation.replace("]".into()),
-                    ExpressionFrame::Subscript(left),
-                ));
-                machine.minimum = 0;
-                machine.current = None;
-                return Ok(ExpressionFlow::Continue);
-            }
-            if (self.is_name("is") || self.is_name("as")) && machine.minimum <= 6 {
-                let cast = self.is_name("as");
-                self.advance()?;
-                // The type may contain constraint expressions. Leave this
-                // large dispatch frame before entering the type machine.
-                machine.current = Some(left);
-                return Ok(ExpressionFlow::TypeOperand { cast });
-            }
-            if self.is_symbol('{') {
-                // Pkl requires an explicitly parenthesized amendment parent.
-                if !matches!(
-                    left.kind,
-                    ExprKind::Parenthesized(_) | ExprKind::New { .. } | ExprKind::Object { .. }
-                ) {
-                    let parent = self
-                        .lexer
-                        .source
-                        .range(left.span.start..left.span.end)
-                        .to_pkl_string();
-                    let mut message = PklStringBuilder::default();
-                    message.push_str("Unexpected token: `{`.\n\nIf you meant to write an amends expression, wrap the parent in parentheses. Try: `(");
-                    message.push_value(&parent);
-                    message.push_str(") { ... }`");
-                    return Err(Diagnostic::language(
-                        DiagnosticOrigin::Parser,
-                        DiagnosticKind::Syntax,
-                        self.token.span,
-                        message.finish(),
-                    ));
-                }
-                let start = left.span.start;
-                machine.object_build = Some(self.start_object(Some(left), None, start, true)?);
-                return Ok(ExpressionFlow::Continue);
-            }
-            if self.is_symbol('(') && self.same_line() {
-                if !matches!(
-                    left.kind,
-                    ExprKind::Name(_) | ExprKind::Member(_, _) | ExprKind::NullableMember(_, _)
-                ) || (matches!(left.kind, ExprKind::Name(_))
-                    && self
-                        .lexer
-                        .source
-                        .range(left.span.start..left.span.end)
-                        .starts_with("("))
-                {
-                    // Calls are only postfix syntax on unqualified or qualified
-                    // names. Let the enclosing grammar report its own delimiter.
-                    break 'postfix;
-                }
-                self.advance()?;
-                if self.is_symbol(')') {
-                    let end = self.advance()?.span.end;
-                    let span = Span::new(left.span.start, end);
-                    left = Expr {
-                        kind: ExprKind::Call {
-                            callee: Box::new(left),
-                            arguments: Vec::new(),
-                        },
-                        span,
-                    };
-                    machine.current = Some(left);
-                } else {
-                    machine.frames.push((
-                        machine.minimum,
-                        self.expectation.take(),
-                        ExpressionFrame::Arguments(left, Vec::new()),
-                    ));
-                    machine.minimum = 0;
-                    machine.current = None;
-                }
-                return Ok(ExpressionFlow::Continue);
-            }
-            let (precedence, op, right_associative) = match self.token.kind {
-                Kind::Operator("??") => (1, BinaryOp::NullCoalesce, true),
-                Kind::Operator("|>") => (2, BinaryOp::Pipe, false),
-                Kind::Operator("||") => (3, BinaryOp::Or, false),
-                Kind::Operator("&&") => (4, BinaryOp::And, false),
-                Kind::Operator("==") => (5, BinaryOp::Equal, false),
-                Kind::Operator("!=") => (5, BinaryOp::NotEqual, false),
-                Kind::Symbol('<') => (7, BinaryOp::Less, false),
-                Kind::Operator("<=") => (7, BinaryOp::LessEqual, false),
-                Kind::Symbol('>') => (7, BinaryOp::Greater, false),
-                Kind::Operator(">=") => (7, BinaryOp::GreaterEqual, false),
-                Kind::Symbol('+') => (8, BinaryOp::Add, false),
-                Kind::Symbol('-') => {
-                    if !self.same_line() {
-                        break 'postfix;
-                    }
-                    (8, BinaryOp::Subtract, false)
-                }
-                Kind::Symbol('*') => (9, BinaryOp::Multiply, false),
-                Kind::Symbol('/') => (9, BinaryOp::Divide, false),
-                Kind::Operator("~/") => (9, BinaryOp::IntegerDivide, false),
-                Kind::Symbol('%') => (9, BinaryOp::Remainder, false),
-                Kind::Operator("**") => (10, BinaryOp::Power, true),
-                _ => break 'postfix,
-            };
-            if precedence < machine.minimum {
-                break 'postfix;
-            }
-            self.advance()?;
-            machine.frames.push((
-                machine.minimum,
-                self.expectation.clone(),
-                ExpressionFrame::Binary(left, op),
-            ));
-            machine.minimum = precedence + u8::from(!right_associative);
-            return Ok(ExpressionFlow::Continue);
+        if let Some(flow) = self.expression_machine_postfix(machine, &mut left)? {
+            return Ok(flow);
         }
         let Some((parent_minimum, expectation, frame)) = machine.frames.pop() else {
             machine.current = Some(left);
@@ -2115,8 +2001,443 @@ impl<'a> Parser<'a> {
         };
         machine.minimum = parent_minimum;
         self.expectation = expectation;
+        self.expression_machine_pop_frame(machine, frame, left)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn expression_machine_prefix(
+        &mut self,
+        machine: &mut ExpressionMachine,
+    ) -> Result<Option<ExpressionFlow>, Diagnostic> {
+        self.expression_step()?;
+        let span = self.token.span;
+        if self.is_symbol('(') {
+            let mut look = self.lexer.clone();
+            let (t1, _) = Self::read_token(&mut look, false, false)?;
+            let t1_is_underscore =
+                matches!(t1.kind, Kind::Name) && Self::slice_str(self.lexer.source, t1.span) == "_";
+            let t1_is_ident = !t1_is_underscore
+                && (matches!(t1.kind, Kind::QuotedName(_))
+                    || (matches!(t1.kind, Kind::Name)
+                        && !is_keyword(Self::slice_str(self.lexer.source, t1.span))));
+            let mut committed = t1_is_underscore || t1.kind == Kind::Symbol(')');
+            let mut single_ident_lambda = false;
+            if t1_is_ident {
+                let (t2, _) = Self::read_token(&mut look, false, false)?;
+                if matches!(t2.kind, Kind::Symbol(',' | ':')) {
+                    committed = true;
+                } else if t2.kind == Kind::Symbol(')')
+                    && let Ok((t3, _)) = Self::read_token(&mut look, false, false)
+                {
+                    single_ident_lambda = matches!(t3.kind, Kind::Operator("->"));
+                }
+            }
+            if committed || single_ident_lambda {
+                let parameters = self.parameters()?;
+                if !self.is_operator("->") {
+                    return Err(self.unexpected(Some("->")));
+                }
+                let header = Span::new(span.start, self.previous_end);
+                self.advance()?;
+                self.enter_expression_scope()?;
+                machine.frames.push((
+                    machine.minimum,
+                    self.expectation.clone(),
+                    ExpressionFrame::Function(span.start, header, parameters),
+                ));
+                machine.minimum = 0;
+                return Ok(Some(ExpressionFlow::Continue));
+            } else {
+                self.advance()?;
+                machine.frames.push((
+                    machine.minimum,
+                    self.expectation.replace(")".into()),
+                    ExpressionFrame::Group(span.start),
+                ));
+                machine.minimum = 0;
+                return Ok(Some(ExpressionFlow::Continue));
+            }
+        }
+        if self.is_name("new") {
+            self.advance()?;
+            return Ok(Some(ExpressionFlow::New { start: span.start }));
+        }
+        if self.is_name("if") {
+            self.enter_expression_scope()?;
+            self.advance()?;
+            self.expect('(')?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace(")".into()),
+                ExpressionFrame::IfCondition(span.start),
+            ));
+            machine.minimum = 0;
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        if self.is_name("let") {
+            self.enter_expression_scope()?;
+            self.advance()?;
+            self.expect('(')?;
+            let name = if self.is_name("_") {
+                self.advance()?;
+                PklString::from("_")
+            } else {
+                self.identifier()?.0
+            };
+            let ty = self.type_annotation()?;
+            self.expect('=')?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace(")".into()),
+                ExpressionFrame::LetValue(span.start, name, ty),
+            ));
+            machine.minimum = 0;
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        if self.is_name("throw") {
+            self.advance()?;
+            self.expect('(')?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace(")".into()),
+                ExpressionFrame::Throw(span.start),
+            ));
+            machine.minimum = 0;
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        if self.is_name("trace") {
+            self.advance()?;
+            self.expect('(')?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace(")".into()),
+                ExpressionFrame::Trace(span.start),
+            ));
+            machine.minimum = 0;
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        if self.is_name("read?") {
+            self.advance()?;
+            self.expect('(')?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace(")".into()),
+                ExpressionFrame::ReadResourceOrNull(span.start),
+            ));
+            machine.minimum = 0;
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        if self.is_symbol('-') || self.is_symbol('!') {
+            let negate = self.is_symbol('-');
+            self.advance()?;
+            if negate && matches!(self.token.kind, Kind::Int) {
+                let (next, _) = Self::read_token(&mut self.lexer.clone(), false, false)?;
+                if !matches!(
+                    next.kind,
+                    Kind::Symbol('.' | '[') | Kind::Operator("?." | "!!")
+                ) {
+                    let token_span = self.token.span;
+                    let text = self.token_str();
+                    let value = self.integer_literal(text, true, token_span);
+                    let end = self.advance()?.span.end;
+                    self.folded_integer_spans
+                        .insert(Span::new(span.start, end), token_span);
+                    machine.current = Some(Expr {
+                        kind: ExprKind::Int(value),
+                        span: Span::new(span.start, end),
+                    });
+                }
+            }
+            if machine.current.is_none() {
+                machine.frames.push((
+                    machine.minimum,
+                    self.expectation.clone(),
+                    ExpressionFrame::Unary(
+                        span.start,
+                        if negate {
+                            UnaryOp::Negate
+                        } else {
+                            UnaryOp::Not
+                        },
+                    ),
+                ));
+                machine.minimum = 11;
+                return Ok(Some(ExpressionFlow::Continue));
+            }
+            return Ok(None);
+        }
+        if self.is_name("read") {
+            self.advance()?;
+            let glob = self.is_symbol('*');
+            if glob {
+                self.advance()?;
+            }
+            self.expect('(')?;
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace(")".into()),
+                if glob {
+                    ExpressionFrame::ReadResourceGlob(span.start)
+                } else {
+                    ExpressionFrame::ReadResource(span.start)
+                },
+            ));
+            machine.minimum = 0;
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        Ok(Some(ExpressionFlow::Primary))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn expression_machine_postfix(
+        &mut self,
+        machine: &mut ExpressionMachine,
+        left: &mut Expr,
+    ) -> Result<Option<ExpressionFlow>, Diagnostic> {
+        if machine.finish_expression {
+            machine.finish_expression = false;
+            return Ok(None);
+        }
+        if self.is_symbol('.') || self.is_operator("?.") {
+            let nullable = self.is_operator("?.");
+            self.advance()?;
+            let (name, span) = self.identifier()?;
+            let start = left.span.start;
+            let taken = std::mem::replace(
+                left,
+                Expr {
+                    kind: ExprKind::Uninitialized,
+                    span: Span::new(0, 0),
+                },
+            );
+            machine.current = Some(Expr {
+                kind: if nullable {
+                    ExprKind::NullableMember(Box::new(taken), name)
+                } else {
+                    ExprKind::Member(Box::new(taken), name)
+                },
+                span: Span::new(start, span.end),
+            });
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        if self.is_operator("!!") {
+            let end = self.advance()?.span.end;
+            let span = Span::new(left.span.start, end);
+            let taken = std::mem::replace(
+                left,
+                Expr {
+                    kind: ExprKind::Uninitialized,
+                    span: Span::new(0, 0),
+                },
+            );
+            machine.current = Some(Expr {
+                kind: ExprKind::NonNull(Box::new(taken)),
+                span,
+            });
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        // `super[...]` is an atom in the pinned grammar, so its required
+        // bracket does not use the postfix continuation restriction.
+        if self.is_symbol('[') && (matches!(left.kind, ExprKind::Super) || self.same_line()) {
+            self.advance()?;
+            let taken = std::mem::replace(
+                left,
+                Expr {
+                    kind: ExprKind::Uninitialized,
+                    span: Span::new(0, 0),
+                },
+            );
+            machine.frames.push((
+                machine.minimum,
+                self.expectation.replace("]".into()),
+                ExpressionFrame::Subscript(taken),
+            ));
+            machine.minimum = 0;
+            machine.current = None;
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        if (self.is_name("is") || self.is_name("as")) && machine.minimum <= 6 {
+            let cast = self.is_name("as");
+            self.advance()?;
+            let taken = std::mem::replace(
+                left,
+                Expr {
+                    kind: ExprKind::Uninitialized,
+                    span: Span::new(0, 0),
+                },
+            );
+            // The type may contain constraint expressions. Leave this
+            // large dispatch frame before entering the type machine.
+            machine.current = Some(taken);
+            return Ok(Some(ExpressionFlow::TypeOperand { cast }));
+        }
+        if self.is_symbol('{') {
+            // Pkl requires an explicitly parenthesized amendment parent.
+            if !matches!(
+                left.kind,
+                ExprKind::Parenthesized(_) | ExprKind::New { .. } | ExprKind::Object { .. }
+            ) {
+                let parent = self
+                    .lexer
+                    .source
+                    .range(left.span.start..left.span.end)
+                    .to_pkl_string();
+                let mut message = PklStringBuilder::default();
+                message.push_str("Unexpected token: `{`.\n\nIf you meant to write an amends expression, wrap the parent in parentheses. Try: `(");
+                message.push_value(&parent);
+                message.push_str(") { ... }`");
+                return Err(Diagnostic::language(
+                    DiagnosticOrigin::Parser,
+                    DiagnosticKind::Syntax,
+                    self.token.span,
+                    message.finish(),
+                ));
+            }
+            let start = left.span.start;
+            let taken = std::mem::replace(
+                left,
+                Expr {
+                    kind: ExprKind::Uninitialized,
+                    span: Span::new(0, 0),
+                },
+            );
+            machine.object_build = Some(self.start_object(Some(taken), None, start, true)?);
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        let can_call = matches!(
+            left.kind,
+            ExprKind::Name(_) | ExprKind::Member(_, _) | ExprKind::NullableMember(_, _)
+        ) && !(matches!(left.kind, ExprKind::Name(_))
+            && self
+                .lexer
+                .source
+                .range(left.span.start..left.span.end)
+                .starts_with("("));
+        if can_call
+            && self.is_symbol('<')
+            && self.same_line()
+            && let Some(type_arguments) = self.try_parse_type_argument_list()?
+        {
+            self.advance()?;
+            let taken = std::mem::replace(
+                left,
+                Expr {
+                    kind: ExprKind::Uninitialized,
+                    span: Span::new(0, 0),
+                },
+            );
+            if self.is_symbol(')') {
+                let end = self.advance()?.span.end;
+                let span = Span::new(taken.span.start, end);
+                machine.current = Some(Expr {
+                    kind: ExprKind::Call {
+                        callee: Box::new(taken),
+                        type_arguments,
+                        arguments: Vec::new(),
+                    },
+                    span,
+                });
+            } else {
+                machine.frames.push((
+                    machine.minimum,
+                    self.expectation.take(),
+                    ExpressionFrame::Arguments(taken, type_arguments, Vec::new()),
+                ));
+                machine.minimum = 0;
+                machine.current = None;
+            }
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        if self.is_symbol('(') && self.same_line() {
+            if !can_call {
+                // Calls are only postfix syntax on unqualified or qualified
+                // names. Let the enclosing grammar report its own delimiter.
+                return Ok(None);
+            }
+            self.advance()?;
+            let taken = std::mem::replace(
+                left,
+                Expr {
+                    kind: ExprKind::Uninitialized,
+                    span: Span::new(0, 0),
+                },
+            );
+            if self.is_symbol(')') {
+                let end = self.advance()?.span.end;
+                let span = Span::new(taken.span.start, end);
+                machine.current = Some(Expr {
+                    kind: ExprKind::Call {
+                        callee: Box::new(taken),
+                        type_arguments: Vec::new(),
+                        arguments: Vec::new(),
+                    },
+                    span,
+                });
+            } else {
+                machine.frames.push((
+                    machine.minimum,
+                    self.expectation.take(),
+                    ExpressionFrame::Arguments(taken, Vec::new(), Vec::new()),
+                ));
+                machine.minimum = 0;
+                machine.current = None;
+            }
+            return Ok(Some(ExpressionFlow::Continue));
+        }
+        let (precedence, op, right_associative) = match self.token.kind {
+            Kind::Operator("??") => (1, BinaryOp::NullCoalesce, true),
+            Kind::Operator("|>") => (2, BinaryOp::Pipe, false),
+            Kind::Operator("||") => (3, BinaryOp::Or, false),
+            Kind::Operator("&&") => (4, BinaryOp::And, false),
+            Kind::Operator("==") => (5, BinaryOp::Equal, false),
+            Kind::Operator("!=") => (5, BinaryOp::NotEqual, false),
+            Kind::Symbol('<') => (7, BinaryOp::Less, false),
+            Kind::Operator("<=") => (7, BinaryOp::LessEqual, false),
+            Kind::Symbol('>') => (7, BinaryOp::Greater, false),
+            Kind::Operator(">=") => (7, BinaryOp::GreaterEqual, false),
+            Kind::Symbol('+') => (8, BinaryOp::Add, false),
+            Kind::Symbol('-') => {
+                if !self.same_line() {
+                    return Ok(None);
+                }
+                (8, BinaryOp::Subtract, false)
+            }
+            Kind::Symbol('*') => (9, BinaryOp::Multiply, false),
+            Kind::Symbol('/') => (9, BinaryOp::Divide, false),
+            Kind::Operator("~/") => (9, BinaryOp::IntegerDivide, false),
+            Kind::Symbol('%') => (9, BinaryOp::Remainder, false),
+            Kind::Operator("**") => (10, BinaryOp::Power, true),
+            _ => return Ok(None),
+        };
+        if precedence < machine.minimum {
+            return Ok(None);
+        }
+        self.advance()?;
+        let taken = std::mem::replace(
+            left,
+            Expr {
+                kind: ExprKind::Uninitialized,
+                span: Span::new(0, 0),
+            },
+        );
+        machine.frames.push((
+            machine.minimum,
+            self.expectation.clone(),
+            ExpressionFrame::Binary(taken, op),
+        ));
+        machine.minimum = precedence + u8::from(!right_associative);
+        Ok(Some(ExpressionFlow::Continue))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn expression_machine_pop_frame(
+        &mut self,
+        machine: &mut ExpressionMachine,
+        frame: ExpressionFrame,
+        left: Expr,
+    ) -> Result<ExpressionFlow, Diagnostic> {
         let end = left.span.end;
-        left = match frame {
+        let left = match frame {
             ExpressionFrame::Group(start) => {
                 let end = self.expect(')')?.span.end;
                 Expr {
@@ -2259,6 +2580,23 @@ impl<'a> Parser<'a> {
                     span: Span::new(start, end),
                 }
             }
+            other => {
+                return self.expression_machine_pop_object_frame(machine, other, left);
+            }
+        };
+        machine.current = Some(left);
+        Ok(ExpressionFlow::Continue)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn expression_machine_pop_object_frame(
+        &mut self,
+        machine: &mut ExpressionMachine,
+        frame: ExpressionFrame,
+        mut left: Expr,
+    ) -> Result<ExpressionFlow, Diagnostic> {
+        let end = left.span.end;
+        let left = match frame {
             ExpressionFrame::ObjectValue(mut build, value) => {
                 let span = Span::new(
                     match &value {
@@ -2450,7 +2788,7 @@ impl<'a> Parser<'a> {
                 machine.object_build = Some(build);
                 return Ok(ExpressionFlow::Continue);
             }
-            ExpressionFrame::Arguments(callee, mut arguments) => {
+            ExpressionFrame::Arguments(callee, type_arguments, mut arguments) => {
                 arguments.push(left);
                 if self.is_symbol(',') {
                     self.advance()?;
@@ -2458,7 +2796,7 @@ impl<'a> Parser<'a> {
                         machine.frames.push((
                             machine.minimum,
                             self.expectation.take(),
-                            ExpressionFrame::Arguments(callee, arguments),
+                            ExpressionFrame::Arguments(callee, type_arguments, arguments),
                         ));
                         machine.minimum = 0;
                         return Ok(ExpressionFlow::Continue);
@@ -2472,16 +2810,19 @@ impl<'a> Parser<'a> {
                 Expr {
                     kind: ExprKind::Call {
                         callee: Box::new(callee),
+                        type_arguments,
                         arguments,
                     },
                     span: Span::new(start, end),
                 }
             }
+            _ => unreachable!("non-object expression frame"),
         };
         machine.current = Some(left);
         Ok(ExpressionFlow::Continue)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn start_object(
         &mut self,
         parent: Option<Expr>,
@@ -2552,6 +2893,10 @@ impl<'a> Parser<'a> {
             folded_integer_spans: std::collections::BTreeMap::new(),
             interpolation_spans: std::collections::BTreeMap::new(),
             skip_class_bodies: self.skip_class_bodies,
+            type_arg_candidates: None,
+            failed_type_arg_attempts: std::collections::BTreeSet::new(),
+            speculative_token_count: self.speculative_token_count,
+            is_speculative_parse: self.is_speculative_parse,
         };
         let restore_entry_counts = |target: &mut Self, mut cand: Parser<'a>| {
             if let Some(undo) = cand.entry_counts_undo.take() {
@@ -2677,7 +3022,7 @@ impl<'a> Parser<'a> {
         self.member_path.push(name.clone());
         let (ty, method) = if method {
             let type_parameters_start = self.token.span.start;
-            let type_parameters = self.type_parameters()?;
+            let type_parameters = self.type_parameters(false)?;
             let type_parameters_span = (!type_parameters.is_empty())
                 .then(|| Box::new(Span::new(type_parameters_start, self.previous_end)));
             let parameters = self.parameters()?;
@@ -3241,7 +3586,41 @@ pub(crate) fn parse_expression_with_metadata(source: &str) -> Result<ParsedExpre
 pub(crate) fn parse_expression_for_evaluation<'a>(
     source: impl Into<SourceSlice<'a>>,
 ) -> Result<ParsedExpression, Diagnostic> {
-    let mut parser = Parser::new(source)?;
+    parse_expression_with_preamble(source, 0)
+}
+
+pub(crate) fn parse_expression_with_preamble<'a>(
+    source: impl Into<SourceSlice<'a>>,
+    preamble_len: usize,
+) -> Result<ParsedExpression, Diagnostic> {
+    let source = source.into();
+    let mut lexer = Lexer {
+        source,
+        cursor: preamble_len,
+        string_errors: Default::default(),
+        skip_doc_comments: false,
+    };
+    let (token, gap) = Parser::read_token(&mut lexer, false, false)?;
+    let mut parser = Parser {
+        lexer,
+        token,
+        gap,
+        depth: 0,
+        previous_end: preamble_len,
+        expectation: None,
+        expressions: 0,
+        pending: Vec::new(),
+        member_path: Vec::new(),
+        entry_counts: crate::heap::FastMap::default(),
+        entry_counts_undo: None,
+        folded_integer_spans: std::collections::BTreeMap::new(),
+        interpolation_spans: std::collections::BTreeMap::new(),
+        skip_class_bodies: false,
+        type_arg_candidates: None,
+        failed_type_arg_attempts: std::collections::BTreeSet::new(),
+        speculative_token_count: 0,
+        is_speculative_parse: false,
+    };
     let expression = parser.expression(0)?;
     if parser.token.kind != Kind::Eof {
         return Err(parser.unexpected(Some("end of file")));

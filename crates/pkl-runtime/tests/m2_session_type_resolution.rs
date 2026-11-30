@@ -107,7 +107,7 @@ visible=7
     assert_eq!(exposed_import.kind, "value");
     assert_eq!(
         String::from_utf16(&exposed_import.value.unwrap()).unwrap(),
-        "new ModuleClass { value = 9 }"
+        "new child { value = 9 }"
     );
     probe.close();
     assert_eq!(probe.collect().slots, 0);

@@ -21,14 +21,19 @@ pub(crate) fn resolved_uri(request: &ReadRequest) -> Result<PklString, RuntimeEr
     resolve_authored_resource_uri(&request.uri, request.module_uri.as_ref())
 }
 
+pub(crate) fn normalize_lossless_uri(uri: &PklString) -> PklString {
+    ResourceUri::parse(uri).map_or_else(|_| uri.clone(), |parsed| parsed.normalize().text)
+}
+
 pub(crate) fn resolve_authored_resource_uri(
     authored: &PklString,
     module_uri: Option<&PklString>,
 ) -> Result<PklString, RuntimeError> {
-    Ok(ResourceUri::from_authored(authored)?
-        .resolve(module_uri)?
-        .normalize()
-        .text)
+    let resolved = ResourceUri::from_authored(authored)?.resolve(module_uri)?;
+    Ok(crate::host::security::normalize_security_uri(
+        &resolved.text,
+        true,
+    ))
 }
 
 pub(crate) fn configured_result(
@@ -207,16 +212,14 @@ pub(crate) fn configured_read(
     // then validates the decoded scheme-specific part before resolveSecurePath
     // and I/O. An encoded leading slash is valid even for an opaque URI shape.
     if scheme == "file"
-        && !decoded_scheme_specific_part(&uri.text)
-            .expect("parsed absolute resource URI")
-            .starts_with("/")
+        && let Err(reason) = crate::host::security::validate_file_uri_has_leading_slash(&uri.text)
     {
         let mut error = RuntimeError::host_language(
             PklString::from("Resource URI `")
                 .concat(&uri.text)
                 .concat(&"` has invalid syntax.".into()),
         );
-        error.hint = Some("File URIs must have a path that starts with `/` (e.g. file:/path/to/my_module.pkl).\nTo resolve relative paths, remove the scheme prefix (remove \"file:\").".into());
+        error.hint = Some(reason);
         return Err(error);
     }
     // Validation succeeds before transport/project resolution, which this
@@ -954,7 +957,9 @@ pub(crate) fn prepare_module_uri(
         parsed.resolve_module(base)?
     };
     let absolute = parsed.text.clone();
-    Ok((absolute, parsed.normalize().text))
+    let normalized = parsed.normalize().text;
+    let normalized = crate::host::security::normalize_security_uri(&normalized, true);
+    Ok((absolute, normalized))
 }
 
 /// Java URI.resolve(".") followed by getPath/getHost, for the pure cross-OS

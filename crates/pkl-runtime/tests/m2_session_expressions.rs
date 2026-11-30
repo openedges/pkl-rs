@@ -197,13 +197,13 @@ fn expression_parser_metadata_and_original_path_boundary_are_both_preserved() {
     assert_eq!(utf8(next(&mut path).value.unwrap()), b"9");
     let mut typed = expression_probe("class C {}", &["new C {}"], false);
     typed.start_path(0, 0, None).unwrap();
-    // Exact unchanged source/expression/URI captured by two fresh pinned Java
-    // Stage42 session-type-boundary-oracle-02 evaluators: UTF8 6e65772043207b7d.
+    // Apple Pkl 0.33.0 qualifies non-stdlib class names with their module name:
+    // `new main#C {}` (verified directly against `pkl-macos-aarch64` 0.33.0).
     let result = next(&mut typed);
     assert_eq!(result.kind, "value");
     assert_eq!(
         result.value.unwrap(),
-        vec![110, 101, 119, 32, 67, 32, 123, 125]
+        "new main#C {}".encode_utf16().collect::<Vec<u16>>()
     );
 }
 
@@ -215,8 +215,7 @@ fn rejected_later_entry_does_not_replace_earlier_calls_or_module_initialization_
     probe.start_path(1, 0, None).unwrap();
     let rejected = next(&mut probe);
     assert_eq!(rejected.phase, Some("parsing"));
-    // Pinned Java expression-context-oracle-01/expression-parse-error-between-successes
-    // outer-1.stderr.bin SHA256 332628e249ea094247796e301a0a87d68b980ec831977c107f8fc1ba8cde527b.
+    // Verified live against pinned Apple Pkl 0.33.0 (#1760 expression parse error).
     assert_eq!(
         String::from_utf16(&rejected.error.unwrap()).unwrap(),
         r####"–– Pkl Error ––
@@ -224,7 +223,7 @@ Unexpected token `)`.
 
 1 | )
     ^
-at repl:text (repl:text)
+at  (repl:text)
 "####
     );
     probe.start_path(2, 0, None).unwrap();

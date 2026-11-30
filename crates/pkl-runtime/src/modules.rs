@@ -345,6 +345,7 @@ pub(crate) fn stdlib_kind(uri: &PklString) -> Option<StdlibKind> {
             "pkl:Command" => return Some(StdlibKind::Singleton("pkl:Command")),
             "pkl:jsonnet" => return Some(StdlibKind::Singleton("pkl:jsonnet")),
             "pkl:math" => return Some(StdlibKind::Singleton("pkl:math")),
+            "pkl:net" => return Some(StdlibKind::Singleton("pkl:net")),
             "pkl:pklbinary" => return Some(StdlibKind::Singleton("pkl:pklbinary")),
             "pkl:platform" => return Some(StdlibKind::Singleton("pkl:platform")),
             "pkl:project" => return Some(StdlibKind::Singleton("pkl:project")),
@@ -353,6 +354,7 @@ pub(crate) fn stdlib_kind(uri: &PklString) -> Option<StdlibKind> {
             "pkl:release" => return Some(StdlibKind::Singleton("pkl:release")),
             "pkl:semver" => return Some(StdlibKind::Singleton("pkl:semver")),
             "pkl:settings" => return Some(StdlibKind::Singleton("pkl:settings")),
+            "pkl:syntax" => return Some(StdlibKind::Singleton("pkl:syntax")),
             "pkl:test" => return Some(StdlibKind::Singleton("pkl:test")),
             "pkl:xml" => return Some(StdlibKind::Singleton("pkl:xml")),
             _ => {}
@@ -366,6 +368,7 @@ pub(crate) fn stdlib_kind(uri: &PklString) -> Option<StdlibKind> {
         "pkl:Command",
         "pkl:jsonnet",
         "pkl:math",
+        "pkl:net",
         "pkl:pklbinary",
         "pkl:platform",
         "pkl:project",
@@ -374,6 +377,7 @@ pub(crate) fn stdlib_kind(uri: &PklString) -> Option<StdlibKind> {
         "pkl:release",
         "pkl:semver",
         "pkl:settings",
+        "pkl:syntax",
         "pkl:test",
         "pkl:xml",
     ]

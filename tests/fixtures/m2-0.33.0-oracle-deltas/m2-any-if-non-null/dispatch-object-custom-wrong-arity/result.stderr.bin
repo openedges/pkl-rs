@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Expected 1 function argument but got 0.
+
+8 | open class BoxWithMethod { function ifNonNull(f) = "override" }
+                               ^^^^^^^^^^^^^^^^^^^^^
+at any-if-non-null#BoxWithMethod.ifNonNull (file:///stage58/any-if-non-null.pkl)
+
+1 | (new BoxWithMethod {}).ifNonNull()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

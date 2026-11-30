@@ -897,6 +897,10 @@ impl DecodedValue {
 /// Default maximum container nesting depth for `pkl-binary` decoding.
 pub const DEFAULT_MAX_DECODE_DEPTH: usize = 1024;
 
+/// Default maximum collection size for `pkl-binary` decoding
+/// (`AbstractPklBinaryDecoder.defaultCollectionSizeLimit`, Pkl 0.33.0 #1831).
+pub const DEFAULT_COLLECTION_SIZE_LIMIT: usize = 65_535;
+
 /// Decoder policy controlling strict `PklBinaryDecoder` compatibility vs full
 /// lossless wire decoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -909,10 +913,11 @@ pub struct DecodeOptions {
     pub validate_uri: bool,
     pub validate_regex: bool,
     pub max_depth: usize,
+    pub collection_size_limit: usize,
 }
 
 impl DecodeOptions {
-    /// Strict `org.pkl.core.PklBinaryDecoder` 0.32.0 compatibility mode.
+    /// Strict `org.pkl.core.PklBinaryDecoder` 0.33.0 compatibility mode.
     pub const fn strict() -> Self {
         Self {
             allow_int_seq: false,
@@ -923,6 +928,7 @@ impl DecodeOptions {
             validate_uri: true,
             validate_regex: true,
             max_depth: DEFAULT_MAX_DECODE_DEPTH,
+            collection_size_limit: DEFAULT_COLLECTION_SIZE_LIMIT,
         }
     }
 
@@ -938,6 +944,7 @@ impl DecodeOptions {
             validate_uri: true,
             validate_regex: true,
             max_depth: DEFAULT_MAX_DECODE_DEPTH,
+            collection_size_limit: DEFAULT_COLLECTION_SIZE_LIMIT,
         }
     }
 }
@@ -987,6 +994,17 @@ impl PklBinaryDecoder {
     /// Decodes a single value matching `org.pkl.core.PklBinaryDecoder.decode(byte[])`.
     pub fn decode(bytes: &[u8]) -> Result<DecodedValue, DecodeError> {
         decode_with_options(bytes, DecodeOptions::strict())
+    }
+
+    /// Decodes a single value matching `org.pkl.core.PklBinaryDecoder.decode(byte[], int)`
+    /// (Pkl 0.33.0 #1831).
+    pub fn decode_with_collection_size_limit(
+        bytes: &[u8],
+        collection_size_limit: usize,
+    ) -> Result<DecodedValue, DecodeError> {
+        let mut options = DecodeOptions::strict();
+        options.collection_size_limit = collection_size_limit;
+        decode_with_options(bytes, options)
     }
 
     /// Decodes a single value accepting all 19 `PklBinaryCode` wire tags,
@@ -2011,6 +2029,23 @@ impl<'a> Decoder<'a> {
         Ok(())
     }
 
+    fn check_collection_length(
+        &self,
+        length: usize,
+        collection_type: &str,
+    ) -> Result<(), RawError> {
+        if length <= self.options.collection_size_limit {
+            return Ok(());
+        }
+        Err(RawError::decode(
+            DecodeErrorKind::SizeOverflow,
+            format!(
+                "Unable to decode {collection_type} of length {length}, exceeded maximum collection size of {}",
+                self.options.collection_size_limit
+            ),
+        ))
+    }
+
     fn start_object(&mut self, len: usize) -> Result<Option<DecodedValue>, RawError> {
         self.check_depth()?;
         self.assert_length(PklBinaryCode::Object, len, 3)?;
@@ -2035,6 +2070,7 @@ impl<'a> Decoder<'a> {
         }
 
         let member_count = self.unpacker.unpack_array_header()?;
+        self.check_collection_length(member_count, "object")?;
         let extra_slots = len.saturating_sub(4);
         if member_count == 0 {
             self.unpacker.skip_values(extra_slots)?;
@@ -2143,6 +2179,13 @@ impl<'a> Decoder<'a> {
         self.assert_length(code, len, 1)?;
         self.curr_path.push(PathSegment::Static(path_label));
         let total = self.unpacker.unpack_map_header()?;
+        self.check_collection_length(
+            total,
+            match kind {
+                MapKind::Map => "map",
+                MapKind::Mapping => "mapping",
+            },
+        )?;
         let extra_slots = len.saturating_sub(2);
         if total == 0 {
             self.unpacker.skip_values(extra_slots)?;
@@ -2176,6 +2219,14 @@ impl<'a> Decoder<'a> {
         self.assert_length(code, len, 1)?;
         self.curr_path.push(PathSegment::Static(path_label));
         let total = self.unpacker.unpack_array_header()?;
+        self.check_collection_length(
+            total,
+            match kind {
+                CollectionKind::List => "list",
+                CollectionKind::Listing => "listing",
+                CollectionKind::Set => "set",
+            },
+        )?;
         let extra_slots = len.saturating_sub(2);
         if total == 0 {
             if kind == CollectionKind::Set {
@@ -2283,7 +2334,9 @@ impl<'a> Decoder<'a> {
         let pattern = self.unpacker.unpack_string()?;
         if self.options.validate_regex {
             let units: Vec<u16> = pattern.encode_utf16().collect();
-            if let Err(err) = crate::regex::compile_utf16(&units, "") {
+            // Pkl 0.33.0 (#1895): decode regex with VmUtils.REGEX_FLAGS
+            // (`UNICODE_CHARACTER_CLASS | UNICODE_CASE`).
+            if let Err(err) = crate::regex::compile_utf16(&units, "Uu") {
                 return Err(RawError::direct(
                     DecodeErrorKind::InvalidRegex,
                     err.message.to_java_utf8(),

@@ -3,322 +3,197 @@
 use crate::value::RuntimeSource;
 use std::sync::{Arc, OnceLock};
 
-pub(crate) fn analyze() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/analyze.pkl").into(),
-                uri: "pkl:analyze".into(),
-                module_name: "pkl.analyze".into(),
-            })
-        })
-        .clone()
+#[cfg(target_arch = "wasm32")]
+#[inline(never)]
+pub(crate) fn decompress_lz(data: &[u8]) -> Vec<u8> {
+    let expected = u32::from_le_bytes(data[..4].try_into().expect("lz header")) as usize;
+    let mut out = Vec::with_capacity(expected);
+    let mut i = 4usize;
+    while i < data.len() {
+        let tag = data[i];
+        i += 1;
+        if tag < 128 {
+            let n = usize::from(tag) + 1;
+            out.extend_from_slice(&data[i..i + n]);
+            i += n;
+        } else if tag < 192 {
+            let b1 = data[i];
+            i += 1;
+            let len = usize::from((tag >> 4) & 0x03) + 3;
+            let off = ((usize::from(tag & 0x0f) << 8) | usize::from(b1)) + 1;
+            let start = out.len() - off;
+            for k in 0..len {
+                let b = out[start + k];
+                out.push(b);
+            }
+        } else {
+            let b1 = data[i];
+            let b2 = data[i + 1];
+            i += 2;
+            let off = ((usize::from(tag & 0x3f) << 8) | usize::from(b1)) + 1;
+            let len = usize::from(b2) + 3;
+            let start = out.len() - off;
+            for k in 0..len {
+                let b = out[start + k];
+                out.push(b);
+            }
+        }
+    }
+    out
 }
 
-pub(crate) fn reference() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/ref.pkl").into(),
-                uri: "pkl:ref".into(),
-                module_name: "pkl.ref".into(),
-            })
-        })
-        .clone()
+#[cfg(target_arch = "wasm32")]
+#[inline(never)]
+fn runtime_source_from_lz(
+    compressed: &'static [u8],
+    uri: &'static str,
+    module_name: &'static str,
+) -> Arc<RuntimeSource> {
+    let text = String::from_utf8(decompress_lz(compressed)).expect("bundled stdlib UTF-8");
+    Arc::new(RuntimeSource {
+        text: text.into(),
+        uri: uri.into(),
+        module_name: module_name.into(),
+    })
 }
 
-pub(crate) fn base() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/base.pkl").into(),
-                uri: "pkl:base".into(),
-                module_name: "pkl.base".into(),
-            })
-        })
-        .clone()
+macro_rules! define_stdlib_source {
+    ($(#[$meta:meta])* $fn_name:ident, $file:literal, $uri:literal, $module_name:literal) => {
+        $(#[$meta])*
+        pub(crate) fn $fn_name() -> Arc<RuntimeSource> {
+            static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
+            SOURCE
+                .get_or_init(|| {
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        runtime_source_from_lz(
+                            include_bytes!(concat!(env!("OUT_DIR"), "/stdlib/", $file, ".lz")),
+                            $uri,
+                            $module_name,
+                        )
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        Arc::new(RuntimeSource {
+                            text: include_str!(concat!("stdlib/", $file)).into(),
+                            uri: $uri.into(),
+                            module_name: $module_name.into(),
+                        })
+                    }
+                })
+                .clone()
+        }
+    };
 }
 
-pub(crate) fn test() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/test.pkl").into(),
-                uri: "pkl:test".into(),
-                module_name: "pkl.test".into(),
-            })
-        })
-        .clone()
-}
-
-pub(crate) fn xml() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/xml.pkl").into(),
-                uri: "pkl:xml".into(),
-                module_name: "pkl.xml".into(),
-            })
-        })
-        .clone()
-}
-
-pub(crate) fn pklbinary() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/pklbinary.pkl").into(),
-                uri: "pkl:pklbinary".into(),
-                module_name: "pkl.pklbinary".into(),
-            })
-        })
-        .clone()
-}
-
-pub(crate) fn jsonnet() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/jsonnet.pkl").into(),
-                uri: "pkl:jsonnet".into(),
-                module_name: "pkl.jsonnet".into(),
-            })
-        })
-        .clone()
-}
-
-pub(crate) fn json() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/json.pkl").into(),
-                uri: "pkl:json".into(),
-                module_name: "pkl.json".into(),
-            })
-        })
-        .clone()
-}
-
-pub(crate) fn math() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/math.pkl").into(),
-                uri: "pkl:math".into(),
-                module_name: "pkl.math".into(),
-            })
-        })
-        .clone()
-}
-
-pub(crate) fn yaml() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/yaml.pkl").into(),
-                uri: "pkl:yaml".into(),
-                module_name: "pkl.yaml".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned module; native bindings retain the authored declarations.
-pub(crate) fn reflect() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/reflect.pkl").into(),
-                uri: "pkl:reflect".into(),
-                module_name: "pkl.reflect".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned pure-Pkl module; methods and classes compile as authored.
-pub(crate) fn semver() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/semver.pkl").into(),
-                uri: "pkl:semver".into(),
-                module_name: "pkl.semver".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned pure-Pkl shell utilities; evaluated through ordinary VM frames.
-pub(crate) fn shell() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/shell.pkl").into(),
-                uri: "pkl:shell".into(),
-                module_name: "pkl.shell".into(),
-            })
-        })
-        .clone()
-}
-
-/// Unmodified Pkl 0.32.0 authored module; externals use the shared renderer VM.
-pub(crate) fn protobuf() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/protobuf.pkl").into(),
-                uri: "pkl:protobuf".into(),
-                module_name: "pkl.protobuf".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned authored declarations; environment-dependent externals are separate bindings.
-pub(crate) fn evaluator_settings() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/EvaluatorSettings.pkl").into(),
-                uri: "pkl:EvaluatorSettings".into(),
-                module_name: "pkl.EvaluatorSettings".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned authored declarations; environment-dependent externals are separate bindings.
-pub(crate) fn project() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/Project.pkl").into(),
-                uri: "pkl:Project".into(),
-                module_name: "pkl.Project".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned authored declarations; environment-dependent externals are separate bindings.
-pub(crate) fn platform() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/platform.pkl").into(),
-                uri: "pkl:platform".into(),
-                module_name: "pkl.platform".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned authored declarations; environment-dependent externals are separate bindings.
-pub(crate) fn release() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/release.pkl").into(),
-                uri: "pkl:release".into(),
-                module_name: "pkl.release".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned authored declarations; Benchmark runner module.
-pub(crate) fn benchmark() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/Benchmark.pkl").into(),
-                uri: "pkl:Benchmark".into(),
-                module_name: "pkl.Benchmark".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned pure-Pkl CLI command schema; evaluated through ordinary VM frames.
-pub(crate) fn command() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/Command.pkl").into(),
-                uri: "pkl:Command".into(),
-                module_name: "pkl.Command".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned pure-Pkl Pkldoc package descriptor template.
-pub(crate) fn doc_package_info() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/DocPackageInfo.pkl").into(),
-                uri: "pkl:DocPackageInfo".into(),
-                module_name: "pkl.DocPackageInfo".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned pure-Pkl Pkldoc website descriptor template.
-pub(crate) fn docsite_info() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/DocsiteInfo.pkl").into(),
-                uri: "pkl:DocsiteInfo".into(),
-                module_name: "pkl.DocsiteInfo".into(),
-            })
-        })
-        .clone()
-}
-
-/// Exact pinned pure-Pkl settings template.
-pub(crate) fn settings() -> Arc<RuntimeSource> {
-    static SOURCE: OnceLock<Arc<RuntimeSource>> = OnceLock::new();
-    SOURCE
-        .get_or_init(|| {
-            Arc::new(RuntimeSource {
-                text: include_str!("stdlib/settings.pkl").into(),
-                uri: "pkl:settings".into(),
-                module_name: "pkl.settings".into(),
-            })
-        })
-        .clone()
-}
+define_stdlib_source!(analyze, "analyze.pkl", "pkl:analyze", "pkl.analyze");
+define_stdlib_source!(reference, "ref.pkl", "pkl:ref", "pkl.ref");
+define_stdlib_source!(base, "base.pkl", "pkl:base", "pkl.base");
+define_stdlib_source!(test, "test.pkl", "pkl:test", "pkl.test");
+define_stdlib_source!(xml, "xml.pkl", "pkl:xml", "pkl.xml");
+define_stdlib_source!(pklbinary, "pklbinary.pkl", "pkl:pklbinary", "pkl.pklbinary");
+define_stdlib_source!(jsonnet, "jsonnet.pkl", "pkl:jsonnet", "pkl.jsonnet");
+define_stdlib_source!(json, "json.pkl", "pkl:json", "pkl.json");
+define_stdlib_source!(math, "math.pkl", "pkl:math", "pkl.math");
+define_stdlib_source!(net, "net.pkl", "pkl:net", "pkl.net");
+define_stdlib_source!(syntax, "syntax.pkl", "pkl:syntax", "pkl.syntax");
+define_stdlib_source!(yaml, "yaml.pkl", "pkl:yaml", "pkl.yaml");
+define_stdlib_source!(
+    /// Exact pinned module; native bindings retain the authored declarations.
+    reflect,
+    "reflect.pkl",
+    "pkl:reflect",
+    "pkl.reflect"
+);
+define_stdlib_source!(
+    /// Exact pinned pure-Pkl module; methods and classes compile as authored.
+    semver,
+    "semver.pkl",
+    "pkl:semver",
+    "pkl.semver"
+);
+define_stdlib_source!(
+    /// Exact pinned pure-Pkl shell utilities; evaluated through ordinary VM frames.
+    shell,
+    "shell.pkl",
+    "pkl:shell",
+    "pkl.shell"
+);
+define_stdlib_source!(
+    /// Unmodified Pkl 0.33.0 authored module; externals use the shared renderer VM.
+    protobuf,
+    "protobuf.pkl",
+    "pkl:protobuf",
+    "pkl.protobuf"
+);
+define_stdlib_source!(
+    /// Exact pinned authored declarations; environment-dependent externals are separate bindings.
+    evaluator_settings,
+    "EvaluatorSettings.pkl",
+    "pkl:EvaluatorSettings",
+    "pkl.EvaluatorSettings"
+);
+define_stdlib_source!(
+    /// Exact pinned authored declarations; environment-dependent externals are separate bindings.
+    project,
+    "Project.pkl",
+    "pkl:Project",
+    "pkl.Project"
+);
+define_stdlib_source!(
+    /// Exact pinned authored declarations; environment-dependent externals are separate bindings.
+    platform,
+    "platform.pkl",
+    "pkl:platform",
+    "pkl.platform"
+);
+define_stdlib_source!(
+    /// Exact pinned authored declarations; environment-dependent externals are separate bindings.
+    release,
+    "release.pkl",
+    "pkl:release",
+    "pkl.release"
+);
+define_stdlib_source!(
+    /// Exact pinned authored declarations; Benchmark runner module.
+    benchmark,
+    "Benchmark.pkl",
+    "pkl:Benchmark",
+    "pkl.Benchmark"
+);
+define_stdlib_source!(
+    /// Exact pinned pure-Pkl CLI command schema; evaluated through ordinary VM frames.
+    command,
+    "Command.pkl",
+    "pkl:Command",
+    "pkl.Command"
+);
+define_stdlib_source!(
+    /// Exact pinned pure-Pkl Pkldoc package descriptor template.
+    doc_package_info,
+    "DocPackageInfo.pkl",
+    "pkl:DocPackageInfo",
+    "pkl.DocPackageInfo"
+);
+define_stdlib_source!(
+    /// Exact pinned pure-Pkl Pkldoc website descriptor template.
+    docsite_info,
+    "DocsiteInfo.pkl",
+    "pkl:DocsiteInfo",
+    "pkl.DocsiteInfo"
+);
+define_stdlib_source!(
+    /// Exact pinned pure-Pkl settings template.
+    settings,
+    "settings.pkl",
+    "pkl:settings",
+    "pkl.settings"
+);
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn all_23_bundled_stdlib_sources_match_the_pinned_checkout() {
+    fn all_25_bundled_stdlib_sources_match_the_pinned_checkout() {
         let stdlib_dir =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../external/pkl/stdlib");
         let bundled: &[(&str, &[u8])] = &[
@@ -338,6 +213,7 @@ mod tests {
             ("json.pkl", include_bytes!("stdlib/json.pkl")),
             ("jsonnet.pkl", include_bytes!("stdlib/jsonnet.pkl")),
             ("math.pkl", include_bytes!("stdlib/math.pkl")),
+            ("net.pkl", include_bytes!("stdlib/net.pkl")),
             ("pklbinary.pkl", include_bytes!("stdlib/pklbinary.pkl")),
             ("platform.pkl", include_bytes!("stdlib/platform.pkl")),
             ("Project.pkl", include_bytes!("stdlib/Project.pkl")),
@@ -348,11 +224,12 @@ mod tests {
             ("semver.pkl", include_bytes!("stdlib/semver.pkl")),
             ("settings.pkl", include_bytes!("stdlib/settings.pkl")),
             ("shell.pkl", include_bytes!("stdlib/shell.pkl")),
+            ("syntax.pkl", include_bytes!("stdlib/syntax.pkl")),
             ("test.pkl", include_bytes!("stdlib/test.pkl")),
             ("xml.pkl", include_bytes!("stdlib/xml.pkl")),
             ("yaml.pkl", include_bytes!("stdlib/yaml.pkl")),
         ];
-        assert_eq!(bundled.len(), 23);
+        assert_eq!(bundled.len(), 25);
         let mut expected_modules: Vec<String> = bundled
             .iter()
             .map(|(file, _)| format!("pkl:{}", file.strip_suffix(".pkl").unwrap()))

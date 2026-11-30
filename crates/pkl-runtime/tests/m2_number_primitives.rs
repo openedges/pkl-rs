@@ -9,7 +9,7 @@ use pkl_runtime::probe::SourceProbe;
 
 type JavaRow<'a> = (&'a str, &'a str, &'a str, &'a [u8], &'a [u8]);
 
-fn run_profile(uri: &str, module: &str, rows: &[JavaRow<'_>]) {
+fn run_profile(profile: &str, uri: &str, module: &str, rows: &[JavaRow<'_>]) {
     let mut probe = SourceProbe::new_module_evaluator("compact", false, false, false).unwrap();
     let mut failures = Vec::new();
     for &(id, expression, expected_kind, expected_be, expected_utf8) in rows {
@@ -39,8 +39,17 @@ fn run_profile(uri: &str, module: &str, rows: &[JavaRow<'_>]) {
         } else {
             event.error
         };
-        let expected_units = historical_0_32_0::project_utf16be_units(expected_be);
-        let expected_utf8 = historical_0_32_0::project_utf8(expected_utf8);
+        let (expected_kind, expected_units, expected_utf8) =
+            historical_0_32_0::oracle_0_33_0_outcome(&format!(
+                "m2-number-primitives/{profile}/{id}"
+            ))
+            .unwrap_or_else(|| {
+                (
+                    expected_kind,
+                    historical_0_32_0::project_utf16be_units(expected_be),
+                    historical_0_32_0::project_utf8(expected_utf8),
+                )
+            });
         let utf16_matches = actual.as_ref() == Some(&expected_units);
         let utf8_matches = actual
             .as_ref()
@@ -591,6 +600,7 @@ fn java_main48_matrix() {
         ),
     ];
     run_profile(
+        "main48",
         "file:///stage78/number-primitives.pkl",
         include_str!("../../../tests/fixtures/m2-number-primitives/main48/module.pkl"),
         &rows,
@@ -866,6 +876,7 @@ fn java_reference24_matrix() {
         ),
     ];
     run_profile(
+        "reference24",
         "file:///stage78/number-reference-supplement.pkl",
         include_str!("../../../tests/fixtures/m2-number-primitives/reference24/module.pkl"),
         &rows,

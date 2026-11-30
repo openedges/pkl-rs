@@ -212,6 +212,12 @@ pub struct RuntimeErrorDetails {
     pub(crate) unavailable_origin: bool,
     pub frontend: Option<Arc<crate::modules::ModuleDiagnostic>>,
     pub(crate) cached_module_frames: bool,
+    /// True when the error unwound out of an executing `repl:text` expression
+    /// (`VmUtils.evaluateExpression` -> `e.setForExpressionInput(true)`).
+    pub(crate) from_expression_input: bool,
+    /// When true, `StackTraceRenderer` must NOT strip `EXPRESSION_PREAMBLE` (for AST/resolver
+    /// errors raised in `AstBuilder` before `SimpleRootNode` executes in Pkl 0.33.0 #1760).
+    pub(crate) suppress_repl_preamble_strip: bool,
     pub(crate) module_failure_id: Option<u64>,
     pub spread_hint: Option<Box<Span>>,
     pub type_diagnostic: Option<Box<crate::diagnostic::TypeDiagnostic>>,
@@ -243,6 +249,8 @@ impl PartialEq for RuntimeErrorDetails {
             && self.unavailable_origin == other.unavailable_origin
             && self.frontend == other.frontend
             && self.cached_module_frames == other.cached_module_frames
+            && self.from_expression_input == other.from_expression_input
+            && self.suppress_repl_preamble_strip == other.suppress_repl_preamble_strip
             && self.module_failure_id == other.module_failure_id
             && self.spread_hint == other.spread_hint
             && self.type_diagnostic == other.type_diagnostic
@@ -271,6 +279,8 @@ static EMPTY_ERROR_DETAILS: RuntimeErrorDetails = RuntimeErrorDetails {
     security_manager_exception: false,
     frontend: None,
     cached_module_frames: false,
+    from_expression_input: false,
+    suppress_repl_preamble_strip: false,
     module_failure_id: None,
     spread_hint: None,
     type_diagnostic: None,

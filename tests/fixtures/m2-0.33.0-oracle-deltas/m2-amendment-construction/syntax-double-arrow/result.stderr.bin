@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Unexpected token `->`. Expected `}`.
+
+1 | ((one) { x -> -> value = x }).apply(1)
+                  ^^
+at  (repl:text)

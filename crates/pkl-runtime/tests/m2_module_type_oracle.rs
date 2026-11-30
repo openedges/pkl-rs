@@ -1,4 +1,6 @@
 //! Exact pinned Java API observations. Fixture bytes are copied from closed Java captures.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::SourceProbe;
@@ -77,12 +79,7 @@ fn compare(
                         assert_eq!(event.disposition, Some("language-error"));
                         event.error.unwrap()
                     };
-                    let expected = units
-                        .as_chunks::<2>()
-                        .0
-                        .iter()
-                        .map(|unit| u16::from_be_bytes(*unit))
-                        .collect::<Vec<_>>();
+                    let expected = historical_0_32_0::project_utf16be_units(units);
                     assert_eq!(
                         actual,
                         expected,

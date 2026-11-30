@@ -123,6 +123,7 @@ pub(super) fn default_blocks(
 }
 
 impl Vm {
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn object_default_type(
         &mut self,
         receiver: ObjectId,
@@ -164,6 +165,7 @@ impl Vm {
             parameters: Some(vec![TypeCheck::Any]),
             result: Box::new(TypeCheck::Any),
             syntax: false,
+            parameterized: true,
         };
         let class_id = self.canonical_builtin_class(builtin);
         let owner = self.heap.get_class(class_id)?.prototype;
@@ -256,6 +258,7 @@ impl Vm {
         Ok(false)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn object_lookup(&mut self, operation: Lookup) -> Result<(), RuntimeError> {
         let receiver = self.conversion_receiver()?;
         let key = self.conversion_argument(0)?;

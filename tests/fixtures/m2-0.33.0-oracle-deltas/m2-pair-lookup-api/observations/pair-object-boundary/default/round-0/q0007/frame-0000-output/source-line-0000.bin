@@ -1,0 +1,1 @@
+`THE REPL TEXT EXPR` = pair.getProperty(trace("MUST-NOT-LOG"))

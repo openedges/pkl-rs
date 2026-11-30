@@ -1,0 +1,1 @@
+`THE REPL TEXT EXPR` = sequence.getClass(trace("sequence-getClass-ARG"))

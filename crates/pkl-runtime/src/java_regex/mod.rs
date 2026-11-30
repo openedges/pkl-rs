@@ -94,6 +94,7 @@ pub struct Utf16Regex {
     source: Vec<u16>,
     pattern: Pattern,
     flags: Flags,
+    comments_enabled: bool,
     group_count: usize,
     named_groups: BTreeMap<String, usize>,
     start_s: bool,
@@ -132,12 +133,13 @@ impl Utf16Regex {
             None
         };
         let parse_source = normalized.as_deref().unwrap_or(source);
-        let (pattern, group_count, named_groups, start_s) =
+        let (pattern, group_count, named_groups, start_s, comments_enabled) =
             parser::Parser::new(parse_source, flags).parse()?;
         Ok(Self {
             source: source.to_vec(),
             pattern,
             flags,
+            comments_enabled,
             group_count,
             named_groups,
             start_s,
@@ -168,6 +170,7 @@ impl Utf16Regex {
                 unicode_case,
                 ..Flags::default()
             },
+            comments_enabled: false,
             group_count: 0,
             named_groups: BTreeMap::new(),
             start_s,
@@ -176,6 +179,9 @@ impl Utf16Regex {
 
     pub fn source(&self) -> &[u16] {
         &self.source
+    }
+    pub fn comments_enabled(&self) -> bool {
+        self.comments_enabled
     }
     pub fn group_count(&self) -> usize {
         self.group_count
@@ -381,10 +387,7 @@ impl OwnedMatcher {
     pub fn input(&self) -> &[u16] {
         &self.input
     }
-    fn advance(
-        &mut self,
-        region: Option<(usize, usize)>,
-    ) -> Result<Option<MatchRanges>, MatchError> {
+    fn advance(&mut self, mode: AdvanceMode) -> Result<Option<MatchRanges>, MatchError> {
         let mut matcher = self.regex.matcher(&self.input, self.limits);
         if let Some(saved) = self.progress.take() {
             matcher.next = saved.next;
@@ -395,9 +398,10 @@ impl OwnedMatcher {
             matcher.engine.text_start = saved.text_start;
             matcher.engine.text_end = saved.text_end;
         }
-        let result = match region {
-            Some((start, end)) => matcher.looking_at_region(start, end),
-            None => matcher.find(),
+        let result = match mode {
+            AdvanceMode::Find => matcher.find(),
+            AdvanceMode::FindFrom(start) => matcher.find_from(start),
+            AdvanceMode::LookingAtRegion(start, end) => matcher.looking_at_region(start, end),
         };
         let (steps, error) = matcher.engine.budget_state();
         self.progress = Some(Progress {
@@ -413,15 +417,24 @@ impl OwnedMatcher {
         result
     }
     pub fn find(&mut self) -> Result<Option<MatchRanges>, MatchError> {
-        self.advance(None)
+        self.advance(AdvanceMode::Find)
+    }
+    pub fn find_from(&mut self, start: usize) -> Result<Option<MatchRanges>, MatchError> {
+        self.advance(AdvanceMode::FindFrom(start))
     }
     pub fn looking_at_region(
         &mut self,
         start: usize,
         end: usize,
     ) -> Result<Option<MatchRanges>, MatchError> {
-        self.advance(Some((start, end)))
+        self.advance(AdvanceMode::LookingAtRegion(start, end))
     }
+}
+
+enum AdvanceMode {
+    Find,
+    FindFrom(usize),
+    LookingAtRegion(usize, usize),
 }
 
 #[cfg(test)]

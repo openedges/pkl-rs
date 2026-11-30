@@ -1,9 +1,9 @@
-//! Pure-Rust Wasm-compatible Pkl 0.32.0 code formatter.
+//! Pure-Rust Wasm-compatible Pkl 0.33.0 lossless CST parser and code formatter.
 
 mod builder;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cli;
-mod cst;
+pub mod cst;
 mod error;
 mod format_node;
 mod generator;
@@ -52,6 +52,14 @@ impl GrammarVersion {
             _ => None,
         }
     }
+
+    pub fn parse_name(s: &str) -> Option<Self> {
+        match s {
+            "V1" => Some(Self::V1),
+            "V2" => Some(Self::V2),
+            _ => None,
+        }
+    }
 }
 
 impl fmt::Display for GrammarVersion {
@@ -78,11 +86,15 @@ pub struct FullSpan {
 
 impl fmt::Display for FullSpan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "({}:{} - {}:{})",
-            self.line_begin, self.col_begin, self.line_end, self.col_end
-        )
+        if self.line_begin == self.line_end && self.col_begin == self.col_end {
+            write!(f, "({}:{})", self.line_begin, self.col_begin)
+        } else {
+            write!(
+                f,
+                "({}:{} - {}:{})",
+                self.line_begin, self.col_begin, self.line_end, self.col_end
+            )
+        }
     }
 }
 
@@ -90,6 +102,7 @@ impl fmt::Display for FullSpan {
 pub enum FormatError {
     Lexer { message: String, span: Span },
     Parser { message: String, span: FullSpan },
+    MalformedTree { message: String },
 }
 
 impl fmt::Display for FormatError {
@@ -97,11 +110,22 @@ impl fmt::Display for FormatError {
         match self {
             Self::Lexer { message, .. } => write!(f, "org.pkl.parser.ParserError: {message}"),
             Self::Parser { message, span } => write!(f, "{message} at {span}"),
+            Self::MalformedTree { message } => write!(f, "{message}"),
         }
     }
 }
 
 impl std::error::Error for FormatError {}
+
+/// Parse Pkl module source into a lossless CST and its UTF-16 code-unit buffer.
+pub fn parse_module_with_source(input: &str) -> Result<(cst::Node, Vec<u16>), FormatError> {
+    GenericParser::parse_module_with_source(input)
+}
+
+/// Parse a standalone Pkl expression into a lossless CST and its UTF-16 code-unit buffer.
+pub fn parse_expression_with_source(input: &str) -> Result<(cst::Node, Vec<u16>), FormatError> {
+    GenericParser::parse_expression_with_source(input)
+}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Formatter {
@@ -125,7 +149,28 @@ impl Formatter {
 
     pub fn format_to(&self, input: &str, out: &mut impl fmt::Write) -> Result<(), FormatError> {
         let (ast, source) = GenericParser::parse_module_with_source(input)?;
-        let format_ast = Builder::new(&source, self.grammar_version).format(&ast);
+        let format_ast = Builder::new(&source, self.grammar_version).format(&ast)?;
+        // force a line at the end of the file
+        let nodes = FormatNode::Nodes(vec![format_ast, FormatNode::ForceLine]);
+        let mut generator = Generator::new(out);
+        let _ = generator.generate(&nodes);
+        Ok(())
+    }
+
+    /// Format a lossless CST whose terminal and `StringConstant` nodes carry
+    /// materialized text, matching `org.pkl.formatter.Formatter#format(Node)`.
+    pub fn format_node(&self, ast: &cst::Node) -> Result<String, FormatError> {
+        let mut out = String::new();
+        self.format_node_to(ast, &mut out)?;
+        Ok(out)
+    }
+
+    pub fn format_node_to(
+        &self,
+        ast: &cst::Node,
+        out: &mut impl fmt::Write,
+    ) -> Result<(), FormatError> {
+        let format_ast = Builder::new(&[], self.grammar_version).format(ast)?;
         // force a line at the end of the file
         let nodes = FormatNode::Nodes(vec![format_ast, FormatNode::ForceLine]);
         let mut generator = Generator::new(out);

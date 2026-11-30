@@ -659,22 +659,45 @@ pub trait PackagerHost {
     fn transport(&self) -> Option<&dyn PackageTransport> {
         None
     }
+
+    /// Whether `--install` is supported (i.e. a module cache directory is enabled).
+    fn supports_install(&self) -> bool {
+        false
+    }
+
+    /// Installs the packaged metadata & ZIP archive into the module cache directory
+    /// (`ProjectPackager.java:196-206`), returning `(cache_metadata_file, cache_zip_file)`.
+    fn install_package(
+        &self,
+        _package: &PackageUri,
+        _metadata_bytes: &[u8],
+        _zip_bytes: &[u8],
+    ) -> Result<(PathBuf, PathBuf), ModuleHostError> {
+        Err(ModuleHostError::EvalError {
+            message: "Cannot install package to module cache dir when module cache is disabled."
+                .into(),
+            hint: None,
+        })
+    }
 }
 
 /// Result of packaging a single project.
 ///
-/// Matches the **exact Pkl 0.32.0 stdout emission order** (`ProjectPackager.java:136-139,178-179,455-460`,
-/// verified by `CliProjectPackagerTest.kt:929-932`):
+/// Matches the **exact Pkl 0.33.0 stdout emission order** (`ProjectPackager.java:148-157,196-206`):
 /// 1. `zip_file`
 /// 2. `zip_checksum_file`
 /// 3. `metadata_file`
 /// 4. `metadata_checksum_file`
+/// 5. `cache_metadata_file` (when `--install` is enabled)
+/// 6. `cache_zip_file` (when `--install` is enabled)
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PackageArtifactResult {
     pub zip_file: PathBuf,
     pub zip_checksum_file: PathBuf,
     pub metadata_file: PathBuf,
     pub metadata_checksum_file: PathBuf,
+    pub cache_metadata_file: Option<PathBuf>,
+    pub cache_zip_file: Option<PathBuf>,
     pub zip_sha256: String,
     pub metadata_sha256: String,
     pub metadata_json: String,
@@ -682,23 +705,31 @@ pub struct PackageArtifactResult {
 }
 
 impl PackageArtifactResult {
-    /// Returns the 4 stdout output lines relative to `working_dir` in exact Pkl 0.32.0 order.
-    pub fn stdout_lines(&self, working_dir: &Path) -> [String; 4] {
-        [
-            relativize_paths(&self.zip_file, working_dir),
-            relativize_paths(&self.zip_checksum_file, working_dir),
-            relativize_paths(&self.metadata_file, working_dir),
-            relativize_paths(&self.metadata_checksum_file, working_dir),
-        ]
+    /// Returns the stdout output lines in exact Pkl 0.33.0 order (4 artifact paths relative to
+    /// `working_dir`, followed by 2 normalized cache paths when `--install` is enabled).
+    pub fn stdout_lines(&self, working_dir: &Path) -> Vec<String> {
+        let mut lines = Vec::with_capacity(6);
+        lines.push(relativize_paths(&self.zip_file, working_dir));
+        lines.push(relativize_paths(&self.zip_checksum_file, working_dir));
+        lines.push(relativize_paths(&self.metadata_file, working_dir));
+        lines.push(relativize_paths(&self.metadata_checksum_file, working_dir));
+        if let Some(ref cache_meta) = self.cache_metadata_file {
+            lines.push(normalize_lexical(cache_meta).to_string_lossy().into_owned());
+        }
+        if let Some(ref cache_zip) = self.cache_zip_file {
+            lines.push(normalize_lexical(cache_zip).to_string_lossy().into_owned());
+        }
+        lines
     }
 }
 
-/// Pure `ProjectPackager` orchestrator (`ProjectPackager.java:82-501`).
+/// Pure `ProjectPackager` orchestrator (`ProjectPackager.java:82-541`).
 pub struct ProjectPackager<'a, H: PackagerHost + ?Sized> {
     projects: &'a [Project],
     working_dir: PathBuf,
     output_path_pattern: String,
     skip_publish_check: bool,
+    install: bool,
     host: &'a H,
     results: BTreeMap<PackageUri, PackageArtifactResult>,
 }
@@ -716,15 +747,29 @@ impl<'a, H: PackagerHost + ?Sized> ProjectPackager<'a, H> {
             working_dir,
             output_path_pattern: output_path_pattern.into(),
             skip_publish_check,
+            install: false,
             host,
             results: BTreeMap::new(),
         }
+    }
+
+    pub fn with_install(mut self, install: bool) -> Self {
+        self.install = install;
+        self
     }
 
     /// Packages all configured projects and returns `(ordered_results, stdout_lines)`.
     pub fn create_packages(
         mut self,
     ) -> Result<(Vec<PackageArtifactResult>, Vec<String>), ModuleHostError> {
+        if self.install && !self.host.supports_install() {
+            return Err(ModuleHostError::EvalError {
+                message:
+                    "Cannot install package to module cache dir when module cache is disabled."
+                        .into(),
+                hint: None,
+            });
+        }
         // Validate every project has a `package` section first (`CliProjectPackager.kt:60-63`)
         for project in self.projects {
             if project.package.is_none() {
@@ -896,16 +941,28 @@ impl<'a, H: PackagerHost + ?Sized> ProjectPackager<'a, H> {
         self.host
             .write_artifact(&metadata_checksum_file, metadata_sha256.as_bytes())?;
 
-        // 7. Publish check unless `--skip-publish-check` (`ProjectPackager.java:174-214`)
+        // 7. Publish check unless `--skip-publish-check` (`ProjectPackager.java:192-194`)
         if !self.skip_publish_check {
             self.check_already_published(pkg, &metadata_sha256)?;
         }
+
+        // 8. Optional install into local module cache (`ProjectPackager.java:196-206`, #1795)
+        let (cache_metadata_file, cache_zip_file) = if self.install {
+            let (meta_cache, zip_cache) =
+                self.host
+                    .install_package(&pkg.uri, metadata_bytes, &zip_bytes)?;
+            (Some(meta_cache), Some(zip_cache))
+        } else {
+            (None, None)
+        };
 
         let result = PackageArtifactResult {
             zip_file,
             zip_checksum_file,
             metadata_file,
             metadata_checksum_file,
+            cache_metadata_file,
+            cache_zip_file,
             zip_sha256,
             metadata_sha256,
             metadata_json,

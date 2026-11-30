@@ -1,0 +1,15 @@
+–– Pkl Error ––
+Type constraint `isBlank` violated.
+Value: "a"
+
+7 | typedFailure: String(isBlank) = "a"
+                         ^^^^^^^
+at string-properties#typedFailure (file:///stage67/string-properties.pkl)
+
+7 | typedFailure: String(isBlank) = "a"
+                                    ^^^
+at string-properties#typedFailure (file:///stage67/string-properties.pkl)
+
+1 | module.typedFailure
+    ^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

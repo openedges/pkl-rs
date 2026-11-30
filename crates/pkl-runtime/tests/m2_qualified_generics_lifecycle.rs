@@ -66,12 +66,11 @@ fn load(probe: &mut SourceProbe, request: SourceEvent) -> SourceEvent {
 }
 
 #[test]
-fn class_erasure_skips_host_argument_but_collection_and_varargs_retain_it() {
+fn class_collection_and_varargs_all_resolve_qualified_host_arguments() {
+    // Pkl 0.33.0 (#1698): Class<T> now resolves T, so `Int is b.Class<dep.T>`
+    // triggers the `dep` host module load and validates `Int` against `dep.T`.
     let mut probe = probe();
     probe.start_path(0, 0, None).unwrap();
-    // No user-module request may precede this value: Class<T> erases T.
-    value(next(&mut probe), "true");
-    probe.start_path(1, 0, None).unwrap();
     let request = next(&mut probe);
     assert_eq!(request.kind, "module-request");
     let failed = request.token.unwrap();
@@ -84,12 +83,14 @@ fn class_erasure_skips_host_argument_but_collection_and_varargs_retain_it() {
     assert_ne!(request.token.as_deref(), Some(failed.as_str()));
     let loading = load(&mut probe, request);
     let token = loading.token.unwrap();
-    probe.reenter_path(&token, 0, 0, None).unwrap();
-    value(next(&mut probe), "true");
+    probe.reenter_path(&token, 3, 0, None).unwrap();
+    value(next(&mut probe), "9");
     assert_eq!(next(&mut probe).token.as_deref(), Some(token.as_str()));
     probe
         .complete_module_source(&token, "typealias T = Int\n", "type", 0)
         .unwrap();
+    value(next(&mut probe), "true");
+    probe.start_path(0, 0, None).unwrap();
     value(next(&mut probe), "true");
     // The resolved argument is retained, but VarArgs public value checking is
     // a fatal type operation, not a false `is` result or a construction error.

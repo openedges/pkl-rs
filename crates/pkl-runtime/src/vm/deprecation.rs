@@ -120,6 +120,7 @@ impl Vm {
 
     /// The replacing Truffle specialization retires its direct-cache chain
     /// before resolveMethod can report a missing method or const violation.
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn retire_saturated_method_cache(
         &mut self,
         receiver: &Value,
@@ -208,6 +209,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn prepare_method_call(
         &mut self,
         lookup: usize,

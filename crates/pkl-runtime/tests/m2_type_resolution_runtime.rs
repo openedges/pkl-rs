@@ -62,10 +62,7 @@ fn alias_arguments_resolve_before_arity_but_after_the_base_declaration() {
         ("Pair<Missing, Broken>", "Cannot find type `Missing`."),
         ("Pair<Broken, Missing>", "Cannot find type `AliasMissing`."),
         ("Broken<Missing>", "Cannot find type `AliasMissing`."),
-        (
-            "Pair<Int, String>",
-            "Expected 1 type argument(s) but got 2.",
-        ),
+        ("Pair<Int, String>", "Expected 1 type argument but got 2."),
     ] {
         let source = format!("typealias Broken = AliasMissing\ntypealias Pair<X> = X\nx: {ty} = 1");
         let mut vm = start(&source);
@@ -76,7 +73,7 @@ fn alias_arguments_resolve_before_arity_but_after_the_base_declaration() {
 #[test]
 fn class_arity_resolves_the_class_but_skips_its_argument_types() {
     for (class_body, expected) in [
-        ("", "Expected 0 type argument(s) but got 1."),
+        ("", "Expected 0 type arguments but got 1."),
         ("p: ClassMissing", "Cannot find type `ClassMissing`."),
     ] {
         let source = format!(

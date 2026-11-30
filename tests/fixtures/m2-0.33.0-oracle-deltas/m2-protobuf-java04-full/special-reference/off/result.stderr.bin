@@ -1,0 +1,18 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+3 | class Domain extends ref.Domain { function renderReference(reference: ref.Reference<ref.Domain, Any>): String="REF" }
+                             ^^^^^^
+at main#Domain (file:///stage145-protobuf/special-reference/main.pkl)
+
+5 | value=ref.Reference(new Domain {}, String, "data")
+                            ^^^^^^
+at main#Input.value (file:///stage145-protobuf/special-reference/main.pkl)
+
+5 | value=ref.Reference(new Domain {}, String, "data")
+                        ^^^^^^^^^^^^^
+at <unknown> (file:///stage145-protobuf/special-reference/main.pkl)
+
+133 | renderer.renderDocument(value)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Module.output.text (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L133)

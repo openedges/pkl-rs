@@ -1,0 +1,6 @@
+–– Pkl Error ––
+receiver
+
+1 | throw("receiver").isBlank
+    ^^^^^^^^^^^^^^^^^
+at  (repl:text)

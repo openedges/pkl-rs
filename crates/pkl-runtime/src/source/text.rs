@@ -408,6 +408,7 @@ impl SourceText {
         if self.is_base_pkl {
             return base_index::find(0, base_index::BASE_PKL.len(), pattern);
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(text) = self.as_str() {
             return text.find(pattern);
         }
@@ -633,6 +634,7 @@ impl<'a> SourceSlice<'a> {
             let start = base_off as usize;
             return base_index::find(start, start + self.bytes.len(), pattern);
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(text) = self.utf8 {
             return text.find(pattern);
         }

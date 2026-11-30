@@ -40,10 +40,16 @@ pub fn format_timeout_seconds(timeout_ms: u64) -> String {
     }
 }
 
-/// Formats Pkl 0.32.0's `evaluationTimedOut` message (`errorMessages.properties:807-808`).
+/// Formats Pkl 0.33.0's `evaluationTimedOut` message
+/// (`Evaluation timed out after {0,number,#.##} second{0,choice,0<s|1#|1.0<s}.`, #1848).
 pub fn format_timeout_message(timeout_ms: u64) -> String {
+    let unit = if timeout_ms == 1000 {
+        "second"
+    } else {
+        "seconds"
+    };
     format!(
-        "Evaluation timed out after {} second(s).",
+        "Evaluation timed out after {} {unit}.",
         format_timeout_seconds(timeout_ms)
     )
 }
@@ -773,6 +779,12 @@ impl HostSession {
     }
     pub fn set_power_assertions(&mut self, enabled: bool) {
         self.vm.set_power_assertions(enabled);
+    }
+    pub fn set_profiling_enabled(&mut self, enabled: bool) {
+        self.vm.set_profiling_enabled(enabled);
+    }
+    pub fn sample_stack_frames(&self) -> Vec<crate::profiler::ProfileFrame> {
+        self.vm.sample_stack_frames()
     }
     pub fn begin_fact_trace(
         &mut self,

@@ -676,7 +676,7 @@ fn exact_java_base_alias_modules() {
         },
     ];
     let mut failures = Vec::new();
-    for row in rows {
+    for (index, row) in rows.iter().enumerate() {
         let mut probe = SourceProbe::new_module_evaluator("compact", true, false, false).unwrap();
         probe
             .evaluate_module_source(row.uri, Some(row.source), "result", 0, None)
@@ -704,20 +704,29 @@ fn exact_java_base_alias_modules() {
         } else {
             event.error.as_ref()
         };
-        let expected = units(row.utf16);
-        if event.kind != row.kind
+        let (expected_kind, expected, expected_utf8) = historical_0_32_0::oracle_0_33_0_outcome(
+            &format!("m2-base-aliases/main-{index:03}-{}", row.id),
+        )
+        .unwrap_or_else(|| {
+            (
+                row.kind,
+                units(row.utf16),
+                historical_0_32_0::project_utf8(row.utf8),
+            )
+        });
+        if event.kind != expected_kind
             || actual.is_none_or(|value| {
                 *value != expected
                     || PklString::from_utf16(value.clone())
                         .to_java_utf8()
                         .as_bytes()
-                        != historical_0_32_0::project_utf8(row.utf8)
+                        != expected_utf8.as_slice()
             })
         {
             failures.push(format!(
                 "{}: expected {} {:?}, got {} {:?}",
                 row.id,
-                row.kind,
+                expected_kind,
                 String::from_utf16_lossy(&expected),
                 event.kind,
                 actual.map(|value| String::from_utf16_lossy(value))

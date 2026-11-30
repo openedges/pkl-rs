@@ -77,10 +77,10 @@ def classify_inventory_items(inventory: dict, mappings: dict) -> dict:
     items = inventory["items"]
     deferred = mappings["deferred_categories"]
 
-    # 1. resource (27)
+    # 1. resource (28)
     res_items = [i for i in items if i["category"] == "resource"]
-    if len(res_items) != 27:
-        raise ValueError(f"expected 27 resource items in inventory.json, got {len(res_items)}")
+    if len(res_items) != 28:
+        raise ValueError(f"expected 28 resource items in inventory.json, got {len(res_items)}")
     res_counts = Counter()
     res_ledger = []
     def_prefixes = [(d["prefix"], d["milestone"], d["reason"]) for d in deferred["resource_deferred"]]
@@ -148,10 +148,10 @@ def classify_inventory_items(inventory: dict, mappings: dict) -> dict:
         else:
             raise ValueError(f"unclassified cli_command in inventory.json: {sym}")
 
-    # 5. cli_option (86)
+    # 5. cli_option (91)
     opt_items = [i for i in items if i["category"] == "cli_option"]
-    if len(opt_items) != 86:
-        raise ValueError(f"expected 86 cli_option items, got {len(opt_items)}")
+    if len(opt_items) != 91:
+        raise ValueError(f"expected 91 cli_option items, got {len(opt_items)}")
     m4_opts = set(mappings["m4_cli_options"])
     m3_opts = {"-f", "--format", "-m", "--multiple-file-output-path", "-o", "--output-path", "-x", "--expression", "--module-output-separator"}
     opt_counts = Counter()

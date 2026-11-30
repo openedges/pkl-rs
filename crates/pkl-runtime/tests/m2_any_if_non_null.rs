@@ -2,6 +2,8 @@
 //! Expected payloads below are copied from stage58-any-oracle-04/repeat-0,
 //! whose independently executed repeat-1 matches; the sealed authority is
 //! tests/fixtures/m2-any-if-non-null/oracle-evidence.tar.gz.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -47,11 +49,14 @@ fn compare(rows: &[(&str, &str, &str, &str)]) {
         } else {
             event.value
         };
-        if actual_kind != kind
-            || actual.as_deref() != Some(expected.encode_utf16().collect::<Vec<_>>().as_slice())
-        {
+        let (expected_kind, expected_u16) =
+            historical_0_32_0::oracle_0_33_0_outcome(&format!("m2-any-if-non-null/{id}"))
+                .map(|(k, u, _)| (k, u))
+                .unwrap_or_else(|| (kind, expected.encode_utf16().collect::<Vec<_>>()));
+        if actual_kind != expected_kind || actual.as_deref() != Some(expected_u16.as_slice()) {
             mismatches.push(format!(
-                "{id}: expected {kind} {expected:?}; actual {actual_kind} {:?}",
+                "{id}: expected {expected_kind} {:?}; actual {actual_kind} {:?}",
+                String::from_utf16_lossy(&expected_u16),
                 actual.map(|text| String::from_utf16_lossy(&text))
             ));
         }

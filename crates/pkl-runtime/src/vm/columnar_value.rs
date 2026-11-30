@@ -1188,6 +1188,7 @@ impl Vm {
         }
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(crate) fn try_pack_columnar_value(
         &self,
         root: &Value,

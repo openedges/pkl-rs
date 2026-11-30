@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Expected value of type `Int`, but got type `String`.
+Value: "wrong"
+
+1 | `THE REPL TEXT EXPR` = new Mapping<String, Int> { ["x"] = "wrong" }
+                                               ^^^
+at  (repl:text)
+
+1 | `THE REPL TEXT EXPR` = new Mapping<String, Int> { ["x"] = "wrong" }
+                                                              ^^^^^^^
+at repl:text["x"] (repl:text)

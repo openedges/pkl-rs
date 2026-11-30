@@ -86,6 +86,7 @@ pub enum TypeDiagnostic {
     Simple {
         span: Span,
         message: PklString,
+        hint: Option<PklString>,
     },
     Constraint {
         span: Span,
@@ -174,7 +175,7 @@ impl TypeDiagnostic {
             } => section.with_source(|source| {
                 diagnostic.render_indented_into(source, indent, power, use_color, out)
             }),
-            Self::Simple { message, .. } => {
+            Self::Simple { message, hint, .. } => {
                 let units: Vec<_> = message.encode_utf16().collect();
                 for (index, line) in units.split(|unit| *unit == 10).enumerate() {
                     if index > 0 {
@@ -183,7 +184,33 @@ impl TypeDiagnostic {
                     out.append_str(indent);
                     out.append_utf16(line);
                 }
-                None
+                hint.as_ref().map(|h| {
+                    if indent.is_empty() {
+                        if use_color {
+                            let mut hint_out = ansi::AnsiStringBuilder::new(true);
+                            hint_out.append_scoped(ansi::theme::ERROR_MESSAGE_HINT, |b| {
+                                b.append_pkl(h);
+                            });
+                            hint_out.finish_pkl()
+                        } else {
+                            h.clone()
+                        }
+                    } else {
+                        let mut hint_out = ansi::AnsiStringBuilder::new_with_active_style(
+                            use_color,
+                            ansi::theme::ERROR_MESSAGE_HINT,
+                        );
+                        let h_units: Vec<_> = h.encode_utf16().collect();
+                        for (index, line) in h_units.split(|unit| *unit == 10).enumerate() {
+                            if index > 0 {
+                                hint_out.append_char('\n');
+                            }
+                            hint_out.append_str(indent);
+                            hint_out.append_utf16(line);
+                        }
+                        hint_out.finish_raw_pkl()
+                    }
+                })
             }
             Self::Constraint {
                 span,
@@ -322,6 +349,9 @@ struct DiagnosticDetails {
     hint: Option<PklString>,
     /// Offset inside the anchored source scalar, not a byte or absolute index.
     highlight_offset_utf16: Utf16ColumnOffset,
+    /// When set, rendering substitutes the innermost frame's qualified member name
+    /// (`prefix + member + suffix`), e.g. `Cannot reference \`this\` type from const property \`mod#foo\`.`.
+    qualified_owner_message: Option<(&'static str, &'static str)>,
 }
 
 impl std::ops::Deref for Diagnostic {
@@ -420,6 +450,31 @@ impl Diagnostic {
         }
         self
     }
+
+    pub(crate) fn with_qualified_owner_message(
+        mut self,
+        prefix: &'static str,
+        suffix: &'static str,
+    ) -> Self {
+        self.details
+            .get_or_insert_with(Default::default)
+            .qualified_owner_message = Some((prefix, suffix));
+        self
+    }
+
+    pub(crate) fn message_for_frame(&self, member: &PklString) -> PklString {
+        if let Some((prefix, suffix)) = self
+            .details
+            .as_ref()
+            .and_then(|details| details.qualified_owner_message)
+        {
+            PklString::from(prefix)
+                .concat(member)
+                .concat(&PklString::from(suffix))
+        } else {
+            self.message.clone()
+        }
+    }
 }
 
 impl fmt::Display for Diagnostic {
@@ -499,8 +554,12 @@ pub(crate) fn render_frontend_error_text_colored(
     frames: &[RenderFrame<'_>],
     use_color: bool,
 ) -> PklString {
+    let message = frames.first().map_or_else(
+        || error.message.clone(),
+        |f| error.message_for_frame(f.member),
+    );
     let mut rendering = PreparedDiagnostic::new_frontend(
-        &error.message,
+        &message,
         frames,
         error.hint(),
         error.highlight_offset_utf16(),
@@ -516,8 +575,12 @@ pub(crate) fn render_frontend_error_body_colored(
     frames: &[RenderFrame<'_>],
     use_color: bool,
 ) -> PklString {
+    let message = frames.first().map_or_else(
+        || error.message.clone(),
+        |f| error.message_for_frame(f.member),
+    );
     let mut rendering = PreparedDiagnostic::new_frontend(
-        &error.message,
+        &message,
         frames,
         error.hint(),
         error.highlight_offset_utf16(),
@@ -525,6 +588,9 @@ pub(crate) fn render_frontend_error_body_colored(
     rendering.transform(crate::logging::FrameTransformer::Default);
     rendering.render_colored_inner(use_color, false)
 }
+
+/// Upstream `VmUtils.EXPRESSION_PREAMBLE` (`#1760`, Pkl 0.32.1+/0.33.0).
+pub const EXPRESSION_PREAMBLE: &str = "`THE REPL TEXT EXPR` = ";
 
 /// Detached rendering continuation. Frame compression precedes transformation,
 /// and replacements retain all Java string code units and source positions.
@@ -535,6 +601,7 @@ pub(crate) struct PreparedDiagnostic {
     hint: Option<PklString>,
     colored_message: Option<PklString>,
     colored_hint: Option<PklString>,
+    for_expression_input: bool,
     frames: frames::DiagnosticFrames,
 }
 impl PreparedDiagnostic {
@@ -549,6 +616,7 @@ impl PreparedDiagnostic {
             hint: hint.cloned(),
             colored_message: None,
             colored_hint: None,
+            for_expression_input: false,
             frames: frames::DiagnosticFrames::new(frames),
         }
     }
@@ -567,8 +635,15 @@ impl PreparedDiagnostic {
             hint: hint.cloned(),
             colored_message: None,
             colored_hint: None,
+            for_expression_input: false,
             frames: frames::DiagnosticFrames::new_with_first_offset(frames, first_offset_utf16),
         }
+    }
+    pub(crate) fn set_for_expression_input(&mut self, value: bool) {
+        self.for_expression_input = value;
+    }
+    pub(crate) fn for_expression_input(&self) -> bool {
+        self.for_expression_input
     }
     pub(crate) fn set_colored_override(&mut self, message: PklString, hint: Option<PklString>) {
         self.colored_message = Some(message);
@@ -618,10 +693,14 @@ impl PreparedDiagnostic {
         if !self.frames.is_empty() {
             out.append_char('\n');
             if use_color && let Some(precolored_hint) = &self.colored_hint {
-                self.frames
-                    .render_ansi_precolored_hint(&mut out, precolored_hint);
+                self.frames.render_ansi_precolored_hint(
+                    &mut out,
+                    precolored_hint,
+                    self.for_expression_input,
+                );
             } else {
-                self.frames.render_ansi(&mut out, self.hint.as_ref());
+                self.frames
+                    .render_ansi(&mut out, self.hint.as_ref(), self.for_expression_input);
             }
         } else if let Some(hint) = &self.hint {
             out.append_char('\n');
@@ -641,8 +720,9 @@ impl PreparedDiagnostic {
 /// fails here before asking the transformer for the next compressed frame.
 pub(crate) fn validate_transformed_frame(
     frame: &crate::logging::LogFrame,
+    for_expression_input: bool,
 ) -> Result<(), PklString> {
-    frame_line(frame).map(|_| ())
+    frame_line(frame, for_expression_input).map(|_| ())
 }
 
 struct FrameLine {
@@ -651,12 +731,15 @@ struct FrameLine {
     width: usize,
 }
 
-fn frame_line(frame: &crate::logging::LogFrame) -> Result<FrameLine, PklString> {
+fn frame_line(
+    frame: &crate::logging::LogFrame,
+    for_expression_input: bool,
+) -> Result<FrameLine, PklString> {
     let original = frame
         .source_lines
         .first()
         .ok_or_else(|| PklString::from("Index 0 out of bounds for length 0"))?;
-    let (stripped_pkl, leading, stripped_len) = if let Some(s) = original.as_str()
+    let (mut stripped_pkl, leading, mut stripped_len) = if let Some(s) = original.as_str()
         && s.is_ascii()
     {
         let bytes = s.as_bytes();
@@ -690,9 +773,21 @@ fn frame_line(frame: &crate::logging::LogFrame) -> Result<FrameLine, PklString> 
             stripped.len(),
         )
     };
-    let start = frame.start_column as i128 - leading as i128;
+    let preamble_offset = if for_expression_input && stripped_pkl.starts_with(EXPRESSION_PREAMBLE) {
+        let rest = crate::source::SourceText::from(&stripped_pkl)
+            .entire()
+            .strip_prefix(EXPRESSION_PREAMBLE)
+            .expect("EXPRESSION_PREAMBLE prefix")
+            .to_pkl_string();
+        stripped_pkl = rest;
+        stripped_len -= EXPRESSION_PREAMBLE.len();
+        EXPRESSION_PREAMBLE.len()
+    } else {
+        0
+    };
+    let start = frame.start_column as i128 - leading as i128 - preamble_offset as i128;
     let end = if frame.start_line == frame.end_line {
-        frame.end_column as i128 - leading as i128
+        frame.end_column as i128 - leading as i128 - preamble_offset as i128
     } else {
         stripped_len as i128
     };
@@ -721,10 +816,11 @@ fn render_log_frame_ansi(
     out: &mut ansi::AnsiStringBuilder,
     frame: &crate::logging::LogFrame,
     margin: &str,
+    for_expression_input: bool,
 ) {
     // Invalid authored locations retain the legacy renderer omission. Host
     // replacements are validated by the continuation before reaching this code.
-    let Ok(line) = frame_line(frame) else {
+    let Ok(line) = frame_line(frame, for_expression_input) else {
         return;
     };
     let prefix = format!("{} | ", frame.start_line);

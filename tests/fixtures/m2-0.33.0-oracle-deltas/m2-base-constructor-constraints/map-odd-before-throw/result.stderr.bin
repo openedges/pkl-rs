@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Number of `Map()` arguments must be a multiple of two: `Map(key1, value1, key2, value2, ..., keyN, valueN)`
+
+1 | `THE REPL TEXT EXPR` = 1 as Int(Map("a",throw("value"),"b").length == 1)
+                                                              ^
+at repl:text#`THE REPL TEXT EXPR` (repl:text)

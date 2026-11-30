@@ -31,27 +31,49 @@ fn result(source: &str) -> Result<Value, RuntimeError> {
 }
 
 #[test]
-fn const_methods_allow_lexical_reads_and_signature_constraints() {
-    for body in ["x", "this.y", "other()", "let (n = x) n"] {
+fn const_methods_enforce_const_reads_and_signature_constraints() {
+    // Pkl 0.33.0 (#1911): const methods enforce const requirements on lexical reads,
+    // `this` reads, method calls, let expressions, and signature constraints.
+    for (body, expected) in [
+        (
+            "x",
+            "Cannot reference property `x` from here because it is not `const`.",
+        ),
+        (
+            "this.y",
+            "Cannot reference property `y` from here because it is not `const`.",
+        ),
+        (
+            "other()",
+            "Cannot call method `other` from here because it is not `const`.",
+        ),
+        (
+            "let (n = x) n",
+            "Cannot reference property `x` from here because it is not `const`.",
+        ),
+    ] {
         let source = format!(
             "local x = 7\ny = 7\nfunction other() = 7\nconst function f() = {body}\nresult = f()"
         );
-        assert_eq!(result(&source), Ok(Value::Int(7.into())), "{body}");
+        assert_eq!(result(&source).unwrap_err().message, expected, "{body}");
     }
     assert_eq!(
         result(
             "local limit = 7\nconst function f(n: Int(this < limit)): Int(this < limit) = n\nresult = f(2)"
-        ),
-        Ok(Value::Int(2.into()))
+        )
+        .unwrap_err()
+        .message,
+        "Cannot reference property `limit` from here because it is not `const`."
     );
 }
 
 #[test]
-fn lambdas_do_not_add_method_const_barriers() {
+fn lambdas_and_nested_methods_inside_const_methods_enforce_const_barriers() {
     for body in [
         "(() -> x).apply()",
         "new Dynamic { z = (() -> x).apply() }.z",
         "(() -> new Dynamic { z = x }.z).apply()",
+        "new Dynamic { local function g() = x; z = g() }.z",
     ] {
         let source = format!("local x = 7\nconst function f() = {body}\nresult = f()");
         assert_eq!(
@@ -60,12 +82,6 @@ fn lambdas_do_not_add_method_const_barriers() {
             "{body}"
         );
     }
-    assert_eq!(
-        result(
-            "local x = 7\nconst function f() = new Dynamic { local function g() = x; z = g() }.z\nresult = f()"
-        ),
-        Ok(Value::Int(7.into()))
-    );
 }
 
 #[test]

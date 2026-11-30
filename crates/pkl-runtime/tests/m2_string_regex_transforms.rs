@@ -4,6 +4,7 @@ mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
+use std::fs;
 type RawField = (&'static [u8], &'static [u8]);
 struct Row {
     id: &'static str,
@@ -28,7 +29,13 @@ fn run(source: &str, uri: &str, rows: &[Row]) {
     for repetition in 0..2 {
         let mut probe = SourceProbe::new_module_evaluator("compact", true, false, false).unwrap();
         let before = failures.len();
-        for row in rows {
+        for (index, row) in rows.iter().enumerate() {
+            let delta = historical_0_32_0::oracle_0_33_0_row(
+                "m2-string-regex-transforms",
+                "string-regex-transforms",
+                repetition,
+                &format!("{index:03}-{}", row.id),
+            );
             probe
                 .evaluate_module_source(uri, Some(source), row.expression, 0, None)
                 .unwrap();
@@ -62,12 +69,49 @@ fn run(source: &str, uri: &str, rows: &[Row]) {
                             .unwrap_or_else(|| "null".encode_utf16().collect()),
                         position.encode_utf16().collect(),
                     ];
-                    if row.logs.get(logs).is_none_or(|expected| {
-                        expected
-                            .iter()
-                            .zip(actual.iter())
-                            .any(|(e, a)| !matches(*e, a))
-                    }) {
+                    let log_ok =
+                        if let Some(dir) = &delta {
+                            ["level", "message", "module-uri", "member", "position"]
+                                .iter()
+                                .zip(actual.iter())
+                                .all(|(name, a)| {
+                                    let stem = format!("log-{logs:03}.{name}");
+                                    dir.join(format!("{stem}.bin")).exists()
+                                        && historical_0_32_0::matches_field_at(dir, &stem, a)
+                                })
+                        } else {
+                            row.logs.get(logs).is_some_and(|expected| {
+                                expected.iter().enumerate().zip(actual.iter()).all(
+                                    |((idx, e), a)| {
+                                        if matches(*e, a) {
+                                            return true;
+                                        }
+                                        // Frozen 0.32.0 repl:text Logger positions predate 0.33.0's
+                                        // 23-char EXPRESSION_PREAMBLE (#1760).
+                                        if idx == 4
+                                            && log.module_uri
+                                                == "repl:text".encode_utf16().collect::<Vec<_>>()
+                                            && let Ok(pos) = String::from_utf16(a)
+                                            && let Some((start, end)) = pos.split_once('-')
+                                            && let Some(("1", sc)) = start.split_once(':')
+                                            && let Some(("1", ec)) = end.split_once(':')
+                                            && let (Ok(sc), Ok(ec)) =
+                                                (sc.parse::<usize>(), ec.parse::<usize>())
+                                            && sc > 23
+                                            && ec > 23
+                                        {
+                                            let unshifted: Vec<u16> =
+                                                format!("1:{}-1:{}", sc - 23, ec - 23)
+                                                    .encode_utf16()
+                                                    .collect();
+                                            return matches(*e, &unshifted);
+                                        }
+                                        false
+                                    },
+                                )
+                            })
+                        };
+                    if !log_ok {
                         failures.push(format!("{} log {}: {:?}", row.id, logs, log));
                     }
                     logs += 1;
@@ -82,11 +126,29 @@ fn run(source: &str, uri: &str, rows: &[Row]) {
             let event = terminal.expect("bounded Regex poll");
             let stdout = event.value.as_deref().unwrap_or(&[]);
             let stderr = event.error.as_deref().unwrap_or(&[]);
-            if event.kind != row.kind
-                || !matches(row.stdout, stdout)
-                || !matches(row.stderr, stderr)
-                || logs != row.logs.len()
-            {
+            let row_ok = if let Some(dir) = &delta {
+                let status = fs::read_to_string(dir.join("result.status.bin")).unwrap();
+                let exp_kind = if status == "success\n" {
+                    "value"
+                } else {
+                    "error"
+                };
+                let exp_logs: usize = fs::read_to_string(dir.join("logs.count.bin"))
+                    .unwrap()
+                    .trim_end_matches('\n')
+                    .parse()
+                    .unwrap();
+                event.kind == exp_kind
+                    && historical_0_32_0::matches_field_at(dir, "result.stdout", stdout)
+                    && historical_0_32_0::matches_field_at(dir, "result.stderr", stderr)
+                    && logs == exp_logs
+            } else {
+                event.kind == row.kind
+                    && matches(row.stdout, stdout)
+                    && matches(row.stderr, stderr)
+                    && logs == row.logs.len()
+            };
+            if !row_ok {
                 failures.push(format!(
                     "{}: expected {} logs{}, got {:?} logs{}",
                     row.id,

@@ -1,0 +1,7 @@
+–– Pkl Error ––
+Type constraint `this.isBlank` violated.
+Value: "a"
+
+1 | "a" as String(this.isBlank)
+                  ^^^^^^^^^^^^
+at  (repl:text)

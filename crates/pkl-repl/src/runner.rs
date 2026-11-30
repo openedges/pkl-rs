@@ -2,7 +2,7 @@
 //! against `pkl_host_native::NativeHost`.
 
 use crate::ReplCliConfig;
-use crate::terminal::{BufReadLineEditor, LineEditor, default_pkl_home_dir, is_dumb_terminal};
+use crate::terminal::{BufReadLineEditor, LineEditor, is_dumb_terminal};
 use pkl_host_native::{NativeHost, NativeHostExtensions};
 use pkl_runtime::host::quote_uri_path;
 use pkl_runtime::logging::{FrameTransformer, LogDelivery, LogLevel};
@@ -24,8 +24,8 @@ pub fn run_cli(config: ReplCliConfig) -> i32 {
     let dumb = !is_tty || is_dumb_terminal();
 
     let mut editor = BufReadLineEditor::new(stdin.lock(), stdout.lock(), is_tty, dumb);
-    if let Some(pkl_home) = default_pkl_home_dir() {
-        editor = editor.with_history_file(pkl_home.join("repl-history"));
+    if let Some(history_file) = pkl_host_native::repl_history_file() {
+        editor = editor.with_history_file(history_file);
     }
     run_with_editor(config, &mut editor, stderr.lock())
 }

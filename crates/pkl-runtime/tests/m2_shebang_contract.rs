@@ -1,4 +1,6 @@
 //! Full actual Java parser/API channels. Process/cause classes stay provenance.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -140,7 +142,9 @@ fn actual_java_public_module_output_and_expression_string_channels() {
             }
         }
         let event = terminal.unwrap_or_else(|| panic!("bounded shebang API row: {id}"));
-        let expected = directory.join("evaluator");
+        let expected =
+            historical_0_32_0::oracle_0_33_0_path(&format!("m2-shebang-contract/{id}/evaluator"))
+                .unwrap_or_else(|| directory.join("evaluator"));
         if event.kind == "value" {
             assert_eq!(fs::read(expected.join("status.bin")).unwrap(), b"success\n");
             assert!(event.error.is_none());

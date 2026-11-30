@@ -230,16 +230,16 @@ impl Vm {
                         && source.module_name.is_empty()
                     {
                         // AstBuilder.resolveImport reports its lexical ModuleInfo
-                        // scope, not the expression SimpleRootNode's empty name.
-                        // Keep this provenance local to the preparation frame.
+                        // scope (`repl:text#\`THE REPL TEXT EXPR\`` in Pkl 0.33.0 #1760),
+                        // not the expression SimpleRootNode's empty name.
                         let lexical_module = source.uri.clone();
                         Arc::make_mut(source).module_name = lexical_module;
-                        origin.member = if member.is_empty()
-                            || matches!(member.encode_utf16().next(), Some(46 | 91))
-                        {
-                            member.clone()
+                        origin.member = if member.is_empty() {
+                            "#`THE REPL TEXT EXPR`".into()
+                        } else if matches!(member.encode_utf16().next(), Some(46 | 91)) {
+                            PklString::from("#`THE REPL TEXT EXPR`").concat(member)
                         } else {
-                            PklString::from(".").concat(member)
+                            PklString::from("#`THE REPL TEXT EXPR`.").concat(member)
                         };
                     }
                     if let Some(caller) = self.frames.len().checked_sub(2).map(|i| &self.frames[i])
@@ -292,26 +292,37 @@ impl Vm {
                         .concat(&diagnostic.member.as_ref().map_or_else(
                             PklString::default,
                             |suffix| {
-                                if suffix.encode_utf16().next() == Some(46) {
+                                if source.uri == "repl:text" && source.module_name.is_empty() {
+                                    // Expression AST scopes descend from the synthetic
+                                    // `repl:text#\`THE REPL TEXT EXPR\`` root in Pkl 0.33.0 (#1760).
+                                    if suffix.is_empty() {
+                                        "#`THE REPL TEXT EXPR`".into()
+                                    } else if matches!(suffix.encode_utf16().next(), Some(46 | 91))
+                                    {
+                                        PklString::from("#`THE REPL TEXT EXPR`").concat(suffix)
+                                    } else {
+                                        PklString::from("#`THE REPL TEXT EXPR`.").concat(suffix)
+                                    }
+                                } else if suffix.encode_utf16().next() == Some(46) {
                                     // Explicit AnnotationScope root boundary.
                                     suffix.as_ref().clone()
-                                } else if source.uri == "repl:text" && source.module_name.is_empty()
-                                {
-                                    // Expression AST scopes descend from
-                                    // the synthetic repl root. Real module
-                                    // declarations retain their # boundary.
-                                    if suffix.is_empty()
-                                        || matches!(suffix.encode_utf16().next(), Some(46 | 91))
-                                    {
-                                        suffix.as_ref().clone()
-                                    } else {
-                                        PklString::from(".").concat(suffix)
-                                    }
                                 } else {
                                     PklString::from("#").concat(suffix)
                                 }
                             },
                         ))
+                    };
+                    let declared_member = || {
+                        let m = declared_member();
+                        if source.uri == "repl:text"
+                            && source.module_name.is_empty()
+                            && diagnostic.member.is_none()
+                            && m == "repl:text"
+                        {
+                            "repl:text#`THE REPL TEXT EXPR`".into()
+                        } else {
+                            m
+                        }
                     };
                     let initializing_caller = self.frames.len().checked_sub(2).and_then(|index| {
                         let caller = &self.frames[index];
@@ -349,11 +360,12 @@ impl Vm {
                         Some((member, false)) => member,
                         None => declared_member(),
                     };
-                    remaining.push_back(Preparation::Failure(modules::imported_diagnostic(
-                        diagnostic.clone(),
-                        source,
-                        member,
-                    )));
+                    let is_repl = source.uri == "repl:text";
+                    let mut err = modules::imported_diagnostic(diagnostic.clone(), source, member);
+                    if is_repl {
+                        err.suppress_repl_preamble_strip = true;
+                    }
+                    remaining.push_back(Preparation::Failure(err));
                 }
             }
         }
@@ -379,6 +391,9 @@ impl Vm {
                         let mut origin = current.origin.clone();
                         origin.span = current.node_span;
                         error.span = Some(current.node_span);
+                        if origin.source.as_ref().is_some_and(|s| s.uri == "repl:text") {
+                            error.suppress_repl_preamble_strip = true;
+                        }
                         error.insert_frame(0, origin);
                         return Err(error);
                     }
@@ -387,6 +402,14 @@ impl Vm {
                     let (parsed_authored, _) =
                         crate::host::resources::prepare_module_uri(&current.spec.authored, None)
                             .map_err(|mut error| {
+                                if current
+                                    .origin
+                                    .source
+                                    .as_ref()
+                                    .is_some_and(|s| s.uri == "repl:text")
+                                {
+                                    error.suppress_repl_preamble_strip = true;
+                                }
                                 error.insert_frame(0, current.origin.clone());
                                 error.span = Some(current.spec.span);
                                 error
@@ -473,6 +496,14 @@ impl Vm {
                         },
                     )
                     .map_err(|mut error| {
+                        if current
+                            .origin
+                            .source
+                            .as_ref()
+                            .is_some_and(|s| s.uri == "repl:text")
+                        {
+                            error.suppress_repl_preamble_strip = true;
+                        }
                         error.insert_frame(0, current.origin.clone());
                         error.span = Some(current.spec.span);
                         error
@@ -806,6 +837,7 @@ impl Vm {
         let before_decl_len = program.declaration_sources.len();
         let before_refl_len = program.reflection_annotations.len();
         let before_alias_len = program.alias_definitions.len();
+        let before_class_decl_len = program.class_declarations.len();
         let before_constr_len = program.constraint_origins.len();
         let before_base_mixin = program.base_mixin_declaration;
         let result = if resolved.preparation_failure.is_some() {
@@ -864,6 +896,7 @@ impl Vm {
                 before_decl_len,
                 before_refl_len,
                 before_alias_len,
+                before_class_decl_len,
                 before_constr_len,
                 program.units[unit.0 as usize].clone(),
             );

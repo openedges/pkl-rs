@@ -152,11 +152,13 @@ fn failed_generator_construction_retries_without_publishing_partial_object() {
 }
 
 #[test]
-fn source_forcing_precedes_target_generation_and_follows_child_declarations() {
+fn lazy_for_generation_forces_entries_incrementally_and_follows_child_declarations() {
+    // Pkl 0.33.0 (#1790): for-generator forcing is incremental per element, so
+    // the first iteration evaluates `[throw("target")]` before forcing source[1].
     let error = evaluate("source = new Listing { 1; throw(\"source\") }; generated = new Mapping { for (v in source) { [throw(\"target\")] = v } }; result = generated.length").unwrap_err();
-    assert_eq!(error.message, "source");
+    assert_eq!(error.message, "target");
     let error = evaluate("base = new Mapping { [\"a\"] = throw(\"parent\"); [\"b\"] = 1 }; source = (base) { [\"b\"] = throw(\"child\") }; generated = new Listing { for (v in source) { v } }; result = generated.length").unwrap_err();
-    assert_eq!(error.message, "child");
+    assert_eq!(error.message, "parent");
     assert_eq!(
         evaluate(
             "source = new Listing { new { missing = throw(\"nested\") } }; generated = new Listing { for (v in source) { 42 } }; result = generated[0]"

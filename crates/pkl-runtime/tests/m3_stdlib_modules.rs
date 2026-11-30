@@ -361,7 +361,7 @@ lowerLoc = reflect.Module(p1).location.displayUri
     );
     assert_str(
         eval_path(&mut session, 7, 256, true).unwrap(),
-        "https://github.com/apple/pkl/blob/0.32.1/stdlib/Project.pkl#L68",
+        "https://github.com/apple/pkl/blob/0.33.0/stdlib/Project.pkl#L68",
     );
     session.close();
     assert_eq!(session.collect(&[]).slots, 0);
@@ -443,12 +443,12 @@ listClassOk = base.List.simpleName
         ],
     );
 
-    // Wrong arity -> `Expected 1 function arguments but got N.` (NOT Unsupported)
+    // Wrong arity -> `Expected 1 function argument but got N.` (NOT Unsupported; #1898 singular)
     for (idx, expected_msg, member) in [
-        (0, "Expected 1 function arguments but got 2.", "#List"),
-        (2, "Expected 1 function arguments but got 0.", "#Set"),
-        (4, "Expected 1 function arguments but got 2.", "#Map"),
-        (6, "Expected 1 function arguments but got 2.", "#Bytes"),
+        (0, "Expected 1 function argument but got 2.", "#List"),
+        (2, "Expected 1 function argument but got 0.", "#Set"),
+        (4, "Expected 1 function argument but got 2.", "#Map"),
+        (6, "Expected 1 function argument but got 2.", "#Bytes"),
     ] {
         let err = eval_path(&mut session, idx, 256, true).unwrap_err();
         assert_eq!(err.kind, ErrorKind::Type, "index {idx}");
@@ -488,13 +488,13 @@ listClassOk = base.List.simpleName
 #[test]
 fn pkl_ref_module_initializes_without_unsupported_reference_binding() {
     let source = r#"import "pkl:ref"
-class D extends ref.Domain {
+class D extends ref.AbstractDomain {
   function renderReference(r) = "\(r.getData()):\(r.getPath().map((a) -> a.property).join("."))"
 }
 class Box {
   value: Int
 }
-rendered = ref.Reference(new D {}, Box, "root").value.toString()
+rendered = ref.Reference<D, Box>(new D {}, "root").value.toString()
 "#;
     let mut session = compile_session(source, &["rendered"]);
     assert_str(eval_path(&mut session, 0, 256, true).unwrap(), "root:value");
@@ -527,7 +527,7 @@ bytesAnnotations = baseMirror.moduleClass.methods["Bytes"].annotations.map((a) -
     );
     assert_str(
         eval_path(&mut session, 0, 256, true).unwrap(),
-        "Map(\"json\", \"pkl:json\", \"jsonnet\", \"pkl:jsonnet\", \"math\", \"pkl:math\", \"pklbinary\", \"pkl:pklbinary\", \"protobuf\", \"pkl:protobuf\", \"xml\", \"pkl:xml\", \"yaml\", \"pkl:yaml\")",
+        "Map(\"json\", \"pkl:json\", \"jsonnet\", \"pkl:jsonnet\", \"math\", \"pkl:math\", \"net\", \"pkl:net\", \"pklbinary\", \"pkl:pklbinary\", \"protobuf\", \"pkl:protobuf\", \"xml\", \"pkl:xml\", \"yaml\", \"pkl:yaml\")",
     );
     assert_str(
         eval_path(&mut session, 1, 256, true).unwrap(),

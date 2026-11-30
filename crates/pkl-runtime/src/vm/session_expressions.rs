@@ -77,37 +77,57 @@ fn parsed_expression_cache() -> &'static std::sync::Mutex<Vec<CachedParsedExpres
     CACHE.get_or_init(|| std::sync::Mutex::new(Vec::with_capacity(16)))
 }
 
-fn parse_expression_cached(
-    source: &crate::source::SourceText,
-) -> Result<Arc<crate::parser::ParsedExpression>, crate::diagnostic::Diagnostic> {
-    if source.len_bytes() <= 16 * 1024 {
-        let hash = modules::source_text_hash(source);
+fn parse_expression_with_preamble_cached(
+    raw_source: &crate::source::SourceText,
+) -> Result<
+    (
+        crate::source::SourceText,
+        Arc<crate::parser::ParsedExpression>,
+    ),
+    crate::diagnostic::Diagnostic,
+> {
+    let preamble = crate::diagnostic::EXPRESSION_PREAMBLE;
+    let synthetic =
+        crate::source::SourceText::from(PklString::from(preamble).concat(raw_source.original()));
+    if raw_source.len_bytes() <= 16 * 1024 {
+        let hash = modules::source_text_hash(&synthetic);
         if let Ok(cache) = parsed_expression_cache().lock()
             && let Some(entry) = cache
                 .iter()
                 .rev()
-                .find(|entry| entry.hash == hash && entry.source == *source)
+                .find(|entry| entry.hash == hash && entry.source == synthetic)
         {
-            return Ok(Arc::clone(&entry.parsed));
+            return Ok((synthetic, Arc::clone(&entry.parsed)));
         }
-        let parsed = Arc::new(crate::parser::parse_expression_for_evaluation(source)?);
+        // Validate syntax on the raw expression first so parse errors report
+        // unshifted coordinates without EXPRESSION_PREAMBLE (Pkl 0.33.0 #1760).
+        let _ = crate::parser::parse_expression_for_evaluation(raw_source)?;
+        let parsed = Arc::new(crate::parser::parse_expression_with_preamble(
+            synthetic.entire(),
+            preamble.len(),
+        )?);
         if let Ok(mut cache) = parsed_expression_cache().lock()
             && !cache
                 .iter()
-                .any(|entry| entry.hash == hash && entry.source == *source)
+                .any(|entry| entry.hash == hash && entry.source == synthetic)
         {
             if cache.len() >= 16 {
                 cache.remove(0);
             }
             cache.push(CachedParsedExpression {
                 hash,
-                source: source.clone(),
+                source: synthetic.clone(),
                 parsed: Arc::clone(&parsed),
             });
         }
-        return Ok(parsed);
+        return Ok((synthetic, parsed));
     }
-    crate::parser::parse_expression_for_evaluation(source).map(Arc::new)
+    let _ = crate::parser::parse_expression_for_evaluation(raw_source)?;
+    let parsed = Arc::new(crate::parser::parse_expression_with_preamble(
+        synthetic.entire(),
+        preamble.len(),
+    )?);
+    Ok((synthetic, parsed))
 }
 
 fn compile_session_expression_inner(
@@ -120,10 +140,10 @@ fn compile_session_expression_inner(
     stringify: bool,
 ) -> Result<usize, SessionExpressionError> {
     let expression_source = expression_source.into();
-    let parsed = parse_expression_cached(&expression_source)
+    let (synthetic_source, parsed) = parse_expression_with_preamble_cached(&expression_source)
         .map_err(|error| SessionExpressionError::Frontend(Box::new(error)))?;
     let resolved =
-        crate::resolver::resolve_session_expression(module, expression_source.entire(), &parsed)
+        crate::resolver::resolve_session_expression(module, synthetic_source.entire(), &parsed)
             .map_err(|error| SessionExpressionError::Frontend(Box::new(error)))?;
     let identity = crate::modules::ModuleIdentity {
         original_uri: "repl:text".into(),
@@ -225,6 +245,7 @@ fn append(
         active_constraints: crate::heap::FastMap::default(),
         shared_constraint_roots: crate::heap::FastMap::default(),
         active_type_parameters: BTreeMap::new(),
+        method_type_parameters: Vec::new(),
         constructor_parameters_bound: false,
         parameter_spans: BTreeMap::new(),
         parameter_label_spans: BTreeMap::new(),
@@ -234,6 +255,7 @@ fn append(
         function_names: crate::heap::FastMap::default(),
         declared_recipes: crate::heap::FastMap::default(),
         module_recipes: crate::heap::FastMap::default(),
+        this_recipes: crate::heap::FastMap::default(),
         instrument,
         replaying_prefix_error: false,
         type_compile_depth: 0,

@@ -105,15 +105,30 @@ fn reference_constraint_cast_originals_match_full_java_cli_bytes() {
             },
             &options,
         );
-        assert_eq!(actual.exit_code, 1, "reference{} exit", original.number);
+        let (expected_exit, expected_stdout, expected_stderr) =
+            historical_0_32_0::oracle_0_33_0_cli(&format!(
+                "m2-reference-constraint-originals/reference{}",
+                original.number
+            ))
+            .unwrap_or_else(|| {
+                (
+                    1,
+                    original.java_stdout.to_vec(),
+                    historical_0_32_0::project_utf8(original.java_stderr),
+                )
+            });
         assert_eq!(
-            actual.stdout, original.java_stdout,
+            actual.exit_code, expected_exit,
+            "reference{} exit",
+            original.number
+        );
+        assert_eq!(
+            actual.stdout, expected_stdout,
             "reference{} complete stdout bytes",
             original.number
         );
         assert_eq!(
-            actual.stderr,
-            historical_0_32_0::project_utf8(original.java_stderr),
+            actual.stderr, expected_stderr,
             "reference{} complete stderr bytes",
             original.number
         );

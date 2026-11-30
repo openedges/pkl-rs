@@ -1,0 +1,6 @@
+–– Pkl Error ––
+list-key-first
+
+1 | (customList) { [throw("list-key-first")] = new { marker = "value" } }[0]
+                    ^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

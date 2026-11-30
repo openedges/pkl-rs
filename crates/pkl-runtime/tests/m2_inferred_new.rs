@@ -1,6 +1,8 @@
 //! Exact Java 0.32.0 UTF-16 result/error text and kind observations.
 //! Sealed inferred-new-values72 and inferred-new-amends7, capture-01/repeat-0.
 //! Raw protocol/platform comparisons remain separate from these VM regressions.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -62,11 +64,14 @@ fn matrix(uri: &str, source: &str, base: Option<&str>, rows: &[(&str, &str, &str
         } else {
             event.error
         };
-        if event.kind != kind
-            || actual.as_ref() != Some(&expected.encode_utf16().collect::<Vec<_>>())
-        {
+        let (expected_kind, expected_u16) =
+            historical_0_32_0::oracle_0_33_0_outcome(&format!("m2-inferred-new-values/{id}"))
+                .map(|(k, u, _)| (k, u))
+                .unwrap_or_else(|| (kind, historical_0_32_0::project_str_u16(expected)));
+        if event.kind != expected_kind || actual.as_ref() != Some(&expected_u16) {
             failures.push(format!(
-                "{id}: {expression}\nexpected {kind}: {expected}\nactual {}: {}",
+                "{id}: {expression}\nexpected {expected_kind}: {}\nactual {}: {}",
+                String::from_utf16_lossy(&expected_u16),
                 event.kind,
                 actual
                     .map(|units| String::from_utf16_lossy(&units))
@@ -197,16 +202,13 @@ Please specify a parent explicitly, for example `new Person { ... }` instead of 
             r########"(new Mapping<String, Person> { ["k"] = if (new { name = "condition" }) new { name = "yes" } else new { name = "no" } })["k"].name"########,
             r########"error"########,
             r########"–– Pkl Error ––
-Expected value of type `Boolean`, but got type `inferred-new-values#Person`.
-Value: new Person { name = ?; tag = ? }
+Cannot tell which parent to amend.
 
 1 | (new Mapping<String, Person> { ["k"] = if (new { name = "condition" }) new { name = "yes" } else new { name = "no" } })["k"].name
-                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                               ^^^
 at repl:text["k"] (repl:text)
 
-1 | (new Mapping<String, Person> { ["k"] = if (new { name = "condition" }) new { name = "yes" } else new { name = "no" } })["k"].name
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
+Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.
 "########,
         ),
         (
@@ -217,8 +219,8 @@ at  (repl:text)
 Cannot tell which parent to amend.
 
 1 | (let (x = new { name = "binding" }) new { name = x.getClass().simpleName }).name
-              ^^^
-at repl:text (repl:text)
+                                        ^^^
+at repl:text.<let expr> (repl:text)
 
 Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.
 "########,
@@ -388,16 +390,8 @@ marker
         (
             r########"list-let-binding-boundary"########,
             r########"(customList) { [0] = let (x = new { marker = "binding" }) new { marker = x.getClass().simpleName } }[0].key"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Cannot tell which parent to amend.
-
-1 | (customList) { [0] = let (x = new { marker = "binding" }) new { marker = x.getClass().simpleName } }[0].key
-                                  ^^^
-at repl:text[0] (repl:text)
-
-Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.
-"########,
+            r########"value"########,
+            r########"0"########,
         ),
         (
             r########"map-lambda-boundary"########,
@@ -625,7 +619,7 @@ at  (repl:text)
             r########"constraint-class-bad-value"########,
             r########"new Person(this.name == "ok") { name = "bad" }"########,
             r########"value"########,
-            r########"new Person { name = "bad"; tag = "person" }"########,
+            r########"new inferred-new-values#Person { name = "bad"; tag = "person" }"########,
         ),
         (
             r########"constraint-check-ok"########,
@@ -787,7 +781,7 @@ fn complete_java_inferred_new_amends_matrix() {
             r########"amends-result"########,
             r########"result"########,
             r########"value"########,
-            r########"List(new Person {
+            r########"List(new module#Person {
   name = ?
   tag = ?
 }, new Dynamic {

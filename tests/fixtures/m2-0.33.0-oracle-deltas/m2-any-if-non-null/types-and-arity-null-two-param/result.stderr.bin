@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Expected value of type `Function1`, but got type `Function2`.
+Value: new Function2 {}
+
+62 | external function ifNonNull<Result>(transform: (this) -> Result): Result?
+                                                    ^^^^^^^^^^^^^^^^
+at pkl.base#Any.ifNonNull (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L62)
+
+1 | null.ifNonNull((x, y) -> x)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

@@ -1,0 +1,6 @@
+–– Pkl Error ––
+condition
+
+1 | (moduleBase) { when (throw("condition")) { a = 1 } }
+                         ^^^^^^^^^^^^^^^^^^
+at  (repl:text)

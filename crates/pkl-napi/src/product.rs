@@ -2142,7 +2142,12 @@ new Mapping {
                                 extract_constraint_observations(td)
                         {
                             let mut sm = SourceMap::default();
-                            let sid = sm.add("repl:text", probe_expr.as_str());
+                            let full_probe = format!(
+                                "{}{}",
+                                pkl_runtime::diagnostic::EXPRESSION_PREAMBLE,
+                                probe_expr
+                            );
+                            let sid = sm.add("repl:text", full_probe.as_str());
                             if let Some(src) = sm.get(sid) {
                                 return Ok(format_fact_failure_with_power_assertions(
                                     src,

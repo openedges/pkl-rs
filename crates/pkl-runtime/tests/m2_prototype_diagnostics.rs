@@ -185,7 +185,7 @@ at  (repl:text)
             r########"–– Pkl Error ––
 Operator `|>` is not defined for operand types `Int` and `prototype-diagnostics#Plain`.
 Left operand : 1
-Right operand: new Plain {}
+Right operand: new prototype-diagnostics#Plain {}
 
 1 | 1 |> (Plain) {}
     ^^^^^^^^^^^^^^^
@@ -199,7 +199,7 @@ at  (repl:text)
             r########"–– Pkl Error ––
 Operator `|>` is not defined for operand types `Int` and `prototype-diagnostics#Plain`.
 Left operand : 1
-Right operand: new Plain {}
+Right operand: new prototype-diagnostics#Plain {}
 
 1 | 1 |> new Plain {}
     ^^^^^^^^^^^^^^^^^
@@ -213,7 +213,7 @@ at  (repl:text)
             r########"–– Pkl Error ––
 Operator `|>` is not defined for operand types `Int` and `prototype-diagnostics#C`.
 Left operand : 1
-Right operand: new C { x = ? }
+Right operand: new prototype-diagnostics#C { x = ? }
 
 1 | 1 |> new C {}
     ^^^^^^^^^^^^^
@@ -367,7 +367,7 @@ at  (repl:text)
             r########"–– Pkl Error ––
 Operator `+` is not defined for operand types `Int` and `prototype-diagnostics#Plain`.
 Left operand : 1
-Right operand: new Plain {}
+Right operand: new prototype-diagnostics#Plain {}
 
 1 | 1 + (Plain) {}
     ^^^^^^^^^^^^^^
@@ -381,7 +381,7 @@ at  (repl:text)
             r########"–– Pkl Error ––
 Operator `+` is not defined for operand types `Int` and `prototype-diagnostics#C`.
 Left operand : 1
-Right operand: new C { x = ? }
+Right operand: new prototype-diagnostics#C { x = ? }
 
 1 | 1 + new C {}
     ^^^^^^^^^^^^

@@ -69,9 +69,20 @@ fn check(label: &str, source: &str, uri: &str, exit: i32, stdout: &[u8], stderr:
             fs::write(out.join("stderr.bin"), &result.stderr).unwrap();
             fs::write(out.join("exit.txt"), format!("{}\n", result.exit_code)).unwrap();
         }
-        let exact = result.exit_code == exit
-            && result.stdout == stdout
-            && result.stderr == historical_0_32_0::project_utf8(stderr);
+        let (expected_exit, expected_stdout, expected_stderr) =
+            historical_0_32_0::oracle_0_33_0_cli(&format!(
+                "m2-properties-renderer-originals/{label}"
+            ))
+            .unwrap_or_else(|| {
+                (
+                    exit,
+                    stdout.to_vec(),
+                    historical_0_32_0::project_utf8(stderr),
+                )
+            });
+        let exact = result.exit_code == expected_exit
+            && result.stdout == expected_stdout
+            && result.stderr == expected_stderr;
         eprintln!(
             "properties-original label={label} repeat={repeat} exact_match={exact} exit={}",
             result.exit_code

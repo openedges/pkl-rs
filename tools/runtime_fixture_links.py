@@ -25,7 +25,7 @@ PREDICATE_ROOT = {"README.md", "archive-identity.json", "cases.json", "manifest.
                   "member-manifest.json", "module.pkl", "oracle-evidence.tar.gz", "queries.tsv"}
 BASE64_ROOT = PREDICATE_ROOT - {"member-manifest.json"}
 LOG_FIELDS = ("level", "message", "module-uri", "member", "position")
-BASE64_TEST_SHA = "6617f285636743adb48e1b8fd1ef2ea6e0577a79dbf6b13c3d1d5ac8849bd464"
+BASE64_TEST_SHA = "0f3cd48561021145bee5610a24a2fe970767ff0b4e068dee0382036213e653e0"
 
 
 def need(ok: bool, message: str) -> None:

@@ -1,0 +1,8 @@
+–– Pkl Error ––
+Cannot tell which parent to amend.
+
+1 | `THE REPL TEXT EXPR` = (new { kind = getClass().simpleName }).getClass().simpleName
+                            ^^^
+at repl:text#`THE REPL TEXT EXPR` (repl:text)
+
+Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.

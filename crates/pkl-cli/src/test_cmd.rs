@@ -2,13 +2,14 @@
 //! (`CliTestRunner.kt`, `TestRunner.java`, `SpecReporter`, `MinimalReporter`, `JUnitReporter`).
 
 use crate::env::{
-    LoadedProject, build_effective_settings, build_native_host, discover_optional_project,
-    effective_working_dir, format_module_host_error, load_user_settings, normalize_lexical,
-    parse_module_header_info, resolve_path, resolve_use_color,
+    LoadedProject, build_effective_settings, build_native_host, build_native_host_with_profiler,
+    discover_optional_project, effective_working_dir, format_module_host_error, load_user_settings,
+    normalize_lexical, parse_module_header_info, resolve_path, resolve_use_color,
+    start_cpu_profiler,
 };
 use crate::help::HELP_TEST;
 use crate::options::{CliError, ParsedCliOptions, SubcommandKind, parse_options};
-use pkl_host_native::{NativeHost, file_uri_to_path, path_to_file_uri};
+use pkl_host_native::{CpuProfiler, NativeHost, file_uri_to_path, path_to_file_uri};
 use pkl_runtime::diagnostic::ansi::strip_ansi_codes;
 use pkl_runtime::evaluation::frontend::DiagnosticProfile;
 use pkl_runtime::evaluation::session::SourceSession;
@@ -103,7 +104,8 @@ pub fn cmd_test(args: &[String]) -> Result<i32, CliError> {
         &host_env,
     );
     let use_color = resolve_use_color(effective.color);
-    let shared_host = build_native_host(
+    let cpu_profiler = opts.profile_cpu_output.as_ref().map(|_| CpuProfiler::new());
+    let shared_host = build_native_host_with_profiler(
         &opts,
         &working_dir,
         project.as_ref(),
@@ -111,7 +113,9 @@ pub fn cmd_test(args: &[String]) -> Result<i32, CliError> {
         effective_headers.as_ref(),
         &[],
         use_color,
+        cpu_profiler.clone(),
     )?;
+    let _profiler_guard = start_cpu_profiler(cpu_profiler.as_ref(), &opts, &working_dir)?;
 
     let junit_dir = opts
         .junit_reports
@@ -131,6 +135,7 @@ pub fn cmd_test(args: &[String]) -> Result<i32, CliError> {
         opts.junit_aggregate_reports,
         &opts.junit_aggregate_suite_name,
     );
+    drop(_profiler_guard);
     shared_host.close();
 
     match outcome? {

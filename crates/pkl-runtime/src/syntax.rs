@@ -368,6 +368,7 @@ pub enum TypeKind {
     Unknown,
     Nothing,
     Module,
+    This,
     Nullable(Box<Type>),
     Union {
         types: Vec<Type>,
@@ -441,7 +442,8 @@ impl PartialEq for Expr {
                         }
                         (TypeKind::Unknown, TypeKind::Unknown)
                         | (TypeKind::Nothing, TypeKind::Nothing)
-                        | (TypeKind::Module, TypeKind::Module) => {}
+                        | (TypeKind::Module, TypeKind::Module)
+                        | (TypeKind::This, TypeKind::This) => {}
                         (TypeKind::Nullable(x), TypeKind::Nullable(y)) => {
                             stack.push(EqItem::Type(x, y));
                         }
@@ -834,14 +836,19 @@ impl PartialEq for Expr {
                         (
                             E::Call {
                                 callee: c1,
+                                type_arguments: ta1,
                                 arguments: a1,
                             },
                             E::Call {
                                 callee: c2,
+                                type_arguments: ta2,
                                 arguments: a2,
                             },
-                        ) if a1.len() == a2.len() => {
+                        ) if ta1.len() == ta2.len() && a1.len() == a2.len() => {
                             stack.push(EqItem::Expr(c1, c2));
+                            for (x, y) in ta1.iter().zip(ta2.iter()) {
+                                stack.push(EqItem::Type(x, y));
+                            }
                             for (x, y) in a1.iter().zip(a2.iter()) {
                                 stack.push(EqItem::Expr(x, y));
                             }
@@ -1036,8 +1043,13 @@ impl Clone for Expr {
                             receiver: Box::new(next()),
                             key: Box::new(next()),
                         },
-                        E::Call { arguments, .. } => E::Call {
+                        E::Call {
+                            type_arguments,
+                            arguments,
+                            ..
+                        } => E::Call {
                             callee: Box::new(next()),
+                            type_arguments: type_arguments.clone(),
                             arguments: (0..arguments.len()).map(|_| next()).collect(),
                         },
                         E::TypeCheck { ty, .. } => E::TypeCheck {
@@ -1151,9 +1163,9 @@ impl Expr {
             | E::TypeCast { value, .. } => vec![value],
             E::Binary { left, right, .. } => vec![left, right],
             E::Subscript { receiver, key } => vec![receiver, key],
-            E::Call { callee, arguments } => {
-                std::iter::once(callee.as_ref()).chain(arguments).collect()
-            }
+            E::Call {
+                callee, arguments, ..
+            } => std::iter::once(callee.as_ref()).chain(arguments).collect(),
             E::InterpolatedString(parts) => parts.iter().collect(),
             E::If {
                 condition,
@@ -1382,7 +1394,11 @@ fn detach_type(ty: Type, expressions: &mut Vec<Expr>) {
                 types.push(*base);
                 expressions.extend(constraints);
             }
-            TypeKind::Unknown | TypeKind::Nothing | TypeKind::Module | TypeKind::String(_) => {}
+            TypeKind::Unknown
+            | TypeKind::Nothing
+            | TypeKind::Module
+            | TypeKind::This
+            | TypeKind::String(_) => {}
         }
     }
 }
@@ -1474,9 +1490,13 @@ impl Drop for Expr {
                 }
                 E::Call {
                     callee,
+                    type_arguments,
                     mut arguments,
                 } => {
                     pending.push(*callee);
+                    for ty in type_arguments {
+                        detach_type(ty, pending);
+                    }
                     pending.append(&mut arguments);
                 }
                 E::InterpolatedString(mut parts) => pending.append(&mut parts),
@@ -1633,6 +1653,7 @@ pub enum ExprKind {
     },
     Call {
         callee: Box<Expr>,
+        type_arguments: Vec<Type>,
         arguments: Vec<Expr>,
     },
     Let {

@@ -1,5 +1,5 @@
 {
-  "baseline": "0.32.1",
+  "baseline": "0.33.0",
   "cases": [
     {
       "command": [
@@ -1857,7 +1857,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_render_json.pkl",
-          "sha256": "58eda502276f04037eed6562745faf39a5b04de96253699445972132d1a2b123"
+          "sha256": "faa801a7a957ce27b110036263eae71380e5f03762ffa48f652ad5192addecb9"
         }
       ],
       "lane": "formats-renderers",
@@ -1887,7 +1887,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_render_jsonnet.pkl",
-          "sha256": "60c65e7744bdd00787ff74a5daabc010af949bd3bf00000662ab1c9368890dda"
+          "sha256": "2535bce4ba9301a3d51f2c9cbef86bc121e783491902526d0faeb439ac5cea02"
         }
       ],
       "lane": "formats-renderers",
@@ -1917,7 +1917,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_render_pcf.pkl",
-          "sha256": "6959c272811337820773f13a14513f465602742b2673723414edec7e1fd830da"
+          "sha256": "806af1c2f7c0da76e3c7d833305c021fa1224ad135bf003c42a55f0203770eb8"
         }
       ],
       "lane": "formats-renderers",
@@ -1947,7 +1947,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_render_pklbinary.pkl",
-          "sha256": "5719f5b49a47b7ae5f5f57ec84f4362cf63c6ee5ec99bb3077cd65232914caa6"
+          "sha256": "3b3324a3f4db53c3ba02cb5359d47832d98575939421853f8786c85c4d226b3f"
         }
       ],
       "lane": "formats-renderers",
@@ -1977,7 +1977,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_render_plist.pkl",
-          "sha256": "b5e446975b372cff87b11f31a5a8ab246a7ae84824d410b6c98951b17782037d"
+          "sha256": "7141771ad84d49bcb0416f171f63e76e20e56aa495b8ca78466db30628c89589"
         }
       ],
       "lane": "formats-renderers",
@@ -2007,7 +2007,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_render_properties.pkl",
-          "sha256": "d7d6b11ec44d53bf3186c5a3b072a993760b1af9be06a9c6b72c2f4a02398d2b"
+          "sha256": "3443bf05c59f2b7ac5ae2f5a1b676b97f36176c41c7de33187c590d54854d5de"
         }
       ],
       "lane": "formats-renderers",
@@ -2037,7 +2037,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_render_textproto.pkl",
-          "sha256": "45612ce82b39e4321b723aee7913fa0577066a27c7fd2ec3332a4fb5c0158f8a"
+          "sha256": "3ee982b8860088e9426ceef449ec9f556012ac64fb67b36f9f93114195115249"
         }
       ],
       "lane": "formats-renderers",
@@ -2067,7 +2067,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_render_xml.pkl",
-          "sha256": "dd0ecab85458c99df537366cb1cef92b408fbb0880283204c9cd272b92273867"
+          "sha256": "0fc0cad1a441b81e15956aa14d5a3bf686f3b25db2abe844f4e852de1a3d528b"
         }
       ],
       "lane": "formats-renderers",
@@ -2097,7 +2097,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_render_yaml.pkl",
-          "sha256": "71a0e4a06aa30c4ed72ede47403d54520cbfd5be3ef41064f2e5e9b47a7d7a52"
+          "sha256": "6fe2d8ff492458224d1b77108fc75aa416e7fa5d884bc582240fc3a8755e58a7"
         }
       ],
       "lane": "formats-renderers",
@@ -2127,7 +2127,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/reference_external_property_rules.pkl",
-          "sha256": "1c3548b5333a1396dfeab3a59e9460d9718b3904c884ef82a054dad1bc2444d5"
+          "sha256": "328217b8ffe28aec2e2fd77814b3c54307abc2cd6b84c3aa1f3ae3de3f2d94b8"
         }
       ],
       "lane": "formats-renderers",
@@ -2277,7 +2277,7 @@
       "inputs": [
         {
           "path": "tests/fixtures/m3/formats_renderers/stdlib_abstract_renderers.pkl",
-          "sha256": "d97262ee8ec4c05ad1b051cb1c2ea7c1f4539d3b9ec170d078758e68e17541c2"
+          "sha256": "0e44a00a5909c5f75902f2ae866723fdbdf92fb682fa05bffff8b8170dffa818"
         }
       ],
       "lane": "formats-renderers",

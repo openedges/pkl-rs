@@ -138,7 +138,7 @@ fn nested_check_slot_mutation_survives_gc_and_separate_host_reentry() {
 }
 
 #[test]
-fn lambda_receiver_is_a_creation_snapshot_and_let_root_mutation_stays_local() {
+fn lambda_receiver_is_a_creation_snapshot_and_inline_let_constraint_shares_enclosing_slot() {
     let (mut session, module, [_, _, snapshot, let_root]) = setup();
     session
         .start(snapshot, vec![module.clone()], 1, None)
@@ -146,8 +146,14 @@ fn lambda_receiver_is_a_creation_snapshot_and_let_root_mutation_stays_local() {
     let token = read(&mut session, 1, "mem:snapshot");
     session.resume(&token, Ok(Value::string("ok")), 2).unwrap();
     assert_eq!(ready(&mut session, 2), Ok(Value::Int(3.into())));
+    // Apple Pkl 0.33.0 (#1857): AstBuilder.visitConstrainedType only creates a separate
+    // ExecuteCustomThisWithRootNode when inside a typealias (`symbolTable.isInTypeAliasScope`).
+    // Inline `let` constraints share the enclosing frame's custom-this slot, so mutating `this`
+    // in the first constraint persists into the second constraint (`this.marker == 4` fails on 88).
     session.start(let_root, vec![module], 3, None).unwrap();
-    assert_eq!(ready(&mut session, 3), Ok(Value::Int(4.into())));
+    let err = ready(&mut session, 3).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Type);
+    assert!(err.message.contains("Type constraint violated."), "{err:?}");
     session.close();
     assert_eq!(session.heap_stats().slots, 0);
 }

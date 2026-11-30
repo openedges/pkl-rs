@@ -1,5 +1,7 @@
 //! Complete retained Java bytes plus general shared-engine ownership invariants.
 //! Renamed/radix cases below are invariants, not newly acquired Java comparisons.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::{
     evaluation::{
         EvaluationOptions,
@@ -227,7 +229,7 @@ fn expect_frame(path: &Path, actual: &LogFrame) {
         expect_text(path, &format!("source-line-{index:04}"), line);
     }
 }
-fn expect_observation(path: &Path, observation: Observation) {
+fn expect_observation(path: &Path, factory_path: &Path, observation: Observation) {
     let status = fs::read(path.join("status.bin")).unwrap();
     match (status.as_slice(), observation.result.unwrap()) {
         (b"success\n", Ok(value)) => expect_text(path, "string", &value),
@@ -239,13 +241,13 @@ fn expect_observation(path: &Path, observation: Observation) {
     }
     assert_eq!(
         observation.factories.len(),
-        integer(&path.join("factory-count.bin"))
+        integer(&factory_path.join("factory-count.bin"))
     );
     for (index, (uri, child)) in observation.factories.iter().enumerate() {
-        expect_text(path, &format!("factory-{index:04}-uri"), uri);
+        expect_text(factory_path, &format!("factory-{index:04}-uri"), uri);
         assert_eq!(
             format!("{child}\n").as_bytes(),
-            fs::read(path.join(format!("factory-{index:04}-selected-child.bin"))).unwrap()
+            fs::read(factory_path.join(format!("factory-{index:04}-selected-child.bin"))).unwrap()
         );
     }
     assert_eq!(
@@ -298,12 +300,20 @@ fn imported_ast_failure_matches_complete_retained_java_bytes_and_callback_frames
                 .join("observations")
                 .join(profile)
                 .join(format!("round-{round}"));
+            let q0_frozen = expected.join("q0000");
+            let q0_expected = historical_0_32_0::oracle_0_33_0_path(&format!(
+                "m2-imported-ast-owner-oracle/observations/{profile}/q0000"
+            ))
+            .unwrap_or_else(|| q0_frozen.clone());
             expect_observation(
-                &expected.join("q0000"),
+                &q0_expected,
+                &q0_frozen,
                 evaluate(&mut session, &host, &uri, &primary, "result", identity),
             );
+            let q1 = expected.join("q0001");
             expect_observation(
-                &expected.join("q0001"),
+                &q1,
+                &q1,
                 evaluate(
                     &mut session,
                     &host,

@@ -1,0 +1,22 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+2 | class D extends ref.Domain {
+                        ^^^^^^
+at collection-emptiness#D (file:///stage68/collection-emptiness.pkl)
+
+5 | local domain = new D {}
+                       ^
+at collection-emptiness#domain (file:///stage68/collection-emptiness.pkl)
+
+5 | local domain = new D {}
+                   ^^^^^^^^
+at <unknown> (file:///stage68/collection-emptiness.pkl)
+
+13 | refContainer = ref.Reference(domain, Container, null)
+                                  ^^^^^^
+at collection-emptiness#refContainer (file:///stage68/collection-emptiness.pkl)
+
+1 | refContainer.list.isNotEmpty
+    ^^^^^^^^^^^^
+at  (repl:text)

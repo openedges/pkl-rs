@@ -149,8 +149,38 @@ fn category_mask(name: &str, ci: bool) -> Option<u32> {
     };
     Some(mask)
 }
+#[cfg(not(target_arch = "wasm32"))]
+fn character_dictionary_tsv() -> &'static str {
+    include_str!("character-dictionary.tsv")
+}
+#[cfg(target_arch = "wasm32")]
+fn character_dictionary_tsv() -> &'static str {
+    static DATA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        String::from_utf8(crate::stdlib_sources::decompress_lz(include_bytes!(
+            concat!(env!("OUT_DIR"), "/java_regex/character-dictionary.tsv.lz")
+        )))
+        .expect("character-dictionary.tsv UTF-8")
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn property_aliases_tsv() -> &'static str {
+    include_str!("property-aliases.tsv")
+}
+#[cfg(target_arch = "wasm32")]
+fn property_aliases_tsv() -> &'static str {
+    static DATA: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DATA.get_or_init(|| {
+        String::from_utf8(crate::stdlib_sources::decompress_lz(include_bytes!(
+            concat!(env!("OUT_DIR"), "/java_regex/property-aliases.tsv.lz")
+        )))
+        .expect("property-aliases.tsv UTF-8")
+    })
+}
+
 pub(super) fn block_name(id: u16) -> Option<&'static str> {
-    for row in include_str!("character-dictionary.tsv").lines() {
+    for row in character_dictionary_tsv().lines() {
         let mut fields = row.split('\t');
         if fields.next() == Some("block") && fields.next()?.parse::<u16>().ok() == Some(id) {
             return fields.next().filter(|name| *name != "null");
@@ -160,7 +190,7 @@ pub(super) fn block_name(id: u16) -> Option<&'static str> {
 }
 fn dictionary_id(kind: &str, name: &str) -> Option<u16> {
     let name = super::character_names::uppercase_name(name)?;
-    for row in include_str!("property-aliases.tsv").lines() {
+    for row in property_aliases_tsv().lines() {
         let mut fields = row.split('\t');
         if fields.next() == Some(kind) && fields.next() == Some(name.as_str()) {
             return fields.next()?.parse().ok();

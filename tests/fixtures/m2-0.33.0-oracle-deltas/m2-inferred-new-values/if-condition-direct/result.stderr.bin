@@ -1,0 +1,8 @@
+–– Pkl Error ––
+Cannot tell which parent to amend.
+
+1 | `THE REPL TEXT EXPR` = (new Mapping<String, Person> { ["k"] = if (new { name = "condition" }) new { name = "yes" } else new { name = "no" } })["k"].name
+                                                                      ^^^
+at repl:text#`THE REPL TEXT EXPR`["k"] (repl:text)
+
+Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.

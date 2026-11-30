@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find type `Missing`.
+
+1 | 1 is b.Class<Missing>
+                 ^^^^^^^
+at  (repl:text)
+
+Searched in the following places:
+* Module `qualified-generics` and any supermodules
+* Module `pkl#base`

@@ -1,17 +1,22 @@
 //! Formatting IR builder mirroring `org.pkl.formatter.Builder`.
 
-use crate::GrammarVersion;
 use crate::cst::{Node, NodeType};
+use crate::error;
 use crate::format_node::FormatNode;
 use crate::natural_order::compare_natural;
 use crate::token::Operator;
+use crate::{FormatError, FullSpan, GrammarVersion};
 use std::cmp::Ordering;
+
+const MAX_FORMAT_DEPTH: usize = 256;
 
 pub(crate) struct Builder<'a> {
     id: usize,
     source: &'a [u16],
     no_newlines: bool,
     grammar_version: GrammarVersion,
+    depth: usize,
+    error: Option<FormatError>,
 }
 
 struct ImportWithComments<'a> {
@@ -27,10 +32,56 @@ impl<'a> Builder<'a> {
             source,
             no_newlines: false,
             grammar_version,
+            depth: 0,
+            error: None,
         }
     }
 
-    pub(crate) fn format(&mut self, node: &Node) -> FormatNode {
+    pub(crate) fn format(&mut self, node: &Node) -> Result<FormatNode, FormatError> {
+        let res = self.format_node(node);
+        if let Some(err) = self.error.take() {
+            Err(err)
+        } else {
+            Ok(res)
+        }
+    }
+
+    fn fail_malformed(&mut self, msg: impl Into<String>) -> FormatNode {
+        if self.error.is_none() {
+            self.error = Some(FormatError::MalformedTree {
+                message: msg.into(),
+            });
+        }
+        FormatNode::Empty
+    }
+
+    fn fail_depth(&mut self, span: FullSpan) -> FormatNode {
+        if self.error.is_none() {
+            self.error = Some(FormatError::Parser {
+                message: error::too_deeply_nested(),
+                span,
+            });
+        }
+        FormatNode::Empty
+    }
+
+    fn format_node(&mut self, node: &Node) -> FormatNode {
+        if self.error.is_some() {
+            return FormatNode::Empty;
+        }
+        if self.depth >= MAX_FORMAT_DEPTH {
+            return self.fail_depth(node.span);
+        }
+        self.depth += 1;
+        let out = self.format_node_inner(node);
+        self.depth -= 1;
+        out
+    }
+
+    fn format_node_inner(&mut self, node: &Node) -> FormatNode {
+        if node.kind.is_terminal() {
+            return FormatNode::Text(self.text_checked(node));
+        }
         match node.kind {
             NodeType::Module => self.format_module(node),
             NodeType::DocComment
@@ -52,10 +103,9 @@ impl<'a> Builder<'a> {
             NodeType::DocCommentLine => self.format_doc_comment(node),
             NodeType::LineComment
             | NodeType::BlockComment
-            | NodeType::Terminal
             | NodeType::Modifier
             | NodeType::Identifier
-            | NodeType::StringChars
+            | NodeType::StringConstant
             | NodeType::StringEscape
             | NodeType::IntLiteralExpr
             | NodeType::FloatLiteralExpr
@@ -65,15 +115,16 @@ impl<'a> Builder<'a> {
             | NodeType::ModuleExpr
             | NodeType::NullExpr
             | NodeType::ModuleType
+            | NodeType::ThisType
             | NodeType::UnknownType
             | NodeType::NothingType
             | NodeType::Shebang
-            | NodeType::Operator => FormatNode::Text(self.text(node)),
+            | NodeType::Operator => FormatNode::Text(self.text_checked(node)),
             NodeType::StringNewline => self.must_force_line(),
             NodeType::StringContinuation => {
                 // Mirror upstream `Builder.java` (`escape.substring(0, escape.length() - 1)`):
                 // preserves CRLF `\\\r\n` as `\\\r` + ForceLine (`\n`) while staying panic-free.
-                let mut prefix = self.text(node);
+                let mut prefix = self.text_checked(node);
                 prefix.pop();
                 FormatNode::Nodes(vec![FormatNode::Text(prefix), self.must_force_line()])
             }
@@ -126,11 +177,18 @@ impl<'a> Builder<'a> {
                 self.format_class_property_body(node)
             }
             NodeType::ClassMethod | NodeType::ObjectMethod => self.format_class_method(node),
-            NodeType::ClassMethodHeader => self.format_class_method_header(node),
-            NodeType::ClassMethodBody => self.format_class_method_body(node),
+            NodeType::MethodHeader => self.format_class_method_header(node),
+            NodeType::MethodBody => self.format_class_method_body(node),
             NodeType::ObjectBody => self.format_object_body(node),
-            NodeType::ObjectElement => self.format(&node.children[0]),
-            NodeType::ObjectEntryHeader => self.format_object_entry_header(node),
+            NodeType::ObjectElement => {
+                let Some(first) = node.children.first() else {
+                    return self.fail_malformed("object_element missing child");
+                };
+                self.format_node(first)
+            }
+            NodeType::ObjectEntryHeader | NodeType::MemberPredicateHeader => {
+                self.format_object_entry_header(node)
+            }
             NodeType::ForGenerator => self.format_for_generator(node),
             NodeType::ForGeneratorHeader => self.format_for_generator_header(node),
             NodeType::ForGeneratorHeaderDefinition => {
@@ -165,17 +223,21 @@ impl<'a> Builder<'a> {
                 self.format_trace_throw_read_expr(node)
             }
             NodeType::ParenthesizedExpr => self.format_parenthesized_expr(node),
-            NodeType::ParenthesizedExprElements => self.format_parenthesized_expr_elements(node),
             NodeType::LetExpr => self.format_let_expr(node),
             NodeType::LetParameterDefinition => self.format_let_parameter_definition(node),
             NodeType::LetParameter => self.format_let_parameter(node),
             NodeType::TypeAnnotation => self.format_type_annotation(node),
             NodeType::DeclaredType => self.format_declared_type(node),
             NodeType::FunctionType => self.format_function_type(node),
-            NodeType::StringConstantType => self.format(&node.children[0]),
+            NodeType::StringLiteralType => {
+                let Some(first) = node.children.first() else {
+                    return self.fail_malformed("string_literal_type missing child");
+                };
+                self.format_node(first)
+            }
             NodeType::ParenthesizedType => self.format_parenthesized_type(node),
             NodeType::ParenthesizedTypeElements => self.format_parenthesized_type_elements(node),
-            other => panic!("Unknown node type: {other:?}"),
+            other => self.fail_malformed(format!("Unknown node type: {other:?}")),
         }
     }
 
@@ -210,7 +272,7 @@ impl<'a> Builder<'a> {
                 if n.kind == NodeType::QualifiedIdentifier {
                     FormatNode::Nodes(this.format_generic_const(&n.children, None))
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -218,20 +280,25 @@ impl<'a> Builder<'a> {
         if prefixes.is_empty() {
             return res;
         }
+        let Some(first_rest) = rest.first() else {
+            return self.fail_malformed("module_definition missing body");
+        };
         let default_sep = self.space_or_line();
-        let sep = self.get_separator_const(&prefixes[prefixes.len() - 1], &rest[0], default_sep);
+        let sep = self.get_separator_const(&prefixes[prefixes.len() - 1], first_rest, default_sep);
         let mut result = self.format_generic_const(prefixes, Some(self.space_or_line()));
         result.push(sep);
         result.push(res);
         FormatNode::Nodes(result)
     }
 
-    fn format_doc_comment(&self, node: &Node) -> FormatNode {
-        let txt = self.text(node);
+    fn format_doc_comment(&mut self, node: &Node) -> FormatNode {
+        let txt = self.text_checked(node);
         if txt == "///" || txt == "/// " {
             return FormatNode::Text("///".to_string());
         }
-        let comment = &txt[3..];
+        let Some(comment) = txt.strip_prefix("///") else {
+            return self.fail_malformed("doc_comment_line missing /// prefix");
+        };
         if is_strict_blank(comment) {
             return FormatNode::Text("///".to_string());
         }
@@ -243,15 +310,18 @@ impl<'a> Builder<'a> {
     }
 
     fn format_qualified_identifier(&mut self, node: &Node) -> FormatNode {
+        if node.children.is_empty() {
+            return self.fail_malformed("qualified_identifier missing children");
+        }
         if node.children.len() == 1 {
-            return self.format(&node.children[0]);
+            return self.format_node(&node.children[0]);
         }
         let mut first = Vec::new();
-        first.push(self.format(&node.children[0]));
+        first.push(self.format_node(&node.children[0]));
         first.push(self.line());
         let rest = &node.children[1..];
         let nodes = self.format_generic(rest, |this, n1, _| {
-            if n1.kind == NodeType::Terminal {
+            if n1.kind.is_terminal() {
                 None
             } else {
                 Some(this.line())
@@ -267,7 +337,7 @@ impl<'a> Builder<'a> {
     fn format_unqualified_access_expression(&mut self, node: &Node) -> FormatNode {
         let children = &node.children;
         if children.len() == 1 {
-            return self.format(&children[0]);
+            return self.format_node(&children[0]);
         }
         if first_proper_child(node).is_some_and(|first| self.text(first) == "Map") {
             let nodes = self.format_generic_with_gen(
@@ -277,7 +347,7 @@ impl<'a> Builder<'a> {
                     if n.kind == NodeType::ArgumentList {
                         this.format_argument_list(n, true)
                     } else {
-                        this.format(n)
+                        this.format_node(n)
                     }
                 },
             );
@@ -287,10 +357,12 @@ impl<'a> Builder<'a> {
     }
 
     fn format_amends_extends_clause(&mut self, node: &Node) -> FormatNode {
+        let Some((last, init)) = node.children.split_last() else {
+            return self.fail_malformed("amends/extends clause missing children");
+        };
         let sep = self.space_or_line();
-        let mut result =
-            self.format_generic_const(&node.children[..node.children.len() - 1], Some(sep));
-        let suffix = FormatNode::Indent(vec![self.format(&node.children[node.children.len() - 1])]);
+        let mut result = self.format_generic_const(init, Some(sep));
+        let suffix = FormatNode::Indent(vec![self.format_node(last)]);
         result.push(self.space_or_line());
         result.push(suffix);
         FormatNode::Group {
@@ -305,10 +377,10 @@ impl<'a> Builder<'a> {
             &node.children,
             |_, _, _| Some(sep.clone()),
             |this, n, _| {
-                if this.is_terminal_single(n, "import") {
-                    this.format(n)
+                if n.kind == NodeType::ImportKeyword {
+                    this.format_node(n)
                 } else {
-                    indent_one(this.format(n))
+                    indent_one(this.format_node(n))
                 }
             },
         );
@@ -405,8 +477,10 @@ impl<'a> Builder<'a> {
         let same_line = if let Some(last) = last_expr_or_body {
             if last.kind.is_expression() {
                 is_same_line_expr(last)
+            } else if let Some(last_child) = last.children.last() {
+                is_same_line_expr(last_child)
             } else {
-                is_same_line_expr(&last.children[last.children.len() - 1])
+                return self.fail_malformed("property body missing child");
             }
         } else {
             false
@@ -423,9 +497,9 @@ impl<'a> Builder<'a> {
                 },
                 |this, n, _| {
                     if is_expression_or_property_body(n) && !same_line {
-                        indent_one(this.format(n))
+                        indent_one(this.format_node(n))
                     } else {
-                        this.format(n)
+                        this.format_node(n)
                     }
                 },
             );
@@ -457,15 +531,20 @@ impl<'a> Builder<'a> {
     }
 
     fn format_class_method(&mut self, node: &Node) -> FormatNode {
+        let Some(first_child) = node.children.first() else {
+            return self.fail_malformed("method missing children");
+        };
         let mut prefixes = Vec::new();
-        let method_nodes = if node.children[0].kind == NodeType::ClassMethodHeader {
+        let method_nodes = if first_child.kind == NodeType::MethodHeader {
             &node.children[..]
         } else {
-            let idx = node
+            let Some(idx) = node
                 .children
                 .iter()
-                .position(|c| c.kind == NodeType::ClassMethodHeader)
-                .expect("ClassMethod must contain ClassMethodHeader");
+                .position(|c| c.kind == NodeType::MethodHeader)
+            else {
+                return self.fail_malformed("method missing method_header");
+            };
             let prefix_nodes = &node.children[..idx];
             prefixes.extend(self.format_generic_const(prefix_nodes, None));
             let force = self.force_line();
@@ -477,10 +556,14 @@ impl<'a> Builder<'a> {
             &node.children[idx..]
         };
 
-        let body_idx = method_nodes
+        let body_idx = match method_nodes
             .iter()
-            .position(|n| n.kind == NodeType::ClassMethodBody)
-            .map(|i| i - 1);
+            .position(|n| n.kind == NodeType::MethodBody)
+        {
+            Some(0) => return self.fail_malformed("method_body cannot be first"),
+            Some(i) => Some(i - 1),
+            None => None,
+        };
 
         let header = match body_idx {
             Some(idx) => &method_nodes[..idx],
@@ -496,7 +579,7 @@ impl<'a> Builder<'a> {
                 if n.kind == NodeType::ParameterList {
                     this.format_parameter_list(n, Some(header_group_id))
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -513,7 +596,9 @@ impl<'a> Builder<'a> {
         };
 
         let body_nodes = &method_nodes[body_idx..];
-        let expr = &body_nodes[body_nodes.len() - 1].children[0];
+        let Some(expr) = body_nodes.last().and_then(|n| n.children.first()) else {
+            return self.fail_malformed("method_body missing child");
+        };
         let is_same_line_body = is_same_line_expr(expr);
 
         let body_format = if is_same_line_body {
@@ -525,9 +610,9 @@ impl<'a> Builder<'a> {
                 |_, _, _| Some(body_sep.clone()),
                 |this, n, next| {
                     if next.is_none() {
-                        indent_one(this.format(n))
+                        indent_one(this.format_node(n))
                     } else {
-                        this.format(n)
+                        this.format_node(n)
                     }
                 },
             )
@@ -541,8 +626,10 @@ impl<'a> Builder<'a> {
             id: self.new_id(),
             nodes: body_format,
         };
-        let separator =
-            self.get_separator_const(&header[header.len() - 1], &body_nodes[0], FormatNode::Space);
+        let Some(last_header) = header.last() else {
+            return self.fail_malformed("method header empty");
+        };
+        let separator = self.get_separator_const(last_header, &body_nodes[0], FormatNode::Space);
         let all_nodes = FormatNode::Group {
             id: method_group_id,
             nodes: vec![header_group, separator, body_group],
@@ -569,7 +656,7 @@ impl<'a> Builder<'a> {
 
     fn format_parameter(&mut self, node: &Node) -> FormatNode {
         if node.children.len() == 1 {
-            return self.format(&node.children[0]);
+            return self.format_node(&node.children[0]);
         }
         let sep = self.space_or_line();
         let nodes = self.format_generic_const(&node.children, Some(sep));
@@ -585,8 +672,8 @@ impl<'a> Builder<'a> {
         }
         let group_id = id.unwrap_or_else(|| self.new_id());
         let nodes = self.format_generic(&node.children, |this, prev, next| {
-            if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
-                if this.is_terminal_single(next, ")") {
+            if inside_parens(prev, next) {
+                if next.kind == NodeType::RParen {
                     if this.grammar_version == GrammarVersion::V1 {
                         return Some(this.line());
                     }
@@ -618,13 +705,13 @@ impl<'a> Builder<'a> {
         let nodes = self.format_generic_with_gen(
             &node.children,
             |this, prev, next| {
-                if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
+                if inside_parens(prev, next) {
                     let line_node = if has_trailing_lambda {
                         FormatNode::Empty
                     } else {
                         this.line()
                     };
-                    if this.is_terminal_single(next, ")") && !has_trailing_lambda {
+                    if next.kind == NodeType::RParen && !has_trailing_lambda {
                         if this.grammar_version == GrammarVersion::V1 {
                             return Some(line_node);
                         }
@@ -642,7 +729,7 @@ impl<'a> Builder<'a> {
                 if n.kind == NodeType::ArgumentListElements {
                     this.format_argument_list_elements(n, has_trailing_lambda, two_by_2)
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -659,8 +746,7 @@ impl<'a> Builder<'a> {
         two_by_2: bool,
     ) -> FormatNode {
         let children = &node.children;
-        let should_multiline =
-            self.should_multiline_nodes(node, |this, n| this.is_terminal_single(n, ","));
+        let should_multiline = self.should_multiline_nodes(node, |_, n| n.kind == NodeType::Comma);
         let sep_fn = |this: &Self, _: &Node, _: &Node| {
             Some(if should_multiline {
                 this.force_spacey_line()
@@ -674,18 +760,17 @@ impl<'a> Builder<'a> {
             return FormatNode::Indent(nodes);
         }
         if has_trailing_lambda {
-            let split_index = children
-                .iter()
-                .rposition(is_same_line_expr)
-                .expect("hasTrailingLambda implies same-line expr present");
+            let Some(split_index) = children.iter().rposition(is_same_line_expr) else {
+                return self.fail_malformed("trailing lambda missing same-line expr");
+            };
             let normal_params = &children[..split_index];
             let last_param = &children[split_index..];
-            let trailing_node =
-                if self.ends_with_closing_curly_brace(&last_param[last_param.len() - 1]) {
-                    FormatNode::Empty
-                } else {
-                    self.line()
-                };
+            let trailing_node = if ends_with_closing_curly_brace(&last_param[last_param.len() - 1])
+            {
+                FormatNode::Empty
+            } else {
+                self.line()
+            };
             let last_nodes = self.format_generic(last_param, sep_fn);
             if normal_params.is_empty() {
                 let last_group = FormatNode::Group {
@@ -733,13 +818,6 @@ impl<'a> Builder<'a> {
         false
     }
 
-    fn ends_with_closing_curly_brace(&self, mut node: &Node) -> bool {
-        while let Some(last) = node.children.last() {
-            node = last;
-        }
-        self.is_terminal_single(node, "}")
-    }
-
     fn has_trailing_lambda(&self, arg_list: &Node) -> bool {
         let Some(elements_node) = first_proper_child(arg_list) else {
             return false;
@@ -771,8 +849,7 @@ impl<'a> Builder<'a> {
             }
         }
         proper_arg_count <= 2
-            || !self
-                .should_multiline_nodes(elements_node, |this, n| this.is_terminal_single(n, ","))
+            || !self.should_multiline_nodes(elements_node, |_, n| n.kind == NodeType::Comma)
     }
 
     fn should_multiline_refs<F>(&self, nodes: &[&Node], predicate: F) -> bool
@@ -794,14 +871,16 @@ impl<'a> Builder<'a> {
         let mut tmp: Vec<&'b Node> = Vec::new();
         let mut commas = 0usize;
         for node in nodes {
-            if self.is_terminal_single(node, ",") {
+            if node.kind == NodeType::Comma {
                 commas += 1;
                 if commas == 2 {
                     let mut suffixes = Vec::new();
                     while tmp.last().is_some_and(|n| n.kind.is_affix()) {
                         suffixes.push(tmp.pop().expect("non-empty"));
                     }
-                    res.push(PairedArg::from_group(std::mem::take(&mut tmp)));
+                    if !tmp.is_empty() {
+                        res.push(PairedArg::from_group(std::mem::take(&mut tmp)));
+                    }
                     for suffix in suffixes.into_iter().rev() {
                         res.push(PairedArg::Single(suffix));
                     }
@@ -830,7 +909,7 @@ impl<'a> Builder<'a> {
         let filtered: Vec<&PairedArg<'_>> = pairs
             .iter()
             .filter(|pair| match pair {
-                PairedArg::Single(node) => !self.is_semicolon(node),
+                PairedArg::Single(node) => !is_semicolon(node),
                 PairedArg::Group { .. } => true,
             })
             .collect();
@@ -839,10 +918,10 @@ impl<'a> Builder<'a> {
         }
         if filtered.len() == 1 {
             return vec![match filtered[0] {
-                PairedArg::Single(node) => self.format(node),
+                PairedArg::Single(node) => self.format_node(node),
                 PairedArg::Group { children, .. } => {
-                    let inner_multiline = self
-                        .should_multiline_refs(children, |this, n| this.is_terminal_single(n, ","));
+                    let inner_multiline =
+                        self.should_multiline_refs(children, |_, n| n.kind == NodeType::Comma);
                     let inner_sep = |this: &Self, _: &Node, _: &Node| {
                         Some(if inner_multiline {
                             this.force_spacey_line()
@@ -863,7 +942,7 @@ impl<'a> Builder<'a> {
                     nodes: inner,
                 }
             }
-            PairedArg::Single(node) => this.format(node),
+            PairedArg::Single(node) => this.format_node(node),
         };
         let mut nodes = Vec::new();
         let mut prev = filtered[0];
@@ -901,6 +980,9 @@ impl<'a> Builder<'a> {
             });
         }
         if next.has_leading_affix_on_line(prev_span.line_end) {
+            if prev.kind() == NodeType::LParen && next.starts_with_block_comment() {
+                return Some(self.line());
+            }
             return Some(FormatNode::Space);
         }
         let prev_kind = prev.kind();
@@ -925,14 +1007,11 @@ impl<'a> Builder<'a> {
                 FormatNode::Space
             });
         }
-        if is_empty_suffix(next_kind)
-            || prev.is_terminal(self, &["[", "!", "@", "[["])
-            || next.is_terminal(self, &["]", "?", ","])
-        {
+        if is_empty_suffix(next_kind) || is_empty_prefix(prev_kind) {
             return Some(FormatNode::Empty);
         }
-        if prev.is_terminal(self, &["class", "function", "new"])
-            || next.is_terminal(self, &["=", "{", "->", "class", "function"])
+        if is_space_prefix(prev_kind)
+            || is_space_suffix(next_kind)
             || next_kind == NodeType::ObjectBody
             || prev_kind == NodeType::ModifierList
         {
@@ -955,8 +1034,8 @@ impl<'a> Builder<'a> {
         }
         let group_id = self.new_id();
         let nodes = self.format_generic(&node.children, |this, prev, next| {
-            if this.is_terminal_single(prev, "<") || this.is_terminal_single(next, ">") {
-                if this.is_terminal_single(next, ">") {
+            if prev.kind == NodeType::Lt || next.kind == NodeType::Gt {
+                if next.kind == NodeType::Gt {
                     if this.grammar_version == GrammarVersion::V1 {
                         return Some(FormatNode::Line);
                     }
@@ -1010,7 +1089,7 @@ impl<'a> Builder<'a> {
                 if next.kind == NodeType::ObjectParameterList {
                     return Some(FormatNode::Empty);
                 }
-                if this.is_terminal_single(prev, "{") || this.is_terminal_single(next, "}") {
+                if prev.kind == NodeType::LBrace || next.kind == NodeType::RBrace {
                     let lines = lines_between(prev, next);
                     return Some(if lines == 0 {
                         this.space_or_line()
@@ -1021,10 +1100,10 @@ impl<'a> Builder<'a> {
                 Some(this.space_or_line())
             },
             |this, n, _| {
-                if n.kind == NodeType::ObjectMemberList {
+                if n.kind == NodeType::ObjectMemberElements {
                     this.format_object_member_list(n, group_id)
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -1081,7 +1160,7 @@ impl<'a> Builder<'a> {
 
     fn format_for_generator_header(&mut self, node: &Node) -> FormatNode {
         let nodes = self.format_generic(&node.children, |this, prev, next| {
-            if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
+            if inside_parens(prev, next) {
                 Some(this.line())
             } else {
                 None
@@ -1105,9 +1184,9 @@ impl<'a> Builder<'a> {
             },
             |this, n, _| {
                 if n.kind.is_expression() && !is_same_line_expr(n) {
-                    indent_one(this.format(n))
+                    indent_one(this.format_node(n))
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -1130,8 +1209,9 @@ impl<'a> Builder<'a> {
         let nodes = self.format_generic(&node.children, |this, prev, next| {
             Some(
                 if prev.kind == NodeType::WhenGeneratorHeader
-                    || this.is_terminal(prev, &["when", "else"])
-                    || this.is_terminal_single(next, "else")
+                    || prev.kind == NodeType::WhenKeyword
+                    || prev.kind == NodeType::ElseKeyword
+                    || next.kind == NodeType::ElseKeyword
                 {
                     FormatNode::Space
                 } else {
@@ -1149,19 +1229,17 @@ impl<'a> Builder<'a> {
         let nodes = self.format_generic_with_gen(
             &node.children,
             |this, prev, next| {
-                Some(
-                    if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
-                        this.line()
-                    } else {
-                        this.space_or_line()
-                    },
-                )
+                Some(if inside_parens(prev, next) {
+                    this.line()
+                } else {
+                    this.space_or_line()
+                })
             },
             |this, n, _| {
-                if !n.kind.is_affix() && n.kind != NodeType::Terminal {
-                    indent_one(this.format(n))
+                if is_proper(n) {
+                    indent_one(this.format_node(n))
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -1178,9 +1256,9 @@ impl<'a> Builder<'a> {
             |_, _, _| Some(sep.clone()),
             |this, n, next| {
                 if next.is_none() && n.kind != NodeType::ObjectBody {
-                    indent_one(this.format(n))
+                    indent_one(this.format_node(n))
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -1199,11 +1277,14 @@ impl<'a> Builder<'a> {
             if is_in_interpolation {
                 let prev_no_newlines = self.no_newlines;
                 let start = i;
-                while i < nodes.len() && !self.is_terminal_single(&nodes[i], ")") {
+                while i < nodes.len() && nodes[i].kind != NodeType::RParen {
                     i += 1;
                 }
                 let elems = &nodes[start..i];
-                let prev_node = prev.expect("prev must exist before interpolation");
+                let Some(prev_node) = prev else {
+                    self.fail_malformed("interpolation missing start node");
+                    return Vec::new();
+                };
                 let spans_newline = is_multiline_list(elems)
                     || (i < nodes.len() && prev_node.span.line_begin < nodes[i].span.line_end)
                     || elems.iter().any(ends_in_line_comment);
@@ -1226,10 +1307,10 @@ impl<'a> Builder<'a> {
             }
             let elem = &nodes[i];
             i += 1;
-            if elem.kind == NodeType::Terminal && self.text(elem).ends_with('(') {
+            if elem.kind == NodeType::InterpolationStart {
                 is_in_interpolation = true;
             }
-            let mut formatted = self.format(elem);
+            let mut formatted = self.format_node(elem);
             match &mut formatted {
                 FormatNode::Nodes(inner) => result.extend(std::mem::take(inner)),
                 _ => result.push(formatted),
@@ -1248,8 +1329,11 @@ impl<'a> Builder<'a> {
     }
 
     fn format_multiline_string(&mut self, node: &Node) -> FormatNode {
+        let Some(last) = node.children.last() else {
+            return self.fail_malformed("multi_line_string_literal_expr missing children");
+        };
         let nodes = self.format_string_parts(&node.children);
-        let end_quote_col = node.children[node.children.len() - 1].span.col_begin;
+        let end_quote_col = last.span.col_begin;
         FormatNode::MultilineStringGroup {
             end_quote_col,
             nodes,
@@ -1263,7 +1347,12 @@ impl<'a> Builder<'a> {
             self.space_or_line()
         };
         let nodes = self.format_generic(&node.children, |_, _, next| {
-            if next.kind == NodeType::IfElseExpr && next.children[0].kind == NodeType::IfExpr {
+            if next.kind == NodeType::IfElseExpr
+                && next
+                    .children
+                    .first()
+                    .is_some_and(|c| c.kind == NodeType::IfExpr)
+            {
                 Some(FormatNode::Space)
             } else {
                 Some(separator.clone())
@@ -1291,13 +1380,11 @@ impl<'a> Builder<'a> {
 
     fn format_if_condition(&mut self, node: &Node) -> FormatNode {
         let nodes = self.format_generic(&node.children, |this, prev, next| {
-            Some(
-                if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
-                    this.line()
-                } else {
-                    this.space_or_line()
-                },
-            )
+            Some(if inside_parens(prev, next) {
+                this.line()
+            } else {
+                this.space_or_line()
+            })
         });
         FormatNode::Group {
             id: self.new_id(),
@@ -1316,9 +1403,9 @@ impl<'a> Builder<'a> {
                 if let FormatNode::Group { nodes, .. } = &mut self.format_if(expr) {
                     return FormatNode::Nodes(std::mem::take(nodes));
                 }
-                unreachable!("format_if always returns Group");
+                return FormatNode::Empty;
             }
-            return indent_one(self.format(expr));
+            return indent_one(self.format_node(expr));
         }
         FormatNode::Indent(self.format_generic_const(&node.children, None))
     }
@@ -1357,7 +1444,7 @@ impl<'a> Builder<'a> {
                 | NodeType::NullableType
                 | NodeType::SubscriptExpr
                 | NodeType::SuperSubscriptExpr => {
-                    if let Some(first) = cur.children.iter().find(|c| !self.is_semicolon(c)) {
+                    if let Some(first) = cur.children.iter().find(|c| !is_semicolon(c)) {
                         spine.push(LeftFrame::Postfix(cur));
                         cur = first;
                     } else {
@@ -1365,7 +1452,7 @@ impl<'a> Builder<'a> {
                     }
                 }
                 NodeType::AmendsExpr => {
-                    if let Some(first) = cur.children.iter().find(|c| !self.is_semicolon(c)) {
+                    if let Some(first) = cur.children.iter().find(|c| !is_semicolon(c)) {
                         spine.push(LeftFrame::Amends(cur));
                         cur = first;
                     } else {
@@ -1373,7 +1460,7 @@ impl<'a> Builder<'a> {
                     }
                 }
                 NodeType::ConstrainedType => {
-                    if let Some(first) = cur.children.iter().find(|c| !self.is_semicolon(c)) {
+                    if let Some(first) = cur.children.iter().find(|c| !is_semicolon(c)) {
                         spine.push(LeftFrame::Constrained(cur));
                         cur = first;
                     } else {
@@ -1381,7 +1468,7 @@ impl<'a> Builder<'a> {
                     }
                 }
                 NodeType::UnionType => {
-                    if let Some(first) = cur.children.iter().find(|c| !self.is_semicolon(c)) {
+                    if let Some(first) = cur.children.iter().find(|c| !is_semicolon(c)) {
                         spine.push(LeftFrame::Union(cur));
                         cur = first;
                     } else {
@@ -1400,7 +1487,7 @@ impl<'a> Builder<'a> {
                         &mut method_call_count,
                         &mut index_before_first_method_call,
                     );
-                    if let Some(&first) = flat.iter().find(|c| !self.is_semicolon(c)) {
+                    if let Some(&first) = flat.iter().find(|c| !is_semicolon(c)) {
                         spine.push(LeftFrame::Qualified {
                             node: cur,
                             flat,
@@ -1414,10 +1501,12 @@ impl<'a> Builder<'a> {
                     }
                 }
                 NodeType::BinaryOpExpr => {
-                    let flat = self.flatten_binary_operator_exprs(cur);
+                    let Some(flat) = self.flatten_binary_operator_exprs(cur) else {
+                        return self.fail_malformed("binary_op_expr missing valid operator");
+                    };
                     let should_multiline =
                         self.should_multiline_nodes(cur, |_, n| n.kind == NodeType::Operator);
-                    if let Some(&first) = flat.iter().find(|c| !self.is_semicolon(c)) {
+                    if let Some(&first) = flat.iter().find(|c| !is_semicolon(c)) {
                         spine.push(LeftFrame::Binary {
                             node: cur,
                             flat,
@@ -1445,7 +1534,7 @@ impl<'a> Builder<'a> {
                 id: self.new_id(),
                 nodes: Vec::new(),
             },
-            _ => self.format(cur),
+            _ => self.format_node(cur),
         };
 
         while let Some(frame) = spine.pop() {
@@ -1484,9 +1573,9 @@ impl<'a> Builder<'a> {
                     let refs: Vec<&Node> = parent.children.iter().collect();
                     let nodes =
                         self.format_generic_refs_with_first(&refs, acc, |this, prev, next| {
-                            if this.is_terminal_single(next, "|") {
+                            if next.kind == NodeType::Union {
                                 Some(this.space_or_line())
-                            } else if this.is_terminal_single(prev, "|") {
+                            } else if prev.kind == NodeType::Union {
                                 Some(FormatNode::Space)
                             } else {
                                 None
@@ -1529,19 +1618,33 @@ impl<'a> Builder<'a> {
                     };
                     let nodes =
                         if method_call_count == 1 && is_method_call(last_proper_node_refs(&flat)) {
-                            let (call_chain, args_list) = split_function_call_node(&flat);
+                            let Some((call_chain, type_arg_list, args_list)) =
+                                split_function_call_node(&flat)
+                            else {
+                                return self.fail_malformed("method call missing argument_list");
+                            };
                             let leading_formatted =
                                 self.format_generic_refs_with_first(&call_chain, acc, leading_sep);
                             let leading_nodes =
                                 self.indent_after_first_newline(leading_formatted, true);
-                            let trailing_nodes = self.format_generic_refs(&args_list, trailing_sep);
-                            let sep = self
-                                .get_base_separator(call_chain[call_chain.len() - 1], args_list[0]);
-                            if let Some(s) = sep {
-                                concat3(leading_nodes, s, trailing_nodes)
+                            let middle_nodes = if type_arg_list.is_empty() {
+                                None
                             } else {
-                                concat2(leading_nodes, trailing_nodes)
-                            }
+                                Some(self.format_generic_refs(&type_arg_list, trailing_sep))
+                            };
+                            let trailing_nodes = self.format_generic_refs(&args_list, trailing_sep);
+                            let sep = call_chain.last().and_then(|c| {
+                                args_list
+                                    .first()
+                                    .and_then(|a| self.get_base_separator(c, a))
+                            });
+                            concat5(
+                                leading_nodes,
+                                sep.clone(),
+                                middle_nodes,
+                                sep,
+                                trailing_nodes,
+                            )
                         } else if method_call_count > 0 && index_before_first_method_call > 0 {
                             let leading = &flat[..index_before_first_method_call];
                             let trailing = &flat[index_before_first_method_call..];
@@ -1613,7 +1716,7 @@ impl<'a> Builder<'a> {
         let filtered: Vec<&Node> = children
             .iter()
             .copied()
-            .filter(|child| !self.is_semicolon(child))
+            .filter(|child| !is_semicolon(child))
             .collect();
         if filtered.is_empty() {
             return Vec::new();
@@ -1628,7 +1731,7 @@ impl<'a> Builder<'a> {
             if let Some(separator) = self.get_separator(prev, child, &separator_fn) {
                 nodes.push(separator);
             }
-            nodes.push(self.format(child));
+            nodes.push(self.format_node(child));
             prev = child;
         }
         nodes
@@ -1643,7 +1746,7 @@ impl<'a> Builder<'a> {
         let mut cur = node;
         loop {
             spine.push(cur);
-            if let Some(last) = cur.children.iter().rev().find(|c| !self.is_semicolon(c))
+            if let Some(last) = cur.children.iter().rev().find(|c| !is_semicolon(c))
                 && is_unary_kind(last.kind)
             {
                 cur = last;
@@ -1657,7 +1760,7 @@ impl<'a> Builder<'a> {
             let filtered: Vec<&Node> = parent
                 .children
                 .iter()
-                .filter(|c| !self.is_semicolon(c))
+                .filter(|c| !is_semicolon(c))
                 .collect();
             if filtered.len() <= 1 {
                 acc = FormatNode::Nodes(vec![acc]);
@@ -1667,13 +1770,13 @@ impl<'a> Builder<'a> {
             let mut nodes = Vec::with_capacity(filtered.len() * 2);
             let mut prev = filtered[0];
             for &child in &filtered[1..last_idx] {
-                nodes.push(self.format(prev));
+                nodes.push(self.format_node(prev));
                 if let Some(sep) = self.get_base_separator(prev, child) {
                     nodes.push(sep);
                 }
                 prev = child;
             }
-            nodes.push(self.format(prev));
+            nodes.push(self.format_node(prev));
             if let Some(sep) = self.get_base_separator(prev, filtered[last_idx]) {
                 nodes.push(sep);
             }
@@ -1702,25 +1805,20 @@ impl<'a> Builder<'a> {
     }
 
     fn format_parenthesized_expr(&mut self, node: &Node) -> FormatNode {
-        if node.children.len() == 2 {
-            return FormatNode::Text("()".to_string());
-        }
         let nodes = self.format_generic_with_gen(
             &node.children,
             |this, prev, next| {
-                Some(
-                    if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
-                        this.line()
-                    } else {
-                        this.space_or_line()
-                    },
-                )
+                Some(if inside_parens(prev, next) {
+                    this.line()
+                } else {
+                    this.space_or_line()
+                })
             },
             |this, n, _| {
-                if n.kind.is_expression() {
-                    indent_one(this.format(n))
+                if n.kind == NodeType::LParen || n.kind == NodeType::RParen {
+                    this.format_node(n)
                 } else {
-                    this.format(n)
+                    indent_one(this.format_node(n))
                 }
             },
         );
@@ -1730,39 +1828,34 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn format_parenthesized_expr_elements(&mut self, node: &Node) -> FormatNode {
-        let nodes = self.format_generic_const(&node.children, None);
-        indent_one(FormatNode::Group {
-            id: self.new_id(),
-            nodes,
-        })
-    }
-
     fn format_function_literal_expr(&mut self, node: &Node) -> FormatNode {
         let arrow_idx = node
             .children
             .iter()
-            .position(|n| self.is_terminal_single(n, "->"))
+            .position(|n| n.kind == NodeType::Arrow)
             .unwrap_or(node.children.len());
         let params = &node.children[..arrow_idx];
         let rest = &node.children[arrow_idx..];
-        let body_node = node
+        let Some(body_node) = node
             .children
             .iter()
             .find(|c| c.kind == NodeType::FunctionLiteralBody)
-            .expect("FunctionLiteralExpr must contain FunctionLiteralBody");
-        let expr_node = body_node
-            .children
-            .iter()
-            .find(|c| c.kind.is_expression())
-            .expect("FunctionLiteralBody must contain expression");
+        else {
+            return self.fail_malformed("function_literal_expr missing function_literal_body");
+        };
+        let Some(expr_node) = body_node.children.iter().find(|c| c.kind.is_expression()) else {
+            return self.fail_malformed("function_literal_body missing expression");
+        };
+        let (Some(last_param), Some(first_rest)) = (params.last(), rest.first()) else {
+            return self.fail_malformed("function_literal_expr missing params or arrow");
+        };
         let same_line = is_same_line_expr(expr_node);
         let sep = if same_line {
             FormatNode::Space
         } else {
             self.space_or_line()
         };
-        let body_sep = self.get_separator_const(&params[params.len() - 1], &rest[0], sep.clone());
+        let body_sep = self.get_separator_const(last_param, first_rest, sep.clone());
 
         let mut result = self.format_generic_const(params, Some(sep.clone()));
         let mut rest_nodes = Vec::new();
@@ -1779,11 +1872,9 @@ impl<'a> Builder<'a> {
     }
 
     fn format_function_literal_body(&mut self, node: &Node) -> FormatNode {
-        let expr = node
-            .children
-            .iter()
-            .find(|c| c.kind.is_expression())
-            .expect("FunctionLiteralBody must contain expression");
+        let Some(expr) = node.children.iter().find(|c| c.kind.is_expression()) else {
+            return self.fail_malformed("function_literal_body missing expression");
+        };
         let nodes = self.format_generic_const(&node.children, None);
         if is_same_line_expr(expr) {
             FormatNode::Group {
@@ -1801,7 +1892,10 @@ impl<'a> Builder<'a> {
         } else {
             self.space_or_line()
         };
-        let ends_with_let = node.children[node.children.len() - 1].kind == NodeType::LetExpr;
+        let ends_with_let = node
+            .children
+            .last()
+            .is_some_and(|c| c.kind == NodeType::LetExpr);
         let nodes = self.format_generic_with_gen(
             &node.children,
             |_, _, next| {
@@ -1816,15 +1910,15 @@ impl<'a> Builder<'a> {
                     if let FormatNode::Group { nodes, .. } = &mut this.format_let_expr(n) {
                         return FormatNode::Nodes(std::mem::take(nodes));
                     }
-                    unreachable!("format_let_expr always returns Group");
+                    return FormatNode::Empty;
                 }
                 if ends_with_let {
-                    return this.format(n);
+                    return this.format_node(n);
                 }
                 if n.kind.is_expression() || n.kind.is_affix() {
-                    indent_one(this.format(n))
+                    indent_one(this.format_node(n))
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -1836,13 +1930,11 @@ impl<'a> Builder<'a> {
 
     fn format_let_parameter_definition(&mut self, node: &Node) -> FormatNode {
         let nodes = self.format_generic(&node.children, |this, prev, next| {
-            Some(
-                if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
-                    this.line()
-                } else {
-                    this.space_or_line()
-                },
-            )
+            Some(if inside_parens(prev, next) {
+                this.line()
+            } else {
+                this.space_or_line()
+            })
         });
         FormatNode::Group {
             id: self.new_id(),
@@ -1858,7 +1950,7 @@ impl<'a> Builder<'a> {
         let nodes = self.format_generic_with_gen(
             &node.children,
             |this, prev, next| {
-                if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
+                if inside_parens(prev, next) {
                     Some(this.line())
                 } else {
                     None
@@ -1866,9 +1958,9 @@ impl<'a> Builder<'a> {
             },
             |this, n, _| {
                 if n.kind.is_expression() {
-                    indent_one(this.format(n))
+                    indent_one(this.format_node(n))
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -1887,19 +1979,17 @@ impl<'a> Builder<'a> {
         let nodes = self.format_generic_with_gen(
             &node.children,
             |this, prev, next| {
-                Some(
-                    if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
-                        this.line()
-                    } else {
-                        this.space_or_line()
-                    },
-                )
+                Some(if inside_parens(prev, next) {
+                    this.line()
+                } else {
+                    this.space_or_line()
+                })
             },
             |this, n, next| {
                 if next.is_none() {
-                    indent_one(this.format(n))
+                    indent_one(this.format_node(n))
                 } else {
-                    this.format(n)
+                    this.format_node(n)
                 }
             },
         );
@@ -1915,13 +2005,11 @@ impl<'a> Builder<'a> {
         }
         let group_id = self.new_id();
         let nodes = self.format_generic(&node.children, |this, prev, next| {
-            Some(
-                if this.is_terminal_single(prev, "(") || this.is_terminal_single(next, ")") {
-                    this.line()
-                } else {
-                    this.space_or_line()
-                },
-            )
+            Some(if inside_parens(prev, next) {
+                this.line()
+            } else {
+                this.space_or_line()
+            })
         });
         FormatNode::Group {
             id: group_id,
@@ -1961,8 +2049,16 @@ impl<'a> Builder<'a> {
             let sep = self.space_or_line();
             result.extend(self.format_generic_refs(&affixes, |_, _, _| Some(sep.clone())));
         }
-        modifiers.sort_by_key(|m| self.modifier_precedence(m));
-        result.extend(self.format_generic_refs(&modifiers, |_, _, _| Some(FormatNode::Space)));
+        let mut keyed: Vec<(u8, &Node)> = Vec::with_capacity(modifiers.len());
+        for m in modifiers {
+            let Some(prec) = self.modifier_precedence(m) else {
+                return self.fail_malformed("unknown modifier");
+            };
+            keyed.push((prec, m));
+        }
+        keyed.sort_by_key(|(prec, _)| *prec);
+        let sorted_mods: Vec<&Node> = keyed.into_iter().map(|(_, m)| m).collect();
+        result.extend(self.format_generic_refs(&sorted_mods, |_, _, _| Some(FormatNode::Space)));
         FormatNode::Nodes(result)
     }
 
@@ -2019,8 +2115,8 @@ impl<'a> Builder<'a> {
         for entry in all_imports {
             let is_glob = entry
                 .import_node
-                .find_child_by_type(NodeType::Terminal)
-                .is_some_and(|t| self.text(t) == "import*");
+                .find_child_by_type(NodeType::ImportStarKeyword)
+                .is_some();
             if is_glob {
                 glob_imports.push(entry);
             } else {
@@ -2053,13 +2149,13 @@ impl<'a> Builder<'a> {
                 nodes.push(self.force_line());
             }
         }
-        nodes.push(self.format(entry.import_node));
+        nodes.push(self.format_node(entry.import_node));
         for affix in &entry.trailing_affixes {
-            if self.is_semicolon(affix) {
+            if is_semicolon(affix) {
                 continue;
             }
             nodes.push(FormatNode::Space);
-            nodes.push(self.format(affix));
+            nodes.push(self.format_node(affix));
         }
     }
 
@@ -2073,7 +2169,10 @@ impl<'a> Builder<'a> {
         let mut relatives = Vec::new();
 
         for entry in all_imports {
-            let url = self.get_import_url(entry.import_node);
+            let Some(url) = self.get_import_url(entry.import_node) else {
+                self.fail_malformed("import missing string_constant");
+                return;
+            };
             if is_absolute_url(&url) {
                 absolute.push(entry);
             } else if url.starts_with('@') {
@@ -2085,15 +2184,17 @@ impl<'a> Builder<'a> {
 
         let source = self.source;
         let cmp_imports = |a: &ImportWithComments<'_>, b: &ImportWithComments<'_>| -> Ordering {
-            let imp1 = a
+            let t1 = a
                 .import_node
-                .find_child_by_type(NodeType::StringChars)
-                .expect("ImportComparator: not an import");
-            let imp2 = b
+                .find_child_by_type(NodeType::StringConstant)
+                .and_then(|n| n.try_text(source))
+                .unwrap_or_default();
+            let t2 = b
                 .import_node
-                .find_child_by_type(NodeType::StringChars)
-                .expect("ImportComparator: not an import");
-            compare_natural(&imp1.text(source), &imp2.text(source), true)
+                .find_child_by_type(NodeType::StringConstant)
+                .and_then(|n| n.try_text(source))
+                .unwrap_or_default();
+            compare_natural(&t1, &t2, true)
         };
         absolute.sort_by(cmp_imports);
         projects.sort_by(cmp_imports);
@@ -2162,7 +2263,7 @@ impl<'a> Builder<'a> {
     where
         S: Fn(&Self, &Node, &Node) -> Option<FormatNode>,
     {
-        self.format_generic_with_gen_refs(children, separator_fn, |this, n, _| this.format(n))
+        self.format_generic_with_gen_refs(children, separator_fn, |this, n, _| this.format_node(n))
     }
 
     fn format_generic_with_gen<S, G>(
@@ -2192,14 +2293,14 @@ impl<'a> Builder<'a> {
         let filtered: Vec<&Node> = children
             .iter()
             .copied()
-            .filter(|child| !self.is_semicolon(child))
+            .filter(|child| !is_semicolon(child))
             .collect();
 
         if filtered.is_empty() {
             return Vec::new();
         }
         if filtered.len() == 1 {
-            return vec![self.format(filtered[0])];
+            return vec![self.format_node(filtered[0])];
         }
 
         let mut nodes = Vec::new();
@@ -2213,10 +2314,6 @@ impl<'a> Builder<'a> {
         }
         nodes.push(generator_fn(self, filtered[filtered.len() - 1], None));
         nodes
-    }
-
-    fn is_semicolon(&self, node: &Node) -> bool {
-        node.kind.is_affix() && self.text(node) == ";"
     }
 
     fn group_non_prefixes<F>(&mut self, node: &Node, group_fn: F) -> Vec<FormatNode>
@@ -2244,16 +2341,16 @@ impl<'a> Builder<'a> {
         res
     }
 
-    fn get_import_url(&self, node: &Node) -> String {
-        let str_chars = node
-            .find_child_by_type(NodeType::StringChars)
-            .expect("import must have StringChars");
-        let start = str_chars.span.char_index;
-        let len = str_chars.span.length;
-        if len < 2 {
-            return String::new();
+    fn get_import_url(&self, node: &Node) -> Option<String> {
+        let str_const = node.find_child_by_type(NodeType::StringConstant)?;
+        let txt = str_const.try_text(self.source)?;
+        if txt.len() < 2 {
+            return Some(String::new());
         }
-        String::from_utf16_lossy(&self.source[start + 1..start + len - 1])
+        let mut chars = txt.chars();
+        chars.next();
+        chars.next_back();
+        Some(chars.as_str().to_string())
     }
 
     fn get_separator_const(&self, prev: &Node, next: &Node, separator: FormatNode) -> FormatNode {
@@ -2277,6 +2374,9 @@ impl<'a> Builder<'a> {
             });
         }
         if has_trailing_affix(prev, next) {
+            if prev.kind == NodeType::LParen && starts_with_block_comment(next) {
+                return Some(self.line());
+            }
             return Some(FormatNode::Space);
         }
         if prev.kind == NodeType::DocComment {
@@ -2299,14 +2399,11 @@ impl<'a> Builder<'a> {
                 FormatNode::Space
             });
         }
-        if is_empty_suffix(next.kind)
-            || self.is_terminal(prev, &["[", "!", "@", "[["])
-            || self.is_terminal(next, &["]", "?", ","])
-        {
+        if is_empty_suffix(next.kind) || is_empty_prefix(prev.kind) {
             return Some(FormatNode::Empty);
         }
-        if self.is_terminal(prev, &["class", "function", "new"])
-            || self.is_terminal(next, &["=", "{", "->", "class", "function"])
+        if is_space_prefix(prev.kind)
+            || is_space_suffix(next.kind)
             || next.kind == NodeType::ObjectBody
             || prev.kind == NodeType::ModifierList
         {
@@ -2366,13 +2463,13 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn modifier_precedence(&self, modifier: &Node) -> u8 {
-        match self.text(modifier).as_str() {
-            "abstract" | "open" => 0,
-            "external" => 1,
-            "local" | "hidden" => 2,
-            "fixed" | "const" => 3,
-            other => panic!("Unknown modifier `{other}`"),
+    fn modifier_precedence(&self, modifier: &Node) -> Option<u8> {
+        match modifier.try_text(self.source)?.as_str() {
+            "abstract" | "open" => Some(0),
+            "external" => Some(1),
+            "local" | "hidden" => Some(2),
+            "fixed" | "const" => Some(3),
+            _ => None,
         }
     }
 
@@ -2433,27 +2530,28 @@ impl<'a> Builder<'a> {
         })
     }
 
-    fn flatten_binary_operator_exprs<'b>(&self, node: &'b Node) -> Vec<&'b Node> {
+    fn flatten_binary_operator_exprs<'b>(&self, node: &'b Node) -> Option<Vec<&'b Node>> {
         let op_node = node
             .children
             .iter()
-            .find(|c| c.kind == NodeType::Operator)
-            .expect("BinaryOpExpr must contain Operator");
-        let prec = Operator::by_name(&self.text(op_node)).prec();
+            .find(|c| c.kind == NodeType::Operator)?;
+        let op_text = op_node.try_text(self.source)?;
+        let prec = Operator::by_name(&op_text)?.prec();
         self.flatten_binary_operator_exprs_prec(node, prec)
     }
 
-    fn flatten_binary_operator_exprs_prec<'b>(&self, node: &'b Node, prec: u8) -> Vec<&'b Node> {
+    fn flatten_binary_operator_exprs_prec<'b>(
+        &self,
+        node: &'b Node,
+        prec: u8,
+    ) -> Option<Vec<&'b Node>> {
         let mut result = Vec::new();
         let mut stack: Vec<&'b Node> = vec![node];
         while let Some(cur) = stack.pop() {
             if cur.kind == NodeType::BinaryOpExpr {
-                let op_node = cur
-                    .children
-                    .iter()
-                    .find(|c| c.kind == NodeType::Operator)
-                    .expect("BinaryOpExpr must contain Operator");
-                if prec == Operator::by_name(&self.text(op_node)).prec() {
+                let op_node = cur.children.iter().find(|c| c.kind == NodeType::Operator)?;
+                let op_text = op_node.try_text(self.source)?;
+                if prec == Operator::by_name(&op_text)?.prec() {
                     for child in cur.children.iter().rev() {
                         stack.push(child);
                     }
@@ -2462,23 +2560,21 @@ impl<'a> Builder<'a> {
             }
             result.push(cur);
         }
-        result
+        Some(result)
     }
 
     fn text(&self, node: &Node) -> String {
-        node.text(self.source)
+        node.try_text(self.source).unwrap_or_default()
     }
 
-    fn is_terminal(&self, node: &Node, texts: &[&str]) -> bool {
-        if node.kind != NodeType::Terminal {
-            return false;
+    fn text_checked(&mut self, node: &Node) -> String {
+        match node.try_text(self.source) {
+            Some(text) => text,
+            None => {
+                self.fail_malformed(format!("missing text for node `{}`", node.kind.as_str()));
+                String::new()
+            }
         }
-        let t = self.text(node);
-        texts.iter().any(|&expected| t == expected)
-    }
-
-    fn is_terminal_single(&self, node: &Node, expected: &str) -> bool {
-        node.kind == NodeType::Terminal && self.text(node) == expected
     }
 
     fn new_id(&mut self) -> usize {
@@ -2486,6 +2582,21 @@ impl<'a> Builder<'a> {
         self.id += 1;
         id
     }
+}
+
+fn inside_parens(prev: &Node, next: &Node) -> bool {
+    prev.kind == NodeType::LParen || next.kind == NodeType::RParen
+}
+
+fn is_semicolon(node: &Node) -> bool {
+    node.kind == NodeType::Semicolon
+}
+
+fn ends_with_closing_curly_brace(mut node: &Node) -> bool {
+    while let Some(last) = node.children.last() {
+        node = last;
+    }
+    node.kind == NodeType::RBrace
 }
 
 fn gather_facts<'a>(
@@ -2515,18 +2626,33 @@ fn gather_facts<'a>(
     }
 }
 
-fn split_function_call_node<'a>(nodes: &[&'a Node]) -> (Vec<&'a Node>, Vec<&'a Node>) {
-    assert!(!nodes.is_empty());
-    let last_node = nodes[nodes.len() - 1];
-    let arg_list_idx = last_node
-        .children
-        .iter()
-        .position(|c| c.kind == NodeType::ArgumentList)
-        .expect("method call must have ArgumentList");
+#[allow(clippy::type_complexity)]
+fn split_function_call_node<'a>(
+    nodes: &[&'a Node],
+) -> Option<(Vec<&'a Node>, Vec<&'a Node>, Vec<&'a Node>)> {
+    let last_node = *nodes.last()?;
+    let mut type_arg_list_idx = None;
+    let mut arg_list_idx = None;
+    for (i, node) in last_node.children.iter().enumerate() {
+        if node.kind == NodeType::TypeArgumentList {
+            type_arg_list_idx = Some(i);
+            continue;
+        }
+        if node.kind == NodeType::ArgumentList {
+            arg_list_idx = Some(i);
+            break;
+        }
+    }
+    let arg_list_idx = arg_list_idx?;
     let mut leading: Vec<&'a Node> = nodes[..nodes.len() - 1].to_vec();
-    leading.extend(last_node.children[..arg_list_idx].iter());
+    let lead_end = type_arg_list_idx.unwrap_or(arg_list_idx);
+    leading.extend(last_node.children[..lead_end].iter());
+    let middle: Vec<&'a Node> = match type_arg_list_idx {
+        Some(idx) => last_node.children[idx..arg_list_idx].iter().collect(),
+        None => Vec::new(),
+    };
     let trailing: Vec<&'a Node> = last_node.children[arg_list_idx..].iter().collect();
-    (leading, trailing)
+    Some((leading, middle, trailing))
 }
 
 fn is_method_call(node: Option<&Node>) -> bool {
@@ -2585,6 +2711,34 @@ fn is_empty_suffix(kind: NodeType) -> bool {
             | NodeType::TypeAnnotation
             | NodeType::TypeParameterList
             | NodeType::ParameterList
+            | NodeType::RBrack
+            | NodeType::Question
+            | NodeType::Comma
+    )
+}
+
+fn is_empty_prefix(kind: NodeType) -> bool {
+    matches!(
+        kind,
+        NodeType::LBrack | NodeType::Not | NodeType::At | NodeType::LPred
+    )
+}
+
+fn is_space_prefix(kind: NodeType) -> bool {
+    matches!(
+        kind,
+        NodeType::ClassKeyword | NodeType::FunctionKeyword | NodeType::NewKeyword
+    )
+}
+
+fn is_space_suffix(kind: NodeType) -> bool {
+    matches!(
+        kind,
+        NodeType::Assign
+            | NodeType::LBrace
+            | NodeType::Arrow
+            | NodeType::ClassKeyword
+            | NodeType::FunctionKeyword
     )
 }
 
@@ -2611,10 +2765,24 @@ fn ends_in_line_comment(mut node: &Node) -> bool {
     }
 }
 
+fn starts_with_block_comment(node: &Node) -> bool {
+    let mut cur = Some(node);
+    while let Some(n) = cur {
+        if n.kind == NodeType::BlockComment {
+            return true;
+        }
+        cur = n.children.first();
+    }
+    false
+}
+
 fn has_trailing_affix(node: &Node, next: &Node) -> bool {
     let mut cur = Some(next);
     while let Some(n) = cur {
-        if n.kind.is_affix() && node.span.line_end == n.span.line_begin {
+        if n.kind.is_affix()
+            && n.kind != NodeType::Semicolon
+            && node.span.line_end == n.span.line_begin
+        {
             return true;
         }
         cur = n.children.first();
@@ -2631,7 +2799,7 @@ fn last_proper_node_refs<'a>(nodes: &[&'a Node]) -> Option<&'a Node> {
 }
 
 fn is_proper(node: &Node) -> bool {
-    !node.kind.is_affix() && node.kind != NodeType::Terminal
+    !node.kind.is_affix() && !node.kind.is_terminal()
 }
 
 fn is_multiline(node: &Node) -> bool {
@@ -2674,14 +2842,29 @@ fn indent_one(node: FormatNode) -> FormatNode {
     FormatNode::Indent(vec![node])
 }
 
-fn concat2(mut a: Vec<FormatNode>, b: Vec<FormatNode>) -> Vec<FormatNode> {
+fn concat3(mut a: Vec<FormatNode>, mid: FormatNode, b: Vec<FormatNode>) -> Vec<FormatNode> {
+    a.push(mid);
     a.extend(b);
     a
 }
 
-fn concat3(mut a: Vec<FormatNode>, mid: FormatNode, b: Vec<FormatNode>) -> Vec<FormatNode> {
-    a.push(mid);
-    a.extend(b);
+fn concat5(
+    mut a: Vec<FormatNode>,
+    elem: Option<FormatNode>,
+    b: Option<Vec<FormatNode>>,
+    elem2: Option<FormatNode>,
+    c: Vec<FormatNode>,
+) -> Vec<FormatNode> {
+    if let Some(e) = elem {
+        a.push(e);
+    }
+    if let Some(mid) = b {
+        a.extend(mid);
+        if let Some(e2) = elem2 {
+            a.push(e2);
+        }
+    }
+    a.extend(c);
     a
 }
 
@@ -2730,24 +2913,26 @@ impl<'a> PairedArg<'a> {
         }
     }
 
+    fn starts_with_block_comment(&self) -> bool {
+        match self {
+            Self::Single(n) => starts_with_block_comment(n),
+            Self::Group { children, .. } => children
+                .first()
+                .is_some_and(|n| starts_with_block_comment(n)),
+        }
+    }
+
     fn has_leading_affix_on_line(&self, line_end: usize) -> bool {
         let mut cur = match self {
             Self::Single(n) => Some(*n),
             Self::Group { children, .. } => children.first().copied(),
         };
         while let Some(n) = cur {
-            if n.kind.is_affix() && line_end == n.span.line_begin {
+            if n.kind.is_affix() && n.kind != NodeType::Semicolon && line_end == n.span.line_begin {
                 return true;
             }
             cur = n.children.first();
         }
         false
-    }
-
-    fn is_terminal(&self, builder: &Builder<'_>, texts: &[&str]) -> bool {
-        match self {
-            Self::Single(n) => builder.is_terminal(n, texts),
-            Self::Group { .. } => false,
-        }
     }
 }

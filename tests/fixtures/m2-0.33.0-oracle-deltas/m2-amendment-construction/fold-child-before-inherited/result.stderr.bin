@@ -1,0 +1,10 @@
+–– Pkl Error ––
+child-first
+
+1 | (new Listing { 1; throw("inherited-second") } { [0] = throw("child-first") }).fold(0, (acc, it) -> throw("callback"))
+                                                          ^^^^^^^^^^^^^^^^^^^^
+at repl:text[0] (repl:text)
+
+1 | (new Listing { 1; throw("inherited-second") } { [0] = throw("child-first") }).fold(0, (acc, it) -> throw("callback"))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

@@ -269,7 +269,7 @@ impl Emitter {
             45 | 58 | 63 => quote = u.len() == 1 || u[1] == 32,
             48..=57 | 43 | 46 | 111 => (),
             _ => {
-                escape = first < 32;
+                escape = yaml_needs_escaping(u32::from(first));
                 non_number = true;
             }
         }
@@ -301,7 +301,7 @@ impl Emitter {
                 }
                 48..=57 | 65..=70 | 97..=102 | 43 | 45 | 95 | 46 | 111 | 120 => (),
                 _ => {
-                    escape |= ch < 32;
+                    escape |= yaml_needs_escaping(u32::from(ch));
                     non_number = true;
                 }
             }
@@ -332,6 +332,7 @@ impl Emitter {
         let bytes = s.as_bytes();
         let first = bytes[0];
         let mut escape = false;
+        let mut has_non_ascii = first >= 0x80;
         let mut quote = false;
         let mut non_number = false;
         let mut newline = None;
@@ -343,7 +344,7 @@ impl Emitter {
             45 | 58 | 63 => quote = bytes.len() == 1 || bytes[1] == 32,
             48..=57 | 43 | 46 | 111 => (),
             _ => {
-                escape = first < 32;
+                escape = first < 32 || first == 0x7F;
                 non_number = true;
             }
         }
@@ -375,10 +376,17 @@ impl Emitter {
                 }
                 48..=57 | 65..=70 | 97..=102 | 43 | 45 | 95 | 46 | 111 | 120 => (),
                 _ => {
-                    escape |= ch < 32;
+                    if ch < 32 || ch == 0x7F {
+                        escape = true;
+                    } else if ch >= 0x80 {
+                        has_non_ascii = true;
+                    }
                     non_number = true;
                 }
             }
+        }
+        if !escape && has_non_ascii {
+            escape = s.chars().any(|c| yaml_needs_escaping(c as u32));
         }
         let start = self.text_buf.len();
         if escape {
@@ -438,11 +446,15 @@ impl Emitter {
                 '\u{2029}' => Some("\\P"),
                 _ => None,
             };
+            let code = ch as u32;
             if let Some(escaped) = escaped {
                 self.text_buf.push_str(escaped);
-            } else if (ch as u32) < 32 {
+            } else if code < 32 || (0x7F..=0x9F).contains(&code) {
                 use std::fmt::Write;
-                let _ = write!(self.text_buf, "\\x{:02x}", ch as u32);
+                let _ = write!(self.text_buf, "\\x{code:02x}");
+            } else if code == 0xFFFE || code == 0xFFFF {
+                use std::fmt::Write;
+                let _ = write!(self.text_buf, "\\u{code:04x}");
             } else {
                 self.text_buf.push(ch);
             }
@@ -516,8 +528,10 @@ impl Emitter {
             };
             if let Some(escaped) = escaped {
                 self.text(escaped);
-            } else if ch < 32 {
+            } else if ch < 32 || (0x7F..=0x9F).contains(&ch) {
                 self.text(&format!("\\x{ch:02x}"));
+            } else if ch >= 0xFFFE {
+                self.text(&format!("\\u{ch:04x}"));
             } else {
                 self.promote_utf16().push(ch);
             }
@@ -556,6 +570,16 @@ impl Emitter {
         }
     }
 }
+#[inline]
+fn yaml_needs_escaping(ch: u32) -> bool {
+    ch < 0x20
+        || (0x7F..=0x9F).contains(&ch)
+        || ch == 0x2028
+        || ch == 0x2029
+        || ch == 0xFFFE
+        || ch == 0xFFFF
+}
+
 fn reserved(text: Option<&str>, mode: Mode) -> bool {
     let Some(text) = text else {
         return false;

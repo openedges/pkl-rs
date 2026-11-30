@@ -1,0 +1,10 @@
+–– Pkl Error ––
+callback-first
+
+1 | (new Listing { 1; 2 }).fold(0, (acc, it) -> throw("callback-first"))
+                                                ^^^^^^^^^^^^^^^^^^^^^^^
+at repl:text.<function#1> (repl:text)
+
+1 | (new Listing { 1; 2 }).fold(0, (acc, it) -> throw("callback-first"))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

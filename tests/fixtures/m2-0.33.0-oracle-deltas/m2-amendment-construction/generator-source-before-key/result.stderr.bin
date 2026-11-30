@@ -1,0 +1,6 @@
+–– Pkl Error ––
+source
+
+1 | (new Dynamic {}) { for (x in List(throw("source"))) { [throw("key")] = throw("body") } }
+                                      ^^^^^^^^^^^^^^^
+at  (repl:text)

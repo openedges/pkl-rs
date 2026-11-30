@@ -39,6 +39,415 @@ impl Vm {
         self.stack.push(Value::String(result));
         Ok(())
     }
+
+    /// Pkl 0.33.0 (`HttpNodes.netRcHeaders`, #1817 / #1854): parses `.netrc`
+    /// text into `Mapping<String, Mapping<String, Listing<String>>>`.
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn step_net_rc_headers(&mut self) -> Result<(), RuntimeError> {
+        let Value::String(text) = self.pop()? else {
+            return Err(invalid("netRcHeaders expected String text"));
+        };
+        let entries = match parse_netrc(&text) {
+            Ok(entries) => entries,
+            Err(reason) => {
+                let mut error =
+                    RuntimeError::new(ErrorKind::Type, format!("Cannot parse .netrc: {reason}."));
+                error.unavailable_origin = true;
+                return Err(error);
+            }
+        };
+        let headers = netrc_to_headers_map(&entries);
+        let mapping = self.build_netrc_headers_mapping(headers)?;
+        self.stack.push(mapping);
+        Ok(())
+    }
+
+    fn build_netrc_headers_mapping(
+        &mut self,
+        headers: Vec<(PklString, PklString)>,
+    ) -> Result<Value, RuntimeError> {
+        let mapping_class = self.canonical_builtin_class(classes::BuiltinClass::Mapping);
+        let mapping_proto = self.heap.get_class(mapping_class)?.prototype;
+        let listing_class = self.canonical_builtin_class(classes::BuiltinClass::Listing);
+        let listing_proto = self.heap.get_class(listing_class)?.prototype;
+
+        let mut outer = Object {
+            parent: Some(mapping_proto),
+            collection_kind: crate::heap::CollectionKind::Mapping,
+            ..Object::default()
+        };
+        for (index, (glob_pattern, auth_value)) in headers.into_iter().enumerate() {
+            // Listing<String> with single element `auth_value`
+            let mut listing = Object {
+                parent: Some(listing_proto),
+                collection_kind: crate::heap::CollectionKind::Listing,
+                length: 1,
+                ..Object::default()
+            };
+            let elem_name = PklString::from("\0netrc:0");
+            listing
+                .collection_members
+                .push(crate::heap::CollectionMember {
+                    key: Value::Int(0.into()),
+                    name: elem_name.clone(),
+                    kind: crate::heap::CollectionMemberKind::Element,
+                });
+            listing.members.push(Member {
+                flags: 0,
+                name: elem_name.clone(),
+                code: usize::MAX,
+                local: false,
+                method: false,
+                entry: true,
+                ty: None,
+                type_span: None,
+                constant: false,
+                fixed: false,
+            });
+            listing.member_values.insert(
+                CacheKey {
+                    owner: None,
+                    name: elem_name,
+                    method: false,
+                    entry: true,
+                },
+                Value::String(auth_value),
+            );
+            let listing_val = Value::Object(self.heap.allocate(listing));
+
+            // Inner Mapping<String, Listing<String>> with single entry "Authorization"
+            let mut inner = Object {
+                parent: Some(mapping_proto),
+                collection_kind: crate::heap::CollectionKind::Mapping,
+                ..Object::default()
+            };
+            let inner_name = PklString::from("\0netrc:auth");
+            inner
+                .collection_members
+                .push(crate::heap::CollectionMember {
+                    key: Value::string("Authorization"),
+                    name: inner_name.clone(),
+                    kind: crate::heap::CollectionMemberKind::Entry,
+                });
+            inner.members.push(Member {
+                flags: 0,
+                name: inner_name.clone(),
+                code: usize::MAX,
+                local: false,
+                method: false,
+                entry: true,
+                ty: None,
+                type_span: None,
+                constant: false,
+                fixed: false,
+            });
+            inner.member_values.insert(
+                CacheKey {
+                    owner: None,
+                    name: inner_name,
+                    method: false,
+                    entry: true,
+                },
+                listing_val,
+            );
+            let inner_val = Value::Object(self.heap.allocate(inner));
+
+            // Outer Mapping entry
+            let outer_name = PklString::from(format!("\0netrc:{index}"));
+            outer
+                .collection_members
+                .push(crate::heap::CollectionMember {
+                    key: Value::String(glob_pattern),
+                    name: outer_name.clone(),
+                    kind: crate::heap::CollectionMemberKind::Entry,
+                });
+            outer.members.push(Member {
+                flags: 0,
+                name: outer_name.clone(),
+                code: usize::MAX,
+                local: false,
+                method: false,
+                entry: true,
+                ty: None,
+                type_span: None,
+                constant: false,
+                fixed: false,
+            });
+            outer.member_values.insert(
+                CacheKey {
+                    owner: None,
+                    name: outer_name,
+                    method: false,
+                    entry: true,
+                },
+                inner_val,
+            );
+        }
+        Ok(Value::Object(self.heap.allocate(outer)))
+    }
+}
+
+/// Mirrors `org.pkl.core.util.Netrc`.
+struct NetrcEntry {
+    machine: Option<Vec<u16>>,
+    is_default: bool,
+    login: Option<Vec<u16>>,
+    password: Option<Vec<u16>>,
+}
+
+const NETRC_NULL_LINE: &[u16] = &[
+    0x00,
+    b'n' as u16,
+    b'u' as u16,
+    b'l' as u16,
+    b'l' as u16,
+    b'_' as u16,
+    b'l' as u16,
+    b'i' as u16,
+    b'n' as u16,
+    b'e' as u16,
+    0x00,
+];
+
+fn netrc_is_ws(c: u16) -> bool {
+    matches!(c, 0x20 | 0x0a | 0x09 | 0x0d)
+}
+
+fn netrc_tokenize(content: &[u16]) -> Result<Vec<Vec<u16>>, &'static str> {
+    let mut tokens = Vec::new();
+    let len = content.len();
+    let mut i = 0;
+    let mut at_line_start = true;
+
+    while i < len {
+        let c = content[i];
+        if c == 0x0a || (c == 0x0d && i + 1 < len && content[i + 1] == 0x0a) {
+            if at_line_start {
+                tokens.push(NETRC_NULL_LINE.to_vec());
+            }
+            at_line_start = true;
+            if c == 0x0d {
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        } else if netrc_is_ws(c) {
+            i += 1;
+            continue;
+        }
+
+        if c == b'#' as u16 && at_line_start {
+            while i < len && content[i] != 0x0a {
+                i += 1;
+            }
+            continue;
+        }
+
+        at_line_start = false;
+        if c == b'"' as u16 {
+            i += 1;
+            let mut escape = false;
+            let mut buf = Vec::new();
+            let mut closed = false;
+            while i < len {
+                let ch = content[i];
+                if escape {
+                    let escaped = match ch {
+                        0x6e => 0x0a, // 'n' -> '\n'
+                        0x74 => 0x09, // 't' -> '\t'
+                        0x72 => 0x0d, // 'r' -> '\r'
+                        other => other,
+                    };
+                    buf.push(escaped);
+                    escape = false;
+                    i += 1;
+                    continue;
+                }
+                match ch {
+                    0x22 => {
+                        tokens.push(buf);
+                        i += 1;
+                        closed = true;
+                        break;
+                    }
+                    0x5c => {
+                        escape = true;
+                    }
+                    other => {
+                        buf.push(other);
+                    }
+                }
+                i += 1;
+            }
+            if !closed {
+                return Err(if escape {
+                    "invalid escape"
+                } else {
+                    "unclosed quote"
+                });
+            }
+        } else {
+            let start = i;
+            while i < len && !netrc_is_ws(content[i]) {
+                i += 1;
+            }
+            tokens.push(content[start..i].to_vec());
+        }
+    }
+    Ok(tokens)
+}
+
+fn netrc_eq_ascii_ignore_case(token: &[u16], keyword: &[u8]) -> bool {
+    token.len() == keyword.len()
+        && token
+            .iter()
+            .zip(keyword)
+            .all(|(&u, &k)| u <= 0x7f && (u as u8).to_ascii_lowercase() == k)
+}
+
+fn parse_netrc(content: &PklString) -> Result<Vec<NetrcEntry>, &'static str> {
+    let units: Vec<u16> = content.encode_utf16().collect();
+    let tokens = netrc_tokenize(&units)?;
+    let mut entries = Vec::new();
+
+    let mut current_machine: Option<Vec<u16>> = None;
+    let mut is_default = false;
+    let mut current_login: Option<Vec<u16>> = None;
+    let mut current_password: Option<Vec<u16>> = None;
+
+    let mut i = 0;
+    while i < tokens.len() {
+        let token = &tokens[i];
+        i += 1;
+        if netrc_eq_ascii_ignore_case(token, b"machine") {
+            if current_machine.is_some() {
+                entries.push(NetrcEntry {
+                    machine: current_machine.take(),
+                    is_default,
+                    login: current_login.take(),
+                    password: current_password.take(),
+                });
+            }
+            is_default = false;
+            current_login = None;
+            current_password = None;
+            if i < tokens.len() {
+                current_machine = Some(tokens[i].clone());
+                i += 1;
+            } else {
+                current_machine = None;
+            }
+        } else if netrc_eq_ascii_ignore_case(token, b"default") {
+            if current_machine.is_some() {
+                entries.push(NetrcEntry {
+                    machine: current_machine.take(),
+                    is_default,
+                    login: current_login.take(),
+                    password: current_password.take(),
+                });
+            }
+            current_login = None;
+            current_password = None;
+            current_machine = Some("default".encode_utf16().collect());
+            is_default = true;
+        } else if netrc_eq_ascii_ignore_case(token, b"login") {
+            if i < tokens.len() {
+                current_login = Some(tokens[i].clone());
+                i += 1;
+            }
+        } else if netrc_eq_ascii_ignore_case(token, b"password") {
+            if i < tokens.len() {
+                current_password = Some(tokens[i].clone());
+                i += 1;
+            }
+        } else if netrc_eq_ascii_ignore_case(token, b"account") {
+            if i < tokens.len() {
+                i += 1;
+            }
+        } else if netrc_eq_ascii_ignore_case(token, b"macdef") {
+            while i < tokens.len() {
+                if tokens[i].as_slice() == NETRC_NULL_LINE {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+        }
+    }
+    if current_machine.is_some() || is_default {
+        entries.push(NetrcEntry {
+            machine: current_machine,
+            is_default,
+            login: current_login,
+            password: current_password,
+        });
+    }
+    Ok(entries)
+}
+
+fn netrc_escape_glob_pattern(units: &[u16]) -> Vec<u16> {
+    let mut out = Vec::with_capacity(units.len());
+    for &c in units {
+        if matches!(c, 0x3f | 0x2a | 0x5b | 0x7b | 0x5c) {
+            out.push(b'[' as u16);
+            out.push(c);
+            out.push(b']' as u16);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn netrc_utf16_to_java_utf8(units: &[u16]) -> Vec<u8> {
+    // Java `String.getBytes(StandardCharsets.UTF_8)` replaces lone surrogates with `?`.
+    let mut out = Vec::with_capacity(units.len());
+    let mut buf = [0u8; 4];
+    for decoded in char::decode_utf16(units.iter().copied()) {
+        match decoded {
+            Ok(ch) => out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes()),
+            Err(_) => out.push(b'?'),
+        }
+    }
+    out
+}
+
+fn netrc_to_headers_map(entries: &[NetrcEntry]) -> Vec<(PklString, PklString)> {
+    let mut result = Vec::new();
+    let mut seen: BTreeSet<Vec<u16>> = BTreeSet::new();
+    for entry in entries {
+        if entry.login.is_none() && entry.password.is_none() {
+            continue;
+        }
+        if entry.is_default {
+            continue;
+        }
+        let Some(machine) = &entry.machine else {
+            continue;
+        };
+        if machine.contains(&(b'/' as u16)) {
+            continue;
+        }
+        let mut pattern: Vec<u16> = "http{,s}://".encode_utf16().collect();
+        pattern.extend_from_slice(&netrc_escape_glob_pattern(machine));
+        pattern.extend("/**".encode_utf16());
+        if !seen.insert(pattern.clone()) {
+            continue;
+        }
+        let mut creds = Vec::new();
+        if let Some(login) = &entry.login {
+            creds.extend_from_slice(&netrc_utf16_to_java_utf8(login));
+        }
+        creds.push(b':');
+        if let Some(password) = &entry.password {
+            creds.extend_from_slice(&netrc_utf16_to_java_utf8(password));
+        }
+        let encoded = resources::base64(&creds);
+        let auth = PklString::from("Basic ").concat(&encoded);
+        result.push((PklString::from_utf16(pattern), auth));
+    }
+    result
 }
 
 fn drive(path: &[u16]) -> bool {

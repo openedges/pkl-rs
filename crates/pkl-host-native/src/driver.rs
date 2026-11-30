@@ -233,6 +233,7 @@ pub struct NativeHostExtensions {
     pub custom_resource_readers: Vec<Arc<dyn CustomResourceReader>>,
     pub http_client: Option<Arc<NativeHttpClient>>,
     pub cancel_flag: Option<Arc<CancelFlag>>,
+    pub cpu_profiler: Option<Arc<crate::profiler::CpuProfiler>>,
     pub extra_allowed_module_schemes: Vec<String>,
     pub extra_allowed_resource_schemes: Vec<String>,
 }
@@ -318,6 +319,11 @@ impl NativeHostExtensions {
 
     pub fn with_cancel_flag(mut self, flag: Arc<CancelFlag>) -> Self {
         self.cancel_flag = Some(flag);
+        self
+    }
+
+    pub fn with_cpu_profiler(mut self, profiler: Arc<crate::profiler::CpuProfiler>) -> Self {
+        self.cpu_profiler = Some(profiler);
         self
     }
 }
@@ -466,6 +472,7 @@ pub struct NativeHost {
     package_resolver: Arc<PackageResolver>,
     project_deps: Option<ProjectDependenciesManager>,
     cancel_flag: Arc<CancelFlag>,
+    cpu_profiler: Option<Arc<crate::profiler::CpuProfiler>>,
     clock_epoch: Instant,
     properties: Vec<(String, String)>,
     environment: Vec<(String, String)>,
@@ -648,6 +655,7 @@ impl NativeHost {
             package_resolver,
             project_deps: config.project_dependencies,
             cancel_flag,
+            cpu_profiler: ext.cpu_profiler,
             clock_epoch: Instant::now(),
             properties,
             environment: config.environment,
@@ -1179,13 +1187,22 @@ impl NativeHost {
         session: &mut SourceSession,
         source: ModuleSourceSpec,
     ) -> Result<Value, String> {
+        let mut stderr = Vec::new();
+        self.load_module_on_with_stderr(session, source, &mut stderr)
+    }
+
+    pub fn load_module_on_with_stderr(
+        &self,
+        session: &mut SourceSession,
+        source: ModuleSourceSpec,
+        stderr: &mut Vec<u8>,
+    ) -> Result<Value, String> {
         let spec = self.resolve_module_source_spec(source).map_err(|err| {
             let res = self.render_primary_load_error("", err, &ModuleEvalOptions::default());
             String::from_utf8_lossy(&res.stderr)
                 .trim_end_matches('\n')
                 .to_string()
         })?;
-        let mut stderr = Vec::new();
         let outcome = (|| -> Result<Value, RuntimeError> {
             let now = if self.timeout_ms.is_some() {
                 self.clock_ms()
@@ -1193,7 +1210,7 @@ impl NativeHost {
                 session.host_session().last_clock()
             };
             session.start_load_module(spec, now, self.timeout_ms)?;
-            self.drive_public_session(session, &mut stderr)
+            self.drive_public_session(session, stderr)
         })();
         match outcome {
             Ok(val) => Ok(val),
@@ -1226,6 +1243,15 @@ impl NativeHost {
         };
         let (watchdog, _scoped_cancel) = self.start_eval_watchdog(self.timeout_ms);
 
+        let profiling = self.cpu_profiler.as_ref().is_some_and(|p| p.is_active());
+        if profiling {
+            session.set_profiling_enabled(true);
+        }
+        let step_budget = if profiling {
+            step_budget.min(4096)
+        } else {
+            step_budget
+        };
         let outcome = (|| -> Result<Value, RuntimeError> {
             session.start(entry, inputs, now_ms(), self.timeout_ms)?;
             loop {
@@ -1234,7 +1260,14 @@ impl NativeHost {
                 }
                 match session.poll(now_ms(), step_budget) {
                     HostPoll::Ready(result) => return result,
-                    HostPoll::Yielded => continue,
+                    HostPoll::Yielded => {
+                        if let Some(ref profiler) = self.cpu_profiler
+                            && profiler.is_active()
+                        {
+                            profiler.maybe_sample(|| session.sample_stack_frames());
+                        }
+                        continue;
+                    }
                     HostPoll::Read { token, .. } => {
                         let req = session.read_request(&token)?;
                         let result = self.handle_read_request(&req);
@@ -2043,7 +2076,15 @@ impl NativeHost {
         lazy_scoped_cancel: bool,
         stderr: &mut Vec<u8>,
     ) -> Result<Value, RuntimeError> {
-        let step_budget = if has_timeout { 4096 } else { 1_048_576 };
+        let profiling = self.cpu_profiler.as_ref().is_some_and(|p| p.is_active());
+        if profiling {
+            session.set_profiling_enabled(true);
+        }
+        let step_budget = if has_timeout || profiling {
+            4096
+        } else {
+            1_048_576
+        };
         let base_clock = session.host_session().last_clock();
         let current_ms = || if has_timeout { now_ms() } else { base_clock };
         let mut _lazy_cancel: Option<ScopedEvalCancel> = None;
@@ -2077,7 +2118,13 @@ impl NativeHost {
             }
             match session.poll(current_ms(), step_budget) {
                 HostPoll::Ready(result) => return result,
-                HostPoll::Yielded => {}
+                HostPoll::Yielded => {
+                    if let Some(ref profiler) = self.cpu_profiler
+                        && profiler.is_active()
+                    {
+                        profiler.maybe_sample(|| session.sample_stack_frames());
+                    }
+                }
                 HostPoll::Read { token, .. } => {
                     if lazy_scoped_cancel && _lazy_cancel.is_none() {
                         _lazy_cancel = Some(ScopedEvalCancel::push(self.cancel_flag.clone()));

@@ -1,0 +1,22 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+5 | class Domain extends ref.Domain {
+                             ^^^^^^
+at stage91.rootTypes#Domain (file:///stage91/root-types.pkl)
+
+8 | local domain = new Domain {}
+                       ^^^^^^
+at stage91.rootTypes#domain (file:///stage91/root-types.pkl)
+
+8 | local domain = new Domain {}
+                   ^^^^^^^^^^^^^
+at <unknown> (file:///stage91/root-types.pkl)
+
+9 | hidden referenceValue = ref.Reference(domain, Int, null)
+                                          ^^^^^^
+at stage91.rootTypes#referenceValue (file:///stage91/root-types.pkl)
+
+1 | r.renderValue(referenceValue)
+                  ^^^^^^^^^^^^^^
+at  (repl:text)

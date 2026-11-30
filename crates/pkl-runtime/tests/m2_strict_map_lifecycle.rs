@@ -384,14 +384,9 @@ child = let (warm = a[1]) Map(a, 7{entries}).getOrNull(b)
         session
             .resume(&token, Ok(Value::Int(17.into())), 3)
             .unwrap();
-        assert_eq!(
-            host_ready(&mut session, 3),
-            Ok(if extra_slots < 16 {
-                Value::Int(7.into())
-            } else {
-                Value::Null
-            })
-        );
+        // Pkl 0.33.0 (#1790): Listing.hashCode() hashes consistently regardless
+        // of element forcing, so warmed `a` and unwarmed `b` always match.
+        assert_eq!(host_ready(&mut session, 3), Ok(Value::Int(7.into())));
         session.resume(&outer, Ok(Value::Null), 3).unwrap();
         assert_eq!(host_ready(&mut session, 3), Ok(Value::Null));
         // User values are reclaimed; the private base and exact executable graph remain.
@@ -504,16 +499,16 @@ fn terminal_events_release_parent_child_and_pending_strict_map_builder() {
 }
 
 #[test]
-fn collision_table_value_absent_from_key_order_survives_gc_and_terminal_release() {
-    // Paguro's collision lookup ignores the supplied full hash, while assoc
-    // checks it. With the warmed Listing hash, a is omitted from keyOrder but
-    // remains a distinct internal table entry owning this lazy Dynamic value.
+fn collision_table_value_survives_gc_and_terminal_release() {
+    // Pkl 0.33.0 (#1790): Listing.hashCode() hashes consistently regardless of
+    // element forcing, so `a` overwrites `b`'s entry with the lazy Dynamic value
+    // while keeping `map.length == 2`.
     let source = r#"
 parent = read("mem:outer")
 a = new Listing { 1; 17 }
 b = new Listing { 1; 17 }
 map = let (warm = a[1]) Map(b, 7, 48, 9, a, new Dynamic { p = read("mem:extra") })
-inspect = if (map.length == 2 && map[b] == 7 && map[48] == 9
+inspect = if (map.length == 2 && map[b] is Dynamic && map[48] == 9
   && map != Map(b, 8, 48, 9)) 2 else -1
 child = map.getOrNull(a).p
 "#;

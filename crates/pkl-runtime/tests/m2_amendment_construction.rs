@@ -1,5 +1,7 @@
 //! Complete independent Java 0.32.0 string observations, capture-01/repeat-0.
 //! Authority: m2-amendment-construction/oracle-evidence.tar.gz (188 ordered rows).
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::SourceProbe;
@@ -90,13 +92,13 @@ fn complete_java_amendment_construction_matrix() {
             r########"typed-nested-inferred"########,
             r########"(new Owner {} { child { value = 3 } { extra = 4 } }).child"########,
             r########"value"########,
-            r########"new Box { value = 3; nested { left = 10 }; extra = 4 }"########,
+            r########"new amendment-construction#Box { value = 3; nested { left = 10 }; extra = 4 }"########,
         ),
         (
             r########"class-declared-child"########,
             r########"(new OwnerAmended {}).child"########,
             r########"value"########,
-            r########"new Box { value = 4; nested { left = 10 }; extra = 5 }"########,
+            r########"new amendment-construction#Box { value = 4; nested { left = 10 }; extra = 5 }"########,
         ),
         (
             r########"class-declared-value"########,
@@ -300,13 +302,13 @@ at repl:text (repl:text)
             r########"user-empty"########,
             r########"(Box) {}"########,
             r########"value"########,
-            r########"new Box { value = 1; nested { left = 10 }; extra = 2 }"########,
+            r########"new amendment-construction#Box { value = 1; nested { left = 10 }; extra = 2 }"########,
         ),
         (
             r########"user-property"########,
             r########"(Box) { value = 7 }"########,
             r########"value"########,
-            r########"new Box { value = 7; nested { left = 10 }; extra = 2 }"########,
+            r########"new amendment-construction#Box { value = 7; nested { left = 10 }; extra = 2 }"########,
         ),
         (
             r########"user-element"########,
@@ -340,7 +342,7 @@ Only objects of type `Mapping` and `Dynamic` can have entries. If you did not me
             r########"user-generator-empty"########,
             r########"(Box) { when (false) { value = 7 } }"########,
             r########"value"########,
-            r########"new Box { value = 1; nested { left = 10 }; extra = 2 }"########,
+            r########"new amendment-construction#Box { value = 1; nested { left = 10 }; extra = 2 }"########,
         ),
         (
             r########"user-generator-property"########,
@@ -899,13 +901,13 @@ at repl:text (repl:text)
             r########"typed-empty-rhs"########,
             r########"(boxBase) {}"########,
             r########"value"########,
-            r########"new Box { value = 1; nested { left = 10 }; extra = 2 }"########,
+            r########"new amendment-construction#Box { value = 1; nested { left = 10 }; extra = 2 }"########,
         ),
         (
             r########"typed-empty-for"########,
             r########"(boxBase) { when (false) { value = 7 } }"########,
             r########"value"########,
-            r########"new Box { value = 1; nested { left = 10 }; extra = 2 }"########,
+            r########"new amendment-construction#Box { value = 1; nested { left = 10 }; extra = 2 }"########,
         ),
         (
             r########"zero-generator-after-lazy"########,
@@ -1130,7 +1132,7 @@ at  (repl:text)
             r########"new-alias-user"########,
             r########"new BoxAlias { value = 5 }"########,
             r########"value"########,
-            r########"new Box { value = 5; nested { left = 10 }; extra = 2 }"########,
+            r########"new amendment-construction#Box { value = 5; nested { left = 10 }; extra = 2 }"########,
         ),
         (
             r########"new-alias-listing"########,
@@ -1815,19 +1817,19 @@ at  (repl:text)
             r########"typed-empty-for-entry"########,
             r########"(boxBase) { for (x in List()) { [x] = x } }"########,
             r########"value"########,
-            r########"new Box { value = 1; nested { left = 10 }; extra = 2 }"########,
+            r########"new amendment-construction#Box { value = 1; nested { left = 10 }; extra = 2 }"########,
         ),
         (
             r########"typed-false-when"########,
             r########"(boxBase) { when (false) { value = throw("unused") } }"########,
             r########"value"########,
-            r########"new Box { value = 1; nested { left = 10 }; extra = 2 }"########,
+            r########"new amendment-construction#Box { value = 1; nested { left = 10 }; extra = 2 }"########,
         ),
         (
             r########"typed-empty-spread"########,
             r########"(boxBase) { ...new Dynamic {} }"########,
             r########"value"########,
-            r########"new Box { value = 1; nested { left = 10 }; extra = 2 }"########,
+            r########"new amendment-construction#Box { value = 1; nested { left = 10 }; extra = 2 }"########,
         ),
         (
             r########"inherited-empty-for"########,
@@ -1938,11 +1940,14 @@ at  (repl:text)
         } else {
             event.error
         };
-        if event.kind != kind
-            || actual.as_ref() != Some(&expected.encode_utf16().collect::<Vec<_>>())
-        {
+        let (expected_kind, expected_u16) =
+            historical_0_32_0::oracle_0_33_0_outcome(&format!("m2-amendment-construction/{id}"))
+                .map(|(k, u, _)| (k, u))
+                .unwrap_or_else(|| (kind, historical_0_32_0::project_str_u16(expected)));
+        if event.kind != expected_kind || actual.as_ref() != Some(&expected_u16) {
             failures.push(format!(
-                "{id}: {expression}\nexpected {kind}: {expected}\nactual {}: {}",
+                "{id}: {expression}\nexpected {expected_kind}: {}\nactual {}: {}",
+                String::from_utf16_lossy(&expected_u16),
                 event.kind,
                 actual
                     .map(|v| String::from_utf16_lossy(&v))

@@ -56,9 +56,13 @@ fn read(session: &mut HostSession, roots: &[Value], expected: &str) -> String {
     }
 }
 
+// In Apple Pkl 0.33.0 (#1922), `Listing.isDistinct` is lazy (short-circuits on the
+// first duplicate without forcing later elements), so use distinct prefix elements
+// (`1; 2; read("mem:key")`) to exercise suspension/reentry/retry on the third element,
+// returning `1` on retry so `isDistinct` evaluates to `false`.
 const EXPRESSIONS: [&str; 2] = [
     r#"List(0,1,2,3,new Dynamic { n=read("mem:key") }).distinct.length"#,
-    r#"(new Listing { 1; 1; read("mem:key") }).isDistinct"#,
+    r#"(new Listing { 1; 2; read("mem:key") }).isDistinct"#,
 ];
 
 #[test]
@@ -92,7 +96,11 @@ fn hash_and_shallow_force_suspend_reenter_fail_then_retry() {
         session.start(result, vec![module], 0, None).unwrap();
         let token = read(&mut session, &roots, "mem:key");
         session
-            .resume(&token, Ok(Value::Int(42.into())), 0)
+            .resume(
+                &token,
+                Ok(Value::Int((if index == 0 { 42 } else { 1 }).into())),
+                0,
+            )
             .unwrap();
         assert_eq!(
             ready(&mut session, &roots),

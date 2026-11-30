@@ -105,6 +105,13 @@ impl Vm {
                     .object_class(parent)?
                     .ok_or_else(|| invalid("supermodule class"))?;
                 self.heap.link_superclass(class, Some(superclass))?;
+                // Pkl 0.33.0 (#1849): validate method override type parameter counts on module extension.
+                let module_members = self.heap.get(receiver)?.members.clone();
+                for member in &module_members {
+                    if member.method && !member.local {
+                        self.validate_class_override(parent, member)?;
+                    }
+                }
             }
             ModuleMode::Amends => {
                 let class = collections::typed_class(&self.heap, parent)?

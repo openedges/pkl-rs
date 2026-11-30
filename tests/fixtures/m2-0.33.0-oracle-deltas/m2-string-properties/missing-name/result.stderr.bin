@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find property `isBlanx` in object of type `String`.
+
+1 | " ".isBlanx
+    ^^^^^^^^^^^
+at  (repl:text)
+
+Did you mean any of the following?
+isBlank
+isNotBlank

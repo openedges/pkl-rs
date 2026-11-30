@@ -130,7 +130,7 @@ class M4ServersAndReadersTests(unittest.TestCase):
                 self.assertTrue((raw_gh / "raw-gh" / rel).is_file())
 
         dev = pantry_offline.enumerate_pantry_dev_cases(ROOT)
-        self.assertEqual(len(dev["all_cases"]), 125)
+        self.assertEqual(len(dev["all_cases"]), 128)
         self.assertEqual(len(dev["shell_suites"]), 1)
         pkg = pantry_offline.enumerate_m0_packaged_module_census(ROOT)
         self.assertEqual(pkg["package_count"], 29)

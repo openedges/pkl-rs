@@ -1,0 +1,18 @@
+An unexpected error has occurred. Would you mind filing a bug report?
+Cmd+Double-click the link below to open an issue.
+Please copy and paste the entire error output into the issue's description.
+
+https://github.com/apple/pkl/issues/new
+
+org.pkl.core.runtime.VmBugException%3A%20Unknown%20Pkl%20data%20type%20%60a%3Db%60.
+
+–– Pkl Error ––
+Unknown Pkl data type `a=b`.
+
+1 | (Set(Map("a", "b")).flatten().join(",")).toString()
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+
+Pkl 0.33.0 (macOS 27.2, Java 21.0.13.1)
+
+org.pkl.core.runtime.VmBugException: Unknown Pkl data type `a=b`.

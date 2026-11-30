@@ -1,6 +1,6 @@
 [package]
 name = "pkl-napi"
-description = "Node.js N-API bindings for the shared Pkl 0.32.1 runtime and native host"
+description = "Node.js N-API bindings for the shared Pkl 0.33.0 runtime and native host"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

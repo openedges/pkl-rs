@@ -188,6 +188,8 @@ pub struct Parser {
     all_named_backrefs: Vec<String>,
 }
 
+pub type ParsedPattern = (Pattern, usize, BTreeMap<String, usize>, bool, bool);
+
 impl Parser {
     pub fn new(pattern: &[u16], flags: Flags) -> Self {
         let input = Input(pattern);
@@ -215,9 +217,7 @@ impl Parser {
         }
     }
 
-    pub fn parse(
-        mut self,
-    ) -> Result<(Pattern, usize, BTreeMap<String, usize>, bool), PatternSyntaxError> {
+    pub fn parse(mut self) -> Result<ParsedPattern, PatternSyntaxError> {
         let pattern = self.parse_pattern()?;
         if self.pos < self.chars.len() {
             return Err(self.error(format!(
@@ -233,7 +233,7 @@ impl Parser {
         }
         let gc = self.group_count;
         let ng = self.named_groups;
-        Ok((pattern, gc, ng, self.start_s))
+        Ok((pattern, gc, ng, self.start_s, self.flags.comments))
     }
 
     /// Construct a PatternSyntaxError carrying the current pattern + cursor

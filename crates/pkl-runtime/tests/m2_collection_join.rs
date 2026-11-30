@@ -45,11 +45,20 @@ fn strict_collection_join_preserves_order_and_java_value_stringification() {
     assert_eq!(
         output(
             r#"
-class Holder { x = 1; function toString(): String = throw("virtual override") }
+class Holder { x = 1; function toString(): String = "custom(\(x))" }
 output { text = List(new Holder {}).join(",") }
 "#
         ),
-        b"new Holder { x = 1 }"
+        b"custom(1)"
+    );
+    assert_eq!(
+        output(
+            r#"
+class Holder { x = 1 }
+output { text = List(new Holder {}).join(",") }
+"#
+        ),
+        b"new join#Holder { x = 1 }"
     );
     assert_eq!(
         output(r#"output { text = List(List(new Dynamic { x = throw("unforced") })).join(",") }"#),

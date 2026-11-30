@@ -654,10 +654,10 @@ pub fn file_uri_to_path_buf(uri: &str) -> Option<std::path::PathBuf> {
     pkl_host_native::file_uri_to_path(&pkl_uri).ok()
 }
 
-/// Mirrors `Util.kt` `getModulePath(moduleName, packagePrefix)`.
+/// Mirrors `Util.kt` `getModulePath(moduleName, packagePrefix)` (Pkl 0.33.0, #1909).
 pub fn get_module_path(module_name: &str, package_prefix: &str) -> String {
     let suffix = module_name
-        .get(package_prefix.len()..)
+        .strip_prefix(package_prefix)
         .unwrap_or(module_name);
     suffix.replace('.', "/")
 }

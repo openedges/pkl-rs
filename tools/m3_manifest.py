@@ -62,7 +62,7 @@ def extract_m3_inventory(inventory: dict) -> dict[str, list[dict]]:
     stdlib = [item for item in inventory["items"] if item["category"] == "stdlib"]
     builtins = [item for item in inventory["items"] if item["category"] == "builtin"]
     renderers = [item for item in inventory["items"] if item["category"] == "renderer"]
-    if len(stdlib) != 1222 or len(builtins) != 542 or len(renderers) != 17:
+    if len(stdlib) != 1316 or len(builtins) != 588 or len(renderers) != 17:
         raise ValueError(
             f"unexpected M3 inventory counts: stdlib={len(stdlib)}, builtin={len(builtins)}, renderer={len(renderers)}"
         )
@@ -313,7 +313,7 @@ OWNER_RECEIVERS: dict[str, tuple[str, str]] = {
     "pkl.protobuf#Renderer": ('import "pkl:protobuf"', "new protobuf.Renderer {}"),
     "pkl.ref": ('import "pkl:ref"', "ref"),
     "pkl.ref#Reference": (
-        'import "pkl:ref"\nclass D extends ref.Domain { function renderReference(r) = "R" }\nlocal r0 = ref.Reference(new D {}, String, "x")',
+        'import "pkl:ref"\nclass D extends ref.AbstractDomain { function renderReference(r) = "R" }\nlocal r0 = ref.Reference<D, String>(new D {}, "x")',
         "r0",
     ),
     "pkl.reflect": ('import "pkl:reflect"', "reflect"),
@@ -326,6 +326,12 @@ OWNER_RECEIVERS: dict[str, tuple[str, str]] = {
     "pkl.yaml#Parser": ('import "pkl:yaml"', "new yaml.Parser {}"),
     "pkl.analyze": ('import "pkl:analyze"', "analyze"),
     "pkl.EvaluatorSettings": ('import "pkl:EvaluatorSettings" as ES', "ES"),
+    "pkl.EvaluatorSettings#Http": ('import "pkl:EvaluatorSettings" as ES', "new ES.Http {}"),
+    "pkl.net": ('import "pkl:net"', "net"),
+    "pkl.net#Url": ('import "pkl:net"', 'net.Url("https://example.com/a?b=1#c")'),
+    "pkl.syntax#FormattingRenderer": ('import "pkl:syntax"', "new syntax.FormattingRenderer {}"),
+    "pkl.syntax#Node": ('import "pkl:syntax"', 'new syntax.Parser {}.parseModule("x = 1")'),
+    "pkl.syntax#Parser": ('import "pkl:syntax"', "new syntax.Parser {}"),
     "pkl.Benchmark#Microbenchmark": (
         'import "pkl:Benchmark"\nlocal b = new Benchmark.Microbenchmark { iterations = 1; iterationTime = 1.ns; isVerbose = false; expression = () -> 1 + 1 }',
         "b",
@@ -406,8 +412,8 @@ BUILTIN_OVERRIDES: dict[tuple[str, str], tuple[str, str]] = {
     ): ('import "pkl:protobuf"\nimport "pkl:reflect"\nclass M { x: Int = 1 }\nres = new protobuf.Renderer {}.renderType(reflect.DeclaredType(reflect.Class(M)))', "res"),
     (
         "pkl.ref#Reference",
-        "ExternalMethod3Node",
-    ): ('import "pkl:ref"\nclass D extends ref.Domain { function renderReference(r) = "R" }\nres = ref.Reference(new D {}, String, "x").toString()', "res"),
+        "ExternalMethod2Node",
+    ): ('import "pkl:ref"\nclass D extends ref.AbstractDomain { function renderReference(r) = "R" }\nres = ref.Reference<D, String>(new D {}, "x").toString()', "res"),
     (
         "pkl.reflect#Class",
         "ExternalMethod1Node",

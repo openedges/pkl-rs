@@ -1379,8 +1379,8 @@ def run_pantry_lanes(
             item = pantry_offline.seed_generated_package_into_cache(meta_file, packaged_cache)
             generated_meta[item["uri"]] = item
 
-        if len(generated_meta) != 29:
-            raise RuntimeError(f"expected 29 generated Pantry packages, got {len(generated_meta)}")
+        if len(generated_meta) != 30:
+            raise RuntimeError(f"expected 30 generated Pantry packages, got {len(generated_meta)}")
 
         all_modules = sorted({m for pkg in generated_meta.values() for m in pkg["modules"]})
 

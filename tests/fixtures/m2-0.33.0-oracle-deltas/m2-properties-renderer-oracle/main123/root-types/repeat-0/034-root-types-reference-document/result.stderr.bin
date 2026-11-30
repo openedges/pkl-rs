@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Expected 2 function arguments but got 3.
+
+38 | external const function Reference<Domain, Type>(
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.ref#Reference (https://github.com/apple/pkl/blob/0.33.0/stdlib/ref.pkl#L38)
+
+9 | hidden referenceValue = ref.Reference(domain, Int, null)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at stage91.rootTypes#referenceValue (file:///stage91/root-types.pkl)
+
+1 | r.renderDocument(referenceValue)
+                     ^^^^^^^^^^^^^^
+at  (repl:text)

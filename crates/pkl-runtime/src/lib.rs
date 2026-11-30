@@ -27,6 +27,7 @@ mod pkl_regex;
 mod pkl_string;
 mod power_assertions;
 pub mod probe;
+pub mod profiler;
 pub mod regex;
 pub mod repl;
 pub mod resolver;

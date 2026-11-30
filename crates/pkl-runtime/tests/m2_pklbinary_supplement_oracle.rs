@@ -150,7 +150,11 @@ fn java_binary_directive_reference_raw_fields_match() {
         let uri = String::from_utf8(read(&folder, "uri.txt")).unwrap();
         assert_eq!(uri, "file:///stage144-pklbinary/main.pkl");
         for (mode, power) in [("on", true), ("off", false)] {
-            let expected = folder.join(mode);
+            let orig = folder.join(mode);
+            let expected = historical_0_32_0::oracle_0_33_0_path(&format!(
+                "m2-pklbinary-supplement-oracle/{case}/{mode}"
+            ))
+            .unwrap_or_else(|| orig.clone());
             let actual = evaluate(&source, &uri, power);
             let units = actual
                 .diagnostic
@@ -165,9 +169,11 @@ fn java_binary_directive_reference_raw_fields_match() {
                 ("result.stderr.code-units.bin", units.as_slice()),
             ] {
                 let expected_bytes = match field {
-                    "result.stderr.bin" => historical_0_32_0::project_utf8(&read(&expected, field)),
+                    "result.stderr.bin" => {
+                        historical_0_32_0::read_utf8_at(&expected, "result.stderr")
+                    }
                     "result.stderr.code-units.bin" => {
-                        historical_0_32_0::project_utf16be_bytes(&read(&expected, field))
+                        historical_0_32_0::read_utf16be_bytes_at(&expected, "result.stderr")
                     }
                     _ => read(&expected, field),
                 };
@@ -177,9 +183,9 @@ fn java_binary_directive_reference_raw_fields_match() {
             }
             // Exception class is Java provenance, not a fabricated Rust class.
             // Its absence/presence is checked against the captured Java status.
-            let java_class = read(&expected, "result.error-class.bin");
-            let java_class_units = read(&expected, "result.error-class.code-units.bin");
-            let java_error = read(&expected, "result.status.bin") == b"error\n";
+            let java_class = read(&orig, "result.error-class.bin");
+            let java_class_units = read(&orig, "result.error-class.code-units.bin");
+            let java_error = read(&orig, "result.status.bin") == b"error\n";
             if java_class.is_empty() == java_error
                 || java_class_units.is_empty() == java_error
                 || actual.log_events != 0

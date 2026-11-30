@@ -347,11 +347,11 @@ fn generic_let_target_shares_published_resolution_while_inline_arguments_remain_
     vm.start(program.entry, vec![]).unwrap();
     let module = vm_ready(&mut vm).unwrap();
     let object = module.as_object().unwrap();
-    // Pinned Java controls observe an unbound T in the shared let call target.
-    // The first failed threshold lookup publishes resolution for other arguments.
+    // Pkl 0.33.0 (#1796 / #1916): T substitutes across `let` call targets, so
+    // `sharedString` evaluates `is String` on an Int and returns `false`.
     for (member, uri, expected) in [
         ("sharedInt", "mem:shared", None),
-        ("sharedString", "mem:shared", Some(true)),
+        ("sharedString", "mem:shared", Some(false)),
         ("sharedInt", "mem:shared", Some(true)),
         ("inlineString", "mem:inline", Some(false)),
         ("inlineInt", "mem:inline", None),

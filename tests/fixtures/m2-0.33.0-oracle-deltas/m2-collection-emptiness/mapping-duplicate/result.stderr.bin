@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Duplicate definition of member `"x"`.
+
+1 | `THE REPL TEXT EXPR` = new Mapping { ["x"] = 1; ["x"] = 2 }.length
+                                                     ^^^
+at repl:text#`THE REPL TEXT EXPR` (repl:text)

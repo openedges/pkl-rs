@@ -100,6 +100,10 @@ fn inferred_method_body_reaches_annotation_but_lambda_parent_rejects_first() {
             "function build() = new { [\"bad\"] = new { bad: Int = 1 } }\nresult = 1\n",
             "build[\"bad\"].bad",
         ),
+        (
+            "f = (a) -> a\nresult = f(new { bad: Int = 1 })\n",
+            "result.bad",
+        ),
     ] {
         assert_rejection(
             source,
@@ -117,7 +121,6 @@ fn inferred_method_body_reaches_annotation_but_lambda_parent_rejects_first() {
             "`odd lambda` = () -> new { `bad odd`: Int = 1 }\nresult = 1\n",
             "`odd lambda`.<function#1>",
         ),
-        ("f = (a) -> a\nresult = f(new { bad: Int = 1 })\n", "result"),
     ] {
         assert_rejection(source, "Cannot tell which parent to amend.", "new", owner);
     }

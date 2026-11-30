@@ -1,0 +1,6 @@
+–– Pkl Error ––
+custom argument
+
+1 | (new BoxWithMethod {}).ifNonNull(throw("custom argument"))
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

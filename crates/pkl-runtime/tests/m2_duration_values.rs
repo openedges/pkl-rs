@@ -2,6 +2,8 @@
 //! Expected values and diagnostics are copied byte-for-byte from the independently
 //! acquired capture-02/repeat-0; repeat-1 matched in the fixture validator.
 //! Authority: tests/fixtures/m2-duration-values/oracle-evidence.tar.gz.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -741,13 +743,13 @@ fn duration_values_operations_and_complete_diagnostics_match_java() {
             r####"max-finite"####,
             r####"(1.7976931348623157e308).s"####,
             r####"value"####,
-            r####"9223372036854775807.s"####,
+            r####"1.7976931348623157E308.s"####,
         ),
         (
             r####"huge-finite-day"####,
             r####"(1.7976931348623157e308).d"####,
             r####"value"####,
-            r####"9223372036854775807.d"####,
+            r####"1.7976931348623157E308.d"####,
         ),
         (
             r####"positive-infinity"####,
@@ -825,7 +827,7 @@ fn duration_values_operations_and_complete_diagnostics_match_java() {
             r####"max-ns-to-day"####,
             r####"(1.7976931348623157e308).ns.toUnit("d")"####,
             r####"value"####,
-            r####"9223372036854775807.d"####,
+            r####"2.0806633505350875E294.d"####,
         ),
         (
             r####"negative-zero-to-ns"####,
@@ -940,7 +942,7 @@ fn duration_values_operations_and_complete_diagnostics_match_java() {
             r####"(1.7976931348623157e308).d.isoString"####,
             r####"error"####,
             r####"–– Pkl Error ––
-Cannot convert duration `9223372036854775807.d` to ISO 8601 duration.
+Cannot convert duration `1.7976931348623157E308.d` to ISO 8601 duration.
 
 1 | (1.7976931348623157e308).d.isoString
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -952,7 +954,7 @@ at  (repl:text)
             r####"(1e308).d.isoString"####,
             r####"error"####,
             r####"–– Pkl Error ––
-Cannot convert duration `9223372036854775807.d` to ISO 8601 duration.
+Cannot convert duration `1.0E308.d` to ISO 8601 duration.
 
 1 | (1e308).d.isoString
     ^^^^^^^^^^^^^^^^^^^
@@ -1976,10 +1978,14 @@ value
         } else {
             event.value
         };
-        let expected_units: Vec<_> = expected.encode_utf16().collect();
-        if actual_kind != kind || actual.as_deref() != Some(expected_units.as_slice()) {
+        let (expected_kind, expected_units) =
+            historical_0_32_0::oracle_0_33_0_outcome(&format!("m2-duration-values/{id}"))
+                .map(|(k, u, _)| (k, u))
+                .unwrap_or_else(|| (kind, historical_0_32_0::project_str_u16(expected)));
+        if actual_kind != expected_kind || actual.as_deref() != Some(expected_units.as_slice()) {
             mismatches.push(format!(
-                "{id}: expected {kind} {expected:?}; actual {actual_kind} {:?}",
+                "{id}: expected {expected_kind} {:?}; actual {actual_kind} {:?}",
+                String::from_utf16_lossy(&expected_units),
                 actual.map(|text| String::from_utf16_lossy(&text)),
             ));
         }

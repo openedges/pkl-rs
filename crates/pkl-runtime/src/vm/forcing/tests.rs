@@ -125,21 +125,24 @@ childString = child.toString()
     assert_eq!(ready(&mut vm).unwrap_err().message, "later");
     let child = member(&mut vm, &module, "child").unwrap();
     let obj = member(&mut vm, &module, "obj").unwrap();
-    assert!(vm.heap.get(child.as_object().unwrap()).unwrap().forced);
+    // Pkl 0.33.0 (#1790): force(allowUndefinedValues = true) must not leave `forced = true`
+    // when any member threw VmUndefinedValueException, so forcing `child` directly re-evaluates `x`.
+    assert!(!vm.heap.get(child.as_object().unwrap()).unwrap().forced);
     assert!(!vm.heap.get(obj.as_object().unwrap()).unwrap().forced);
     assert_eq!(
         member(&mut vm, &module, "second").unwrap_err().message,
         "later"
     );
-    assert_eq!(
-        member(&mut vm, &module, "childString"),
-        Ok(Value::string("new Dynamic { x = ? }"))
-    );
+    vm.start_member(module.as_object().unwrap(), "childString")
+        .unwrap();
+    let req3 = read(&mut vm);
+    vm.resume(req3, Ok(Value::string("go"))).unwrap();
+    assert_eq!(ready(&mut vm), Ok(Value::string("new Dynamic { x = ? }")));
     vm.start_member(child.as_object().unwrap(), "x").unwrap();
     let retry = read(&mut vm);
     vm.resume(retry, Ok(Value::string("go"))).unwrap();
     assert!(ready(&mut vm).unwrap_err().undefined_value);
-    assert!(vm.heap.get(child.as_object().unwrap()).unwrap().forced);
+    assert!(!vm.heap.get(child.as_object().unwrap()).unwrap().forced);
     vm.close();
 }
 
@@ -279,11 +282,11 @@ childString=child.toString()
     );
     assert_eq!(
         member(&mut vm, &module, "childString"),
-        Ok(Value::string("new Child { x = 5 }"))
+        Ok(Value::string("new #Child { x = 5 }"))
     );
     assert_eq!(
         member(&mut vm, &module, "coldString"),
-        Ok(Value::string("new Hidden { x = 1 }"))
+        Ok(Value::string("new #Hidden { x = 1 }"))
     );
     assert_eq!(
         member(&mut vm, &module, "warmValue"),
@@ -291,7 +294,7 @@ childString=child.toString()
     );
     assert_eq!(
         member(&mut vm, &module, "warmString"),
-        Ok(Value::string("new Hidden { x = 1 }"))
+        Ok(Value::string("new #Hidden { x = 1 }"))
     );
     let (mut fresh, module) = setup(
         "open class Base { x=1 }; class Child extends Base { hidden x=2 }; obj=new Child {}; value=obj.x; result=obj.toString()",
@@ -302,7 +305,7 @@ childString=child.toString()
     );
     assert_eq!(
         member(&mut fresh, &module, "result"),
-        Ok(Value::string("new Child { x = 2 }"))
+        Ok(Value::string("new #Child { x = 2 }"))
     );
 }
 
@@ -458,7 +461,7 @@ result = obj.toString()
 fn internal_declaration_bits_preserve_modifier_arithmetic() {
     // Pinned modifier arithmetic carries repeated CONST into IMPORT, CLASS,
     // then TYPE_ALIAS. Only the latter two hide a declaration from rendering.
-    for (count, expected) in [(2, "new C { x = 1 }"), (4, "new C {}"), (8, "new C {}")] {
+    for (count, expected) in [(2, "new #C { x = 1 }"), (4, "new #C {}"), (8, "new #C {}")] {
         let source = format!(
             "class C {{ {}x = 1 }}\nresult = new C {{}}.toString()",
             "const ".repeat(count)

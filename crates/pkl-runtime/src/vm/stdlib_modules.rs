@@ -32,6 +32,8 @@ impl Vm {
             Some("pkl:json") => crate::stdlib_sources::json(),
             Some("pkl:yaml") => crate::stdlib_sources::yaml(),
             Some("pkl:math") => crate::stdlib_sources::math(),
+            Some("pkl:net") => crate::stdlib_sources::net(),
+            Some("pkl:syntax") => crate::stdlib_sources::syntax(),
             Some("pkl:Benchmark") => crate::stdlib_sources::benchmark(),
             Some("pkl:Command") => crate::stdlib_sources::command(),
             Some("pkl:DocPackageInfo") => crate::stdlib_sources::doc_package_info(),
@@ -297,6 +299,8 @@ fn cached_parsed_stdlib(
         "pkl:json" => cached_cell!(source),
         "pkl:yaml" => cached_cell!(source),
         "pkl:math" => cached_cell!(source),
+        "pkl:net" => cached_cell!(source),
+        "pkl:syntax" => cached_cell!(source),
         "pkl:Benchmark" => cached_cell!(source),
         "pkl:Command" => cached_cell!(source),
         "pkl:DocPackageInfo" => cached_cell!(source),
@@ -351,6 +355,8 @@ fn cached_resolved_stdlib(
         "pkl:json" => cached_cell!(parsed),
         "pkl:yaml" => cached_cell!(parsed),
         "pkl:math" => cached_cell!(parsed),
+        "pkl:net" => cached_cell!(parsed),
+        "pkl:syntax" => cached_cell!(parsed),
         "pkl:Benchmark" => cached_cell!(parsed),
         "pkl:Command" => cached_cell!(parsed),
         "pkl:DocPackageInfo" => cached_cell!(parsed),
@@ -464,6 +470,8 @@ fn append_members(
                 | "pkl:xml"
                 | "pkl:yaml"
                 | "pkl:shell"
+                | "pkl:net"
+                | "pkl:syntax"
                 | "pkl:pklbinary"
                 | "pkl:Command"
                 | "pkl:settings"
@@ -520,7 +528,7 @@ fn append_members(
         CompileOptions {
             fuse_constant_add: true,
         },
-        false,
+        power_assertions,
         Some(source.clone()),
         Some(ModuleIdentity {
             original_uri: uri.into(),
@@ -571,7 +579,7 @@ fn append_members(
                         referent: Box::new(TypeCheck::Any),
                     }))]
                 }
-                "Domain" if !method => {
+                "AbstractDomain" if !method => {
                     vec![Instruction::BuiltinClass(Box::new(TypeCheck::RefDomain))]
                 }
                 "Access" if !method => {
@@ -641,6 +649,7 @@ fn append_members(
                                 parameters: Some(Vec::new()),
                                 result: Box::new(TypeCheck::Any),
                                 syntax: true,
+                                parameterized: true,
                             })),
                             Instruction::GuestCatch {
                                 or_null: declaration.name == "catchOrNull",
@@ -1018,7 +1027,8 @@ fn compile_base_synthetic_annotations_only(
     program.next_declaration = declaration_base
         .checked_add(source.text.len_bytes() + 2)
         .ok_or_else(|| invalid("annotation declaration identity limit"))?;
-    let (declared_recipes, module_recipes) = Compiler::seed_recipe_caches(program, unit);
+    let (declared_recipes, module_recipes, this_recipes) =
+        Compiler::seed_recipe_caches(program, unit);
     let mut compiler = Compiler {
         resolved: &resolved,
         type_lookup: build_type_lookup(&resolved),
@@ -1047,6 +1057,7 @@ fn compile_base_synthetic_annotations_only(
         active_constraints: crate::heap::FastMap::default(),
         shared_constraint_roots: crate::heap::FastMap::default(),
         active_type_parameters: BTreeMap::new(),
+        method_type_parameters: Vec::new(),
         constructor_parameters_bound: false,
         parameter_spans: BTreeMap::new(),
         parameter_label_spans: BTreeMap::new(),
@@ -1056,6 +1067,7 @@ fn compile_base_synthetic_annotations_only(
         function_names: crate::heap::FastMap::default(),
         declared_recipes,
         module_recipes,
+        this_recipes,
         instrument: false,
         replaying_prefix_error: false,
         type_compile_depth: 0,
@@ -1103,7 +1115,8 @@ fn compile_reflection_annotations(
     program.next_declaration = declaration_base
         .checked_add(source.text.len_bytes() + 2)
         .ok_or_else(|| invalid("annotation declaration identity limit"))?;
-    let (declared_recipes, module_recipes) = Compiler::seed_recipe_caches(program, unit);
+    let (declared_recipes, module_recipes, this_recipes) =
+        Compiler::seed_recipe_caches(program, unit);
     let mut compiler = Compiler {
         resolved: &resolved,
         type_lookup: build_type_lookup(&resolved),
@@ -1132,6 +1145,7 @@ fn compile_reflection_annotations(
         active_constraints: crate::heap::FastMap::default(),
         shared_constraint_roots: crate::heap::FastMap::default(),
         active_type_parameters: BTreeMap::new(),
+        method_type_parameters: Vec::new(),
         constructor_parameters_bound: false,
         parameter_spans: BTreeMap::new(),
         parameter_label_spans: BTreeMap::new(),
@@ -1141,6 +1155,7 @@ fn compile_reflection_annotations(
         function_names: crate::heap::FastMap::default(),
         declared_recipes,
         module_recipes,
+        this_recipes,
         instrument: false,
         replaying_prefix_error: false,
         type_compile_depth: 0,
@@ -1295,7 +1310,7 @@ userLocation = reflect.Class(User).location.displayUri
         assert!(
             uri.as_str()
                 .unwrap()
-                .starts_with("https://github.com/apple/pkl/blob/0.32.1/stdlib/base.pkl#L")
+                .starts_with("https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L")
         );
         // UnknownType has only the inherited external nullable property. Two
         // distinct instances compare/hash without requesting a nullable cache.
@@ -1367,7 +1382,7 @@ userLocation = reflect.Class(User).location.displayUri
             assert_eq!(class.id, annotations::builtin_id("ModuleInfo").unwrap());
             assert_eq!(
                 vm.member_state(annotation, "minPklVersion").unwrap(),
-                LazyState::Completed(Value::String("0.32.1".into()))
+                LazyState::Completed(Value::String("0.33.0".into()))
             );
             if name == "base" {
                 let LazyState::Completed(Value::Object(output)) =

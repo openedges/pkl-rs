@@ -304,6 +304,18 @@ _pkl_eval() {
           in_param=''
           continue
           ;;
+        --profile-cpu-output)
+          __skip_opt_eq
+          (( i = i + 1 ))
+          [[ ${i} -gt COMP_CWORD ]] && in_param='--profile-cpu-output' || in_param=''
+          continue
+          ;;
+        --profile-cpu-sample-period)
+          __skip_opt_eq
+          (( i = i + 1 ))
+          [[ ${i} -gt COMP_CWORD ]] && in_param='--profile-cpu-sample-period' || in_param=''
+          continue
+          ;;
         -h|--help)
           __skip_opt_eq
           in_param=''
@@ -321,7 +333,7 @@ _pkl_eval() {
   done
   local word="${COMP_WORDS[$COMP_CWORD]}"
   if [[ "${word}" =~ ^[-] ]]; then
-    COMPREPLY=($(compgen -W '--allowed-modules --allowed-resources --root-dir --cache-dir -w --working-dir -p --property --color --no-cache -f --format -e --env-var --module-path --settings -t --timeout --ca-certificates --http-proxy --http-no-proxy --http-rewrite --http-header --external-module-reader --external-resource-reader --trace-mode --project-dir --omit-project-settings --no-project -o --output-path --module-output-separator -x --expression -m --multiple-file-output-path --power-assertions --no-power-assertions -h --help' -- "${word}"))
+    COMPREPLY=($(compgen -W '--allowed-modules --allowed-resources --root-dir --cache-dir -w --working-dir -p --property --color --no-cache -f --format -e --env-var --module-path --settings -t --timeout --ca-certificates --http-proxy --http-no-proxy --http-rewrite --http-header --external-module-reader --external-resource-reader --trace-mode --project-dir --omit-project-settings --no-project -o --output-path --module-output-separator -x --expression -m --multiple-file-output-path --power-assertions --no-power-assertions --profile-cpu-output --profile-cpu-sample-period -h --help' -- "${word}"))
     return
   fi
 
@@ -352,7 +364,7 @@ _pkl_eval() {
     "--no-cache")
       ;;
     "--format")
-      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist textproto xml yaml pkl-binary' -- "${word}"))
+      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist xml yaml pkl-binary' -- "${word}"))
       ;;
     "--env-var")
       ;;
@@ -400,6 +412,11 @@ _pkl_eval() {
        __complete_files "${word}"
       ;;
     "--no-power-assertions")
+      ;;
+    "--profile-cpu-output")
+       __complete_files "${word}"
+      ;;
+    "--profile-cpu-sample-period")
       ;;
     "--help")
       ;;
@@ -613,7 +630,7 @@ _pkl_repl() {
     "--no-cache")
       ;;
     "--format")
-      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist textproto xml yaml pkl-binary' -- "${word}"))
+      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist xml yaml pkl-binary' -- "${word}"))
       ;;
     "--env-var")
       ;;
@@ -886,6 +903,18 @@ _pkl_test() {
           [[ ${i} -gt COMP_CWORD ]] && in_param='--test-reporter' || in_param=''
           continue
           ;;
+        --profile-cpu-output)
+          __skip_opt_eq
+          (( i = i + 1 ))
+          [[ ${i} -gt COMP_CWORD ]] && in_param='--profile-cpu-output' || in_param=''
+          continue
+          ;;
+        --profile-cpu-sample-period)
+          __skip_opt_eq
+          (( i = i + 1 ))
+          [[ ${i} -gt COMP_CWORD ]] && in_param='--profile-cpu-sample-period' || in_param=''
+          continue
+          ;;
         --power-assertions|--no-power-assertions)
           __skip_opt_eq
           in_param=''
@@ -908,7 +937,7 @@ _pkl_test() {
   done
   local word="${COMP_WORDS[$COMP_CWORD]}"
   if [[ "${word}" =~ ^[-] ]]; then
-    COMPREPLY=($(compgen -W '--allowed-modules --allowed-resources --root-dir --cache-dir -w --working-dir -p --property --color --no-cache -f --format -e --env-var --module-path --settings -t --timeout --ca-certificates --http-proxy --http-no-proxy --http-rewrite --http-header --external-module-reader --external-resource-reader --trace-mode --project-dir --omit-project-settings --no-project --junit-reports --junit-aggregate-reports --junit-aggregate-suite-name --overwrite --test-reporter --power-assertions --no-power-assertions -h --help' -- "${word}"))
+    COMPREPLY=($(compgen -W '--allowed-modules --allowed-resources --root-dir --cache-dir -w --working-dir -p --property --color --no-cache -f --format -e --env-var --module-path --settings -t --timeout --ca-certificates --http-proxy --http-no-proxy --http-rewrite --http-header --external-module-reader --external-resource-reader --trace-mode --project-dir --omit-project-settings --no-project --junit-reports --junit-aggregate-reports --junit-aggregate-suite-name --overwrite --test-reporter --profile-cpu-output --profile-cpu-sample-period --power-assertions --no-power-assertions -h --help' -- "${word}"))
     return
   fi
 
@@ -939,7 +968,7 @@ _pkl_test() {
     "--no-cache")
       ;;
     "--format")
-      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist textproto xml yaml pkl-binary' -- "${word}"))
+      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist xml yaml pkl-binary' -- "${word}"))
       ;;
     "--env-var")
       ;;
@@ -987,6 +1016,11 @@ _pkl_test() {
       ;;
     "--test-reporter")
       COMPREPLY=($(compgen -W 'spec minimal' -- "${word}"))
+      ;;
+    "--profile-cpu-output")
+       __complete_files "${word}"
+      ;;
+    "--profile-cpu-sample-period")
       ;;
     "--no-power-assertions")
       ;;
@@ -1244,7 +1278,7 @@ _pkl_project_resolve() {
     "--no-cache")
       ;;
     "--format")
-      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist textproto xml yaml pkl-binary' -- "${word}"))
+      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist xml yaml pkl-binary' -- "${word}"))
       ;;
     "--env-var")
       ;;
@@ -1461,6 +1495,11 @@ _pkl_project_package() {
           in_param=''
           continue
           ;;
+        --install)
+          __skip_opt_eq
+          in_param=''
+          continue
+          ;;
         -h|--help)
           __skip_opt_eq
           in_param=''
@@ -1478,7 +1517,7 @@ _pkl_project_package() {
   done
   local word="${COMP_WORDS[$COMP_CWORD]}"
   if [[ "${word}" =~ ^[-] ]]; then
-    COMPREPLY=($(compgen -W '--allowed-modules --allowed-resources --root-dir --cache-dir -w --working-dir -p --property --color --no-cache -f --format -e --env-var --module-path --settings -t --timeout --ca-certificates --http-proxy --http-no-proxy --http-rewrite --http-header --external-module-reader --external-resource-reader --trace-mode --junit-reports --junit-aggregate-reports --junit-aggregate-suite-name --overwrite --test-reporter --output-path --skip-publish-check -h --help' -- "${word}"))
+    COMPREPLY=($(compgen -W '--allowed-modules --allowed-resources --root-dir --cache-dir -w --working-dir -p --property --color --no-cache -f --format -e --env-var --module-path --settings -t --timeout --ca-certificates --http-proxy --http-no-proxy --http-rewrite --http-header --external-module-reader --external-resource-reader --trace-mode --junit-reports --junit-aggregate-reports --junit-aggregate-suite-name --overwrite --test-reporter --output-path --skip-publish-check --install -h --help' -- "${word}"))
     return
   fi
 
@@ -1509,7 +1548,7 @@ _pkl_project_package() {
     "--no-cache")
       ;;
     "--format")
-      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist textproto xml yaml pkl-binary' -- "${word}"))
+      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist xml yaml pkl-binary' -- "${word}"))
       ;;
     "--env-var")
       ;;
@@ -1555,6 +1594,8 @@ _pkl_project_package() {
        __complete_files "${word}"
       ;;
     "--skip-publish-check")
+      ;;
+    "--install")
       ;;
     "--help")
       ;;
@@ -1773,7 +1814,7 @@ _pkl_download_package() {
     "--no-cache")
       ;;
     "--format")
-      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist textproto xml yaml pkl-binary' -- "${word}"))
+      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist xml yaml pkl-binary' -- "${word}"))
       ;;
     "--env-var")
       ;;
@@ -2083,7 +2124,7 @@ _pkl_analyze_imports() {
     "--no-cache")
       ;;
     "--format")
-      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist textproto xml yaml pkl-binary' -- "${word}"))
+      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist xml yaml pkl-binary' -- "${word}"))
       ;;
     "--env-var")
       ;;
@@ -2372,6 +2413,18 @@ _pkl_run() {
           in_param=''
           continue
           ;;
+        --profile-cpu-output)
+          __skip_opt_eq
+          (( i = i + 1 ))
+          [[ ${i} -gt COMP_CWORD ]] && in_param='--profile-cpu-output' || in_param=''
+          continue
+          ;;
+        --profile-cpu-sample-period)
+          __skip_opt_eq
+          (( i = i + 1 ))
+          [[ ${i} -gt COMP_CWORD ]] && in_param='--profile-cpu-sample-period' || in_param=''
+          continue
+          ;;
       esac
     fi
     case "${COMP_WORDS[$i]}" in
@@ -2384,7 +2437,7 @@ _pkl_run() {
   done
   local word="${COMP_WORDS[$COMP_CWORD]}"
   if [[ "${word}" =~ ^[-] ]]; then
-    COMPREPLY=($(compgen -W '--allowed-modules --allowed-resources --root-dir --cache-dir -w --working-dir -p --property --color --no-cache -f --format -e --env-var --module-path --settings -t --timeout --ca-certificates --http-proxy --http-no-proxy --http-rewrite --http-header --external-module-reader --external-resource-reader --trace-mode -h --help --project-dir --omit-project-settings --no-project' -- "${word}"))
+    COMPREPLY=($(compgen -W '--allowed-modules --allowed-resources --root-dir --cache-dir -w --working-dir -p --property --color --no-cache -f --format -e --env-var --module-path --settings -t --timeout --ca-certificates --http-proxy --http-no-proxy --http-rewrite --http-header --external-module-reader --external-resource-reader --trace-mode -h --help --project-dir --omit-project-settings --no-project --profile-cpu-output --profile-cpu-sample-period' -- "${word}"))
     return
   fi
 
@@ -2415,7 +2468,7 @@ _pkl_run() {
     "--no-cache")
       ;;
     "--format")
-      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist textproto xml yaml pkl-binary' -- "${word}"))
+      COMPREPLY=($(compgen -W 'json jsonnet pcf properties plist xml yaml pkl-binary' -- "${word}"))
       ;;
     "--env-var")
       ;;
@@ -2453,6 +2506,11 @@ _pkl_run() {
     "--omit-project-settings")
       ;;
     "--no-project")
+      ;;
+    "--profile-cpu-output")
+       __complete_files "${word}"
+      ;;
+    "--profile-cpu-sample-period")
       ;;
     "module")
        __complete_files "${word}"

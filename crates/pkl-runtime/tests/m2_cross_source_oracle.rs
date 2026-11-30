@@ -3,7 +3,7 @@
 mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
-use pkl_runtime::{modules::ModuleRequestKind, probe::SourceProbe, value::PklString};
+use pkl_runtime::{modules::ModuleRequestKind, probe::SourceProbe};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -27,13 +27,7 @@ fn text(dir: &Path, name: &str) -> String {
     String::from_utf8(read(dir, name)).unwrap()
 }
 fn same(dir: &Path, stem: &str, units: &[u16]) -> bool {
-    let expected_units: Vec<u8> = units.iter().flat_map(|unit| unit.to_be_bytes()).collect();
-    historical_0_32_0::project_utf16be_bytes(&read(dir, &format!("{stem}.code-units.bin")))
-        == expected_units
-        && historical_0_32_0::project_utf8(&read(dir, &format!("{stem}.bin")))
-            == PklString::from_utf16(units.to_vec())
-                .to_java_utf8()
-                .as_bytes()
+    historical_0_32_0::matches_field_at(dir, stem, units)
 }
 
 #[test]
@@ -51,14 +45,17 @@ fn java_cross_source_generic_diagnostics_match_all_channels() {
         assert_eq!(expression, "output.text");
         let base = uri.strip_suffix("main.pkl").unwrap();
         for (mode, power) in [("on", true), ("off", false)] {
-            let expected = input.join(mode);
+            let orig = input.join(mode);
+            let expected =
+                historical_0_32_0::oracle_0_33_0_path(&format!("m2-cross-source/{case}/{mode}"))
+                    .unwrap_or_else(|| orig.clone());
             assert_eq!(
                 read(&expected, "result.status.bin"),
                 b"error\n",
                 "{case}/{mode} must be an ordinary Java error"
             );
             assert_eq!(
-                read(&expected, "result.error-class.bin"),
+                read(&orig, "result.error-class.bin"),
                 b"org.pkl.core.PklException",
                 "{case}/{mode} Java error class"
             );

@@ -475,7 +475,9 @@ fn compare(expected: &Path, name: &str, actual: &[u8], row: &str, failures: &mut
             return;
         }
     };
-    let reference = if name.ends_with(".code-units.bin") {
+    let reference = if historical_0_32_0::is_live_0_33_0_path(expected) {
+        raw
+    } else if name.ends_with(".code-units.bin") {
         historical_0_32_0::project_utf16be_bytes(&raw)
     } else if name.ends_with(".bin") {
         historical_0_32_0::project_utf8(&raw)
@@ -672,7 +674,11 @@ fn compare_java04(gate: Gate) {
         let policy = policy.as_str();
         assert!(matches!(mode, "on" | "off") && seen.insert((case, mode)));
         let input = root.join(case);
-        let expected = input.join(mode);
+        let frozen_expected = input.join(mode);
+        let expected = historical_0_32_0::oracle_0_33_0_path(&format!(
+            "m2-protobuf-java04-full/{case}/{mode}"
+        ))
+        .unwrap_or_else(|| frozen_expected.clone());
         assert_eq!(
             authored_line(&input, "uri.txt"),
             format!("file:///stage145-protobuf/{case}/main.pkl")
@@ -714,8 +720,8 @@ fn compare_java04(gate: Gate) {
             }
             // No Java exception-class string is fabricated for Rust. Both raw
             // class channels remain provenance, outside the result projection.
-            let _ = bytes(&expected, "result.error-class.bin");
-            let _ = bytes(&expected, "result.error-class.code-units.bin");
+            let _ = bytes(&frozen_expected, "result.error-class.bin");
+            let _ = bytes(&frozen_expected, "result.error-class.code-units.bin");
             let count = authored_line(&expected, "events.count.bin")
                 .parse::<usize>()
                 .unwrap();

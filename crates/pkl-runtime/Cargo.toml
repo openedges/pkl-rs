@@ -1,6 +1,6 @@
 [package]
 name = "pkl-runtime"
-description = "Shared Rust runtime for the Pkl 0.32.1 compatibility project"
+description = "Shared Rust runtime for the Pkl 0.33.0 compatibility project"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,7 @@ exclude = ["tests/**", "examples/**"]
 [dependencies]
 libm = { version = "0.2.16", default-features = false }
 md-5 = { version = "0.11.0", default-features = false }
+pkl-formatter = { workspace = true }
 sha1 = { version = "0.11.0", default-features = false }
 sha2 = { version = "0.11.1", default-features = false }
 

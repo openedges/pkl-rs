@@ -20,7 +20,7 @@ use pkl_runtime::vm::Instruction as I;
 
 const SOURCE: &str = r#"
 import "pkl:ref"
-class D extends ref.Domain {
+class D extends ref.AbstractDomain {
   function renderReference(r): String = read("mem:render") + r.getData().text + r.getPath()[0].property
 }
 class Holder {
@@ -28,7 +28,7 @@ class Holder {
 }
 local domain = new D {}
 local data = new Dynamic { text = "payload/" }
-reference = ref.Reference(domain, Holder, data).value
+reference = ref.Reference<D, Holder>(domain, data).value
 parent = read("mem:outer")
 rendered = "prefix/\(reference)"
 inspect = reference.getData().text + reference.getPath()[0].property
@@ -156,8 +156,8 @@ fn suspended_rendering_preserves_reference_metadata_during_reentry_gc_and_retry(
     // The module-level Reference type already initialized ref during setup:
     // its module, two annotations and Access class belong to that baseline.
     // Holder adds its separate Class descriptor when Reference captures it.
-    assert_eq!(initialized.added_values(session.collect(&[]), 4), 6);
-    assert_eq!(initialized.added_values(session.collect(&[]), 4), 6);
+    assert_eq!(initialized.added_values(session.collect(&[]), 8), 6);
+    assert_eq!(initialized.added_values(session.collect(&[]), 8), 6);
     session.close();
     assert_eq!(session.heap_stats().live, 0);
     assert_eq!(session.heap_stats().slots, 0);
@@ -196,8 +196,8 @@ fn domain_constraint_continuations_keep_reference_and_custom_this_through_gc() {
     // The eager Reference type's four ref bootstrap values are in the setup
     // baseline, while these constraint and value roots remain source-specific.
     // Holder additionally retains its distinct Class descriptor.
-    assert_eq!(initialized.added_values(session.collect(&[]), 7), 5);
-    assert_eq!(initialized.added_values(session.collect(&[]), 7), 5);
+    assert_eq!(initialized.added_values(session.collect(&[]), 11), 5);
+    assert_eq!(initialized.added_values(session.collect(&[]), 11), 5);
     session.close();
     assert_eq!(session.heap_stats().live, 0);
     assert_eq!(session.heap_stats().slots, 0);
@@ -258,14 +258,14 @@ fn pending_reference_rendering_closes_all_contexts_on_cancel_close_and_deadline(
 fn equality_retains_pending_domain_and_data_comparisons_and_retries_only_failed_reads() {
     let source = r#"
         import "pkl:ref"
-        class D extends ref.Domain {
+        class D extends ref.AbstractDomain {
           tag: String
           function renderReference(r): String = throw("equality must not render")
         }
         class Holder { value: String = throw("equality must not force referent") }
-        left = ref.Reference(new D { tag = read("mem:domain") }, Holder,
+        left = ref.Reference<D, Holder>(new D { tag = read("mem:domain") },
           new Dynamic { text = read("mem:data") }).value
-        right = ref.Reference(new D { tag = "same" }, Holder,
+        right = ref.Reference<D, Holder>(new D { tag = "same" },
           new Dynamic { text = "same" }).value
         parent = read("mem:outer")
         compare = left == right
@@ -313,8 +313,8 @@ fn equality_retains_pending_domain_and_data_comparisons_and_retries_only_failed_
     // This source has no module-level Reference type: its lazy Domain class
     // adds the authored ref import-site executable after setup. Five new Class
     // descriptors belong to D, Holder, the ref module, Domain and Access.
-    assert_eq!(initialized.added_values(session.collect(&[]), 4), 20);
-    assert_eq!(initialized.added_values(session.collect(&[]), 4), 20);
+    assert_eq!(initialized.added_values(session.collect(&[]), 8), 20);
+    assert_eq!(initialized.added_values(session.collect(&[]), 8), 20);
     session.close();
     assert_eq!(session.heap_stats().live, 0);
     assert_eq!(session.heap_stats().slots, 0);

@@ -44,18 +44,18 @@ fn member(vm: &mut Vm, module: ObjectId, name: &str) -> Result<Value, RuntimeErr
 }
 
 #[test]
-fn class_arguments_are_erased_without_publishing_their_aliases() {
+fn class_arguments_resolve_and_check_subtyping_in_0_33_0() {
+    // Pkl 0.33.0 (#1698): Class<T> resolves T and validates Class subtype relationships.
     let (mut vm, module) = module(
-        "class C {}\ntypealias Broken = Missing\nvalue: Class<Broken> = C\nmissing = C is Class<Missing>\ncast = (C as Class<Missing>) == C\nidentity = value == C\nfirst = Broken\nsecond = Broken == Broken",
+        "open class Base {}\nclass C extends Base {}\nvalue: Class<Base> = C\nvalid = C is Class<Base>\ncast = (C as Class<Base>) == C\nidentity = value == C\nmissing = C is Class<Missing>",
     );
-    for name in ["missing", "cast", "identity"] {
+    for name in ["valid", "cast", "identity"] {
         assert_eq!(member(&mut vm, module, name), Ok(Value::Bool(true)));
     }
     assert_eq!(
-        member(&mut vm, module, "first").unwrap_err().message,
+        member(&mut vm, module, "missing").unwrap_err().message,
         "Cannot find type `Missing`."
     );
-    assert_eq!(member(&mut vm, module, "second"), Ok(Value::Bool(true)));
 }
 
 #[test]
@@ -63,16 +63,16 @@ fn class_argument_arity_precedes_child_resolution_and_shadowing_is_preserved() {
     let (mut vm, module) = module("class C {}\nwrong = C is Class<Missing, AlsoMissing>");
     assert_eq!(
         member(&mut vm, module, "wrong").unwrap_err().message,
-        "Expected 1 type argument(s) but got 2."
+        "Expected 1 type argument but got 2."
     );
     let (mut vm, module) = self::module("typealias Class<T> = T\nshadow: Class<Int> = 42");
     assert_eq!(member(&mut vm, module, "shadow"), Ok(Value::Int(42.into())));
 }
 
 #[test]
-fn class_erasure_is_retained_in_reference_metadata() {
+fn class_argument_subtyping_is_retained_in_reference_metadata() {
     let (mut vm, module) = module(
-        "import \"pkl:ref\"\nclass D extends ref.Domain {}\nlocal d = new D {}\nclass C { p: Class<Missing> }\nresult = ref.Reference(d, C, null).p is ref.Reference<D, Class>",
+        "import \"pkl:ref\"\nclass D extends ref.AbstractDomain { function renderReference(r) = \"\" }\nlocal d = new D {}\nclass C { p: Class<Int> }\nresult = ref.Reference<D, C>(d, null).p is ref.Reference<D, Class>",
     );
     assert_eq!(member(&mut vm, module, "result"), Ok(Value::Bool(true)));
 }

@@ -1448,7 +1448,7 @@ def execute(
         "schema_version": 1,
         "source": {"git_head": git_head} if git_head else {},
         "suite": "m7-seeded-differential-fuzz",
-        "baseline": "0.32.1",
+        "baseline": "0.33.0",
         "prng_algorithm": "splitmix64",
         "seed": f"0x{seed:016x}",
         "requested_count": count,

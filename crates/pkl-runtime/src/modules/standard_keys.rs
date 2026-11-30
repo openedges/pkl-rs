@@ -11,14 +11,9 @@ fn selected_kind(uri: &PklString) -> Result<Option<ModuleKeyKind>, ModuleHostErr
         return Ok(None);
     };
     if scheme.eq_ignore_ascii_case("file") {
-        // IoUtils.validateFileUri checks the decoded scheme-specific part.
-        let ssp = crate::host::resources::decoded_scheme_specific_part(uri).ok_or_else(|| {
-            ModuleHostError::Unsupported("Invalid URI supplied to the standard key factory.".into())
-        })?;
-        if !ssp.starts_with("/") {
-            return Err(ModuleHostError::UriSyntax {
-                reason: "File URIs must have a path that starts with `/` (e.g. file:/path/to/my_module.pkl).\nTo resolve relative paths, remove the scheme prefix (remove \"file:\").".into(),
-            });
+        // IoUtils.validateFileUri checks leading `/` and rejects non-empty authority (#629).
+        if let Err(reason) = crate::host::security::validate_file_uri_has_leading_slash(uri) {
+            return Err(ModuleHostError::UriSyntax { reason });
         }
         return Ok(Some(ModuleKeyKind::StandardFile));
     }

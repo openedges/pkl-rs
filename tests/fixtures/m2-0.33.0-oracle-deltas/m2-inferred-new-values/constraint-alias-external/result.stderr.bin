@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Cannot instantiate type `NonEmptyText`.
+
+1 | new NonEmptyText {}
+    ^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

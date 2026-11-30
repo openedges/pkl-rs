@@ -1,6 +1,6 @@
 [package]
 name = "pkl-formatter"
-description = "Pure-Rust Wasm-compatible Pkl 0.32.1 code formatter"
+description = "Pure-Rust Wasm-compatible Pkl 0.33.0 code formatter"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

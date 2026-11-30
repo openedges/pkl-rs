@@ -141,13 +141,13 @@ fn trace_preserves_let_and_property_inferred_parents() {
         (
             "class C { x=7 }\nfoo: C=trace(new {})\nresult=foo.x\n",
             7,
-            "new {} = new C { x = 7 }",
+            "new {} = new stage37-trace#C { x = 7 }",
             (2, 14, 2, 19),
         ),
         (
             "class C { x=7 }\nfunction make(): C=trace(let (n=1) new { x=n })\nresult=make().x\n",
             1,
-            "let (n=1) new { x=n } = new C { x = 1 }",
+            "let (n=1) new { x=n } = new stage37-trace#C { x = 1 }",
             (2, 26, 2, 46),
         ),
     ];
@@ -173,12 +173,11 @@ fn trace_preserves_let_and_property_inferred_parents() {
 }
 
 #[test]
-fn grouping_inside_trace_still_blocks_inferred_new() {
+fn grouping_inside_trace_forwards_inferred_new_in_0_33_0() {
+    // Pkl 0.33.0 (#1768 / #1824): parenthesized `(new {})` inherits inferred parent.
     let text = "class C { x=7 }\nfoo: C=trace((new {}))\nresult=foo.x\n";
     let module = parse_module(text).unwrap();
-    let error = resolve_module(&module).unwrap_err();
-    assert_eq!(error.message, "Cannot tell which parent to amend.");
-    assert_eq!(&text[error.span.start..error.span.end], "new");
+    resolve_module(&module).unwrap();
 }
 
 #[test]

@@ -1,0 +1,18 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+3 | class D extends ref.Domain {
+                        ^^^^^^
+at main#D (file:///stage144-pklbinary/main.pkl)
+
+9 | value=ref.Reference(new D {}, Holder, 2)
+                            ^
+at main#output.value (file:///stage144-pklbinary/main.pkl)
+
+9 | value=ref.Reference(new D {}, Holder, 2)
+                        ^^^^^^^^
+at <unknown> (file:///stage144-pklbinary/main.pkl)
+
+137 | if (renderer is BytesRenderer) renderer.renderDocument(value) else text.encodeToBytes("UTF-8")
+                                                             ^^^^^
+at pkl.base#Module.output.bytes (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L137)

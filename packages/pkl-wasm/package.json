@@ -1,7 +1,7 @@
 {
   "name": "@openedges/pkl-wasm",
-  "version": "0.32.1",
-  "description": "WebAssembly bindings for the Apple Pkl 0.32.1 Rust runtime and formatter (browser and Node.js)",
+  "version": "0.33.0",
+  "description": "WebAssembly bindings for the Apple Pkl 0.33.0 Rust runtime and formatter (browser and Node.js)",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

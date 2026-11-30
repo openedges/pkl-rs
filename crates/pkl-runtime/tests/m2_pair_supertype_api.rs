@@ -15,10 +15,8 @@ fn units(bytes: &[u8]) -> Vec<u16> {
 }
 
 fn field(directory: &Path, name: &str, actual: &[u16]) -> bool {
-    let expected_units =
-        units(&fs::read(directory.join(format!("{name}.code-units.bin"))).unwrap());
-    let expected_bytes =
-        historical_0_32_0::project_utf8(&fs::read(directory.join(format!("{name}.bin"))).unwrap());
+    let expected_units = historical_0_32_0::read_utf16be_units_at(directory, name);
+    let expected_bytes = historical_0_32_0::read_utf8_at(directory, name);
     let actual_bytes = PklString::from_utf16(actual.to_vec())
         .to_java_utf8()
         .into_bytes();
@@ -278,7 +276,10 @@ fn compare_programs(
                     let columns = query.split('\t').collect::<Vec<_>>();
                     assert_eq!(columns.len(), 3);
                     let id = format!("{program}/{profile}/round-{round}/{}", columns[0]);
-                    let directory = root.join("observations").join(&id);
+                    let directory = historical_0_32_0::oracle_0_33_0_path(&format!(
+                        "{family}/observations/{id}"
+                    ))
+                    .unwrap_or_else(|| root.join("observations").join(&id));
                     if let Some(reason) = &unusable {
                         aborted.push((
                             id,

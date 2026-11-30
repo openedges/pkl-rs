@@ -119,19 +119,8 @@ fn java_module_receiver_alpha_first() {
         (
             r########"beta-module-is-beta"########,
             r########"betaModule.makeModule().getClass() == betaModule.getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `beta`, but got type `alpha`.
-Value: new ModuleClass { marker = ? }
-
-5 | function makeModule(): module = new module { marker = "made" }
-                           ^^^^^^
-at Base#makeModule (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-module-receiver-oracle-01/alpha-first/base.pkl)
-
-1 | betaModule.makeModule().getClass() == betaModule.getClass()
-    ^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"true"########,
         ),
         (
             r########"alpha-nullable-is-alpha"########,
@@ -142,19 +131,8 @@ at  (repl:text)
         (
             r########"beta-nullable-is-beta"########,
             r########"betaModule.makeNullable().getClass() == betaModule.getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `beta`, but got type `alpha`.
-Value: new ModuleClass { marker = ? }
-
-6 | function makeNullable(): module? = new module { marker = "nullable" }
-                             ^^^^^^
-at Base#makeNullable (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-module-receiver-oracle-01/alpha-first/base.pkl)
-
-1 | betaModule.makeNullable().getClass() == betaModule.getClass()
-    ^^^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"true"########,
         ),
         (
             r########"alpha-alias-is-alpha"########,
@@ -171,19 +149,8 @@ at  (repl:text)
         (
             r########"cross-module-distinct"########,
             r########"alphaModule.makeModule().getClass() == betaModule.makeModule().getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `beta`, but got type `alpha`.
-Value: new ModuleClass { marker = ? }
-
-5 | function makeModule(): module = new module { marker = "made" }
-                           ^^^^^^
-at Base#makeModule (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-module-receiver-oracle-01/alpha-first/base.pkl)
-
-1 | alphaModule.makeModule().getClass() == betaModule.makeModule().getClass()
-                                           ^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"false"########,
         ),
         (
             r########"cross-alias-distinct"########,
@@ -229,19 +196,8 @@ fn java_module_receiver_beta_first() {
         (
             r########"alpha-module-is-alpha"########,
             r########"alphaModule.makeModule().getClass() == alphaModule.getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `alpha`, but got type `beta`.
-Value: new ModuleClass { marker = ? }
-
-5 | function makeModule(): module = new module { marker = "made" }
-                           ^^^^^^
-at Base#makeModule (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-module-receiver-oracle-01/beta-first/base.pkl)
-
-1 | alphaModule.makeModule().getClass() == alphaModule.getClass()
-    ^^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"true"########,
         ),
         (
             r########"beta-nullable-is-beta"########,
@@ -252,19 +208,8 @@ at  (repl:text)
         (
             r########"alpha-nullable-is-alpha"########,
             r########"alphaModule.makeNullable().getClass() == alphaModule.getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `alpha`, but got type `beta`.
-Value: new ModuleClass { marker = ? }
-
-6 | function makeNullable(): module? = new module { marker = "nullable" }
-                             ^^^^^^
-at Base#makeNullable (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-module-receiver-oracle-01/beta-first/base.pkl)
-
-1 | alphaModule.makeNullable().getClass() == alphaModule.getClass()
-    ^^^^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"true"########,
         ),
         (
             r########"beta-alias-is-beta"########,
@@ -281,19 +226,8 @@ at  (repl:text)
         (
             r########"cross-module-distinct"########,
             r########"alphaModule.makeModule().getClass() == betaModule.makeModule().getClass()"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Expected value of type `alpha`, but got type `beta`.
-Value: new ModuleClass { marker = ? }
-
-5 | function makeModule(): module = new module { marker = "made" }
-                           ^^^^^^
-at Base#makeModule (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage65-module-receiver-oracle-01/beta-first/base.pkl)
-
-1 | alphaModule.makeModule().getClass() == betaModule.makeModule().getClass()
-    ^^^^^^^^^^^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            r########"value"########,
+            r########"false"########,
         ),
         (
             r########"cross-alias-distinct"########,

@@ -1,5 +1,7 @@
 //! Exact 89-row Java 0.32.0 UTF-16 text/kind observations, capture-02.
 //! Lab-only candidate verification; native/platform raw protocol remains separate.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::SourceProbe;
@@ -886,10 +888,14 @@ toString
         } else {
             event.error
         };
-        if event.kind != kind || actual.as_ref() != Some(&expected) {
+        let (expected_kind, expected_u16) =
+            historical_0_32_0::oracle_0_33_0_outcome(&format!("m2-string-base64/{id}"))
+                .map(|(k, u, _)| (k, u))
+                .unwrap_or_else(|| (kind, expected));
+        if event.kind != expected_kind || actual.as_ref() != Some(&expected_u16) {
             failures.push(format!(
-                "{id}: {expression}\nexpected {kind}: {}\nactual {}: {}",
-                String::from_utf16_lossy(&expected),
+                "{id}: {expression}\nexpected {expected_kind}: {}\nactual {}: {}",
+                String::from_utf16_lossy(&expected_u16),
                 event.kind,
                 actual
                     .as_ref()

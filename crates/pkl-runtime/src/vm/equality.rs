@@ -673,6 +673,7 @@ impl Vm {
         Ok(None)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn complete_cache_probe(
         &mut self,
         receiver: ObjectId,
@@ -911,6 +912,7 @@ impl Vm {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn prepare_cache_read(
         &mut self,
         receiver: ObjectId,
@@ -1624,17 +1626,30 @@ impl Vm {
                 })
                 .collect();
         }
-        if typed || object.collection_kind == CollectionKind::List {
+        if typed
+            || matches!(
+                object.collection_kind,
+                CollectionKind::List | CollectionKind::Listing
+            )
+        {
             if let Some(elems) = &object.list_elements {
                 return Ok(elems.iter().map(|v| (None, v.clone())).collect());
             }
-            let members = if object.collection_kind == CollectionKind::List {
+            let members = if matches!(
+                object.collection_kind,
+                CollectionKind::List | CollectionKind::Listing
+            ) {
                 collections::ordered_members(&self.heap, id)?
             } else {
                 self.comparison_members(id)?
             };
+            // VmListing.hashCode iterates elements() in index order (Pkl 0.33.0 #1922).
             return members
                 .iter()
+                .filter(|member| {
+                    object.collection_kind != CollectionKind::Listing
+                        || member.kind != CollectionMemberKind::Property
+                })
                 .map(|member| Ok((None, self.cached_equality_member(id, member)?)))
                 .collect();
         }

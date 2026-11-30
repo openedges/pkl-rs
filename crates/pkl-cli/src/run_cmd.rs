@@ -3,13 +3,14 @@
 //! / `transformAll` error formatting, and `output.bytes` / `output.files` execution.
 
 use crate::env::{
-    build_effective_settings, build_native_host, discover_optional_project, effective_working_dir,
-    is_uri_like, load_user_settings, normalize_lexical, normalize_source_module, resolve_use_color,
+    build_effective_settings, build_native_host_with_profiler, discover_optional_project,
+    effective_working_dir, is_uri_like, load_user_settings, normalize_lexical,
+    normalize_source_module, resolve_use_color, start_cpu_profiler,
 };
 use crate::help::HELP_RUN;
 use crate::options::{CliError, SubcommandKind, parse_options};
 use crate::test_cmd::{pkl_quote_str, strip_trailing_repl_frames};
-use pkl_host_native::NativeHost;
+use pkl_host_native::{CpuProfiler, NativeHost};
 use pkl_runtime::evaluation::command::{
     ArgumentSpec, CommandCollectionKind, CommandMapKind, CommandOptionSpec, CommandSpec,
     CommandValueKind, InvokedCommandLevel, ParsedOptionValue, decode_command_spec,
@@ -54,6 +55,8 @@ const RESERVED_RUN_FLAGS: &[&str] = &[
     "project-dir",
     "omit-project-settings",
     "no-project",
+    "profile-cpu-output",
+    "profile-cpu-sample-period",
 ];
 
 const RESERVED_RUN_SHORTS: &[&str] = &["h", "w", "p", "f", "e", "t"];
@@ -94,7 +97,8 @@ pub fn cmd_run(args: &[String]) -> Result<i32, CliError> {
     let display_root_name = format_display_module_arg(raw_module);
 
     let use_color = resolve_use_color(effective.color);
-    let host = build_native_host(
+    let cpu_profiler = opts.profile_cpu_output.as_ref().map(|_| CpuProfiler::new());
+    let host = build_native_host_with_profiler(
         &opts,
         &working_dir,
         project.as_ref(),
@@ -102,7 +106,9 @@ pub fn cmd_run(args: &[String]) -> Result<i32, CliError> {
         effective_headers.as_ref(),
         &[],
         use_color,
+        cpu_profiler.clone(),
     )?;
+    let _profiler_guard = start_cpu_profiler(cpu_profiler.as_ref(), &opts, &working_dir)?;
     let mut session = host.new_public_session(DiagnosticProfile::CliBundledSettings);
 
     let outcome = run_command_inner(
@@ -115,6 +121,7 @@ pub fn cmd_run(args: &[String]) -> Result<i32, CliError> {
     );
 
     session.close();
+    drop(_profiler_guard);
     host.close();
     outcome
 }
@@ -129,17 +136,24 @@ fn format_display_module_arg(raw: &str) -> String {
     raw.replace('\\', "/")
 }
 
-/// Builds a synthetic Pkl module with real module-level `import "pkl:reflect"` /
-/// `import "pkl:Command"` declarations and top-level `local function`s (avoiding both
-/// `is <let-var>.Type` errors and deep expression scope nesting) that reflects a
-/// `pkl:Command` module into the `Mapping` schema consumed by `decode_command_spec`.
-fn build_command_spec_reflect_module(module_uri: &str) -> String {
+/// Builds a synthetic Pkl module that reflects a SINGLE command node at `subcommand_path`
+/// in two phases (`__head`: `isCommand` + `name`, `__body`: options/metadata/`subcommandCount`)
+/// so any evaluation failure inside `command.subcommands[i]` reports the exact Apple Pkl 0.33.0
+/// `#1882` command path breadcrumb (`[root] > Sub1 > subcommands[0]`).
+fn build_command_node_reflect_module(module_uri: &str, subcommand_path: &[usize]) -> String {
     let quoted_uri = pkl_quote_str(module_uri);
+    let mut target_expr = String::from("__rootTarget");
+    for idx in subcommand_path {
+        target_expr.push_str(&format!(".command.subcommands[{idx}]"));
+    }
+    let path_elems: Vec<String> = subcommand_path.iter().map(usize::to_string).collect();
+    let path_list = format!("List({})", path_elems.join(", "));
     format!(
         r#"import "pkl:reflect" as reflect
 import "pkl:Command" as cmdMod
 
-local __target = import({quoted_uri})
+local __rootTarget = import({quoted_uri})
+local __cmd = {target_expr}
 local __cmdClass = reflect.Class(cmdMod.getClass())
 local __flagClass = reflect.Class(cmdMod.Flag)
 local __boolFlagClass = reflect.Class(cmdMod.BooleanFlag)
@@ -240,41 +254,136 @@ local function __collectProps(cls: Any, seen: Set): List =
     own + __collectProps(cls.superclass, seen + cls.properties.keys)
   )
 
-local function __inspectCmd(cmd: Any, path: List): Mapping =
-  let (rc = reflect.Class(cmd.getClass()))
-  if (!rc.isSubclassOf(__cmdClass)) new Mapping {{ ["isCommand"] = false; ["actualClass"] = rc.name }}
-  else (
-    let (info = cmd.command)
-    let (optType = rc.allProperties["options"].type)
-    let (optClassRef =
-      if (optType is reflect.DeclaredType && optType.referent is reflect.Class) optType.referent
-      else null
-    )
-    let (props =
-      if (optClassRef == null || optClassRef.name == "Typed" && optClassRef.enclosingDeclaration.uri == "pkl:base") List()
-      else __collectProps(optClassRef, Set())
-    )
-    let (subs = info.subcommands.toList().mapIndexed((idx, sub) -> __inspectCmd(sub, path + List(idx))))
-    new Mapping {{
-      ["isCommand"] = true
-      ["moduleUri"] = rc.enclosingDeclaration.uri
-      ["path"] = path
-      ["name"] = info.name
-      ["description"] = info.description
-      ["hide"] = info.hide
-      ["noOp"] = info.noOp
-      ["optionsTypeKind"] = if (optClassRef != null) "class" else "other"
-      ["optionsClassName"] = if (optClassRef != null) optClassRef.name else ""
-      ["optionsClassModuleUri"] = if (optClassRef != null) optClassRef.enclosingDeclaration.uri else ""
-      ["optionsClassAbstract"] = if (optClassRef != null) optClassRef.modifiers.contains("abstract") else false
-      ["properties"] = props
-      ["subcommands"] = subs
-    }}
-  )
+head = (
+  let (rc = reflect.Class(__cmd.getClass()))
+  if (!rc.isSubclassOf(__cmdClass)) new Mapping {{
+    ["isCommand"] = false
+    ["actualClass"] = rc.name
+  }} else new Mapping {{
+    ["isCommand"] = true
+    ["name"] = __cmd.command.name
+  }}
+)
 
-spec = __inspectCmd(__target, List())
+body = (
+  let (rc = reflect.Class(__cmd.getClass()))
+  let (info = __cmd.command)
+  let (optType = rc.allProperties["options"].type)
+  let (optClassRef =
+    if (optType is reflect.DeclaredType && optType.referent is reflect.Class) optType.referent
+    else null
+  )
+  let (props =
+    if (optClassRef == null || optClassRef.name == "Typed" && optClassRef.enclosingDeclaration.uri == "pkl:base") List()
+    else __collectProps(optClassRef, Set())
+  )
+  new Mapping {{
+    ["isCommand"] = true
+    ["moduleUri"] = rc.enclosingDeclaration.uri
+    ["path"] = {path_list}
+    ["name"] = info.name
+    ["description"] = info.description
+    ["hide"] = info.hide
+    ["noOp"] = info.noOp
+    ["optionsTypeKind"] = if (optClassRef != null) "class" else "other"
+    ["optionsClassName"] = if (optClassRef != null) optClassRef.name else ""
+    ["optionsClassModuleUri"] = if (optClassRef != null) optClassRef.enclosingDeclaration.uri else ""
+    ["optionsClassAbstract"] = if (optClassRef != null) optClassRef.modifiers.contains("abstract") else false
+    ["properties"] = props
+    ["subcommandCount"] = info.subcommands.length
+  }}
+)
 "#
     )
+}
+
+fn append_command_parse_path_hint(err_msg: String, path: &[String]) -> CliError {
+    let stripped = strip_trailing_repl_frames(&err_msg);
+    let trimmed = stripped.trim_end_matches('\n');
+    let hint = format!(
+        "Error occurred while parsing command definition: {}",
+        path.join(" > ")
+    );
+    CliError::err(format!("{trimmed}\n\n{hint}"))
+}
+
+fn inspect_command_tree_with_path(
+    host: &NativeHost,
+    session: &mut SourceSession,
+    module_uri: &str,
+    subcommand_path: &[usize],
+    path: &mut Vec<String>,
+) -> Result<DecodedValue, CliError> {
+    let reflect_module = build_command_node_reflect_module(module_uri, subcommand_path);
+    let reflect_src = ModuleSourceSpec {
+        uri: PklString::from("repl:text"),
+        contents: Some(reflect_module.as_str().into()),
+    };
+
+    let head_bytes = host
+        .evaluate_expression_pkl_binary_on(session, reflect_src.clone(), "head")
+        .map_err(|e| append_command_parse_path_hint(e, path))?;
+    let head = decode_lossless(&head_bytes)
+        .map_err(|e| CliError::err(format!("Failed to decode CommandSpec: {e:?}")))?;
+
+    let is_cmd = match &head {
+        DecodedValue::Mapping(entries) => entries.iter().any(|(k, v)| {
+            k.to_java_key_string().as_str() == Some("isCommand")
+                && matches!(v, DecodedValue::Bool(true))
+        }),
+        _ => false,
+    };
+    if !is_cmd {
+        return Ok(head);
+    }
+
+    if let DecodedValue::Mapping(ref entries) = head
+        && let Some((_, DecodedValue::String(name))) = entries
+            .iter()
+            .find(|(k, _)| k.to_java_key_string().as_str() == Some("name"))
+        && path.len() > 1
+        && let Some(last) = path.last_mut()
+    {
+        *last = name.to_java_utf8();
+    }
+
+    let body_bytes = host
+        .evaluate_expression_pkl_binary_on(session, reflect_src, "body")
+        .map_err(|e| append_command_parse_path_hint(e, path))?;
+    let mut body = decode_lossless(&body_bytes)
+        .map_err(|e| CliError::err(format!("Failed to decode CommandSpec: {e:?}")))?;
+
+    let sub_count = match &body {
+        DecodedValue::Mapping(entries) => entries
+            .iter()
+            .find(|(k, _)| k.to_java_key_string().as_str() == Some("subcommandCount"))
+            .and_then(|(_, v)| match v {
+                DecodedValue::Int(n) if *n >= 0 => Some(*n as usize),
+                _ => None,
+            })
+            .unwrap_or(0),
+        _ => 0,
+    };
+
+    let mut sub_nodes = Vec::with_capacity(sub_count);
+    for idx in 0..sub_count {
+        let mut child_sub_path = subcommand_path.to_vec();
+        child_sub_path.push(idx);
+        path.push(format!("subcommands[{idx}]"));
+        let child =
+            inspect_command_tree_with_path(host, session, module_uri, &child_sub_path, path)?;
+        path.pop();
+        sub_nodes.push(child);
+    }
+
+    if let DecodedValue::Mapping(ref mut entries) = body {
+        entries.push((
+            DecodedValue::String(PklString::from("subcommands")),
+            DecodedValue::List(sub_nodes),
+        ));
+    }
+
+    Ok(body)
 }
 
 fn run_command_inner(
@@ -290,16 +399,9 @@ fn run_command_inner(
         contents: None,
     };
 
-    let reflect_module = build_command_spec_reflect_module(module_uri);
-    let reflect_src = ModuleSourceSpec {
-        uri: PklString::from("repl:text"),
-        contents: Some(reflect_module.as_str().into()),
-    };
-    let spec_bytes = host
-        .evaluate_expression_pkl_binary_on(session, reflect_src, "spec")
-        .map_err(|e| CliError::err(strip_trailing_repl_frames(&e)))?;
-    let spec_decoded = decode_lossless(&spec_bytes)
-        .map_err(|e| CliError::err(format!("Failed to decode CommandSpec: {e:?}")))?;
+    let mut parse_path = vec!["[root]".to_string()];
+    let spec_decoded =
+        inspect_command_tree_with_path(host, session, module_uri, &[], &mut parse_path)?;
 
     let source_text = if module_uri.starts_with("file:") {
         let uri_pkl = PklString::from(module_uri);

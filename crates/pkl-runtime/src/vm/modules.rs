@@ -433,6 +433,7 @@ struct CachedCompiledUnit {
     declaration_sources: Arc<[(usize, crate::syntax::DeclarationSource)]>,
     reflection_annotations: Vec<((PklString, Span), usize)>,
     alias_definitions: Vec<(usize, type_resolution::AliasDefinition)>,
+    class_declarations: Vec<(usize, (crate::modules::UnitId, PklString, bool))>,
     constraint_origins: ConstraintOriginsVec,
 }
 
@@ -514,6 +515,7 @@ pub(super) fn try_replay_compiled_unit(
                 Arc::clone(&cached.declaration_sources),
                 cached.reflection_annotations.clone(),
                 cached.alias_definitions.clone(),
+                cached.class_declarations.clone(),
                 cached.constraint_origins.clone(),
             )
         })
@@ -528,6 +530,7 @@ pub(super) fn try_replay_compiled_unit(
         decl_sources,
         refl_annots,
         alias_defs,
+        class_decls,
         constr_origins,
     )) = hit
     else {
@@ -550,6 +553,9 @@ pub(super) fn try_replay_compiled_unit(
     if !alias_defs.is_empty() {
         program.alias_definitions.extend(alias_defs);
     }
+    if !class_decls.is_empty() {
+        program.class_declarations.extend(class_decls);
+    }
     if !constr_origins.is_empty() {
         program.constraint_origins.extend(constr_origins);
     }
@@ -569,6 +575,7 @@ pub(super) fn store_compiled_unit(
     before_decl_len: usize,
     before_refl_len: usize,
     before_alias_len: usize,
+    before_class_decl_len: usize,
     before_constr_len: usize,
     mut unit_snapshot: ModuleUnit,
 ) {
@@ -595,6 +602,11 @@ pub(super) fn store_compiled_unit(
         .range(key.declaration_base..program.next_declaration)
         .map(|(&k, v)| (k, v.clone()))
         .collect();
+    let class_decl_delta: Vec<_> = program
+        .class_declarations
+        .range(key.declaration_base..program.next_declaration)
+        .map(|(&k, v)| (k, v.clone()))
+        .collect();
     let constr_delta: Vec<_> = program
         .constraint_origins
         .range(key.blocks_start..blocks_end)
@@ -603,6 +615,7 @@ pub(super) fn store_compiled_unit(
     if program.declaration_sources.len() != before_decl_len + decl_delta.len()
         || program.reflection_annotations.len() != before_refl_len + refl_delta.len()
         || program.alias_definitions.len() != before_alias_len + alias_delta.len()
+        || program.class_declarations.len() != before_class_decl_len + class_decl_delta.len()
         || program.constraint_origins.len() != before_constr_len + constr_delta.len()
     {
         return;
@@ -659,6 +672,7 @@ pub(super) fn store_compiled_unit(
             declaration_sources: Arc::from(decl_delta),
             reflection_annotations: refl_delta,
             alias_definitions: alias_delta,
+            class_declarations: class_decl_delta,
             constraint_origins: constr_delta,
         });
     }
@@ -687,6 +701,7 @@ struct CachedCompiledQuery {
     declaration_sources: Arc<[(usize, crate::syntax::DeclarationSource)]>,
     reflection_annotations: Vec<((PklString, Span), usize)>,
     alias_definitions: Vec<(usize, type_resolution::AliasDefinition)>,
+    class_declarations: Vec<(usize, (crate::modules::UnitId, PklString, bool))>,
     constraint_origins: ConstraintOriginsVec,
 }
 
@@ -1074,6 +1089,7 @@ impl Vm {
                 Arc::clone(&cached.declaration_sources),
                 cached.reflection_annotations.clone(),
                 cached.alias_definitions.clone(),
+                cached.class_declarations.clone(),
                 cached.constraint_origins.clone(),
             ))
         } else {
@@ -1090,6 +1106,7 @@ impl Vm {
             decl_sources,
             refl_annots,
             alias_defs,
+            class_decls,
             constr_origins,
         )) = cached_hit
         {
@@ -1109,6 +1126,9 @@ impl Vm {
             }
             if !alias_defs.is_empty() {
                 program.alias_definitions.extend(alias_defs);
+            }
+            if !class_decls.is_empty() {
+                program.class_declarations.extend(class_decls);
             }
             if !constr_origins.is_empty() {
                 program.constraint_origins.extend(constr_origins);
@@ -1135,6 +1155,7 @@ impl Vm {
             let before_decl_len = program.declaration_sources.len();
             let before_refl_len = program.reflection_annotations.len();
             let before_alias_len = program.alias_definitions.len();
+            let before_class_decl_len = program.class_declarations.len();
             let before_constr_len = program.constraint_origins.len();
             let before_base_mixin = program.base_mixin_declaration;
             let entry = if raw_value {
@@ -1168,7 +1189,7 @@ impl Vm {
                         uri: "repl:text".into(),
                         module_name: "".into(),
                     }),
-                    "repl:text".into(),
+                    "".into(),
                 ),
                 SessionExpressionError::Runtime(error) => *error,
             })?;
@@ -1197,6 +1218,11 @@ impl Vm {
                     .range(declaration_base..program.next_declaration)
                     .map(|(&k, v)| (k, v.clone()))
                     .collect();
+                let class_decl_delta: Vec<_> = program
+                    .class_declarations
+                    .range(declaration_base..program.next_declaration)
+                    .map(|(&k, v)| (k, v.clone()))
+                    .collect();
                 let constr_delta: Vec<_> = program
                     .constraint_origins
                     .range(blocks_start..blocks_end)
@@ -1205,6 +1231,8 @@ impl Vm {
                 if program.declaration_sources.len() == before_decl_len + decl_delta.len()
                     && program.reflection_annotations.len() == before_refl_len + refl_delta.len()
                     && program.alias_definitions.len() == before_alias_len + alias_delta.len()
+                    && program.class_declarations.len()
+                        == before_class_decl_len + class_decl_delta.len()
                     && program.constraint_origins.len() == before_constr_len + constr_delta.len()
                     && let (
                         Some(blocks_seg),
@@ -1247,6 +1275,7 @@ impl Vm {
                         declaration_sources: Arc::from(decl_delta),
                         reflection_annotations: refl_delta,
                         alias_definitions: alias_delta,
+                        class_declarations: class_decl_delta,
                         constraint_origins: constr_delta,
                     });
                 }
@@ -2330,6 +2359,7 @@ impl Vm {
         let before_decl_len = program.declaration_sources.len();
         let before_refl_len = program.reflection_annotations.len();
         let before_alias_len = program.alias_definitions.len();
+        let before_class_decl_len = program.class_declarations.len();
         let before_constr_len = program.constraint_origins.len();
         let before_base_mixin = program.base_mixin_declaration;
         let compiled = compile_unit_into_with_syntax(
@@ -2391,6 +2421,7 @@ impl Vm {
                 before_decl_len,
                 before_refl_len,
                 before_alias_len,
+                before_class_decl_len,
                 before_constr_len,
                 program.units[unit.0 as usize].clone(),
             );
@@ -2483,23 +2514,25 @@ pub(super) fn imported_diagnostic(
     source: Arc<RuntimeSource>,
     member: PklString,
 ) -> RuntimeError {
-    let mut error = RuntimeError::new(ErrorKind::Type, diagnostic.message.clone());
+    let frame_member = diagnostic
+        .member
+        .clone()
+        .map_or_else(PklString::default, |suffix| {
+            if suffix.encode_utf16().next() == Some(46) {
+                suffix.as_ref().clone()
+            } else {
+                PklString::from("#").concat(&suffix)
+            }
+        });
+    let qualified = source.module_name.concat(&frame_member);
+    let mut error = RuntimeError::new(ErrorKind::Type, diagnostic.message_for_frame(&qualified));
     error.span = Some(diagnostic.span);
     error.hint = diagnostic.hint().cloned();
     error.frames.push(RuntimeFrame {
         anonymous: false,
         span: diagnostic.span,
         source: Some(source.clone()),
-        member: diagnostic
-            .member
-            .clone()
-            .map_or_else(PklString::default, |suffix| {
-                if suffix.encode_utf16().next() == Some(46) {
-                    suffix.as_ref().clone()
-                } else {
-                    PklString::from("#").concat(&suffix)
-                }
-            }),
+        member: frame_member,
     });
     if let Some(foreign) = &diagnostic.provenance.foreign_exception {
         error.foreign_exception = Some(foreign.clone());
@@ -2526,6 +2559,7 @@ pub(super) struct ArenaCheckpoint {
     declaration: usize,
     type_recipes: usize,
     aliases: BTreeSet<usize>,
+    class_declarations: BTreeSet<usize>,
     base_mixin_declaration: Option<usize>,
 }
 impl ArenaCheckpoint {
@@ -2543,6 +2577,7 @@ impl ArenaCheckpoint {
             declaration: program.next_declaration,
             type_recipes: program.type_recipes.next_id(),
             aliases: program.alias_definitions.keys().copied().collect(),
+            class_declarations: program.class_declarations.keys().copied().collect(),
             base_mixin_declaration: program.base_mixin_declaration,
         }
     }
@@ -2561,6 +2596,9 @@ impl ArenaCheckpoint {
         program
             .alias_definitions
             .retain(|id, _| self.aliases.contains(id));
+        program
+            .class_declarations
+            .retain(|id, _| self.class_declarations.contains(id));
         program
             .constraint_origins
             .retain(|block, _| *block < self.blocks);

@@ -80,18 +80,18 @@ fn collection_argument_type_names_ignore_method_parameters_but_constraints_captu
 }
 
 #[test]
-fn inferred_new_follows_collection_values_and_if_let_bodies_only() {
+fn inferred_new_follows_collection_values_parentheses_and_typed_let_bindings() {
     for source in [
         "class Item {}\nresult: Listing<Item> = new { new {} }",
         "class Item {}\nresult: Mapping<String, Item> = new { [\"key\"] = if (true) let (x = 1) new {} else new {} }",
         "class Item {}\nresult: Listing<Item> = new { for (x in List(1)) { new {} } }",
+        "class Item {}\nresult: Listing<Item> = new { (new {}) }",
+        "class Item {}\nresult: Listing<Item> = new { let (x: Item = new {}) x }",
     ] {
         resolve_module(&parse_module(source).unwrap()).unwrap();
     }
     for source in [
-        "class Item {}\nresult: Listing<Item> = new { (new {}) }",
         "class Item {}\nresult: Mapping<String, Item> = new { [new {}] = new Item {} }",
-        "class Item {}\nresult: Listing<Item> = new { let (x: Item = new {}) x }",
         "class Item {}\nresult: Listing<Item> = new { ...new {} }",
     ] {
         let error = resolve_module(&parse_module(source).unwrap()).unwrap_err();

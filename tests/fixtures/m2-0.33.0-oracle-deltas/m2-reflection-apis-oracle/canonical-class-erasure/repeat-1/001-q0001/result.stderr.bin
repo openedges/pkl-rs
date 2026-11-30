@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Cannot find key `"qualified"`.
+
+1 | mirror.properties["qualified"].type.typeArguments[0].getClass().simpleName
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

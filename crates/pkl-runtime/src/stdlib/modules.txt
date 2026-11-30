@@ -8,6 +8,7 @@ pkl:EvaluatorSettings
 pkl:json
 pkl:jsonnet
 pkl:math
+pkl:net
 pkl:pklbinary
 pkl:platform
 pkl:Project
@@ -18,6 +19,7 @@ pkl:release
 pkl:semver
 pkl:settings
 pkl:shell
+pkl:syntax
 pkl:test
 pkl:xml
 pkl:yaml

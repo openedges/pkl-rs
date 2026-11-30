@@ -1,0 +1,26 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+5 | class Domain extends ref.Domain {
+                             ^^^^^^
+at stage93.reach#Domain (file:///stage93/reach.pkl)
+
+8 | local domain = new Domain {}
+                       ^^^^^^
+at stage93.reach#domain (file:///stage93/reach.pkl)
+
+8 | local domain = new Domain {}
+                   ^^^^^^^^^^^^^
+at <unknown> (file:///stage93/reach.pkl)
+
+9 | hidden referenceValue = ref.Reference(domain, Int, null)
+                                          ^^^^^^
+at stage93.reach#referenceValue (file:///stage93/reach.pkl)
+
+12 | hidden referenceMember = new Dynamic { bad = module.referenceValue }
+                                                  ^^^^^^^^^^^^^^^^^^^^^
+at stage93.reach#referenceMember.bad (file:///stage93/reach.pkl)
+
+1 | r.renderDocument(referenceMember)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

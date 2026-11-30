@@ -157,6 +157,7 @@ pub enum PType {
     Unknown,
     Nothing,
     Module,
+    This,
     StringLiteral(String),
     Class {
         class_id: ClassId,

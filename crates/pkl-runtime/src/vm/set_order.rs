@@ -242,6 +242,7 @@ pub(super) fn blocks(
                         ]),
                         result: Box::new(TypeCheck::Any),
                         syntax: true,
+                        parameterized: true,
                     })),
                 ]);
                 spans.extend([None, Some(Span::new(parameter, type_end))]);

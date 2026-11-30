@@ -123,7 +123,7 @@ fn branches_and_short_circuits_skip_failing_lazy_members() {
 fn arity_checks_follow_eager_argument_evaluation() {
     let arity = evaluate("function f(x) = x\nresult = f(1, 2)").unwrap_err();
     assert_eq!(arity.kind, ErrorKind::Type);
-    assert_eq!(arity.message, "Expected 1 function arguments but got 2.");
+    assert_eq!(arity.message, "Expected 1 function argument but got 2.");
     assert_eq!(
         evaluate("function f(x) = x\nresult = f(1, missing)")
             .unwrap_err()
@@ -134,7 +134,7 @@ fn arity_checks_follow_eager_argument_evaluation() {
         evaluate("f = (x) -> x\nresult = f.apply()")
             .unwrap_err()
             .message,
-        "Expected 1 function arguments but got 0."
+        "Expected 1 function argument but got 0."
     );
 }
 
@@ -744,43 +744,23 @@ fn unknown_typed_object_properties_report_headers_and_visible_property_candidate
 }
 
 #[test]
-fn abstract_members_fail_lazily_before_defaults_and_keep_qualified_identity() {
-    for declaration in [
-        "abstract value: Int?",
-        "abstract value: \"default\"",
-        "abstract function value(): Int",
+fn abstract_members_use_defaults_and_require_concrete_method_overrides() {
+    // Pkl 0.33.0 (#1885 / #1895): abstract properties with defaults evaluate to
+    // their defaults; concrete subclasses must implement inherited abstract methods.
+    for (declaration, expected) in [
+        ("abstract value: Int?", Value::Null),
+        ("abstract value: \"default\"", Value::string("default")),
     ] {
-        let prefix = format!(
-            "module example.named\nabstract class Base {{ {declaration} }}\nclass Child extends Base {{}}\n"
+        let source = format!(
+            "module example.named\nabstract class Base {{ {declaration} }}\nclass Child extends Base {{}}\nresult = (new Child {{}}).value"
         );
-        assert_eq!(
-            evaluate(&format!("{prefix}result = 42")),
-            Ok(Value::Int(42.into()))
-        );
-        let call = if declaration.contains("function") {
-            "()"
-        } else {
-            ""
-        };
-        let error =
-            evaluate(&format!("{prefix}result = (new Child {{}}).value{call}")).unwrap_err();
-        let kind = if call.is_empty() {
-            "property"
-        } else {
-            "method"
-        };
-        assert_eq!(
-            error.message,
-            format!("Cannot invoke abstract {kind} `example.named#Base.value`.")
-        );
-        assert_eq!(
-            error.frames[0]
-                .member
-                .as_str()
-                .expect("well-formed frame label"),
-            "#Base.value"
-        );
+        assert_eq!(evaluate(&source), Ok(expected), "{declaration}");
     }
+    let method_src = "module example.named\nabstract class Base { abstract function value(): Int }\nclass Child extends Base {}\nresult = (new Child {}).value()";
+    assert_eq!(
+        evaluate(method_src).unwrap_err().message,
+        "Class `example.named#Child` should either be declared `abstract`, or should implement method `value()`."
+    );
     let error = evaluate("module example.named\nclass C {}\nresult: C = 1").unwrap_err();
     assert!(
         error
@@ -1049,7 +1029,7 @@ fn power_constraint_replay_resumes_and_gc_traces_observed_values() {
     assert!(
         observations
             .iter()
-            .any(|item| item.value == "new C { value = 5 }")
+            .any(|item| item.value == "new #C { value = 5 }")
     );
     assert!(observations.iter().any(|item| item.value == "false"));
 }
@@ -1144,7 +1124,7 @@ fn inherited_constraint_fatal_errors_keep_declaration_and_override_value_frames(
     let error = evaluate("class C{x=missing}\nresult=1 |> new C{}").unwrap_err();
     assert_eq!(
         error.message,
-        "Operator `|>` is not defined for operand types `Int` and `#C`.\nLeft operand : 1\nRight operand: new C { x = ? }"
+        "Operator `|>` is not defined for operand types `Int` and `#C`.\nLeft operand : 1\nRight operand: new #C { x = ? }"
     );
 }
 

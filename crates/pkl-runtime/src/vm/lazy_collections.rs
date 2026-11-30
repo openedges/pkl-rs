@@ -19,10 +19,7 @@ impl Operation {
         )
     }
     fn shallow(self) -> bool {
-        matches!(
-            self,
-            Self::Distinct | Self::DistinctBy | Self::IsDistinctBy | Self::Fold
-        )
+        matches!(self, Self::Distinct | Self::DistinctBy)
     }
     fn builder(self) -> bool {
         matches!(self, Self::Distinct | Self::DistinctBy)
@@ -128,6 +125,7 @@ pub(super) fn blocks(
                 parameters: Some(vec![TypeCheck::Any; arity]),
                 result: Box::new(TypeCheck::Any),
                 syntax: true,
+                parameterized: true,
             })));
             spans.push(Some(Span::new(parameter, parameter + function_type.len())));
         }
@@ -174,6 +172,20 @@ impl Seen {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ProjectedStage {
+    #[default]
+    Lookup,
+    Grow,
+    Append,
+    Link,
+    Rehash {
+        slot: usize,
+        append_after: bool,
+    },
+    Complete,
+}
+
 pub(super) struct Run {
     operation: Operation,
     source: ObjectId,
@@ -188,8 +200,9 @@ pub(super) struct Run {
     argument: Option<Value>,
     accumulator: Option<Value>,
     selected: Option<Value>,
-    selected_hash: Option<Option<i32>>,
-    projected: Seen,
+    projected_values: Vec<Value>,
+    projected_economic: crate::economic_map::EconomicMapIndex,
+    projected_stage: ProjectedStage,
     shallow: bool,
     result: bool,
 }
@@ -204,7 +217,7 @@ impl Run {
                 .chain(&self.entries.values)
                 .cloned(),
         );
-        roots.extend(self.projected.values.iter().cloned());
+        roots.extend(self.projected_values.iter().cloned());
         roots.extend(self.argument.iter().chain(&self.selected).cloned());
         roots.extend(self.accumulator.iter().cloned());
         if let Some((key, value)) = &self.current {
@@ -261,8 +274,9 @@ impl Vm {
             argument,
             accumulator,
             selected: None,
-            selected_hash: None,
-            projected: Seen::default(),
+            projected_values: Vec::new(),
+            projected_economic: crate::economic_map::EconomicMapIndex::default(),
+            projected_stage: ProjectedStage::Lookup,
             shallow: operation.shallow(),
             result: operation == Operation::IsDistinctBy,
         };
@@ -407,12 +421,18 @@ impl Vm {
         }
         if run.operation == Operation::Contains {
             let query = run.argument.clone().expect("contains query");
-            // VmListing/Mapping contains uses query.equals(stored), without a
-            // preceding hash of either value. Identity/empty cases stay lazy.
-            if self.search_key(&query, vec![value.clone()])? {
+            // Apple Pkl 0.33.0 (#1922): Listing.contains uses stored.equals(query)
+            // (`ListingNodes.java:268`), while Mapping.containsValue uses
+            // query.equals(stored) (`MappingNodes.java:90`).
+            let (lhs, rhs) = if run.mapping {
+                (&query, &value)
+            } else {
+                (&value, &query)
+            };
+            if self.search_key(lhs, vec![rhs.clone()])? {
                 return Ok(());
             }
-            if equality::same_key(&self.heap, &query, &value) {
+            if equality::same_key(&self.heap, lhs, rhs) {
                 self.lazy_run_mut().result = true;
                 return self.jump(end);
             }
@@ -466,41 +486,134 @@ impl Vm {
 
     fn lazy_collection_select(&mut self, next: usize, end: usize) -> Result<(), RuntimeError> {
         let key = self.lazy_run().selected.clone().expect("projection result");
-        let hash = if let Some(hash) = self.lazy_run().selected_hash {
-            hash
-        } else {
-            if self.prepare_keys(vec![key.clone()])? {
-                return Ok(());
+        // Apple Pkl 0.33.0 (#1922): Listing.distinct / distinctBy / isDistinctBy
+        // use Graal EconomicSet (`EconomicSets.create()`), which scans linearly up
+        // to 4 distinct entries without calling `hashCode()`, and switches to a
+        // hashed table on the 5th distinct insertion.
+        loop {
+            match self.lazy_run().projected_stage {
+                ProjectedStage::Lookup => {
+                    let hashed = self.lazy_run().projected_economic.has_hash();
+                    let hash = if hashed {
+                        if self.prepare_keys(vec![key.clone()])? {
+                            return Ok(());
+                        }
+                        self.java_hash(&key)?
+                    } else {
+                        None
+                    };
+                    let candidates: Vec<Value> = self
+                        .lazy_run()
+                        .projected_economic
+                        .candidates(if hashed {
+                            Some(hash.unwrap_or(0))
+                        } else {
+                            None
+                        })
+                        .into_iter()
+                        .map(|i| self.lazy_run().projected_values[i].clone())
+                        .collect();
+                    if self.search_key(&key, candidates.clone())? {
+                        return Ok(());
+                    }
+                    let duplicate = candidates
+                        .iter()
+                        .any(|old| equality::same_key(&self.heap, &key, old));
+                    if duplicate {
+                        let run = self.lazy_run_mut();
+                        if run.operation == Operation::IsDistinctBy {
+                            run.result = false;
+                            return self.jump(end);
+                        }
+                        let _ = run.current.take().expect("projected input");
+                        run.selected = None;
+                        run.projected_stage = ProjectedStage::Lookup;
+                        return self.jump(next);
+                    }
+                    self.lazy_run_mut().projected_stage = ProjectedStage::Grow;
+                }
+                ProjectedStage::Grow => {
+                    let run = self.lazy_run_mut();
+                    if run.projected_economic.grow_before_append() {
+                        run.projected_economic.start_rehash();
+                        run.projected_stage = ProjectedStage::Rehash {
+                            slot: 0,
+                            append_after: true,
+                        };
+                    } else {
+                        run.projected_stage = ProjectedStage::Append;
+                    }
+                }
+                ProjectedStage::Append => {
+                    let run = self.lazy_run_mut();
+                    run.projected_economic.push();
+                    run.projected_values.push(key.clone());
+                    if run.projected_economic.has_hash() {
+                        run.projected_stage = ProjectedStage::Link;
+                    } else if run.projected_values.len() > 4 {
+                        run.projected_economic.start_rehash();
+                        run.projected_stage = ProjectedStage::Rehash {
+                            slot: 0,
+                            append_after: false,
+                        };
+                    } else {
+                        run.projected_stage = ProjectedStage::Complete;
+                    }
+                }
+                ProjectedStage::Link => {
+                    if self.prepare_keys(vec![key.clone()])? {
+                        return Ok(());
+                    }
+                    let hash = self.java_hash(&key)?.unwrap_or(0);
+                    let run = self.lazy_run_mut();
+                    if run.projected_economic.put_hash(
+                        run.projected_values.len() - 1,
+                        hash,
+                        run.projected_economic.should_rehash(),
+                    ) {
+                        run.projected_economic.start_rehash();
+                        run.projected_stage = ProjectedStage::Rehash {
+                            slot: 0,
+                            append_after: false,
+                        };
+                    } else {
+                        run.projected_stage = ProjectedStage::Complete;
+                    }
+                }
+                ProjectedStage::Rehash { slot, append_after } => {
+                    if let Some(old) = self.lazy_run().projected_values.get(slot).cloned() {
+                        if self.prepare_keys(vec![old.clone()])? {
+                            return Ok(());
+                        }
+                        let hash = self.java_hash(&old)?.unwrap_or(0);
+                        let run = self.lazy_run_mut();
+                        run.projected_economic.put_hash(slot, hash, false);
+                        run.projected_stage = ProjectedStage::Rehash {
+                            slot: slot + 1,
+                            append_after,
+                        };
+                    } else {
+                        self.lazy_run_mut().projected_stage = if append_after {
+                            ProjectedStage::Append
+                        } else {
+                            ProjectedStage::Complete
+                        };
+                    }
+                }
+                ProjectedStage::Complete => {
+                    let run = self.lazy_run_mut();
+                    run.projected_stage = ProjectedStage::Lookup;
+                    let append = run.operation.builder();
+                    let (_, original) = run.current.take().expect("projected input");
+                    run.selected = None;
+                    if append {
+                        self.stack.push(original);
+                        self.append_strict_element()?;
+                    }
+                    return self.jump(next);
+                }
             }
-            let hash = self.java_hash(&key)?;
-            self.lazy_run_mut().selected_hash = Some(hash);
-            hash
-        };
-        let run = self.lazy_run();
-        let candidates = run.projected.index.candidates(hash, &run.projected.values);
-        if self.search_key(&key, candidates.clone())? {
-            return Ok(());
         }
-        let duplicate = candidates
-            .iter()
-            .any(|old| equality::same_key(&self.heap, &key, old));
-        let run = self.lazy_run_mut();
-        if duplicate && run.operation == Operation::IsDistinctBy {
-            run.result = false;
-            return self.jump(end);
-        }
-        let append = !duplicate && run.operation.builder();
-        if !duplicate {
-            run.projected.insert(key, hash);
-        }
-        let (_, original) = run.current.take().expect("projected input");
-        run.selected = None;
-        run.selected_hash = None;
-        if append {
-            self.stack.push(original);
-            self.append_strict_element()?;
-        }
-        self.jump(next)
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]

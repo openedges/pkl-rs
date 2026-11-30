@@ -32,10 +32,11 @@ pub(crate) fn validate_opaque_list_uri(pattern: &PklString) -> Result<(), Runtim
 }
 
 pub(crate) fn normalize(uri: &PklString) -> Result<PklString, RuntimeError> {
-    Ok(ResourceUri::parse(uri)
-        .map_err(|_| unsupported("Invalid glob result URI."))?
-        .normalize()
-        .text)
+    let parsed = ResourceUri::parse(uri).map_err(|_| unsupported("Invalid glob result URI."))?;
+    Ok(crate::host::security::normalize_security_uri(
+        &parsed.text,
+        true,
+    ))
 }
 
 pub(crate) fn absolute_pattern(pattern: &PklString) -> bool {

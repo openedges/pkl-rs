@@ -81,7 +81,7 @@ impl ModuleParseFailure {
                     message.push_value(module_name);
                     message.push_str("` requires Pkl version ");
                     message.push_value(&required.display());
-                    message.push_str(" or higher, but your Pkl version is 0.32.1.");
+                    message.push_str(" or higher, but your Pkl version is 0.33.0.");
                     RuntimeError::new(ErrorKind::Type, message.finish())
                 });
             }
@@ -156,10 +156,10 @@ impl RequiredVersion {
     }
 
     fn requires_newer_release(&self) -> bool {
-        // Current 0.32.1 is normalized and therefore has no prerelease. Equal
+        // Current 0.33.0 is normalized and therefore has no prerelease. Equal
         // core components compare >= any required prerelease; build is ignored.
         // Version's prerelease-identifier comparator is never reached here.
-        self.core > [0, 32, 1]
+        self.core > [0, 33, 0]
     }
 
     fn display(&self) -> PklString {

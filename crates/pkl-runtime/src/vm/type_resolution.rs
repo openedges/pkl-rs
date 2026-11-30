@@ -1,9 +1,21 @@
 //! Declaration lookup is evaluator work. Recipes contain code identities, never heap handles.
 use super::*;
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum TypeRecipeKind {
+    #[default]
+    Named,
+    Module,
+    This {
+        custom_this: bool,
+        enclosing_class: Option<(PklString, bool)>,
+    },
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct TypeRecipe {
     pub unit: crate::modules::UnitId,
+    pub kind: TypeRecipeKind,
     pub path: Vec<PklString>,
     pub names: Vec<Span>,
     pub span: Span,
@@ -29,14 +41,21 @@ pub(super) enum DeclarationValue {
     Builtin(TypeCheck),
     /// A module type first resolved in an open/abstract module remains a
     /// receiver-dependent self type. A closed first receiver is cached as Class.
-    ModuleSelf,
+    ModuleSelf(ObjectId),
+    /// A `this` type first resolved in an open/abstract class/module remains a
+    /// receiver-dependent self type; `declared_class` backs `getVmClass()` (e.g. `@this`).
+    ThisSelf {
+        declared_class: ObjectId,
+        custom_this: bool,
+    },
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Need {
     recipe: usize,
     owner: ObjectId,
     module_receiver: Option<ObjectId>,
+    this_receiver: Option<Value>,
 }
 
 enum ResolutionFailure {
@@ -52,6 +71,7 @@ impl From<RuntimeError> for ResolutionFailure {
 enum Phase {
     Import,
     Type,
+    ClassMaterialize,
 }
 pub(super) struct DeclaredRun {
     need: Need,
@@ -66,6 +86,7 @@ impl DeclaredRun {
     pub(super) fn roots(&self, roots: &mut Vec<Value>) {
         roots.push(Value::Object(self.need.owner));
         roots.extend(self.need.module_receiver.map(Value::Object));
+        roots.extend(self.need.this_receiver.iter().cloned());
         roots.extend(self.imported.map(Value::Object));
     }
 }
@@ -96,7 +117,8 @@ impl TypeCheck {
             | Self::MetaClass(_)
             | Self::Collection(_)
             | Self::Class { .. }
-            | Self::Parameter { .. } => return false,
+            | Self::Parameter { .. }
+            | Self::MethodParameter { .. } => return false,
             Self::Declared { .. } => return true,
             Self::Shared(node) => return node.has_declared(),
             _ if depth < 8 => {
@@ -105,6 +127,7 @@ impl TypeCheck {
                     Self::Nullable(inner)
                     | Self::Alias(inner)
                     | Self::GenericAlias(inner)
+                    | Self::ClassType(inner)
                     | Self::VarArgs { element: inner, .. } => inner.has_declared_depth(next),
                     Self::NamedAlias {
                         arguments,
@@ -185,6 +208,7 @@ impl TypeCheck {
             Nullable(inner) => Nullable(Box::new(map(inner)?)),
             Alias(inner) => Alias(Box::new(map(inner)?)),
             GenericAlias(inner) => GenericAlias(Box::new(map(inner)?)),
+            ClassType(inner) => ClassType(Box::new(map(inner)?)),
             NamedAlias {
                 declaration,
                 name,
@@ -222,6 +246,7 @@ impl TypeCheck {
                 parameters,
                 result,
                 syntax,
+                parameterized,
             } => Function {
                 parameters: parameters
                     .as_ref()
@@ -229,6 +254,7 @@ impl TypeCheck {
                     .transpose()?,
                 result: Box::new(map(result)?),
                 syntax: *syntax,
+                parameterized: *parameterized,
             },
             Union {
                 string_literals,
@@ -352,6 +378,7 @@ impl Vm {
         ty: &TypeCheck,
         environment: &Environment,
         for_default: bool,
+        for_static_class: bool,
         final_type: &mut bool,
     ) -> Result<TypeCheck, ResolutionFailure> {
         // Postorder work avoids Rust recursion even when a deep shared generic
@@ -409,45 +436,126 @@ impl Vm {
                         continue;
                     }
                     if let TypeCheck::Declared { recipe, arguments } = ty {
-                        let self_type = self.program.type_recipes[recipe].path.is_empty()
-                            && self.program.type_recipes[recipe].failure.is_none();
+                        let definition = &self.program.type_recipes[recipe];
                         let owner = self.declaring_module(&context.1, false)?;
-                        let module_receiver = self_type
+                        let module_receiver = matches!(definition.kind, TypeRecipeKind::Module)
                             .then(|| self.declaring_module(&context.1, true))
                             .transpose()?;
+                        let this_receiver = match &definition.kind {
+                            TypeRecipeKind::This {
+                                custom_this,
+                                enclosing_class: None,
+                            } => {
+                                let env = environment;
+                                if *custom_this {
+                                    env.custom_this
+                                        .and_then(|slot| self.heap.custom_this(slot).ok().flatten())
+                                        .or_else(|| env.this_value.clone())
+                                        .or_else(|| {
+                                            env.scopes.first().map(|s| Value::Object(s.receiver))
+                                        })
+                                } else {
+                                    env.this_value.clone().or_else(|| {
+                                        env.scopes.first().map(|s| Value::Object(s.receiver))
+                                    })
+                                }
+                            }
+                            _ => None,
+                        };
                         let value = self.resolved_declarations.get(&(recipe, owner)).ok_or(
                             ResolutionFailure::Need(Need {
                                 recipe,
                                 owner,
                                 module_receiver,
+                                this_receiver,
                             }),
                         )?;
-                        let definition = &self.program.type_recipes[recipe];
                         match value {
-                            DeclarationValue::ModuleSelf => {
+                            DeclarationValue::ModuleSelf(declared_class) => {
                                 *final_type = false;
-                                // The declaration established a non-final module
-                                // type; defaults/checks now use the invocation's
-                                // module even when an alias supplies lexical names.
-                                // Alias checking swaps in its declaration frame;
-                                // createDefaultValue deliberately keeps the caller.
-                                let receiver = self.declaring_module(
-                                    if for_default { environment } else { &context.1 },
-                                    true,
-                                )?;
-                                let class = self
-                                    .heap
-                                    .object_class(receiver)?
-                                    .ok_or_else(|| invalid("module self type has no class"))?;
-                                let class = self.heap.class_definition(class)?;
+                                let class_id = if for_static_class {
+                                    *declared_class
+                                } else {
+                                    // The declaration established a non-final module
+                                    // type; defaults/checks now use the invocation's
+                                    // module even when an alias supplies lexical names.
+                                    // Alias checking swaps in its declaration frame;
+                                    // createDefaultValue deliberately keeps the caller.
+                                    let receiver = self.declaring_module(
+                                        if for_default { environment } else { &context.1 },
+                                        true,
+                                    )?;
+                                    self.heap
+                                        .object_class(receiver)?
+                                        .ok_or_else(|| invalid("module self type has no class"))?
+                                };
+                                let proto =
+                                    self.heap.get(self.heap.get_class(class_id)?.prototype)?;
+                                let class = self.heap.class_definition(class_id)?;
                                 values.push((
                                     TypeCheck::Class {
-                                        module: class.module.clone(),
+                                        module: if proto.is_module {
+                                            Some(class.name.clone())
+                                        } else {
+                                            class.module.clone()
+                                        },
                                         id: class.id,
-                                        name: class.name.clone(),
+                                        name: if proto.is_module {
+                                            "ModuleClass".into()
+                                        } else {
+                                            class.name.clone()
+                                        },
                                     },
                                     true,
                                 ));
+                            }
+                            DeclarationValue::ThisSelf {
+                                declared_class,
+                                custom_this,
+                            } => {
+                                *final_type = false;
+                                if for_static_class {
+                                    let class = self.heap.class_definition(*declared_class)?;
+                                    values.push((
+                                        classes::specialized_type(
+                                            class.module.as_ref(),
+                                            &class.name,
+                                        )
+                                        .unwrap_or_else(
+                                            || TypeCheck::Class {
+                                                module: class.module.clone(),
+                                                id: class.id,
+                                                name: class.name.clone(),
+                                            },
+                                        ),
+                                        true,
+                                    ));
+                                } else {
+                                    let receiver = if *custom_this {
+                                        environment
+                                            .custom_this
+                                            .and_then(|slot| {
+                                                self.heap.custom_this(slot).ok().flatten()
+                                            })
+                                            .or_else(|| environment.this_value.clone())
+                                            .or_else(|| {
+                                                environment
+                                                    .scopes
+                                                    .first()
+                                                    .map(|s| Value::Object(s.receiver))
+                                            })
+                                    } else {
+                                        environment.this_value.clone().or_else(|| {
+                                            environment
+                                                .scopes
+                                                .first()
+                                                .map(|s| Value::Object(s.receiver))
+                                        })
+                                    }
+                                    .ok_or_else(|| invalid("this self type has no receiver"))?;
+                                    let resolved = self.self_type_for_value(&receiver)?;
+                                    values.push((resolved, true));
+                                }
                             }
                             DeclarationValue::Builtin(ty) => {
                                 work.push(Work::Changed);
@@ -463,32 +571,35 @@ impl Vm {
                                     let builtin = builtin.ok_or_else(|| {
                                         invalid("non-generic class passed nonempty arity")
                                     })?;
-                                    if builtin == classes::BuiltinClass::Class {
-                                        values.push((TypeCheck::MetaClass("Class".into()), true));
-                                    } else {
-                                        work.push(Work::Parameterized(
-                                            builtin,
-                                            definition.argument_spans.clone(),
-                                            definition.span,
-                                        ));
-                                        for argument in arguments.into_iter().rev() {
-                                            work.push(Work::Visit(argument, context.clone()));
-                                        }
+                                    work.push(Work::Parameterized(
+                                        builtin,
+                                        definition.argument_spans.clone(),
+                                        definition.span,
+                                    ));
+                                    for argument in arguments.into_iter().rev() {
+                                        work.push(Work::Visit(argument, context.clone()));
                                     }
                                     continue;
                                 }
-                                let class = self
-                                    .heap
-                                    .get(self.heap.get_class(*id)?.prototype)?
+                                let proto = self.heap.get(self.heap.get_class(*id)?.prototype)?;
+                                let class = proto
                                     .class_definition
                                     .as_ref()
                                     .ok_or_else(|| invalid("resolved class metadata missing"))?;
                                 values.push((
                                     classes::specialized_type(class.module.as_ref(), &class.name)
                                         .unwrap_or_else(|| TypeCheck::Class {
-                                            module: class.module.clone(),
+                                            module: if proto.is_module {
+                                                Some(class.name.clone())
+                                            } else {
+                                                class.module.clone()
+                                            },
                                             id: class.id,
-                                            name: class.name.clone(),
+                                            name: if proto.is_module {
+                                                "ModuleClass".into()
+                                            } else {
+                                                class.name.clone()
+                                            },
                                         }),
                                     true,
                                 ));
@@ -507,11 +618,20 @@ impl Vm {
                                     .into());
                                 }
                                 self.declared_module_class(*id, definition.span)?;
+                                let is_module = self.heap.get(*id)?.is_module;
                                 values.push((
                                     TypeCheck::Class {
-                                        module: class.module.clone(),
+                                        module: if is_module {
+                                            Some(class.name.clone())
+                                        } else {
+                                            class.module.clone()
+                                        },
                                         id: class.id,
-                                        name: class.name.clone(),
+                                        name: if is_module {
+                                            "ModuleClass".into()
+                                        } else {
+                                            class.name.clone()
+                                        },
                                     },
                                     true,
                                 ));
@@ -679,7 +799,7 @@ impl Vm {
                         if !arguments.is_empty() {
                             return Err(RuntimeError::new(
                                 ErrorKind::Type,
-                                format!("Expected 0 type argument(s) but got {}.", arguments.len()),
+                                expected_type_arguments_msg(0, arguments.len()),
                             )
                             .at(span)
                             .into());
@@ -697,11 +817,7 @@ impl Vm {
                     if !arguments.is_empty() && arguments.len() != metadata.parameters.len() {
                         return Err(RuntimeError::new(
                             ErrorKind::Type,
-                            format!(
-                                "Expected {} type argument(s) but got {}.",
-                                metadata.parameters.len(),
-                                arguments.len()
-                            ),
+                            expected_type_arguments_msg(metadata.parameters.len(), arguments.len()),
                         )
                         .at(span)
                         .into());
@@ -765,6 +881,53 @@ impl Vm {
         Ok(values.pop().expect("materialized type").0)
     }
 
+    fn self_type_for_value(&self, value: &Value) -> Result<TypeCheck, RuntimeError> {
+        if value.is_null() {
+            return Ok(TypeCheck::Null);
+        }
+        Ok(match value {
+            Value::Null | Value::NullWithDefault(_) => TypeCheck::Null,
+            Value::Bool(_) => TypeCheck::Boolean,
+            Value::Int(_) => TypeCheck::Int,
+            Value::Float(_) => TypeCheck::Float,
+            Value::String(_) => TypeCheck::String,
+            Value::Duration(_) => TypeCheck::Duration,
+            Value::DataSize(_) => classes::named_type("DataSize").expect("DataSize type"),
+            Value::Bytes(_) => TypeCheck::Bytes,
+            Value::Regex(_) => classes::named_type("Regex").expect("Regex type"),
+            Value::IntSeq(_) => classes::named_type("IntSeq").expect("IntSeq type"),
+            Value::Class(_) => TypeCheck::MetaClass("Class".into()),
+            Value::TypeAlias(_) => TypeCheck::MetaClass("TypeAlias".into()),
+            Value::Function(_) => TypeCheck::Function {
+                parameters: None,
+                result: Box::new(TypeCheck::Unknown),
+                syntax: false,
+                parameterized: false,
+            },
+            Value::Object(id) => {
+                if let Some(class_id) = self.heap.object_class(*id)? {
+                    let class = self.heap.class_definition(class_id)?;
+                    classes::specialized_type(class.module.as_ref(), &class.name).unwrap_or_else(
+                        || TypeCheck::Class {
+                            module: class.module.clone(),
+                            id: class.id,
+                            name: class.name.clone(),
+                        },
+                    )
+                } else {
+                    let object = self.heap.get(*id)?;
+                    if object.pair.is_some() {
+                        TypeCheck::Pair {
+                            arguments: Vec::new(),
+                        }
+                    } else {
+                        TypeCheck::Collection(object.collection_kind)
+                    }
+                }
+            }
+        })
+    }
+
     /// Resolve an inherited property's declared type against its declaring
     /// owner's environment, caching final non-generic results as `Shared`.
     pub(super) fn resolve_property_type(
@@ -780,7 +943,9 @@ impl Vm {
             return Some(cached.clone());
         }
         let owner_obj = self.heap.get(owner).ok()?;
-        if !owner_obj.environment.type_arguments.is_empty() {
+        if !owner_obj.environment.type_arguments.is_empty()
+            || !owner_obj.environment.method_type_arguments.is_empty()
+        {
             return None;
         }
         let fallback_env;
@@ -796,7 +961,7 @@ impl Vm {
             &owner_obj.environment
         };
         let mut final_type = true;
-        match self.materialize_type(ty, env, false, &mut final_type) {
+        match self.materialize_type(ty, env, false, false, &mut final_type) {
             Ok(resolved) if final_type => {
                 let shared = resolved.shared();
                 self.resolved_property_types
@@ -839,7 +1004,7 @@ impl Vm {
         if !ty.has_declared() {
             return Ok(Some(ty.clone()));
         }
-        match self.materialize_type(ty, environment, for_default, &mut true) {
+        match self.materialize_type(ty, environment, for_default, false, &mut true) {
             Ok(resolved) => Ok(Some(resolved)),
             Err(ResolutionFailure::Error(error)) => Err(error),
             Err(ResolutionFailure::Need(need)) => {
@@ -871,6 +1036,10 @@ impl Vm {
                 | Instruction::GenericConstructorParent { .. }
                 | Instruction::SetCollectionTypeDefault { .. }
         );
+        let for_static_class = matches!(
+            instruction,
+            Instruction::ResolvedClass(_) | Instruction::ResolvedSupertype { .. }
+        );
         let mut final_type = true;
         let ty = match &mut instruction {
             Instruction::ResolveType(ty)
@@ -879,6 +1048,7 @@ impl Vm {
             | Instruction::BuiltinClass(ty)
             | Instruction::BindLocal { ty, .. }
             | Instruction::CheckType(ty)
+            | Instruction::CheckTypeIfGenericArgs(ty)
             | Instruction::TestType(ty)
             | Instruction::ResolvedDefault { ty, .. }
             | Instruction::ResolvedInferredParent { ty, .. }
@@ -895,7 +1065,8 @@ impl Vm {
             (
                 frame.block,
                 frame.pc.saturating_sub(1),
-                frame.environment.type_arguments.is_empty(),
+                frame.environment.type_arguments.is_empty()
+                    && frame.environment.method_type_arguments.is_empty(),
             )
         };
         let cache_key = if env_type_args_empty {
@@ -913,7 +1084,13 @@ impl Vm {
             return Ok(Some(instruction));
         }
         let environment = &self.frames.last().expect("type instruction").environment;
-        match self.materialize_type(ty, environment, for_default, &mut final_type) {
+        match self.materialize_type(
+            ty,
+            environment,
+            for_default,
+            for_static_class,
+            &mut final_type,
+        ) {
             Ok(resolved) => {
                 if final_type && let Some(key) = cache_key {
                     let shared = resolved.shared();
@@ -929,9 +1106,16 @@ impl Vm {
                 return Ok(None);
             }
         }
-        if !final_type && let Instruction::GenericConstructorParent { cache, .. } = &mut instruction
-        {
-            *cache = false;
+        if !final_type {
+            match &mut instruction {
+                Instruction::GenericConstructorParent { cache, .. } => *cache = false,
+                Instruction::ResolvedInferredParent {
+                    cache,
+                    object_method,
+                    ..
+                } if !*object_method => *cache = false,
+                _ => {}
+            }
         }
         Ok(Some(instruction))
     }
@@ -1047,30 +1231,67 @@ impl Vm {
         if let Some(error) = recipe.failure {
             return Err(error);
         }
-        if recipe.path.is_empty() {
-            // UnresolvedTypeNode.Module chooses finality once, using the
-            // receiver at first resolution. Inherited call sites first resolved
-            // in a closed child retain that child's class, matching Java's
-            // observable order-dependent direct `new module` behavior.
-            let receiver = need
-                .module_receiver
-                .ok_or_else(|| invalid("module type receiver"))?;
-            let value = self.reference_get_class(&Value::Object(receiver))?;
-            let class = self
-                .heap
-                .class_definition(value.heap_id().expect("module class"))?;
-            let value = if class.open || class.abstract_ {
-                DeclarationValue::ModuleSelf
-            } else {
-                DeclarationValue::Value(value)
-            };
-            self.resolved_declarations
-                .insert((need.recipe, need.owner), value);
-            self.declaration_roots_dirty = true;
-            if retry_instruction {
-                self.frames.last_mut().expect("type frame").pc -= 1;
+        match recipe.kind {
+            TypeRecipeKind::Module => {
+                // Pkl 0.33.0 (#1936): UnresolvedTypeNode.Module chooses finality
+                // from the declaring owner module (GetModuleOwnerNode), NOT the
+                // runtime receiver.
+                let value = self.reference_get_class(&Value::Object(need.owner))?;
+                let class_id = value.heap_id().expect("module class");
+                let class = self.heap.class_definition(class_id)?;
+                let value = if class.open || class.abstract_ {
+                    DeclarationValue::ModuleSelf(class_id)
+                } else {
+                    DeclarationValue::Value(value)
+                };
+                self.resolved_declarations
+                    .insert((need.recipe, need.owner), value);
+                self.declaration_roots_dirty = true;
+                if retry_instruction {
+                    self.frames.last_mut().expect("type frame").pc -= 1;
+                }
+                return Ok(());
             }
-            return Ok(());
+            TypeRecipeKind::This {
+                custom_this,
+                enclosing_class,
+            } => {
+                if let Some((class_name, local)) = enclosing_class {
+                    let owner = need.owner;
+                    self.frames
+                        .last_mut()
+                        .expect("type resolution frame")
+                        .type_resolution = Some(Box::new(DeclaredRun {
+                        need,
+                        phase: Phase::Type,
+                        retry_instruction,
+                        imported: None,
+                    }));
+                    return self.force(owner, owner, class_name, local, true, false);
+                }
+                let receiver = need
+                    .this_receiver
+                    .ok_or_else(|| invalid("this type receiver"))?;
+                let value = self.reference_get_class(&receiver)?;
+                let class_id = value.heap_id().expect("this class");
+                let class = self.heap.class_definition(class_id)?;
+                let value = if class.open || class.abstract_ {
+                    DeclarationValue::ThisSelf {
+                        declared_class: class_id,
+                        custom_this,
+                    }
+                } else {
+                    DeclarationValue::Value(value)
+                };
+                self.resolved_declarations
+                    .insert((need.recipe, need.owner), value);
+                self.declaration_roots_dirty = true;
+                if retry_instruction {
+                    self.frames.last_mut().expect("type frame").pc -= 1;
+                }
+                return Ok(());
+            }
+            TypeRecipeKind::Named => {}
         }
         if recipe.path.len() == 1 {
             let name = recipe.path[0].clone();
@@ -1157,7 +1378,8 @@ impl Vm {
             .path
             .first()
             .ok_or_else(|| invalid("empty declared type path"))?;
-        self.declared_type_import(need.owner, import, recipe.names[0])?;
+        let owner = need.owner;
+        self.declared_type_import(owner, import, recipe.names[0])?;
         self.frames
             .last_mut()
             .expect("type resolution frame")
@@ -1167,7 +1389,7 @@ impl Vm {
             retry_instruction,
             imported: None,
         }));
-        self.force(need.owner, need.owner, import.clone(), true, true, false)
+        self.force(owner, owner, import.clone(), true, true, false)
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
@@ -1247,17 +1469,74 @@ impl Vm {
             }
             Phase::Type => {
                 let value = self.pop()?;
-                self.resolved_declarations.insert(
-                    (run.need.recipe, run.need.owner),
-                    DeclarationValue::Value(value),
-                );
+                let decl_value = if let TypeRecipeKind::This { custom_this, .. } =
+                    &self.program.type_recipes[run.need.recipe].kind
+                {
+                    let Value::Class(class_id) = value else {
+                        return Err(invalid("this enclosing class is not a class"));
+                    };
+                    let class = self.heap.class_definition(class_id)?;
+                    if class.open || class.abstract_ {
+                        DeclarationValue::ThisSelf {
+                            declared_class: class_id,
+                            custom_this: *custom_this,
+                        }
+                    } else {
+                        DeclarationValue::Value(Value::Class(class_id))
+                    }
+                } else {
+                    DeclarationValue::Value(value)
+                };
+                self.resolved_declarations
+                    .insert((run.need.recipe, run.need.owner), decl_value);
                 self.declaration_roots_dirty = true;
+                if run.retry_instruction {
+                    self.frames.last_mut().unwrap().pc -= 1;
+                }
+            }
+            Phase::ClassMaterialize => {
+                let _ = self.pop()?;
                 if run.retry_instruction {
                     self.frames.last_mut().unwrap().pc -= 1;
                 }
             }
         }
         Ok(())
+    }
+
+    /// Forces a same-unit declared class onto the heap when referenced solely via a
+    /// compile-time `TypeCheck::Class` (e.g. a generic method type argument `Reference<D, Box>`).
+    /// Returns `Ok(true)` if an asynchronous frame was pushed (caller should retry via `Pending`),
+    /// or `Ok(false)` if completed synchronously or the declaration is not registered.
+    pub(super) fn materialize_declared_class(
+        &mut self,
+        class_id: usize,
+    ) -> Result<bool, RuntimeError> {
+        let Some((unit, name, local)) = self.program.class_declaration(class_id).cloned() else {
+            return Ok(false);
+        };
+        let Some(module_obj) = self.heap.find_module(unit) else {
+            return Ok(false);
+        };
+        let caller_len = self.frames.len();
+        self.force(module_obj, module_obj, name, local, true, false)?;
+        if self.frames.len() > caller_len {
+            self.frames[caller_len - 1].type_resolution = Some(Box::new(DeclaredRun {
+                need: Need {
+                    recipe: 0,
+                    owner: module_obj,
+                    module_receiver: None,
+                    this_receiver: None,
+                },
+                phase: Phase::ClassMaterialize,
+                retry_instruction: true,
+                imported: None,
+            }));
+            Ok(true)
+        } else {
+            let _ = self.pop()?;
+            Ok(false)
+        }
     }
 }
 
@@ -1268,19 +1547,27 @@ impl Compiler<'_> {
     ) -> (
         crate::heap::FastMap<Span, usize>,
         crate::heap::FastMap<Span, usize>,
+        crate::heap::FastMap<Span, usize>,
     ) {
         let mut declared = crate::heap::FastMap::default();
         let mut module = crate::heap::FastMap::default();
+        let mut this = crate::heap::FastMap::default();
         for (id, recipe) in program.type_recipes.iter_with_ids() {
             if recipe.unit == unit {
-                if recipe.path.is_empty() && recipe.failure.is_none() {
-                    module.entry(recipe.span).or_insert(id);
-                } else {
-                    declared.entry(recipe.span).or_insert(id);
+                match recipe.kind {
+                    TypeRecipeKind::Module if recipe.failure.is_none() => {
+                        module.entry(recipe.span).or_insert(id);
+                    }
+                    TypeRecipeKind::This { .. } if recipe.failure.is_none() => {
+                        this.entry(recipe.span).or_insert(id);
+                    }
+                    _ => {
+                        declared.entry(recipe.span).or_insert(id);
+                    }
                 }
             }
         }
-        (declared, module)
+        (declared, module, this)
     }
 
     pub(super) fn deferred_type_error(
@@ -1290,6 +1577,7 @@ impl Compiler<'_> {
     ) -> Result<TypeCheck, RuntimeError> {
         let recipe = self.program.type_recipes.try_push(TypeRecipe {
             unit: self.unit,
+            kind: TypeRecipeKind::Named,
             path: Vec::new(),
             names: Vec::new(),
             span,
@@ -1310,6 +1598,7 @@ impl Compiler<'_> {
         } else {
             let id = self.program.type_recipes.try_push(TypeRecipe {
                 unit: self.unit,
+                kind: TypeRecipeKind::Module,
                 path: Vec::new(),
                 names: Vec::new(),
                 span,
@@ -1319,6 +1608,35 @@ impl Compiler<'_> {
                 failure: None,
             })?;
             self.module_recipes.insert(span, id);
+            id
+        };
+        Ok(TypeCheck::Declared {
+            recipe,
+            arguments: Vec::new(),
+        })
+    }
+
+    pub(super) fn this_type(&mut self, span: Span) -> Result<TypeCheck, RuntimeError> {
+        let recipe = if let Some(&id) = self.this_recipes.get(&span) {
+            id
+        } else {
+            let custom_this = self.resolved.custom_this.contains(&span);
+            let enclosing_class = self.resolved.this_type_classes.get(&span).cloned();
+            let id = self.program.type_recipes.try_push(TypeRecipe {
+                unit: self.unit,
+                kind: TypeRecipeKind::This {
+                    custom_this,
+                    enclosing_class,
+                },
+                path: Vec::new(),
+                names: Vec::new(),
+                span,
+                argument_spans: Vec::new(),
+                builtin: None,
+                reference: None,
+                failure: None,
+            })?;
+            self.this_recipes.insert(span, id);
             id
         };
         Ok(TypeCheck::Declared {
@@ -1348,6 +1666,7 @@ impl Compiler<'_> {
                 .iter_with_ids()
                 .find(|(_, recipe)| {
                     recipe.unit == self.unit
+                        && recipe.kind == TypeRecipeKind::Named
                         && recipe.span == ty.span
                         && recipe.path.iter().eq(path.iter())
                 })
@@ -1359,6 +1678,7 @@ impl Compiler<'_> {
             None => {
                 let id = self.program.type_recipes.try_push(TypeRecipe {
                     unit: self.unit,
+                    kind: TypeRecipeKind::Named,
                     path: path.clone(),
                     names: name_spans.clone(),
                     span: ty.span,
@@ -1387,7 +1707,7 @@ impl Vm {
         if actual != expected {
             return Err(RuntimeError::new(
                 ErrorKind::Type,
-                format!("Expected {expected} type argument(s) but got {actual}."),
+                expected_type_arguments_msg(expected, actual),
             )
             .at(span));
         }
@@ -1405,6 +1725,7 @@ impl Vm {
                     recipe,
                     owner,
                     module_receiver: None,
+                    this_receiver: None,
                 },
                 true,
             );
@@ -1412,14 +1733,12 @@ impl Vm {
         let definition = &self.program.type_recipes[recipe];
         match value {
             DeclarationValue::Value(Value::Class(class)) => {
-                if self.check_class_type_arity(
+                let _ = end;
+                self.check_class_type_arity(
                     *class,
                     definition.argument_spans.len(),
                     definition.span,
-                )? == Some(classes::BuiltinClass::Class)
-                {
-                    self.frames.last_mut().expect("type argument frame").pc = end;
-                }
+                )?;
             }
             DeclarationValue::Value(Value::Object(module)) => {
                 let class = collections::typed_class(&self.heap, *module)?
@@ -1514,9 +1833,12 @@ impl Vm {
                     origin.map(|o| *o),
                 )));
             }
-            Instruction::ResolvedInferredParent { ty, origin, cache } => {
+            Instruction::ResolvedInferredParent {
+                ty, origin, cache, ..
+            } => {
                 let frame = self.frames.last_mut().expect("inferred parent frame");
                 let ty = ty.substituted(&frame.environment)?;
+                let cache = cache && !ty.contains_method_parameter();
                 frame.generic_default =
                     Some(Box::new(generics::GenericDefaultRun::inferred_parent(
                         ty,
@@ -1542,6 +1864,18 @@ impl Vm {
             Instruction::BindLocal { depth, ty } => {
                 let policy = identity::SlotPolicy::from_type(&ty);
                 let value = self.pop()?;
+                if let TypeCheck::MethodParameter { block, index, .. } = ty.resolved()
+                    && !self
+                        .frames
+                        .last()
+                        .expect("active frame")
+                        .environment
+                        .method_type_arguments
+                        .contains_key(&(*block, *index))
+                {
+                    self.bind_local(depth, policy, value)?;
+                    return Ok(());
+                }
                 self.begin_type(
                     *ty,
                     value,
@@ -1568,6 +1902,17 @@ impl Vm {
                 let value = self.pop()?;
                 self.begin_type(*ty, value, TypeDestination::Stack, Vec::new())?;
             }
+            Instruction::CheckTypeIfGenericArgs(ty) => {
+                let frame = self.frames.last().expect("active frame");
+                if frame
+                    .environment
+                    .method_type_arguments
+                    .contains_key(&(frame.block, 0))
+                {
+                    let value = self.pop()?;
+                    self.begin_type(*ty, value, TypeDestination::Stack, Vec::new())?;
+                }
+            }
             _ => return Err(invalid("not a type instruction")),
         }
         Ok(())
@@ -1586,6 +1931,7 @@ mod tests {
                 let mut program = Program::new(Vec::new());
                 program.type_recipes.push(TypeRecipe {
                     unit: crate::modules::UnitId(0),
+                    kind: TypeRecipeKind::Named,
                     path: vec!["C".into()],
                     names: vec![Span::new(0, 1)],
                     span: Span::new(0, 1),
@@ -1646,10 +1992,11 @@ mod tests {
                         .shared();
                     }
                     assert!(ty.has_declared());
-                    let result = match vm.materialize_type(&ty, &environment, false, &mut true) {
-                        Ok(result) => result,
-                        Err(_) => panic!("cached declaration should resolve"),
-                    };
+                    let result =
+                        match vm.materialize_type(&ty, &environment, false, false, &mut true) {
+                            Ok(result) => result,
+                            Err(_) => panic!("cached declaration should resolve"),
+                        };
                     assert!(!result.has_declared());
                     let mut node = &result;
                     for _ in 0..20_000 {

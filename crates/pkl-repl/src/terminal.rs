@@ -56,11 +56,18 @@ impl<R: BufRead, W: Write> BufReadLineEditor<R, W> {
         }
     }
 
-    /// Configures persistent history at `path` (e.g. `~/.pkl/repl-history`) and removes
-    /// any stale JLine 2 `repl-history.bin` sibling (`Repl.kt:83`).
+    /// Configures persistent history at `path` (e.g. `~/.local/state/pkl/repl-history`)
+    /// and removes any stale JLine 2 `repl-history.bin` sibling or legacy
+    /// `~/.pkl/repl-history.bin` (`Repl.kt:83`, #1809).
     pub fn with_history_file(mut self, path: PathBuf) -> Self {
         if let Some(parent) = path.parent() {
             let legacy = parent.join("repl-history.bin");
+            if !path_is_symlink_or_junction(&legacy) {
+                let _ = fs::remove_file(legacy);
+            }
+        }
+        if let Some(legacy_home) = pkl_host_native::legacy_pkl_home_dir() {
+            let legacy = legacy_home.join("repl-history.bin");
             if !path_is_symlink_or_junction(&legacy) {
                 let _ = fs::remove_file(legacy);
             }

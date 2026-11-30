@@ -56,17 +56,14 @@ fn generic_typealias_parameters_are_scoped_and_duplicate_checked() {
     };
     assert_eq!(type_parameters[0].variance, Variance::Out);
     assert!(matches!(ty.kind, TypeKind::Union { .. }));
-    for source in [
-        "class Box<T> { value: T }",
-        "function identity<T>(x: T): T = x",
-    ] {
-        assert_eq!(
-            resolve_module(&parse_module(source).unwrap())
-                .unwrap_err()
-                .message,
-            "Only standard library members can have type parameters."
-        );
-    }
+    assert_eq!(
+        resolve_module(&parse_module("class Box<T> { value: T }").unwrap())
+            .unwrap_err()
+            .message,
+        "Only standard library classes can have type parameters."
+    );
+    // Pkl 0.33.0 (#1849): user generic methods are supported outside stdlib.
+    resolve_module(&parse_module("function identity<T>(x: T): T = x").unwrap()).unwrap();
     let module = parse_module("typealias Pair<T, T> = T").unwrap();
     assert_eq!(
         resolve_module(&module).unwrap_err().message,
@@ -278,7 +275,8 @@ fn semantic_diagnostics_preserve_declared_module_and_identifier_spans() {
 fn const_super_reads_respect_property_and_method_scope_barriers() {
     let source = "open class Parent { value = 1; function method() = 1 } class Child extends Parent { const result = super.value; const function calculate() = super.method() }";
     let resolved = resolve_module(&parse_module(source).unwrap()).unwrap();
-    for (fragment, required) in [("super.value", true), ("super.method", false)] {
+    // Pkl 0.33.0 (#1911): both const properties and const methods require super reads to be const.
+    for (fragment, required) in [("super.value", true), ("super.method", true)] {
         let start = source.find(fragment).unwrap();
         assert_eq!(
             resolved
@@ -288,7 +286,7 @@ fn const_super_reads_respect_property_and_method_scope_barriers() {
                     start + fragment.len()
                 )),
             required,
-            "A const method creates a lexical const barrier; a const property does not."
+            "{fragment}"
         );
     }
 }
@@ -317,24 +315,28 @@ fn repeated_modifiers_follow_upstream_flags_and_static_locality_rules() {
 
 #[test]
 fn unused_nonabstract_methods_still_require_a_body() {
-    for source in [
-        "function value(): Int\nresult = 42",
-        "abstract abstract function value(): Int\nresult = 42",
-    ] {
-        let error = resolve_module(&parse_module(source).unwrap()).unwrap_err();
-        assert_eq!(error.message, "Method `value` is missing a body.");
-        assert_eq!(
-            error
-                .member
-                .as_deref()
-                .and_then(pkl_runtime::value::PklString::as_str),
-            Some("value")
-        );
-        assert_eq!(
-            &source[error.span.start..error.span.end],
-            source.lines().next().unwrap()
-        );
-    }
+    let source = "function value(): Int\nresult = 42";
+    let error = resolve_module(&parse_module(source).unwrap()).unwrap_err();
+    assert_eq!(error.message, "Method `value` is missing a body.");
+    assert_eq!(
+        error
+            .member
+            .as_deref()
+            .and_then(pkl_runtime::value::PklString::as_str),
+        Some("value")
+    );
+    assert_eq!(
+        &source[error.span.start..error.span.end],
+        source.lines().next().unwrap()
+    );
+    // Pkl 0.33.0 (#1885 / #1895): duplicate `abstract` stays abstract and is
+    // rejected on a non-abstract module.
+    let dup_abstract = "abstract abstract function value(): Int\nresult = 42";
+    let error = resolve_module(&parse_module(dup_abstract).unwrap()).unwrap_err();
+    assert_eq!(
+        error.message,
+        "Cannot define an abstract method in a non-abstract module."
+    );
     resolve_module(
         &parse_module("abstract class C { abstract function value(): Int } result = 42").unwrap(),
     )

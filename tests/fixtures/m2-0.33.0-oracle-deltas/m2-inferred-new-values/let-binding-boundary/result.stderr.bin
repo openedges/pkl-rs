@@ -1,0 +1,8 @@
+–– Pkl Error ––
+Cannot tell which parent to amend.
+
+1 | `THE REPL TEXT EXPR` = (let (x = new { name = "binding" }) new { name = x.getClass().simpleName }).name
+                                                               ^^^
+at repl:text#`THE REPL TEXT EXPR`.<let expr> (repl:text)
+
+Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.

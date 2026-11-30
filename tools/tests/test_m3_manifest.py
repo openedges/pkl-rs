@@ -135,12 +135,12 @@ class M3ManifestTests(unittest.TestCase):
 
     def test_inventory_extraction_and_probe_plan_counts(self) -> None:
         m3 = m3_manifest.extract_m3_inventory(self.inventory)
-        self.assertEqual(len(m3["stdlib"]), 1222)
-        self.assertEqual(len(m3["builtin"]), 542)
+        self.assertEqual(len(m3["stdlib"]), 1316)
+        self.assertEqual(len(m3["builtin"]), 588)
         self.assertEqual(len(m3["renderer"]), 17)
 
         plan_lines = m3_manifest.build_probe_plan(self.inventory)
-        self.assertEqual(len(plan_lines), 1 + 542 + 17 + 1)
+        self.assertEqual(len(plan_lines), 1 + 588 + 17 + 1)
         seen_ids = set()
         for line in plan_lines[1:]:
             cols = line.split("\t")
@@ -156,13 +156,13 @@ class M3ManifestTests(unittest.TestCase):
     def test_repo_manifest_build_passes_with_expected_counts(self) -> None:
         manifest = m3_manifest.build_manifest(ROOT)
         counts = manifest["counts"]
-        self.assertEqual(counts["inventory_total_m3_category_items"], 1781)
-        self.assertEqual(counts["stdlib_total"], 1222)
-        self.assertEqual(counts["stdlib_m3_required"], 1214)
+        self.assertEqual(counts["inventory_total_m3_category_items"], 1921)
+        self.assertEqual(counts["stdlib_total"], 1316)
+        self.assertEqual(counts["stdlib_m3_required"], 1308)
         self.assertEqual(counts["stdlib_deferred"], 8)
-        self.assertEqual(counts["builtin_total"], 542)
+        self.assertEqual(counts["builtin_total"], 588)
         self.assertEqual(counts["renderer_total"], 17)
-        self.assertEqual(counts["probe_plan_rows"], 560)
+        self.assertEqual(counts["probe_plan_rows"], 606)
         self.assertEqual(counts["m3_differential_cases"], 118)
         self.assertEqual(
             counts["m3_differential_cases_by_lane"],
@@ -229,9 +229,9 @@ class M3ManifestTests(unittest.TestCase):
         verdict = m3_manifest.evaluate_census(self.inventory, census, self.mappings, ROOT)
         self.assertTrue(verdict["passed"], verdict["failures"][:5])
         self.assertEqual(verdict["counts"]["failure_count"], 0)
-        self.assertEqual(verdict["counts"]["vendored_stdlib_files"], {"deferred": 1, "exact_match": 23})
-        self.assertEqual(verdict["counts"]["stdlib"], {"deferred": 8, "implemented": 1214})
-        self.assertEqual(verdict["counts"]["builtin"], {"implemented": 542})
+        self.assertEqual(verdict["counts"]["vendored_stdlib_files"], {"deferred": 1, "exact_match": 25})
+        self.assertEqual(verdict["counts"]["stdlib"], {"deferred": 8, "implemented": 1308})
+        self.assertEqual(verdict["counts"]["builtin"], {"implemented": 588})
         self.assertEqual(verdict["counts"]["renderer"], {"implemented": 18})
 
     def test_evaluate_census_negative_mutations_fail_closed(self) -> None:
@@ -329,8 +329,8 @@ class M3ManifestTests(unittest.TestCase):
             # --emit-plan
             proc = subprocess.run([sys.executable, script, "--emit-plan", str(plan_path)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual(json.loads(proc.stdout)["plan_rows"], 560)
-            self.assertEqual(len(plan_path.read_text(encoding="utf-8").splitlines()), 561)
+            self.assertEqual(json.loads(proc.stdout)["plan_rows"], 606)
+            self.assertEqual(len(plan_path.read_text(encoding="utf-8").splitlines()), 607)
 
             # --write & --check round-trip
             proc = subprocess.run([sys.executable, script, "--write", "--output", str(out_manifest)], capture_output=True, text=True)

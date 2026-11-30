@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Cannot call method `ifNonNull` from here because it is not `const`.
+
+16 | const function constImplicit() = ifNonNull((x) -> x.marker)
+                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+at any-if-non-null#constImplicit (file:///stage58/any-if-non-null.pkl)
+
+To fix, do either of:
+1. Add modifier `const` to method `ifNonNull`
+2. Self-import this module, and reference this method from the import.
+
+1 | constImplicit()
+    ^^^^^^^^^^^^^^^
+at  (repl:text)

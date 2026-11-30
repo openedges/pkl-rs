@@ -46,7 +46,7 @@ use std::path::{Component, Path, PathBuf};
 
 type HttpHeaderMap = BTreeMap<String, Vec<(String, String)>>;
 
-/// Exact `--help` text emitted by Apple Pkl 0.32.0 `org.pkl.doc.Main`.
+/// Exact `--help` text emitted by Apple Pkl 0.33.0 `org.pkl.doc.Main`.
 pub const PKLDOC_HELP_TEXT: &str = concat!(
     "Usage: pkldoc [<options>] [<modules>]...\n",
     "\n",
@@ -71,8 +71,7 @@ pub const PKLDOC_HELP_TEXT: &str = concat!(
     "                                and 'always'.\n",
     "  --no-cache                    Disable caching of packages\n",
     "  -f, --format=<text>           Output format to generate. <json, jsonnet, pcf,\n",
-    "                                properties, plist, textproto, xml, yaml,\n",
-    "                                pkl-binary>\n",
+    "                                properties, plist, xml, yaml, pkl-binary>\n",
     "  -e, --env-var=<name=value>    Environment variable to set (repeatable).\n",
     "  --module-path=<path1:path2>   Directories, ZIP archives, or JAR archives to\n",
     "                                search when resolving modulepath: URIs.\n",
@@ -117,7 +116,7 @@ pub const PKLDOC_HELP_TEXT: &str = concat!(
     "  <modules>  Module paths/uris, or package uris to generate documentation for\n",
     "\n",
     "For more information, visit\n",
-    "https://pkl-lang.org/main/0.32.1/pkl-doc/index.html#cli\n",
+    "https://pkl-lang.org/main/0.33.0/pkl-doc/index.html#cli\n",
 );
 
 /// Honest native-flavor version string identifying `pkldoc-rs` (`pkldoc-rs 0.32.0 (<os>, native)`).
@@ -969,9 +968,13 @@ fn evaluate_schema(
     session: &mut SourceSession,
     uri: &str,
 ) -> Result<ModuleSchema, DocGeneratorError> {
+    let mut load_stderr = Vec::new();
     let module_val = host
-        .load_module_on(session, module_uri_spec(uri))
+        .load_module_on_with_stderr(session, module_uri_spec(uri), &mut load_stderr)
         .map_err(DocGeneratorError::user)?;
+    if !load_stderr.is_empty() {
+        let _ = io::stderr().write_all(&load_stderr);
+    }
     let mut extractor = SchemaExtractor::new(module_val)
         .map_err(|err| DocGeneratorError::user(session.format_error(err)))?;
     let mut last_result = None;
@@ -1064,12 +1067,6 @@ fn effective_working_dir(opts: &CliDocGeneratorOptions) -> Result<PathBuf, DocGe
         Some(w) => resolve_path(&cwd, w),
         None => normalize_lexical(&cwd),
     })
-}
-
-fn pkl_home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|h| PathBuf::from(h).join(".pkl"))
 }
 
 fn is_uri_like(s: &str) -> bool {
@@ -1197,21 +1194,31 @@ fn load_user_settings(
             }
         }
         None => {
-            let Some(home) = pkl_home_dir() else {
+            let Some(default_file) = pkl_host_native::system_settings_file() else {
                 return Ok(LoadedSettings {
                     settings: PklSettings::default(),
                     http_headers: None,
                 });
             };
-            let default_file = home.join("settings.pkl");
-            if !default_file.is_file() {
+            if !default_file.exists() {
                 return Ok(LoadedSettings {
                     settings: PklSettings::default(),
                     http_headers: None,
                 });
             }
-            normalize_lexical(&default_file)
+            let norm = normalize_lexical(&default_file);
+            pkl_host_native::debug_log(&format!("Loading settings file from {}", norm.display()));
+            norm
         }
+    };
+
+    let cli_module_cache_dir = if opts.no_cache {
+        None
+    } else {
+        opts.cache_dir
+            .as_deref()
+            .map(|dir| resolve_path(working_dir, dir))
+            .or_else(pkl_host_native::default_module_cache_dir)
     };
 
     let uri = file_uri_from_path(&target_file)
@@ -1230,6 +1237,7 @@ fn load_user_settings(
                 .collect(),
         ),
         environment: host_env.to_vec(),
+        module_cache_dir: cli_module_cache_dir,
         timeout_ms: opts.timeout_ms,
         internal_pkl_binary_eval: true,
         ..Default::default()

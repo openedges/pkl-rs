@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Unexpected token `{`. Expected `]]`.
+
+1 | new Listing { [[ true ] { 1 } }
+                          ^
+at  (repl:text)

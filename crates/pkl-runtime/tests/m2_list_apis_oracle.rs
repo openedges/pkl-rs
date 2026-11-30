@@ -13,15 +13,8 @@ use std::{
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-list-apis-oracle")
 }
-fn units(raw: &[u8]) -> Vec<u16> {
-    historical_0_32_0::project_utf16be_units(raw)
-}
 fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
-    units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && historical_0_32_0::project_utf8(&fs::read(path.join(format!("{name}.bin"))).unwrap())
-            == PklString::from_utf16(actual.to_vec())
-                .to_java_utf8()
-                .as_bytes()
+    historical_0_32_0::matches_field_at(path, name, actual)
 }
 fn capture(path: Option<&Path>, name: &str, value: &[u16]) {
     if let Some(path) = path {
@@ -57,13 +50,27 @@ fn run(program: &str, count: usize, power_assertions: bool) {
     for repeat in 0..2 {
         let mut probe =
             SourceProbe::new_module_evaluator("compact", true, false, power_assertions).unwrap();
+        if program == "list-flatmap" {
+            probe.set_platform_metadata(Some(PlatformMetadata {
+                os_name: "macOS".into(),
+                os_version: "27.2".into(),
+                cpu_architecture: "aarch64".into(),
+                java_version: "21.0.13.1".into(),
+            }));
+        }
         for line in queries.lines() {
             let columns = line.split('\t').collect::<Vec<_>>();
             assert_eq!(columns.len(), 4);
             assert_eq!(columns[0], "string");
             let id = columns[1];
             let expression = columns[2];
-            let expected = input.join(format!("repeat-{repeat}")).join(columns[3]);
+            let expected = historical_0_32_0::oracle_0_33_0_row(
+                "m2-list-apis-oracle",
+                program,
+                repeat,
+                columns[3],
+            )
+            .unwrap_or_else(|| input.join(format!("repeat-{repeat}")).join(columns[3]));
             assert_eq!(
                 fs::read(expected.join("expression.bin")).unwrap(),
                 expression.as_bytes()

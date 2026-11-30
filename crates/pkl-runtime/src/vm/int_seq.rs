@@ -180,6 +180,7 @@ pub(super) fn blocks(
                     parameters: Some(vec![TypeCheck::Any; arity]),
                     result: Box::new(TypeCheck::Any),
                     syntax: true,
+                    parameterized: true,
                 })),
             ]);
             spans.extend([None, Some(Span::new(parameter, parameter + length))]);
@@ -297,7 +298,8 @@ impl Run {
         }
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn try_fast_next(
         &mut self,
         heap: &Heap,
@@ -339,7 +341,8 @@ impl Run {
         Some(true)
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn try_fast_accept(
         &mut self,
         heap: &mut Heap,

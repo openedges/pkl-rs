@@ -1,0 +1,9 @@
+–– Pkl Error ––
+Cannot find property `isBlank` in object of type `Dynamic`.
+
+1 | new Dynamic {}.isBlank
+    ^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+
+Available properties:
+default

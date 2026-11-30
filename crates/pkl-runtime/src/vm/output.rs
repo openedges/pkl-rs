@@ -184,6 +184,28 @@ impl Definitions<'_> {
                 .find(&format!("external function {name}("))
                 .expect("method");
         let end = start + self.source.text.entire().range(start..).find("\n").unwrap();
+        let any_param_span = self
+            .source
+            .text
+            .entire()
+            .range(start..end)
+            .find("value: Any")
+            .map(|offset| {
+                let s = start + offset + "value: ".len();
+                Span::new(s, s + "Any".len())
+            });
+        let (method_parameter_types, method_parameter_sources) = if let Some(span) = any_param_span
+        {
+            (
+                vec![TypeCheck::Any],
+                vec![Some(TypeArgumentSource {
+                    span,
+                    text: "Any".into(),
+                })],
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let body_block = self.blocks.len();
         self.blocks.push(vec![
             Instruction::LoadLocal(0),
@@ -200,6 +222,8 @@ impl Definitions<'_> {
             member: format!("#{class}.{name}").into(),
             declaration: Some(Span::new(start, end)),
             method_signature: Some((format!("{name}(value)").into(), 1)),
+            method_parameter_types,
+            method_parameter_sources,
             spans: vec![None; 5],
             ..Default::default()
         });
@@ -250,6 +274,28 @@ impl Definitions<'_> {
                 .expect("abstract method");
         let end = start + self.source.text.entire().range(start..).find("\n").unwrap();
         let decl_span = Span::new(start, end);
+        let any_param_span = self
+            .source
+            .text
+            .entire()
+            .range(start..end)
+            .find("value: Any")
+            .map(|offset| {
+                let s = start + offset + "value: ".len();
+                Span::new(s, s + "Any".len())
+            });
+        let (method_parameter_types, method_parameter_sources) = if let Some(span) = any_param_span
+        {
+            (
+                vec![TypeCheck::Any],
+                vec![Some(TypeArgumentSource {
+                    span,
+                    text: "Any".into(),
+                })],
+            )
+        } else {
+            (Vec::new(), Vec::new())
+        };
         let member_name: PklString = format!("#{class}.{name}").into();
         let body_block = self.blocks.len();
         self.blocks.push(vec![
@@ -269,6 +315,8 @@ impl Definitions<'_> {
             member: member_name.clone(),
             declaration: Some(decl_span),
             method_signature: Some((format!("{name}(value)").into(), 1)),
+            method_parameter_types,
+            method_parameter_sources,
             spans: vec![None, None, Some(decl_span), None],
             ..Default::default()
         });
@@ -850,6 +898,7 @@ fn build_base_and_pcf_renderer_members(
         parameters: Some(vec![TypeCheck::Unknown]),
         result: Box::new(TypeCheck::Any),
         syntax: true,
+        parameterized: true,
     };
     let converters = d.member(
         "BaseValueRenderer",
@@ -864,14 +913,16 @@ fn build_base_and_pcf_renderer_members(
     let transformer_start = d
         .source
         .text
-        .find("convertPropertyTransformers: Mapping<Class, Mixin<ConvertProperty>>")
+        .find(
+            "convertPropertyTransformers: Mapping<Class<ConvertProperty>, Mixin<ConvertProperty>>",
+        )
         .unwrap();
     let class_start = transformer_start
         + d.source
             .text
             .entire()
             .range(transformer_start..)
-            .find("Class")
+            .find("Class<ConvertProperty>")
             .unwrap();
     let mixin_start = class_start
         + d.source
@@ -888,8 +939,8 @@ fn build_base_and_pcf_renderer_members(
             kind: crate::heap::CollectionKind::Mapping,
             arguments: vec![
                 (
-                    TypeCheck::MetaClass("Class".into()),
-                    Span::new(class_start, class_start + 5),
+                    TypeCheck::ClassType(Box::new(builtins::ty(CONVERT_PROPERTY))),
+                    Span::new(class_start, class_start + "Class<ConvertProperty>".len()),
                 ),
                 (
                     mixin.clone(),
@@ -929,6 +980,7 @@ fn build_base_and_pcf_renderer_members(
             parameters: Some(vec![pair.clone(), builtins::ty(BASE_RENDERER)]),
             result: Box::new(pair),
             syntax: true,
+            parameterized: true,
         },
         vec![Instruction::Undefined("render".into())],
         true,

@@ -1,12 +1,12 @@
 # Testing & Validation Contract
 
-This document defines the complete test inventory and release validation contract for **Apple Pkl `0.32.1`** compatibility and performance.
+This document defines the complete test inventory and release validation contract for **Apple Pkl `0.33.0`** compatibility and performance.
 
 - **End users**: See [docs/installation.md](docs/installation.md) for installation and checksum verification, and [README.md](README.md) for quick-start examples.
 - **Milestone history & recorded evidence**: See [docs/development-history.md](docs/development-history.md) and `reports/m0/`–`reports/m7/`.
 - **Release & versioning checklist**: See [docs/versioning.md](docs/versioning.md).
 
-The release goals are behavioral and raw-byte compatibility with **Apple Pkl 0.32.1**, with execution time and peak RSS `<= 1.00x` against the pinned **Official Apple Pkl 0.32.1 `native-image`** executables for all 15 CLI/server/`pkldoc` workloads and against the pinned **Eclipse Adoptium Temurin `21.0.13.1+2-LTS`** JVM (plus the `2026-11-22` browser Wasm contract) for all 19 embedded API and JS/Wasm workloads.
+The release goals are behavioral and raw-byte compatibility with **Apple Pkl 0.33.0**, with execution time and peak RSS `<= 1.00x` against the pinned **Official Apple Pkl 0.33.0 `native-image`** executables for all 15 CLI/server/`pkldoc` workloads and against the pinned **Eclipse Adoptium Temurin `21.0.13.1+2-LTS`** JVM (plus the `2026-11-22` browser Wasm contract) for all 19 embedded API and JS/Wasm workloads.
 
 ## Verification architecture & complete test inventory
 
@@ -18,7 +18,7 @@ Every test and verification harness in the repository is explicitly accounted fo
 | **2. Rust tests** | **379 workspace targets** (~2,500+ tests across 10 crates + `xtask`, incl. `350` integration suites in `crates/pkl-runtime/tests/` and internal `pkl_runtime::java_regex` UTF-16 unit tests) + **2 explicit `#[ignore]` tests** (`frontend::frontend_probe`, `m2_protobuf_java04_full::java04_strict_full_compatibility_gate`) | `ci.yml::check-and-test` runs fast product crates + `pkl-runtime --lib` | `--suite workspace` (all 379 targets), `--suite m1` (`frontend_probe`), `--suite protobuf-strict` (`java04_strict_full_compatibility_gate`) |
 | **3. Python tooling tests** | **134 files** under `tools/tests/test_*.py`: **59 active** (13 core + M1 `8` + M2 `22` + M3 `2` + M4 `3` + M5 `4` + M6 `2` + M7 `5`, incl. `check_linux_glibc.py` & workflow contract tests) + **75 historical** M2 fixture/compare suites | `ci.yml::check-and-test` runs `test_local_verify.py` | `--suite manifests` (all **59 active** modules), `--suite py-historical` / `--include-historical-tests` (all **75 historical** modules) |
 | **4. Platform & package JS tests** | **41** Node.js adapter/session test files under `tools/platform/*.test.mjs` (**384 tests**) + **3** standalone package test scripts (`packages/pkl-wasm/test/wasm.test.mjs`, `packages/pkl-napi/test/{run,pack-install}.mjs`) + `.wasm` gzip-9 `<= 2.50 MiB` budget + release CLI smoke | `ci.yml::package-smoke` (Ubuntu); `release.yml` (all 7 native targets + 4 Linux distros on `v*` tags / manual dispatch) | `--suite platform-js-tests` (all **41 files / 384 tests**), `--suite packages` (Wasm + N-API + CLI smoke) |
-| **5. M0–M6 Java `0.32.1` differential gates** | Raw-byte comparison vs pinned Temurin `21.0.13.1+2-LTS` + `pkl-tools-0.32.1.jar`: M0 smoke/replay/regressions, M1 (`6,078` cross-target + Graal archive check), M2 (`4,578` ready cases), M3 (`1,781` census + `118` diff), M4 (`429` offline + 29 Pantry packages), M5 (`153` product tools), M6 (`80 + 6` Wasm/N-API + 3-browser Playwright smoke) | — (moved to verification environment) | `--preset compat` (add `--full-corpus` for M0 full, M2 `4,578` + `--verify-full`, M4 Pantry all-5) |
+| **5. M0–M6 Java `0.33.0` differential gates** | Raw-byte comparison vs pinned Temurin `21.0.13.1+2-LTS` + `pkl-tools-0.33.0.jar`: M0 smoke/replay/regressions, M1 (`6,078` cross-target + Graal archive check), M2 (`4,692` ready cases), M3 (`1,921` census + `118` diff), M4 (`432` offline + 29 Pantry packages), M5 (`154` product tools), M6 (`80 + 6` Wasm/N-API + 3-browser Playwright smoke) | — (moved to verification environment) | `--preset compat` (add `--full-corpus` for M0 full, M2 `4,692` + `--verify-full`, M4 Pantry all-5) |
 | **6. M7 performance, memory & fuzzing gates** | Seeded differential fuzzer (`210 + 5` regressions), 18-pair memory reclamation soak (Native/N-API/Wasm), 34-workload benchmark suite (15 CLI/server/`pkldoc` vs Official `native-image` `<= 1.00x`, 19 embedded/JS/Wasm vs Temurin 21 + browser Wasm contract), cross-browser JS analysis, unified `m7_manifest.py --verify-release` | — (moved to verification environment) | `--preset m7` or `--preset full-strict --local-checkpoint` |
 
 > **Note on `pkl_runtime::java_regex`**: The checked UTF-16 Java regular expression engine and official Unicode 15.0.0 UCD tables live directly inside `crates/pkl-runtime/src/java_regex/` (no excluded vendor crate or `[patch.crates-io]` override), so all regex unit tests, `unsafe_code = "deny"`, and `clippy -D warnings` execute as part of standard workspace checks.
@@ -29,10 +29,10 @@ Every test and verification harness in the repository is explicitly accounted fo
 # 1) Fast local gate (full workspace Rust + 12 manifests/oracles + 59 active Python + 41 platform JS + packages)
 python3 tools/local_verify.py --preset quick
 
-# 2) M0-M6 Java 0.32.1 compatibility differential suites (add --full-corpus for full M2 + Pantry)
+# 2) M0-M6 Java 0.33.0 compatibility differential suites (add --full-corpus for full M2 + Pantry)
 python3 tools/local_verify.py --preset compat
 
-# 3) M7 fuzz + soak + Official Apple Pkl 0.32.1 native-image benchmark + JS analysis + release audit
+# 3) M7 fuzz + soak + Official Apple Pkl 0.33.0 native-image benchmark + JS analysis + release audit
 python3 tools/local_verify.py --preset m7 --baseline native-image
 
 # 4) Complete strict local audit (forces --full-corpus, 18-pair soak, 34-workload --baseline both + --verify-strict)

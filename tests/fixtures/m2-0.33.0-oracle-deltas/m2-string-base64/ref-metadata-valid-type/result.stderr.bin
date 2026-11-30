@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+2 | class D extends ref.Domain {
+                        ^^^^^^
+at string-base64-exploration#D (file:///stage68/string-base64-exploration.pkl)
+
+7 | refIsBase64Type = refString.isBase64 is ref.Reference<D, Boolean>
+                                                          ^
+at string-base64-exploration#refIsBase64Type (file:///stage68/string-base64-exploration.pkl)
+
+1 | module.refIsBase64Type
+    ^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

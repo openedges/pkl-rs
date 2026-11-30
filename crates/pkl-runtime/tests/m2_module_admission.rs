@@ -249,7 +249,7 @@ fn reference_singleton_aliases_use_the_same_external_type_binding_after_admissio
     for uri in ["pkl:ref", "pkl:ref#tag", "pkl:%72ef"] {
         let mut probe = probe(
             &format!(
-                "import \"{uri}\" as r\nclass D extends r.Domain {{}}\nx: r.Reference? = null\nresult = (new D {{}}) is r.Domain"
+                "import \"{uri}\" as r\nclass D extends r.AbstractDomain {{ function renderReference(ref) = \"\" }}\nx: r.Reference? = null\nresult = (new D {{}}) is r.AbstractDomain"
             ),
             &["x", "result"],
         );

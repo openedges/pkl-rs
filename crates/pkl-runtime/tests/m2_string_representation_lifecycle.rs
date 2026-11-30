@@ -67,18 +67,18 @@ pairDistinct = Set(pair, "😀", joined, interpolated).length
 fn exported_arrow_metadata_keeps_unmatched_literal_units_distinct() {
     let source = r#"
 import "pkl:ref"
-class D extends ref.Domain {}
+class D extends ref.AbstractDomain { function renderReference(r) = "" }
 d = new D {}
 class High { p: ("\u{d83d}") -> Int }
 class Low { p: ("\u{de00}") -> Int }
 class Question { p: ("?") -> Int }
 class Pair { p: ("\u{d83d}\u{de00}") -> Int }
 class Scalar { p: ("😀") -> Int }
-high = ref.Reference(d, High, null).p
-low = ref.Reference(d, Low, null).p
-question = ref.Reference(d, Question, null).p
-pair = ref.Reference(d, Pair, null).p
-scalar = ref.Reference(d, Scalar, null).p
+high = ref.Reference<D, High>(d, null).p
+low = ref.Reference<D, Low>(d, null).p
+question = ref.Reference<D, Question>(d, null).p
+pair = ref.Reference<D, Pair>(d, null).p
+scalar = ref.Reference<D, Scalar>(d, null).p
 distinct = high != low && high != question && low != question
 keys = Map(high, 11, low, 22, question, 33)
 count = keys.length

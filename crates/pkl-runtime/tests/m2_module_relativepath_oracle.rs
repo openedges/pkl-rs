@@ -12,15 +12,22 @@ use std::{
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-module-relativepath-oracle")
 }
-fn units(raw: &[u8]) -> Vec<u16> {
-    historical_0_32_0::project_utf16be_units(raw)
-}
 fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
-    units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && historical_0_32_0::project_utf8(&fs::read(path.join(format!("{name}.bin"))).unwrap())
-            == PklString::from_utf16(actual.to_vec())
-                .to_java_utf8()
-                .as_bytes()
+    historical_0_32_0::matches_field_at(path, name, actual)
+}
+fn uri_matches(selected: &PklString, row_uri: &str) -> bool {
+    if selected == row_uri {
+        return true;
+    }
+    // Java `URI.equals` treats empty-authority `file:///path` and `file:/path`
+    // as equal, which Pkl 0.33.0's `IoUtils.normalizeUri` relies on after `%2F` decoding.
+    if let (Some(a), Some(b)) = (
+        selected.as_str().and_then(|s| s.strip_prefix("file:///")),
+        row_uri.strip_prefix("file:/"),
+    ) {
+        return !b.starts_with('/') && a == b;
+    }
+    false
 }
 fn capture(path: Option<&Path>, name: &str, value: &[u16]) {
     if let Some(path) = path {
@@ -62,7 +69,13 @@ fn run(program: &str, count: usize, power_assertions: bool) {
             assert_eq!(columns.len(), 3);
             assert_eq!(columns[0], "string");
             let id = columns[1];
-            let expected = input.join(format!("repeat-{repeat}")).join(columns[2]);
+            let expected = historical_0_32_0::oracle_0_33_0_row(
+                "m2-module-relativepath-oracle",
+                program,
+                repeat,
+                columns[2],
+            )
+            .unwrap_or_else(|| input.join(format!("repeat-{repeat}")).join(columns[2]));
             let expression = fs::read_to_string(expected.join("expression.bin")).unwrap();
             assert!(field(
                 &expected,
@@ -102,7 +115,7 @@ fn run(program: &str, count: usize, power_assertions: bool) {
                         let mapped = modules.lines().any(|line| {
                             line.split('\t')
                                 .next()
-                                .is_some_and(|value| selected == value)
+                                .is_some_and(|value| uri_matches(selected, value))
                         });
                         let supported_primary = *phase
                             == pkl_runtime::modules::SelectionPhase::Primary
@@ -145,7 +158,7 @@ fn run(program: &str, count: usize, power_assertions: bool) {
                         ModuleRequestKind::Resolve { original_uri, .. } => {
                             let entry = rows
                                 .iter()
-                                .find(|row| original_uri == row[0])
+                                .find(|row| uri_matches(&original_uri, row[0]))
                                 .expect("pinned Java ModuleKey URI");
                             let resolved = if entry[1] == "=" {
                                 original_uri.as_str().expect("fixture URI must be scalar")
@@ -165,7 +178,7 @@ fn run(program: &str, count: usize, power_assertions: bool) {
                         ModuleRequestKind::ResolveKey { key, .. } => {
                             let entry = rows
                                 .iter()
-                                .find(|row| key.uri == row[0])
+                                .find(|row| uri_matches(&key.uri, row[0]))
                                 .expect("pinned Java ModuleKey URI");
                             let resolved = if entry[1] == "=" {
                                 key.uri.as_str().expect("fixture URI must be scalar")
@@ -179,7 +192,7 @@ fn run(program: &str, count: usize, power_assertions: bool) {
                         ModuleRequestKind::LoadSource { resolved, .. } => {
                             let entry = rows
                                 .iter()
-                                .find(|row| resolved.original_uri == row[0])
+                                .find(|row| uri_matches(&resolved.original_uri, row[0]))
                                 .expect("pinned Java synthetic module");
                             let source = fs::read_to_string(root().join(entry[2])).unwrap();
                             probe

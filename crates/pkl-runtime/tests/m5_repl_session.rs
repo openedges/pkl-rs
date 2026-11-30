@@ -539,13 +539,13 @@ fn repl_commands_and_backtick_highlighting_match_upstream() {
 
     assert_eq!(
         highlight_backticks(WELCOME),
-        "Welcome to Pkl 0.32.1.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information."
+        "Welcome to Pkl 0.33.0.\nType an expression to have it evaluated.\nType \x1b[1m:help\x1b[22m or \x1b[1m:examples\x1b[22m for more information."
     );
     assert!(HELP.contains("`:reset`"));
     let ex = highlight_backticks(&examples(true));
     assert!(ex.contains("Objects:\n\x1b[1m\x1b[22m\x1b[1mpigeon {"));
     assert!(ex.contains("Command+Double-click"));
-    assert!(ex.contains("https://pkl-lang.org/main/0.32.1/language-reference/"));
+    assert!(ex.contains("https://pkl-lang.org/main/0.33.0/language-reference/"));
 }
 
 #[test]

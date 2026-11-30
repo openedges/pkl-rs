@@ -292,10 +292,10 @@ def enumerate_pantry_dev_cases(root: Path = ROOT) -> dict:
     }
     shell_suites = [s for s in corpus["suites"] if s["kind"] == "shell-integration-suite"]
     if (
-        len(by_suite["package-api-tests"]) != 29
-        or len(by_suite["project-test"]) != 44
+        len(by_suite["package-api-tests"]) != 30
+        or len(by_suite["project-test"]) != 45
         or len(by_suite["module-names"]) != 1
-        or len(by_suite["example"]) != 51
+        or len(by_suite["example"]) != 52
         or len(shell_suites) != 1
     ):
         raise ValueError(

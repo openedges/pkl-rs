@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+2 | class D extends ref.Domain {
+                        ^^^^^^
+at forwarded-nullable#D (file:///stage132-shared/forwarded-nullable.pkl)
+
+13 | output { text = if (r.ints["k"] is ref.Reference<D, Int?> && r.strings["k"] is ref.Reference<D, String?> && !(r.ints["k"] is ref.Reference<D, String>)) "ok" else "bad" }
+                                                      ^
+at forwarded-nullable#output.text (file:///stage132-shared/forwarded-nullable.pkl)

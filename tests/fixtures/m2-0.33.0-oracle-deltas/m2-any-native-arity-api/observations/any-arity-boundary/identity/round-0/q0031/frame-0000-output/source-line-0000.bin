@@ -1,0 +1,1 @@
+`THE REPL TEXT EXPR` = lambda.getClass(throw("lambda-getClass-THROW"))

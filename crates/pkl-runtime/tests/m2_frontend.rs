@@ -508,25 +508,19 @@ fn grouping_preserves_authored_and_executable_spans_separately() {
     assert!(parse_expression("(obj.f)(1)").is_err());
     assert!(parse_expression("(obj).f(1)").is_ok());
 
-    let source = "class C { value = 42 } c: C = (new {}) result = c.value";
-    let error = resolve_module(&parse_module(source).unwrap()).unwrap_err();
-    assert_eq!(error.message, "Cannot tell which parent to amend.");
-    assert_eq!(&source[error.span.start..error.span.end], "new");
-    assert_eq!(
-        error
-            .member
-            .as_deref()
-            .and_then(pkl_runtime::value::PklString::as_str),
-        Some("c")
-    );
+    // Pkl 0.33.0 (#1768 / #1824): parenthesized `(new {})` forwards parent inference.
+    resolve_module(
+        &parse_module("class C { value = 42 } c: C = (new {}) result = c.value").unwrap(),
+    )
+    .unwrap();
     resolve_module(&parse_module("class C {} c: C = new {}").unwrap()).unwrap();
 }
 
 #[test]
 fn semantic_diagnostics_flatten_consecutive_let_scopes_only_after_binding() {
     for source in [
-        "result = let (x = 1) (new {})",
-        "result = let (x = 1) let (y = x) (new {})",
+        "result = let (x = 1) (new {} is Any)",
+        "result = let (x = 1) let (y = x) (new {} is Any)",
     ] {
         let error = resolve_module(&parse_module(source).unwrap()).unwrap_err();
         assert_eq!(

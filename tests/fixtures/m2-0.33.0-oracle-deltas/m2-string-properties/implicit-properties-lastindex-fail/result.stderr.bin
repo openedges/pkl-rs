@@ -1,0 +1,7 @@
+–– Pkl Error ––
+Type constraint `lastIndex == 1` violated.
+Value: "😀"
+
+1 | "😀" as String(lastIndex == 1)
+                   ^^^^^^^^^^^^^^
+at  (repl:text)

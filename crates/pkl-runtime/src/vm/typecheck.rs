@@ -64,6 +64,10 @@ enum Mismatch {
         inner: Box<Mismatch>,
         frame: RuntimeFrame,
     },
+    AliasFrame {
+        inner: Box<Mismatch>,
+        frame: RuntimeFrame,
+    },
     Simple {
         span: Span,
         ty: TypeCheck,
@@ -98,7 +102,9 @@ impl Mismatch {
             Self::SourceSection { inner, section } => inner
                 .diagnostic(heap, module, indent)?
                 .with_source(section.clone()),
-            Self::InsertedFrame { inner, .. } => inner.diagnostic(heap, module, indent)?,
+            Self::InsertedFrame { inner, .. } | Self::AliasFrame { inner, .. } => {
+                inner.diagnostic(heap, module, indent)?
+            }
             Self::AliasSource { inner, source } => {
                 let diagnostic = inner.diagnostic(heap, module, indent)?;
                 let section = crate::type_source::TypeSourceSection::new(
@@ -107,17 +113,16 @@ impl Mismatch {
                 );
                 diagnostic.with_source(section)
             }
-            Self::Simple { span, ty, value } => TypeDiagnostic::Simple {
-                span: *span,
-                message: type_error_at_width(
-                    ty,
-                    value,
-                    module,
-                    heap,
-                    80usize.saturating_sub(indent),
-                )?
-                .message,
-            },
+            Self::Simple { span, ty, value } => {
+                let err =
+                    type_error_at_width(ty, value, module, heap, 80usize.saturating_sub(indent))?;
+                let hint = err.hint.clone();
+                TypeDiagnostic::Simple {
+                    span: *span,
+                    message: err.message,
+                    hint,
+                }
+            }
             Self::Constraint {
                 span,
                 value,
@@ -171,10 +176,23 @@ impl Mismatch {
             },
         })
     }
+    fn span(&self) -> Span {
+        match self {
+            Self::SourceSection { inner, .. }
+            | Self::AliasSource { inner, .. }
+            | Self::InsertedFrame { inner, .. }
+            | Self::AliasFrame { inner, .. } => inner.span(),
+            Self::Simple { span, .. }
+            | Self::Constraint { span, .. }
+            | Self::Union { span, .. } => *span,
+        }
+    }
     fn section(&self) -> Option<&crate::type_source::TypeSourceSection> {
         match self {
             Self::SourceSection { inner, section } => inner.section().or(Some(section)),
-            Self::AliasSource { inner, .. } | Self::InsertedFrame { inner, .. } => inner.section(),
+            Self::AliasSource { inner, .. }
+            | Self::InsertedFrame { inner, .. }
+            | Self::AliasFrame { inner, .. } => inner.section(),
             _ => None,
         }
     }
@@ -193,7 +211,8 @@ impl Mismatch {
                     inner = child;
                 }
                 Self::SourceSection { inner: child, .. }
-                | Self::InsertedFrame { inner: child, .. } => inner = child,
+                | Self::InsertedFrame { inner: child, .. }
+                | Self::AliasFrame { inner: child, .. } => inner = child,
                 _ => break,
             }
         }
@@ -215,6 +234,7 @@ impl Mismatch {
         match self {
             Self::SourceSection { inner, .. }
             | Self::InsertedFrame { inner, .. }
+            | Self::AliasFrame { inner, .. }
             | Self::AliasSource { inner, .. } => inner.roots(roots),
             Self::Simple { value, .. } => roots.push(value.clone()),
             Self::Constraint {
@@ -288,6 +308,7 @@ struct PairState {
 enum Task {
     SourceSection(crate::type_source::TypeSourceSection),
     AliasSource(Arc<crate::value::RuntimeSource>),
+    AliasUsageFrame(RuntimeFrame),
     PairResult(PairState),
     ReferenceDomainResult {
         value: Value,
@@ -303,6 +324,14 @@ enum Task {
     CollectionValueReady(CollectionState),
     CollectionValueResult(CollectionState),
     RestoreEnvironment(Box<Environment>),
+    RestoreMethodTypeArg {
+        previous_env: Box<Environment>,
+        previous_member: PklString,
+        previous_source: Option<Arc<crate::value::RuntimeSource>>,
+        usage_span: Span,
+        usage_frame: RuntimeFrame,
+        arg_source: Option<Arc<crate::value::RuntimeSource>>,
+    },
     RestoreTypeNode(Option<TypeNodeId>),
     AfterBase {
         constraints: Vec<ConstraintCode>,
@@ -339,6 +368,8 @@ pub(super) struct TypeRun {
     checked: Value,
     pub(super) environment: Environment,
     pub(super) member: PklString,
+    pub(super) source: Option<Arc<crate::value::RuntimeSource>>,
+    pub(super) type_arg_frames: Vec<RuntimeFrame>,
     tasks: Vec<Task>,
     outcome: Option<Result<Value, Mismatch>>,
     pub(super) returned: Option<Value>,
@@ -353,20 +384,28 @@ pub(super) struct TypeRun {
     union_branches: usize,
 }
 pub(super) fn environment_roots(environment: &Environment, roots: &mut Vec<Value>) {
-    roots.extend(environment.locals.iter().cloned());
-    roots.extend(environment.this_value.iter().cloned());
-    roots.extend(environment.outer_value.iter().cloned());
-    roots.extend(environment.custom_this.map(|slot| slot.root()));
-    roots.extend(environment.executable_owner.map(|owner| owner.root()));
-    roots.extend(environment.code_owner.map(|owner| owner.root()));
-    roots.extend(
-        environment
-            .local_owners
-            .values()
-            .map(|(owner, _)| owner.root()),
-    );
-    for scope in &environment.scopes {
-        roots.extend([Value::Object(scope.receiver), Value::Object(scope.owner)]);
+    let mut pending: Vec<&Environment> = vec![environment];
+    while let Some(environment) = pending.pop() {
+        roots.extend(environment.locals.iter().cloned());
+        roots.extend(environment.this_value.iter().cloned());
+        roots.extend(environment.outer_value.iter().cloned());
+        roots.extend(environment.custom_this.map(|slot| slot.root()));
+        roots.extend(environment.executable_owner.map(|owner| owner.root()));
+        roots.extend(environment.code_owner.map(|owner| owner.root()));
+        roots.extend(
+            environment
+                .local_owners
+                .values()
+                .map(|(owner, _)| owner.root()),
+        );
+        for scope in &environment.scopes {
+            roots.extend([Value::Object(scope.receiver), Value::Object(scope.owner)]);
+        }
+        for arg in environment.method_type_arguments.values() {
+            if let Some(env) = &arg.environment {
+                pending.push(env.as_ref());
+            }
+        }
     }
 }
 impl TypeRun {
@@ -419,6 +458,9 @@ impl TypeRun {
                 }
                 Task::ReferenceDomainResult { value, .. } => roots.push(value.clone()),
                 Task::RestoreEnvironment(environment) => environment_roots(environment, roots),
+                Task::RestoreMethodTypeArg { previous_env, .. } => {
+                    environment_roots(previous_env, roots)
+                }
                 Task::RestoreTypeNode(node) => roots.extend(node.map(|node| node.0.root())),
                 Task::PredicateResult {
                     function, value, ..
@@ -468,7 +510,9 @@ pub(super) fn needs_custom_this(ty: &TypeCheck) -> bool {
                     return true;
                 }
             }
-            TypeCheck::Constrained { .. } | TypeCheck::Declared { .. } => return true,
+            TypeCheck::Constrained { .. }
+            | TypeCheck::Declared { .. }
+            | TypeCheck::MethodParameter { .. } => return true,
             TypeCheck::NamedAlias { expanded, .. }
             | TypeCheck::Nullable(expanded)
             | TypeCheck::Alias(expanded)
@@ -532,12 +576,14 @@ fn needs_type_identity_depth(ty: &TypeCheck, depth: u8) -> bool {
         | TypeCheck::StringLiteral(_)
         | TypeCheck::IntegerAlias { .. }
         | TypeCheck::MetaClass(_)
+        | TypeCheck::ClassType(_)
         | TypeCheck::Collection(_)
         | TypeCheck::Class { .. }
         | TypeCheck::Parameter { .. }
         | TypeCheck::Function { .. } => return false,
         TypeCheck::Constrained { .. }
         | TypeCheck::Declared { .. }
+        | TypeCheck::MethodParameter { .. }
         | TypeCheck::ParameterizedCollection {
             kind: crate::heap::CollectionKind::Listing | crate::heap::CollectionKind::Mapping,
             ..
@@ -663,6 +709,7 @@ fn is_fast_heap_type(ty: &TypeCheck, depth: u8, budget: &mut usize) -> bool {
         | TypeCheck::Class { .. }
         | TypeCheck::Collection(_) => true,
         TypeCheck::MetaClass(name) => name == "Class" || name == "TypeAlias",
+        TypeCheck::ClassType(inner) => !inner.has_declared() && !inner.requires_substitution(),
         TypeCheck::Alias(inner) | TypeCheck::GenericAlias(inner) | TypeCheck::Nullable(inner) => {
             is_fast_heap_type(inner, depth + 1, budget)
         }
@@ -945,6 +992,9 @@ fn try_fast_type_with_heap_depth(
                 None
             }
         }
+        TypeCheck::ClassType(inner) if !inner.has_declared() && !inner.requires_substitution() => {
+            Some(classes::accepts_class_type(inner, value, heap))
+        }
         TypeCheck::Collection(kind) => Some(TypeCheck::Collection(*kind).accepts(value, heap)),
         TypeCheck::Class { id, .. } => Some(classes::accepts_nominal(*id, value, heap)),
         TypeCheck::ParameterizedCollection {
@@ -1178,6 +1228,10 @@ impl Vm {
             parent.0,
             ExecutionSite::TypeChild(arguments.len() - 1),
         )?));
+        let current_has_method_type_args = self
+            .frames
+            .last()
+            .is_some_and(|frame| !frame.environment.method_type_arguments.is_empty());
         if val_ty.noop()
             || self
                 .heap
@@ -1185,7 +1239,10 @@ impl Vm {
                 .collection_cast
                 .as_ref()
                 .is_some_and(|cast| {
-                    cast.ty.equivalent(val_ty) && (!needs_custom_this(val_ty) || cast.node == child)
+                    cast.ty.equivalent(val_ty)
+                        && (!needs_custom_this(val_ty) || cast.node == child)
+                        && !current_has_method_type_args
+                        && cast.environment.method_type_arguments.is_empty()
                 })
         {
             return Ok(Some(Value::Object(id)));
@@ -1394,12 +1451,18 @@ impl Vm {
             .or_else(|| frame.diagnostic_member.clone())
             .or_else(|| metadata.map(|metadata| metadata.member.clone()))
             .unwrap_or_default();
+        let source = frames
+            .first()
+            .and_then(|frame| frame.source.clone())
+            .or_else(|| metadata.and_then(|metadata| metadata.source.clone()));
         frame.type_run = Some(Box::new(TypeRun {
             node,
             value: value.clone(),
             checked: value,
             environment: frame.environment.clone(),
             member,
+            source,
+            type_arg_frames: Vec::new(),
             tasks: vec![Task::Check { ty, span }],
             outcome: None,
             returned: None,
@@ -1470,38 +1533,22 @@ impl Vm {
         } else {
             run.environment.clone()
         };
-        let shared_root = self
-            .program
-            .metadata
-            .get(constraint.block)
-            .is_some_and(|metadata| metadata.constraint_root.is_some());
         for (name, argument) in &constraint.arguments {
-            if !shared_root {
-                if let Some(source) = argument
-                    .argument_source(&run.environment)
-                    .or_else(|| constraint.argument_sources.get(name).cloned())
-                {
-                    environment
-                        .type_argument_sources
-                        .insert((constraint.block, name.clone()), source);
-                } else {
-                    environment
-                        .type_argument_sources
-                        .remove(&(constraint.block, name.clone()));
-                }
+            if let Some(source) = argument
+                .argument_source(&run.environment)
+                .or_else(|| constraint.argument_sources.get(name).cloned())
+            {
+                environment
+                    .type_argument_sources
+                    .insert((constraint.block, name.clone()), source);
             } else {
                 environment
                     .type_argument_sources
                     .remove(&(constraint.block, name.clone()));
             }
-            // VmTypeAlias.instantiate visits the cloned child tree, but a let
-            // expression's call target is outside that tree. Its type variables
-            // retain the alias declaration's unbound (unknown) interpretation.
-            let argument = if shared_root {
-                TypeCheck::Unknown
-            } else {
-                argument.substituted(&run.environment)?
-            };
+            // Pkl 0.33.0 (#1906): Type alias let-constraints now instantiate
+            // type parameters properly instead of leaving them unbound (`unknown`).
+            let argument = argument.substituted(&run.environment)?;
             environment
                 .type_arguments
                 .insert((constraint.block, name.clone()), argument.shared());
@@ -1709,6 +1756,7 @@ impl Vm {
         error.span = Some(diagnostic.span());
         error.frames = run.frames;
         let mut alias_source = None;
+        let mut outermost_alias_frame: Option<RuntimeFrame> = None;
         let mut inner_mismatch = &mismatch;
         let mut inserted_frames = Vec::new();
         loop {
@@ -1720,6 +1768,12 @@ impl Vm {
                 Mismatch::SourceSection { inner, .. } => inner_mismatch = inner,
                 Mismatch::InsertedFrame { inner, frame } => {
                     inserted_frames.push(frame.clone());
+                    inner_mismatch = inner;
+                }
+                Mismatch::AliasFrame { inner, frame } => {
+                    if outermost_alias_frame.is_none() {
+                        outermost_alias_frame = Some(frame.clone());
+                    }
                     inner_mismatch = inner;
                 }
                 _ => break,
@@ -1765,6 +1819,33 @@ impl Vm {
                 });
             }
             caller.callsite_hidden = true;
+        }
+        if let Some(alias_frame) = outermost_alias_frame {
+            let is_constant_property_check = {
+                let caller = self.frames.last().expect("type frame");
+                caller.force.is_some()
+                    && self.program.metadata.get(caller.block).is_some_and(|meta| {
+                        meta.constant_member
+                            && (meta.property_typecheck == Some(caller.pc.saturating_sub(1))
+                                || matches!(run.destination, TypeDestination::Return))
+                    })
+            };
+            if !is_constant_property_check {
+                if error.frames.is_empty() {
+                    error.frames.push(RuntimeFrame {
+                        anonymous: false,
+                        source: self
+                            .program
+                            .metadata
+                            .get(self.frames.last().expect("type frame").block)
+                            .and_then(|m| m.source.clone()),
+                        span: diagnostic.span(),
+                        member: run.member.clone(),
+                    });
+                }
+                error.insert_frame(1, alias_frame);
+                self.frames.last_mut().expect("type frame").callsite_hidden = true;
+            }
         }
         for frame in inserted_frames {
             if error.frames.is_empty() {
@@ -1928,6 +2009,16 @@ impl Vm {
                     source,
                 }));
             }
+            Task::AliasUsageFrame(frame) => {
+                if matches!(&run.outcome, Some(Err(_)))
+                    && let Some(Err(mismatch)) = run.outcome.take()
+                {
+                    run.outcome = Some(Err(Mismatch::AliasFrame {
+                        inner: Box::new(mismatch),
+                        frame,
+                    }));
+                }
+            }
             Task::PairResult(mut state) => {
                 let outcome = run
                     .outcome
@@ -1976,25 +2067,35 @@ impl Vm {
                 }
             }
             Task::ReferenceDomainResult { value, ty, span } => {
-                let TypeCheck::Reference { referent, .. } = ty.resolved() else {
+                let TypeCheck::Reference { domain, referent } = ty.resolved() else {
                     unreachable!()
                 };
                 let Value::Object(id) = value else {
                     unreachable!()
                 };
+                let reified_domain = reference::reify_method_params(domain, &run.environment);
+                let reified_referent = reference::reify_method_params(referent, &run.environment);
                 let reference = self.heap.get(id)?.reference.as_ref().expect("reference");
                 let accepted = run.outcome.as_ref().is_some_and(Result::is_ok)
                     && reference::is_subtype(
                         &reference.referent,
-                        &reference::normalize(referent, &self.program.module_name),
+                        &reference::normalize(&reified_referent, &self.program.module_name),
                         &self.heap,
                     );
+                let expected_ty = TypeCheck::Reference {
+                    domain: Box::new(reified_domain),
+                    referent: Box::new(reified_referent),
+                };
                 run.value = value.clone();
                 run.checked = value.clone();
                 run.outcome = Some(if accepted {
                     Ok(value)
                 } else {
-                    Err(Mismatch::Simple { span, ty, value })
+                    Err(Mismatch::Simple {
+                        span,
+                        ty: expected_ty,
+                        value,
+                    })
                 });
             }
             Task::CollectionNext(state) => {
@@ -2090,6 +2191,41 @@ impl Vm {
                 }
             }
             Task::RestoreEnvironment(environment) => run.environment = *environment,
+            Task::RestoreMethodTypeArg {
+                previous_env,
+                previous_member,
+                previous_source,
+                usage_span,
+                usage_frame,
+                arg_source,
+            } => {
+                run.environment = *previous_env;
+                run.member = previous_member;
+                run.source = previous_source;
+                run.type_arg_frames.pop();
+                if matches!(&run.outcome, Some(Err(_)))
+                    && let Some(Err(mut mismatch)) = run.outcome.take()
+                {
+                    let mismatch_span = mismatch.span();
+                    let same_source = arg_source.is_none();
+                    let contains = same_source
+                        && usage_span.start <= mismatch_span.start
+                        && mismatch_span.end <= usage_span.end;
+                    if let Some(source) = arg_source {
+                        mismatch = Mismatch::AliasSource {
+                            inner: Box::new(mismatch),
+                            source,
+                        };
+                    }
+                    if !contains {
+                        mismatch = Mismatch::InsertedFrame {
+                            inner: Box::new(mismatch),
+                            frame: usage_frame,
+                        };
+                    }
+                    run.outcome = Some(Err(mismatch));
+                }
+            }
             Task::RestoreTypeNode(node) => run.node = node,
             Task::AfterBase {
                 constraints,
@@ -2173,6 +2309,63 @@ impl Vm {
         span: Span,
     ) -> Result<bool, RuntimeError> {
         match ty.into_resolved() {
+            TypeCheck::MethodParameter {
+                block,
+                index,
+                span: param_span,
+                ..
+            } => {
+                let usage_span = if param_span.start < param_span.end {
+                    param_span
+                } else {
+                    span
+                };
+                if let Some(arg) = run
+                    .environment
+                    .method_type_arguments
+                    .get(&(block, index))
+                    .cloned()
+                {
+                    let usage_frame = RuntimeFrame {
+                        anonymous: false,
+                        source: run.source.clone(),
+                        span: usage_span,
+                        member: run.member.clone(),
+                    };
+                    let previous_env = if let Some(arg_env) = arg.environment {
+                        let mut next_env = *arg_env;
+                        if needs_custom_this(&arg.ty) {
+                            next_env.custom_this = Some(self.heap.allocate_custom_this(None));
+                        } else if next_env.custom_this.is_none() {
+                            next_env.custom_this = run.environment.custom_this;
+                        }
+                        Box::new(std::mem::replace(&mut run.environment, next_env))
+                    } else {
+                        Box::new(run.environment.clone())
+                    };
+                    let previous_member = std::mem::replace(&mut run.member, arg.owner_member);
+                    let previous_source = std::mem::replace(&mut run.source, arg.source.clone());
+                    let arg_source = if arg.source.as_ref().map(|s| &s.uri)
+                        != previous_source.as_ref().map(|s| &s.uri)
+                    {
+                        arg.source
+                    } else {
+                        None
+                    };
+                    run.type_arg_frames.push(usage_frame.clone());
+                    run.tasks.push(Task::RestoreMethodTypeArg {
+                        previous_env,
+                        previous_member,
+                        previous_source,
+                        usage_span,
+                        usage_frame,
+                        arg_source,
+                    });
+                    self.push_type_child(run, arg.ty, arg.span, 0)?;
+                } else {
+                    run.outcome = Some(Ok(run.value.clone()));
+                }
+            }
             TypeCheck::VarArgs { span, .. } => {
                 let mut error = internal_varargs_error().at(span);
                 error.frames = std::mem::take(&mut run.frames);
@@ -2222,15 +2415,22 @@ impl Vm {
                 default_origin,
                 ..
             } => {
-                let span = if let Some(origin) = default_origin
-                    && let Some(source) = origin.source
-                {
-                    run.tasks.push(Task::AliasSource(source));
+                let usage_frame = RuntimeFrame {
+                    anonymous: false,
+                    source: run.source.clone(),
+                    span,
+                    member: run.member.clone(),
+                };
+                run.tasks.push(Task::AliasUsageFrame(usage_frame));
+                let inner_span = if let Some(origin) = default_origin {
+                    if let Some(source) = origin.source {
+                        run.tasks.push(Task::AliasSource(source));
+                    }
                     origin.span
                 } else {
                     span
                 };
-                self.push_type_child(run, *expanded, span, 0)?;
+                self.push_type_child(run, *expanded, inner_span, 0)?;
             }
             TypeCheck::Alias(inner) | TypeCheck::GenericAlias(inner) => {
                 let environment = module_environment(&run.environment)?;
@@ -2916,7 +3116,10 @@ impl Vm {
                     .is_some_and(|cast| {
                         // ConstrainedTypeNode is equivalent only to itself. Shared
                         // bytecode (especially let roots) is not type-node identity.
-                        cast.ty.equivalent(&ty) && (!needs_custom_this(&ty) || cast.node == node)
+                        cast.ty.equivalent(&ty)
+                            && (!needs_custom_this(&ty) || cast.node == node)
+                            && run.environment.method_type_arguments.is_empty()
+                            && cast.environment.method_type_arguments.is_empty()
                     })
             {
                 Value::Object(id)

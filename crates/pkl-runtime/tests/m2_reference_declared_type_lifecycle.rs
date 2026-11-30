@@ -13,7 +13,7 @@ use std::sync::Arc;
 const SOURCE: &str = r#"
 import "pkl:ref" as ref
 import "pkl:base" as base
-class D extends ref.Domain {
+class D extends ref.AbstractDomain {
   function renderReference(r): String = "reference"
 }
 local d = new D {}
@@ -22,7 +22,7 @@ class Holder {
   value: Optional<Int> = read("mem:referent-body-must-not-run")
   constrained: Mapping<String, Int>(read("mem:constraint-must-not-run") == "yes") = read("mem:constrained-body-must-not-run")
 }
-r = ref.Reference(d, Holder, null)
+r = ref.Reference<D, Holder>(d, null)
 projected = r.value[read("mem:key")].getPath().length
 inspect = r.value["probe"].getPath().length
 constrained = r.constrained["probe"].getPath().length

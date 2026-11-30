@@ -1,4 +1,4 @@
-//! Pure-Rust CommonMark 0.31.2 + GFM Tables AST parser and `org.commonmark` 0.29.0
+//! Pure-Rust CommonMark 0.31.2 + GFM Tables AST parser and `org.commonmark` 0.30.0
 //! HTML renderer with `MarkdownParserContext` / `MarkdownNodeRenderer` (`Markdown.kt`)
 //! doc-link resolution semantics.
 
@@ -6,6 +6,8 @@ use crate::html::escape_html_into;
 use crate::util::{kotlin_trim_indent, sanitize_href_url};
 
 const MAX_MARKDOWN_DEPTH: usize = 128;
+/// Matches `org.commonmark.parser.Parser.Builder.maxInlineNesting` (`Markdown.kt:107`, #1887).
+const MAX_INLINE_NESTING: usize = 100;
 
 /// Resolution returned by `MarkdownParserContext.getLinkReferenceDefinition(label)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1106,7 +1108,7 @@ fn parse_inlines_depth<F>(input: &str, resolve_ref: &mut F, depth: usize) -> Vec
 where
     F: FnMut(&str) -> RefLinkResolution,
 {
-    if depth >= MAX_MARKDOWN_DEPTH {
+    if depth >= MAX_INLINE_NESTING {
         return if input.is_empty() {
             Vec::new()
         } else {

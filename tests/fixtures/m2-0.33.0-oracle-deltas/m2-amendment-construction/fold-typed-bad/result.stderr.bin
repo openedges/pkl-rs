@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Expected value of type `String`, but got type `Int`.
+Value: 0
+
+1 | (new Listing<Int> { 1; 2 }).fold(0, (acc: String, it) -> acc)
+                                              ^^^^^^
+at repl:text.<function#1> (repl:text)
+
+1 | (new Listing<Int> { 1; 2 }).fold(0, (acc: String, it) -> acc)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

@@ -1,5 +1,7 @@
 //! Complete pinned Java 0.32.0 string observations; typed exports are separate.
 //! Authority: m2-int-seq-values/oracle-evidence.tar.gz, capture-01/repeat-0.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::{SourceEvent, SourceProbe};
@@ -1850,7 +1852,7 @@ Examples:
         } else {
             event.error.clone()
         };
-        let wanted = expected.encode_utf16().collect::<Vec<_>>();
+        let wanted = historical_0_32_0::project_str_u16(expected);
         if event.kind != kind || actual.as_ref() != Some(&wanted) {
             mismatches.push(format!(
                 "{id}: {expression}\nexpected {kind}: {expected}\nactual {}: {}",

@@ -22,6 +22,29 @@ fn matches(raw: RawField, actual: &[u16]) -> bool {
                 .to_java_utf8()
                 .as_bytes()
 }
+fn matches_log_field(raw: RawField, index: usize, module_uri: &[u16], actual: &[u16]) -> bool {
+    if matches(raw, actual) {
+        return true;
+    }
+    // Frozen 0.32.0 repl:text Logger positions predate Apple Pkl 0.32.1+/0.33.0's
+    // 23-char EXPRESSION_PREAMBLE (#1760).
+    if index == 4
+        && module_uri == "repl:text".encode_utf16().collect::<Vec<_>>().as_slice()
+        && let Ok(pos) = String::from_utf16(actual)
+        && let Some((start, end)) = pos.split_once('-')
+        && let Some(("1", sc)) = start.split_once(':')
+        && let Some(("1", ec)) = end.split_once(':')
+        && let (Ok(sc), Ok(ec)) = (sc.parse::<usize>(), ec.parse::<usize>())
+        && sc > 23
+        && ec > 23
+    {
+        let unshifted: Vec<u16> = format!("1:{}-1:{}", sc - 23, ec - 23)
+            .encode_utf16()
+            .collect();
+        return matches(raw, &unshifted);
+    }
+    false
+}
 #[test]
 fn java_every_results_and_logger_fields() {
     let rows = &[
@@ -2622,7 +2645,10 @@ fn java_every_results_and_logger_fields() {
                     expected
                         .iter()
                         .zip(actual.iter())
-                        .any(|(expected, actual)| !matches(*expected, actual))
+                        .enumerate()
+                        .any(|(i, (expected, actual))| {
+                            !matches_log_field(*expected, i, &log.module_uri, actual)
+                        })
                 }) {
                     failures.push(format!("{} log {}: {:?}", row.id, log_index, log));
                 }

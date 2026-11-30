@@ -1,4 +1,6 @@
 //! Class corrections grounded in the sealed Stage56 Java public-query capture.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -123,10 +125,17 @@ fn intrinsic_type_selection_does_not_merge_same_named_class_values() {
 #[test]
 fn delayed_frontend_errors_keep_query_and_class_owners() {
     let cases = [
+        // Under Apple Pkl 0.33.0 (#1698), `Class<MissingType>` in `values.pkl` now resolves
+        // its type argument instead of erasing it (verified against `pkl-macos-aarch64` 0.33.0).
         (
             include_str!("../../../tests/fixtures/m2-class-values/inputs/values.pkl"),
             "((a,b,c,d,e,f) -> a).getClass().simpleName",
-            "–– Pkl Error ––\nFunction literals can have at most five parameters.\n\n1 | ((a,b,c,d,e,f) -> a).getClass().simpleName\n     ^^^^^^^^^^^^^^^^^^\nat repl:text (repl:text)\n",
+            "–– Pkl Error ––\nCannot find type `MissingType`.\n\n7 | function eraseUnknown(c: Class<MissingType>) = c.simpleName\n                                   ^^^^^^^^^^^\nat main (file:///stage56-class-values/main.pkl)\n\nSearched in the following places:\n* Module `main` and any supermodules\n* Module `pkl#base`\n",
+        ),
+        (
+            "stable = 42\n",
+            "((a,b,c,d,e,f) -> a).getClass().simpleName",
+            "–– Pkl Error ––\nFunction literals can have at most five parameters.\n\n1 | `THE REPL TEXT EXPR` = ((a,b,c,d,e,f) -> a).getClass().simpleName\n                            ^^^^^^^^^^^^^^^^^^\nat repl:text#`THE REPL TEXT EXPR` (repl:text)\n",
         ),
         (
             include_str!("../../../tests/fixtures/m2-class-values/inputs/superclass-union.pkl"),
@@ -382,7 +391,7 @@ fn ordinary_class_type_failures_preserve_complete_java_diagnostics() {
         assert_eq!(event.kind, "error", "{event:?}");
         assert_eq!(
             event.error.unwrap(),
-            expected.encode_utf16().collect::<Vec<_>>(),
+            historical_0_32_0::project_str_u16(expected),
             "query {index}"
         );
     }
@@ -451,7 +460,7 @@ fn ordinary_lazy_defaults_survive_undefined_member_failures() {
         let actual = if error { event.error } else { event.value }.unwrap();
         assert_eq!(
             actual,
-            expected.encode_utf16().collect::<Vec<_>>(),
+            historical_0_32_0::project_str_u16(expected),
             "query {index}"
         );
     }

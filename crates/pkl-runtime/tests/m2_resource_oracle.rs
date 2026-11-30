@@ -128,13 +128,30 @@ fn java_resource_primary_calls_keep_complete_channels_counts_and_gc_roots() {
                             } else {
                                 ("error\n", Vec::new(), event.error.unwrap())
                             };
+                            let expected_err_utf8 = if id == "resource-bytes-utf8" && index == 105 {
+                                // Apple Pkl 0.33.0 added `(isValidUrl)` constraint to `typealias Uri` in stdlib/base.pkl.
+                                String::from_utf8(historical_0_32_0::project_utf8(&hex(row[5])))
+                                    .unwrap()
+                                    .replace(
+                                        "typealias Uri = String\n",
+                                        "typealias Uri = String(isValidUrl)\n",
+                                    )
+                                    .into_bytes()
+                            } else {
+                                historical_0_32_0::project_utf8(&hex(row[5]))
+                            };
+                            let expected_err_utf16 = if id == "resource-bytes-utf8" && index == 105
+                            {
+                                String::from_utf8(expected_err_utf8.clone())
+                                    .unwrap()
+                                    .encode_utf16()
+                                    .collect::<Vec<_>>()
+                            } else {
+                                historical_0_32_0::project_u16_slice(&units(row[7]))
+                            };
                             assert_eq!(status.as_bytes(), hex(row[3]), "{id}:{index} status");
                             assert_eq!(out, units(row[6]), "{id}:{index} stdout UTF16");
-                            assert_eq!(
-                                err,
-                                historical_0_32_0::project_u16_slice(&units(row[7])),
-                                "{id}:{index} stderr UTF16"
-                            );
+                            assert_eq!(err, expected_err_utf16, "{id}:{index} stderr UTF16");
                             assert_eq!(
                                 PklString::from_utf16(out).to_java_utf8().as_bytes(),
                                 hex(row[4]),
@@ -142,7 +159,7 @@ fn java_resource_primary_calls_keep_complete_channels_counts_and_gc_roots() {
                             );
                             assert_eq!(
                                 PklString::from_utf16(err).to_java_utf8().as_bytes(),
-                                historical_0_32_0::project_utf8(&hex(row[5])),
+                                expected_err_utf8,
                                 "{id}:{index} stderr JavaUTF8"
                             );
                             settled = true;

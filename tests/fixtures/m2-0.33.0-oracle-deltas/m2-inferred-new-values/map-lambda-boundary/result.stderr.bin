@@ -1,0 +1,8 @@
+–– Pkl Error ––
+Cannot tell which parent to amend.
+
+1 | `THE REPL TEXT EXPR` = (customMap) { ["k"] = List(1).map((x) -> new { marker = "lambda" })[0] }["k"].getClass().simpleName
+                                                                    ^^^
+at repl:text#`THE REPL TEXT EXPR`["k"].<function#1> (repl:text)
+
+Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.

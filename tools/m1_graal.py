@@ -210,14 +210,27 @@ def cases_contract():
     ]
 
 
-def source_paths():
+INVOKE_METHOD_NODE_CANDIDATES = (
+    "external/pkl/pkl-core/src/main/java/org/pkl/core/ast/expression/member/AbstractInvokeMethodNode.java",
+    "external/pkl/pkl-core/src/main/java/org/pkl/core/ast/expression/member/AbstractInvokeMethodLexicalNode.java",
+)
+
+
+def invoke_method_node_path(base_root=ROOT):
+    for candidate in INVOKE_METHOD_NODE_CANDIDATES:
+        if (base_root / candidate).is_file():
+            return candidate
+    return INVOKE_METHOD_NODE_CANDIDATES[0]
+
+
+def source_paths(base_root=ROOT):
     paths = ["references.lock", "oracle.lock.json", "tools/m1_graal.py", "tools/tests/test_m1_graal.py",
              "tools/oracle.py", "tools/benchmark.py", "tools/OracleRuntimeProbe.java", "tools/java/M1GraalProbe.java",
              ARITHMETIC, RECEIVER, FIB, FIB_RECEIVER, ORIGINAL_NODE,
              VM_UTILS,
-             "external/pkl/pkl-core/src/main/java/org/pkl/core/ast/expression/member/AbstractInvokeMethodLexicalNode.java",
+             invoke_method_node_path(base_root),
              "external/pkl/pkl-core/src/main/java/org/pkl/core/ast/frame/ReadFrameSlotNode.java"]
-    lock = json.loads((ROOT / "oracle.lock.json").read_bytes())
+    lock = json.loads((base_root / "oracle.lock.json").read_bytes())
     paths.extend("external/pkl/" + path for path in lock["source"]["metadata_sha256"])
     return sorted(set(paths))
 
@@ -292,11 +305,15 @@ def observe_case(directory, report, spec):
     events = verify_target_events(stderr, source.as_uri(), spec["line"], spec["required_tiers"], spec["require_bailout"])
     if spec["require_bailout"]:
         # The source-position flag records the actual escaping-frame path, not only a generic bailout message.
-        for frame in (b"VmUtils.skipInvisibleScopes", b"VmUtils.getFrame",
-                      b"AbstractInvokeMethodLexicalNode.executeGeneric" if spec["id"] == "fib-frame-bypass"
-                      else b"GetEnclosingFrameNode.executeGeneric"):
+        for frame in (b"VmUtils.skipInvisibleScopes", b"VmUtils.getFrame"):
             if frame not in stderr:
                 raise ValueError("missing source-position frame escape causal stack")
+        if spec["id"] == "fib-frame-bypass":
+            if (b"AbstractInvokeMethodNode.executeGeneric" not in stderr
+                    and b"AbstractInvokeMethodLexicalNode.executeGeneric" not in stderr):
+                raise ValueError("missing source-position frame escape causal stack")
+        elif b"GetEnclosingFrameNode.executeGeneric" not in stderr:
+            raise ValueError("missing source-position frame escape causal stack")
     class_origin = verify_class_origin(directory, report, spec)
     return {"probe": probe, "target_events": events, "frame_class_origin": class_origin,
             "completed_tiers": sorted({row["tier"] for row in events if row["event"] == "done"
@@ -331,7 +348,7 @@ def check_report(directory):
         raise ValueError("sources changed during Graal acquisition")
     for key in ("sources", "artifacts", "expected"):
         verify_files(directory, report[key], key)
-    if {row["path"] for row in report["sources"]} != {"sources/" + path for path in source_paths()}:
+    if {row["path"] for row in report["sources"]} != {"sources/" + path for path in source_paths(directory / "sources")}:
         raise ValueError("missing/substituted executable input source inventory")
     locked = verify_oracle(directory, report)
     if {row["path"] for row in report["artifacts"]} != required_artifact_paths(locked["artifact"]["filename"]):

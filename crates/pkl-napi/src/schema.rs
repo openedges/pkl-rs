@@ -321,6 +321,9 @@ fn ptype_to_js<'env>(env: &'env Env, ty: &PType) -> Result<Object<'env>> {
         PType::Module => {
             out.set("kind", "module")?;
         }
+        PType::This => {
+            out.set("kind", "this")?;
+        }
         PType::StringLiteral(lit) => {
             out.set("kind", "stringLiteral")?;
             out.set("literal", lit.as_str())?;

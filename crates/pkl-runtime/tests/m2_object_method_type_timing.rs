@@ -1,4 +1,6 @@
 //! Exact complete Java original outputs and separate signature-timing controls.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -304,16 +306,22 @@ fn java_class_signature_timing() {
             None,
         )
         .unwrap();
-    let expected = include_bytes!(
-        "../../../tests/fixtures/m2-object-method-timing/class/repeat-0/001-class-1/result.stderr.code-units.bin"
-    );
-    assert_eq!(expected.len() % 2, 0);
-    let expected = expected
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|p| u16::from_be_bytes(*p))
-        .collect::<Vec<_>>();
+    let expected = historical_0_32_0::oracle_0_33_0_outcome(
+        "m2-object-method-timing/class/repeat-0/001-class-1",
+    )
+    .map(|(_, u, _)| u)
+    .unwrap_or_else(|| {
+        let expected = include_bytes!(
+            "../../../tests/fixtures/m2-object-method-timing/class/repeat-0/001-class-1/result.stderr.code-units.bin"
+        );
+        assert_eq!(expected.len() % 2, 0);
+        expected
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| u16::from_be_bytes(*p))
+            .collect::<Vec<_>>()
+    });
     let e = next(&mut probe);
     assert_eq!(e.kind, "error", "class/class-1: {e:?}");
     assert_eq!(e.error, Some(expected), "class/class-1");

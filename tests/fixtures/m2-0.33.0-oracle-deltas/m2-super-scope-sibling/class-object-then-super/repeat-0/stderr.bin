@@ -1,0 +1,20 @@
+–– Pkl Error ––
+Cannot tell which parent to amend.
+
+3 | function f() = List(new { x = 1 }, super.f())[1]
+                        ^^^
+at main#B.f (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage89-super-scope-supplement-oracle-01/workspace/class-object-then-super/main.pkl, line 3)
+
+Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.
+
+5 | result = (new B {}).f()
+             ^^^^^^^^^^^^^^
+at main#result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage89-super-scope-supplement-oracle-01/workspace/class-object-then-super/main.pkl, line 5)
+
+133 | renderer.renderDocument(value)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Module.output.text (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L133)
+
+137 | if (renderer is BytesRenderer) renderer.renderDocument(value) else text.encodeToBytes("UTF-8")
+                                                                         ^^^^
+at pkl.base#Module.output.bytes (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L137)

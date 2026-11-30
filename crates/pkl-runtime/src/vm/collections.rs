@@ -72,7 +72,8 @@ pub(super) fn typed_class_ref(heap: &Heap, id: ObjectId) -> Result<Option<&Class
     }
 }
 
-#[inline]
+#[cfg_attr(not(target_arch = "wasm32"), inline)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 pub(super) fn is_typed_class(heap: &Heap, id: ObjectId) -> Result<bool, RuntimeError> {
     Ok(typed_class_ref(heap, id)?.is_some())
 }
@@ -163,7 +164,8 @@ pub(super) fn join_blocks(
 
 pub(super) struct JoinRun {
     source: ObjectId,
-    shallow: bool,
+    lazy_members: Vec<CollectionMember>,
+    awaiting_element: bool,
     values: Vec<Value>,
     separator: PklString,
     next: usize,
@@ -173,6 +175,7 @@ pub(super) struct JoinRun {
 impl JoinRun {
     pub(super) fn roots(&self, roots: &mut Vec<Value>) {
         roots.push(Value::Object(self.source));
+        roots.extend(self.lazy_members.iter().map(|m| m.key.clone()));
         roots.extend(self.values.iter().cloned());
     }
 }
@@ -258,6 +261,7 @@ impl Vm {
         }
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn collection_join_method(&mut self, receiver: Value) {
         let index = if self.is_list(&receiver) {
             0
@@ -408,52 +412,70 @@ impl Vm {
                 }
             }
         }
-        let values = if shallow {
-            Vec::new()
+        let (lazy_members, values) = if shallow {
+            // Apple Pkl 0.33.0 (#1922): Listing.join uses a lazy `self.elements()`
+            // cursor without up-front `force(false)`, forcing and stringifying each
+            // element in turn.
+            (ordered_members(&self.heap, receiver)?, Vec::new())
         } else {
-            ordered_members(&self.heap, receiver)?
+            let values = ordered_members(&self.heap, receiver)?
                 .iter()
                 .map(|member| {
                     cached_render_value(&self.heap, receiver, member)?
                         .ok_or_else(|| invalid("uncached strict collection element"))
                 })
-                .collect::<Result<Vec<_>, _>>()?
+                .collect::<Result<Vec<_>, _>>()?;
+            (Vec::new(), values)
         };
         self.frames
             .last_mut()
             .expect("active join frame")
             .collection_join = Some(Box::new(JoinRun {
             source: receiver,
-            shallow,
+            lazy_members,
+            awaiting_element: false,
             values,
             separator,
             next: 0,
             awaiting: false,
             output: crate::pkl_string::PklStringBuilder::default(),
         }));
-        if shallow {
-            self.force_shallow_frame(Value::Object(receiver))?;
-        }
         Ok(())
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn step_collection_join(&mut self) -> Result<(), RuntimeError> {
         let frame = self.frames.len() - 1;
+        let saved_pc = self.frames[frame].pc;
+        if self.resume_visitor_lookup()? {
+            self.frames[frame].pc = saved_pc;
+            return Ok(());
+        }
         let mut run = self.frames[frame]
             .collection_join
             .take()
             .expect("active join");
-        if run.shallow {
-            self.pop()?;
-            run.shallow = false;
-            run.values = ordered_members(&self.heap, run.source)?
-                .iter()
-                .map(|member| {
-                    cached_render_value(&self.heap, run.source, member)?
-                        .ok_or_else(|| invalid("uncached shallow Listing join element"))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+        if run.awaiting_element {
+            let value = self.pop()?;
+            run.awaiting_element = false;
+            if run.next != 0 {
+                if run
+                    .output
+                    .len_bytes_approx()
+                    .saturating_add(run.separator.len_bytes())
+                    > super::MAX_STRING_CONCAT_BYTES
+                {
+                    return Err(RuntimeError::new(
+                        ErrorKind::Type,
+                        "String length exceeds maximum allowed size.",
+                    ));
+                }
+                run.output.push_value(&run.separator);
+            }
+            run.next += 1;
+            run.awaiting = true;
+            self.frames[frame].collection_join = Some(run);
+            return self.push_string_value(value);
         }
         if run.awaiting {
             let Value::String(text) = self.pop()? else {
@@ -471,10 +493,30 @@ impl Vm {
                 ));
             }
             run.output.push_value(&text);
+            run.awaiting = false;
         }
-        let Some(value) = run.values.get(run.next).cloned() else {
-            self.stack.push(Value::String(run.output.finish()));
-            return Ok(());
+        let value = if !run.lazy_members.is_empty() {
+            let Some(member) = run.lazy_members.get(run.next).cloned() else {
+                self.stack.push(Value::String(run.output.finish()));
+                return Ok(());
+            };
+            if let Some(cached) = cached_render_value(&self.heap, run.source, &member)? {
+                cached
+            } else {
+                let source = run.source;
+                run.awaiting_element = true;
+                self.frames[frame].collection_join = Some(run);
+                self.frames[frame].prepared_hashes = None;
+                self.mapping_lookup(source, member.key, mapping_ops::LookupMode::LazyVisitor)?;
+                self.frames[frame].pc = saved_pc;
+                return Ok(());
+            }
+        } else {
+            let Some(value) = run.values.get(run.next).cloned() else {
+                self.stack.push(Value::String(run.output.finish()));
+                return Ok(());
+            };
+            value
         };
         if run.next != 0 {
             if run
@@ -494,7 +536,7 @@ impl Vm {
         run.awaiting = true;
         self.frames[frame].collection_join = Some(run);
 
-        self.java_value_string(value)
+        self.push_string_value(value)
     }
 
     // Java Object.toString is also used for PropertiesRenderer path components.
@@ -815,6 +857,8 @@ fn environments_match(a: &Environment, b: &Environment) -> bool {
         && a.code_owner == b.code_owner
         && a.type_arguments.is_empty()
         && b.type_arguments.is_empty()
+        && a.method_type_arguments.is_empty()
+        && b.method_type_arguments.is_empty()
         && a.type_argument_sources.is_empty()
         && b.type_argument_sources.is_empty()
         && a.custom_this.map(|s| s.root()) == b.custom_this.map(|s| s.root())
@@ -827,6 +871,7 @@ fn environments_match(a: &Environment, b: &Environment) -> bool {
 }
 
 /// Recover an entry's authored key from the internal cache name.
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 pub(crate) fn cache_entry_key(
     heap: &Heap,
     receiver: ObjectId,
@@ -1402,7 +1447,7 @@ impl Vm {
             let span = Span::new(start, start + fragment.len());
             let mut error = RuntimeError::new(
                 ErrorKind::Type,
-                format!("Expected 1 function arguments but got {}.", arguments.len()),
+                expected_function_arguments_msg(1, arguments.len()),
             );
             error.frames.push(RuntimeFrame {
                 anonymous: false,
@@ -1509,6 +1554,7 @@ impl Vm {
     }
 
     /// Return true only when hashing/equality must retry this instruction.
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn put_set_key(&mut self, value: &Value) -> Result<bool, RuntimeError> {
         let id = self.builder()?;
         if matches!(value, Value::Object(_))
@@ -1746,7 +1792,9 @@ impl Vm {
             }
             Some(order)
         };
-        let key_for_cache = key.clone();
+        let key_for_cache = replacing
+            .map(|index| object.collection_members[index].key.clone())
+            .unwrap_or_else(|| key.clone());
         let object = if replacing.is_none() {
             let mut map_index = self.heap.get_mut(id)?.map_index.take().unwrap_or_default();
             map_index.insert_lazy(key_hash, append_order, |slot| {
@@ -1803,7 +1851,7 @@ impl Vm {
         if arguments.len() != 1 {
             return Err(RuntimeError::new(
                 ErrorKind::Type,
-                format!("Expected 1 function arguments but got {}.", arguments.len()),
+                expected_function_arguments_msg(1, arguments.len()),
             ));
         }
         let id = native.receiver.as_object()?;
@@ -2072,6 +2120,7 @@ impl Vm {
 
     /// Stable-hash declaration maps use the pinned bucket chain order. Maps
     /// containing JVM identity-dependent keys retain the explicit linear fallback.
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn declaration_candidates(
         &self,
         owner: ObjectId,
@@ -2099,6 +2148,7 @@ impl Vm {
         Ok(result)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn update_declaration_index(&mut self, id: ObjectId) -> Result<(), RuntimeError> {
         let object = self.heap.get(id)?;
         if object.members.len() <= 4 {
@@ -2202,6 +2252,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn prepare_insertion(
         &mut self,
         key: &Value,
@@ -2246,19 +2297,17 @@ impl Vm {
         self.prepare_keys(keys)
     }
 
-    pub(super) fn add_collection_member(
-        &mut self,
-        mut member: Member,
-        key: Option<Value>,
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn validate_collection_member_kind(
+        &self,
+        target: ObjectId,
+        collection_kind: CollectionKind,
+        parent: Option<ObjectId>,
+        member: &Member,
+        key: &Value,
         kind: CollectionMemberKind,
-        value: Option<Value>,
     ) -> Result<(), RuntimeError> {
-        let target = self.builder()?;
         let object = self.heap.get(target)?;
-        let collection_kind = object.collection_kind;
-        let parent = object.parent;
-        let length = object.length;
-        let key = key.unwrap_or(Value::Int((length as i64).into()));
         if kind != CollectionMemberKind::Property
             && collection_kind == CollectionKind::Dynamic
             && let Some(class) = typed_class_ref(&self.heap, target)?
@@ -2327,7 +2376,7 @@ impl Vm {
                     format!(
                         "Expected key of type `Int`, but got type `{}`.",
                         crate::diagnostic_values::type_name(
-                            &key,
+                            key,
                             &self.heap,
                             &self.program.module_name
                         )?
@@ -2366,11 +2415,90 @@ impl Vm {
                     .concat(&"`.".into()),
             ));
         }
-        let mut descriptor = CollectionMember {
-            key,
-            name: member.name.clone(),
-            kind,
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn resolve_collection_entry_name(
+        &self,
+        target: ObjectId,
+        parent: Option<ObjectId>,
+        replacing: Option<usize>,
+        descriptor: &mut CollectionMember,
+        member: &mut Member,
+    ) -> Result<(bool, bool), RuntimeError> {
+        let object = self.heap.get(target)?;
+        let mut parent_has_entries = false;
+        let parent_entry_name = if replacing.is_none()
+            && let Some(parent_id) = parent
+        {
+            let mut found_name = None;
+            let mut cur = Some(parent_id);
+            let mut hops = 0u32;
+            while let Some(pid) = cur {
+                hops += 1;
+                if hops > 1024 {
+                    parent_has_entries = true;
+                    found_name = ordered_members(&self.heap, parent_id)
+                        .ok()
+                        .and_then(|members| {
+                            members
+                                .into_iter()
+                                .find(|old| same_member(&self.heap, descriptor, old))
+                        })
+                        .map(|old| old.name);
+                    break;
+                }
+                let Ok(pobj) = self.heap.get(pid) else {
+                    break;
+                };
+                if pobj.builtin_type.is_some() && pobj.collection_members.is_empty() {
+                    break;
+                }
+                if !pobj.collection_members.is_empty() {
+                    parent_has_entries = true;
+                    if found_name.is_none()
+                        && let Some(old) = pobj
+                            .collection_members
+                            .iter()
+                            .find(|old| same_member(&self.heap, descriptor, old))
+                    {
+                        found_name = Some(old.name.clone());
+                    }
+                }
+                if !parent_has_entries
+                    && pobj.builtin_type.is_none()
+                    && pobj.members.iter().any(|m| m.entry)
+                {
+                    parent_has_entries = true;
+                }
+                cur = pobj.parent;
+            }
+            found_name
+        } else {
+            parent_has_entries = parent.is_some();
+            None
         };
+        let reused_parent_name = parent_entry_name.is_some();
+        descriptor.name = replacing
+            .map(|index| object.collection_members[index].name.clone())
+            .or(parent_entry_name)
+            .unwrap_or_else(|| format_entry_internal_name(target.index, object.members.len()));
+        member.name = descriptor.name.clone();
+        member.entry = true;
+        Ok((reused_parent_name, parent_has_entries))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn add_collection_find_replacing(
+        &self,
+        target: ObjectId,
+        collection_kind: CollectionKind,
+        length: usize,
+        kind: CollectionMemberKind,
+        descriptor: &CollectionMember,
+    ) -> Result<Option<usize>, RuntimeError> {
+        let object = self.heap.get(target)?;
         let replacing = if descriptor.kind == CollectionMemberKind::Property {
             // Line 1905 already verified no duplicate property with this name/local/method exists.
             None
@@ -2388,26 +2516,26 @@ impl Vm {
             if index.has_hash() {
                 index.hash_candidates(hash).find(|&pos| {
                     let old = &object.collection_members[pos];
-                    same_member(&self.heap, &descriptor, old)
+                    same_member(&self.heap, descriptor, old)
                 })
             } else {
                 (0..index.len()).find(|&pos| {
                     let old = &object.collection_members[pos];
-                    same_member(&self.heap, &descriptor, old)
+                    same_member(&self.heap, descriptor, old)
                 })
             }
         } else if !matches!(descriptor.key, Value::Object(_)) && !object.has_object_collection_key {
             object
                 .collection_members
                 .iter()
-                .position(|old| same_member(&self.heap, &descriptor, old))
+                .position(|old| same_member(&self.heap, descriptor, old))
         } else {
             let candidates = self.declaration_candidates(target, &descriptor.key, false)?;
             object.collection_members.iter().position(|old| {
                 candidates
                     .iter()
                     .any(|candidate| equality::identical_key(&self.heap, candidate, &old.key))
-                    && same_member(&self.heap, &descriptor, old)
+                    && same_member(&self.heap, descriptor, old)
             })
         };
         if replacing.is_some_and(|index| {
@@ -2432,67 +2560,143 @@ impl Vm {
                 ),
             ));
         }
-        let mut reused_parent_name = false;
-        let mut parent_has_entries = false;
-        if kind != CollectionMemberKind::Property {
-            let parent_entry_name = if replacing.is_none()
-                && let Some(parent_id) = parent
+        Ok(replacing)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[allow(clippy::too_many_arguments)]
+    fn add_collection_finish_index_and_value(
+        &mut self,
+        target: ObjectId,
+        collection_kind: CollectionKind,
+        kind: CollectionMemberKind,
+        cache_key: Option<CacheKey>,
+        value: Option<Value>,
+        probe: Option<Value>,
+        replacing_is_none: bool,
+    ) -> Result<(), RuntimeError> {
+        let object = self.heap.get_mut(target)?;
+        let need_decl_index =
+            kind != CollectionMemberKind::Property || object.declaration_index.is_some();
+        let mut decl_index_done = false;
+        if need_decl_index && value.is_none() {
+            if object.members.len() <= 4 {
+                decl_index_done = true;
+            } else if object.collection_members.len() != object.members.len() {
+                object.declaration_index = None;
+                object.declaration_hashes.clear();
+                decl_index_done = true;
+            } else if object.declaration_index.is_some()
+                && object.declaration_hashes.len() + 1 == object.collection_members.len()
             {
-                let mut found_name = None;
-                let mut cur = Some(parent_id);
-                let mut hops = 0u32;
-                while let Some(pid) = cur {
-                    hops += 1;
-                    if hops > 1024 {
-                        parent_has_entries = true;
-                        found_name = ordered_members(&self.heap, parent_id)
-                            .ok()
-                            .and_then(|members| {
-                                members
-                                    .into_iter()
-                                    .find(|old| same_member(&self.heap, &descriptor, old))
-                            })
-                            .map(|old| old.name);
-                        break;
-                    }
-                    let Ok(pobj) = self.heap.get(pid) else {
-                        break;
-                    };
-                    if pobj.builtin_type.is_some() && pobj.collection_members.is_empty() {
-                        break;
-                    }
-                    if !pobj.collection_members.is_empty() {
-                        parent_has_entries = true;
-                        if found_name.is_none()
-                            && let Some(old) = pobj
-                                .collection_members
-                                .iter()
-                                .find(|old| same_member(&self.heap, &descriptor, old))
-                        {
-                            found_name = Some(old.name.clone());
+                let last_member = &object.collection_members[object.declaration_hashes.len()];
+                if last_member.kind == CollectionMemberKind::Property {
+                    object.declaration_index = None;
+                    object.declaration_hashes.clear();
+                    decl_index_done = true;
+                } else {
+                    let fast_hash = match &last_member.key {
+                        Value::String(s) => Some(equality::string_hash(s)),
+                        Value::Int(i) => {
+                            let v = i.get();
+                            Some((v ^ (v >> 32)) as i32)
                         }
+                        Value::Bool(b) => Some(if *b { 1231 } else { 1237 }),
+                        _ => None,
+                    };
+                    if let Some(hash) = fast_hash {
+                        let index = object.declaration_index.as_mut().unwrap();
+                        if index.len() < object.collection_members.len() {
+                            if index.grow_before_append() {
+                                for old in index.start_rehash() {
+                                    let old_hash = object.declaration_hashes[old];
+                                    index.put_hash(old, old_hash, false);
+                                }
+                            }
+                            let slot = index.push();
+                            object.declaration_hashes.push(hash);
+                            if (!index.has_hash() && index.len() > 4)
+                                || (index.has_hash()
+                                    && index.put_hash(slot, hash, index.should_rehash()))
+                            {
+                                for old in index.start_rehash() {
+                                    let old_hash = object.declaration_hashes[old];
+                                    index.put_hash(old, old_hash, false);
+                                }
+                            }
+                        }
+                        decl_index_done = true;
                     }
-                    if !parent_has_entries
-                        && pobj.builtin_type.is_none()
-                        && pobj.members.iter().any(|m| m.entry)
-                    {
-                        parent_has_entries = true;
-                    }
-                    cur = pobj.parent;
                 }
-                found_name
-            } else {
-                parent_has_entries = parent.is_some();
-                None
-            };
-            reused_parent_name = parent_entry_name.is_some();
-            descriptor.name = replacing
-                .map(|index| object.collection_members[index].name.clone())
-                .or(parent_entry_name)
-                .unwrap_or_else(|| format_entry_internal_name(target.index, object.members.len()));
-            member.name = descriptor.name.clone();
-            member.entry = true;
+            }
         }
+        if let Some(value) = value {
+            let cache_key = cache_key.unwrap();
+            // Defer caching synthetic `default` properties on Dynamic/Listing/Mapping
+            // so the first read runs `VmUtils.doReadMember`'s `default: (unknown) -> Any`
+            // type check (e.g. `Map("default", null).toDynamic().default`), while
+            // rendering the object without reading `default` stays unaffected.
+            let defer_default_cache = kind == CollectionMemberKind::Property
+                && cache_key.name == "default"
+                && matches!(
+                    collection_kind,
+                    CollectionKind::Dynamic | CollectionKind::Listing | CollectionKind::Mapping
+                );
+            object
+                .member_values
+                .insert(cache_key.clone(), value.clone());
+            if !defer_default_cache {
+                self.complete_cache_probe_known_new(
+                    target,
+                    cache_key,
+                    value,
+                    probe,
+                    replacing_is_none,
+                )?;
+            }
+        }
+        if need_decl_index && !decl_index_done {
+            self.update_declaration_index(target)?;
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn add_collection_member(
+        &mut self,
+        mut member: Member,
+        key: Option<Value>,
+        kind: CollectionMemberKind,
+        value: Option<Value>,
+    ) -> Result<(), RuntimeError> {
+        let target = self.builder()?;
+        let object = self.heap.get(target)?;
+        let collection_kind = object.collection_kind;
+        let parent = object.parent;
+        let length = object.length;
+        let key = key.unwrap_or(Value::Int((length as i64).into()));
+        self.validate_collection_member_kind(target, collection_kind, parent, &member, &key, kind)?;
+        let mut descriptor = CollectionMember {
+            key,
+            name: member.name.clone(),
+            kind,
+        };
+        let replacing = if descriptor.kind == CollectionMemberKind::Property {
+            None
+        } else {
+            self.add_collection_find_replacing(target, collection_kind, length, kind, &descriptor)?
+        };
+        let (reused_parent_name, parent_has_entries) = if kind != CollectionMemberKind::Property {
+            self.resolve_collection_entry_name(
+                target,
+                parent,
+                replacing,
+                &mut descriptor,
+                &mut member,
+            )?
+        } else {
+            (false, false)
+        };
         if let Some(parent) = parent
             && (kind == CollectionMemberKind::Property || parent_has_entries)
         {
@@ -2581,87 +2785,19 @@ impl Vm {
         if kind == CollectionMemberKind::Element {
             object.length += 1;
         }
-        let need_decl_index =
-            kind != CollectionMemberKind::Property || object.declaration_index.is_some();
-        let mut decl_index_done = false;
-        if need_decl_index && value.is_none() {
-            if object.members.len() <= 4 {
-                decl_index_done = true;
-            } else if object.collection_members.len() != object.members.len() {
-                object.declaration_index = None;
-                object.declaration_hashes.clear();
-                decl_index_done = true;
-            } else if object.declaration_index.is_some()
-                && object.declaration_hashes.len() + 1 == object.collection_members.len()
-            {
-                let last_member = &object.collection_members[object.declaration_hashes.len()];
-                if last_member.kind == CollectionMemberKind::Property {
-                    object.declaration_index = None;
-                    object.declaration_hashes.clear();
-                    decl_index_done = true;
-                } else {
-                    let fast_hash = match &last_member.key {
-                        Value::String(s) => Some(equality::string_hash(s)),
-                        Value::Int(i) => {
-                            let v = i.get();
-                            Some((v ^ (v >> 32)) as i32)
-                        }
-                        Value::Bool(b) => Some(if *b { 1231 } else { 1237 }),
-                        _ => None,
-                    };
-                    if let Some(hash) = fast_hash {
-                        let index = object.declaration_index.as_mut().unwrap();
-                        if index.len() < object.collection_members.len() {
-                            if index.grow_before_append() {
-                                for old in index.start_rehash() {
-                                    let old_hash = object.declaration_hashes[old];
-                                    index.put_hash(old, old_hash, false);
-                                }
-                            }
-                            let slot = index.push();
-                            object.declaration_hashes.push(hash);
-                            if (!index.has_hash() && index.len() > 4)
-                                || (index.has_hash()
-                                    && index.put_hash(slot, hash, index.should_rehash()))
-                            {
-                                for old in index.start_rehash() {
-                                    let old_hash = object.declaration_hashes[old];
-                                    index.put_hash(old, old_hash, false);
-                                }
-                            }
-                        }
-                        decl_index_done = true;
-                    }
-                }
-            }
-        }
-        if let Some(value) = value {
-            let cache_key = cache_key.unwrap();
-            // Defer caching synthetic `default` properties on Dynamic/Listing/Mapping
-            // so the first read runs `VmUtils.doReadMember`'s `default: (unknown) -> Any`
-            // type check (e.g. `Map("default", null).toDynamic().default`), while
-            // rendering the object without reading `default` stays unaffected.
-            let defer_default_cache = kind == CollectionMemberKind::Property
-                && cache_key.name == "default"
-                && matches!(
-                    collection_kind,
-                    CollectionKind::Dynamic | CollectionKind::Listing | CollectionKind::Mapping
-                );
-            object
-                .member_values
-                .insert(cache_key.clone(), value.clone());
-            if !defer_default_cache {
-                self.complete_cache_probe_known_new(
-                    target,
-                    cache_key,
-                    value,
-                    probe,
-                    replacing.is_none(),
-                )?;
-            }
-        }
-        if need_decl_index && !decl_index_done {
-            self.update_declaration_index(target)?;
+        if kind != CollectionMemberKind::Property
+            || object.declaration_index.is_some()
+            || value.is_some()
+        {
+            self.add_collection_finish_index_and_value(
+                target,
+                collection_kind,
+                kind,
+                cache_key,
+                value,
+                probe,
+                replacing.is_none(),
+            )?;
         }
         Ok(())
     }
@@ -2739,57 +2875,9 @@ impl Vm {
         error
     }
 
-    pub(super) fn collection_instruction(
-        &mut self,
-        instruction: Instruction,
-    ) -> Result<(), RuntimeError> {
-        let empty_amendment = matches!(instruction, Instruction::AmendEmpty);
-        // Reuse construction without nesting this large dispatcher's native frame.
-        let instruction = if empty_amendment {
-            if matches!(self.stack.last(), Some(Value::Function(_))) {
-                return Ok(());
-            }
-            // References use the object heap but are not Pkl VmObjectLike values.
-            if let Some(Value::Object(id)) = self.stack.last()
-                && self.heap.get(*id)?.reference.is_none()
-                && !matches!(
-                    self.heap.get(*id)?.collection_kind,
-                    CollectionKind::List | CollectionKind::Set | CollectionKind::Map
-                )
-            {
-                return Ok(());
-            }
-            if let Some(Value::NullWithDefault(id)) = self.stack.last() {
-                let value = self.heap.null_default(*id)?;
-                *self.stack.last_mut().expect("null parent") = value;
-                return Ok(());
-            }
-            Instruction::BeginCollection {
-                kind: CollectionKind::Dynamic,
-                has_parent: true,
-                specialized: true,
-            }
-        } else {
-            instruction
-        };
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn col_generic_type_default(&mut self, instruction: Instruction) -> Result<(), RuntimeError> {
         match instruction {
-            Instruction::Swap => {
-                let right = self.pop()?;
-                let left = self.pop()?;
-                self.stack.push(right);
-                self.stack.push(left);
-            }
-            Instruction::BeginCollection {
-                kind,
-                has_parent,
-                specialized,
-            } => self.col_begin_collection(kind, has_parent, specialized)?,
-            Instruction::SetCollectionDefault { defined, origin } => {
-                let value = if defined { Some(self.pop()?) } else { None };
-                let target = self.builder()?;
-                self.heap.get_mut(target)?.collection_default = Some(value);
-                self.heap.get_mut(target)?.collection_default_origin = origin;
-            }
             Instruction::SetCollectionTypeDefault { ty, origin } => {
                 let environment = self
                     .frames
@@ -2839,7 +2927,8 @@ impl Vm {
                         }
                         .concat(&".default".into()),
                     });
-                let cache = cache.then_some((frame.block, frame.pc - 1));
+                let cache = (cache && !ty.contains_method_parameter())
+                    .then_some((frame.block, frame.pc - 1));
                 self.frames
                     .last_mut()
                     .expect("active frame")
@@ -2847,40 +2936,14 @@ impl Vm {
                     ty, source, origin, cache,
                 )));
             }
+            _ => unreachable!("col_generic_type_default"),
+        }
+        Ok(())
+    }
 
-            Instruction::EndCollection => self.end_collection()?,
-            Instruction::AddCollectionProperty(member) => {
-                let key = Value::string(member.name.clone());
-                if self.heap.get(self.builder()?)?.has_object_collection_key
-                    && self.prepare_insertion(&key, CollectionMemberKind::Property)?
-                {
-                    return Ok(());
-                }
-                self.add_collection_member(
-                    *member,
-                    Some(key),
-                    CollectionMemberKind::Property,
-                    None,
-                )?;
-            }
-            Instruction::AddCollectionElement(member) => {
-                let target = self.builder()?;
-                let object = self.heap.get(target)?;
-                if object.has_object_collection_key
-                    && object.collection_kind != CollectionKind::Mapping
-                    && !is_typed_class(&self.heap, target)?
-                {
-                    let key = Value::Int((object.length as i64).into());
-                    if self.prepare_insertion(&key, CollectionMemberKind::Element)? {
-                        return Ok(());
-                    }
-                }
-                self.add_collection_member(*member, None, CollectionMemberKind::Element, None)?
-            }
-            Instruction::AddCollectionEntry { .. } => self.col_add_collection_entry(instruction)?,
-            Instruction::Subscript { .. } | Instruction::SuperSubscript { .. } => {
-                self.col_subscript(instruction)?;
-            }
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn col_entry_access(&mut self, instruction: Instruction) -> Result<(), RuntimeError> {
+        match instruction {
             Instruction::EntryKey => {
                 let force = self
                     .frames
@@ -2918,16 +2981,14 @@ impl Vm {
                     .ok_or_else(|| invalid("entry parent key"))?;
                 self.super_entry_lookup(force.receiver, owner, key, end, true)?;
             }
-            Instruction::OpenIterator { nullable, spread } => {
-                self.col_open_iterator(nullable, spread)?;
-            }
-            Instruction::EnterForScope { bindings } => self.enter_for_scope(bindings)?,
-            Instruction::LeaveForScope => self.leave_for_scope()?,
-            Instruction::IteratorNext { end } => self.col_iterator_next(end)?,
-            Instruction::SpreadMember => self.col_spread_member()?,
-            Instruction::OpenPredicate => self.col_open_predicate()?,
-            Instruction::PredicateNext { end } => self.col_predicate_next(end)?,
-            Instruction::AddPredicateMember(_) => self.col_add_predicate_member(instruction)?,
+            _ => unreachable!("col_entry_access"),
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn col_strict_literal_op(&mut self, instruction: Instruction) -> Result<(), RuntimeError> {
+        match instruction {
             Instruction::PrepareSetElement => self.prepare_set_element()?,
             Instruction::AddSetElement => self.add_set_element()?,
             Instruction::PutSetKey => {
@@ -2948,10 +3009,118 @@ impl Vm {
                 let id = self.build_strict_list(values);
                 self.stack.push(Value::Object(id));
             }
-            _ => return Err(invalid("unexpected collection instruction")),
+            _ => unreachable!("col_strict_literal_op"),
         }
-        if empty_amendment {
-            self.end_collection()?;
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn col_amend_empty(&mut self) -> Result<(), RuntimeError> {
+        if matches!(self.stack.last(), Some(Value::Function(_))) {
+            return Ok(());
+        }
+        // References use the object heap but are not Pkl VmObjectLike values.
+        if let Some(Value::Object(id)) = self.stack.last()
+            && self.heap.get(*id)?.reference.is_none()
+            && !matches!(
+                self.heap.get(*id)?.collection_kind,
+                CollectionKind::List | CollectionKind::Set | CollectionKind::Map
+            )
+        {
+            return Ok(());
+        }
+        if let Some(Value::NullWithDefault(id)) = self.stack.last() {
+            let value = self.heap.null_default(*id)?;
+            *self.stack.last_mut().expect("null parent") = value;
+            return Ok(());
+        }
+        self.col_begin_collection(CollectionKind::Dynamic, true, true)?;
+        self.end_collection()
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn col_add_property(&mut self, member: Member) -> Result<(), RuntimeError> {
+        let key = Value::string(member.name.clone());
+        if self.heap.get(self.builder()?)?.has_object_collection_key
+            && self.prepare_insertion(&key, CollectionMemberKind::Property)?
+        {
+            return Ok(());
+        }
+        self.add_collection_member(member, Some(key), CollectionMemberKind::Property, None)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn col_add_element(&mut self, member: Member) -> Result<(), RuntimeError> {
+        let target = self.builder()?;
+        let object = self.heap.get(target)?;
+        if object.has_object_collection_key
+            && object.collection_kind != CollectionKind::Mapping
+            && !is_typed_class(&self.heap, target)?
+        {
+            let key = Value::Int((object.length as i64).into());
+            if self.prepare_insertion(&key, CollectionMemberKind::Element)? {
+                return Ok(());
+            }
+        }
+        self.add_collection_member(member, None, CollectionMemberKind::Element, None)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn collection_instruction(
+        &mut self,
+        instruction: Instruction,
+    ) -> Result<(), RuntimeError> {
+        match instruction {
+            Instruction::AmendEmpty => self.col_amend_empty()?,
+            Instruction::Swap => {
+                let right = self.pop()?;
+                let left = self.pop()?;
+                self.stack.push(right);
+                self.stack.push(left);
+            }
+            Instruction::BeginCollection {
+                kind,
+                has_parent,
+                specialized,
+            } => self.col_begin_collection(kind, has_parent, specialized)?,
+            Instruction::SetCollectionDefault { defined, origin } => {
+                let value = if defined { Some(self.pop()?) } else { None };
+                let target = self.builder()?;
+                self.heap.get_mut(target)?.collection_default = Some(value);
+                self.heap.get_mut(target)?.collection_default_origin = origin;
+            }
+            Instruction::SetCollectionTypeDefault { .. }
+            | Instruction::GenericConstructorParent { .. } => {
+                self.col_generic_type_default(instruction)?;
+            }
+            Instruction::EndCollection => self.end_collection()?,
+            Instruction::AddCollectionProperty(member) => self.col_add_property(*member)?,
+            Instruction::AddCollectionElement(member) => self.col_add_element(*member)?,
+            Instruction::AddCollectionEntry { .. } => self.col_add_collection_entry(instruction)?,
+            Instruction::Subscript { .. } | Instruction::SuperSubscript { .. } => {
+                self.col_subscript(instruction)?;
+            }
+            Instruction::EntryKey | Instruction::EntryDefault | Instruction::EntryParent { .. } => {
+                self.col_entry_access(instruction)?;
+            }
+            Instruction::OpenIterator { nullable, spread } => {
+                self.col_open_iterator(nullable, spread)?;
+            }
+            Instruction::EnterForScope { bindings } => self.enter_for_scope(bindings)?,
+            Instruction::LeaveForScope => self.leave_for_scope()?,
+            Instruction::IteratorNext { end } => self.col_iterator_next(end)?,
+            Instruction::SpreadMember => self.col_spread_member()?,
+            Instruction::OpenPredicate => self.col_open_predicate()?,
+            Instruction::PredicateNext { end } => self.col_predicate_next(end)?,
+            Instruction::AddPredicateMember(_) => self.col_add_predicate_member(instruction)?,
+            Instruction::PrepareSetElement
+            | Instruction::AddSetElement
+            | Instruction::PutSetKey
+            | Instruction::PrepareMapEntry
+            | Instruction::AddMapEntry
+            | Instruction::CheckMapSpread
+            | Instruction::MakeList { .. } => self.col_strict_literal_op(instruction)?,
+            _ => return Err(invalid("unexpected collection instruction")),
         }
         Ok(())
     }
@@ -3081,7 +3250,38 @@ impl Vm {
             }
         }
         if check_index {
-            let parent = self.heap.get(self.builder()?)?.parent;
+            let builder = self.builder()?;
+            let collection_kind = self.heap.get(builder)?.collection_kind;
+            if collection_kind == CollectionKind::Mapping {
+                let mut error = RuntimeError::new(
+                    ErrorKind::Type,
+                    "Object of type `Mapping` cannot have an element.",
+                );
+                error.hint = Some("Only objects of type `Listing` and `Dynamic` can have elements. If you did not mean to add an element, you probably got the syntax wrong. For example, `obj { name }` adds an element, whereas `obj { name = \"Pigeon\" }` sets a property.".into());
+                return Err(error);
+            }
+            if is_typed && let Some(class) = typed_class_ref(&self.heap, builder)? {
+                let type_label = class
+                    .module
+                    .as_ref()
+                    .unwrap_or(&self.program.module_name)
+                    .concat(&"#".into())
+                    .concat(&class.name);
+                let mut error = RuntimeError::new(
+                    ErrorKind::Type,
+                    PklString::join(
+                        &[
+                            "Object of type `".into(),
+                            type_label,
+                            "` cannot have an element.".into(),
+                        ],
+                        "",
+                    ),
+                );
+                error.hint = Some("Only objects of type `Listing` and `Dynamic` can have elements. If you did not mean to add an element, you probably got the syntax wrong. For example, `obj { name }` adds an element, whereas `obj { name = \"Pigeon\" }` sets a property.".into());
+                return Err(error);
+            }
+            let parent = self.heap.get(builder)?.parent;
             let length = parent
                 .map(|id| self.heap.get(id).map(|o| o.length))
                 .transpose()?
@@ -3519,27 +3719,17 @@ impl Vm {
                 return Err(error);
             }
             let members = ordered_members(&self.heap, source)?;
-            let src_obj = self.heap.get(source)?;
-            let same_force_order = src_obj.collection_kind == CollectionKind::Map
-                || (src_obj.collection_kind == CollectionKind::List
-                    && (src_obj.list_elements.is_some() || src_obj.repeat_base_len.is_some()))
-                || (!src_obj.collection_members.is_empty()
-                    && is_single_level_leaf_collection(&self.heap, src_obj)
-                    && src_obj.collection_members.len() == src_obj.members.len()
-                    && members.len() == src_obj.collection_members.len());
-            let force_members = if same_force_order {
-                members.clone()
-            } else {
-                forcing_members(&self.heap, source)?
-            };
+            // Pkl 0.33.0 (#1879): GeneratorForNode and GeneratorSpreadNode use
+            // VmObjectCursor + ReadCursorValueNode to force members lazily per
+            // iteration rather than pre-forcing via forceAndIterateMemberValues.
             Some(CollectionIterator {
                 source,
-                force_members,
+                force_members: Vec::new(),
                 members,
                 position: 0,
                 force_position: 0,
                 awaiting_value: false,
-                members_refreshed: false,
+                members_refreshed: true,
             })
         };
         let id = self.heap.allocate(Object {
@@ -3633,9 +3823,6 @@ impl Vm {
             let caller = self.frames.len() - 1;
             self.frames[caller].pc -= 1;
             self.force_collection_member(source, member)?;
-            if self.frames.len() > caller + 1 {
-                self.frames[caller].callsite_hidden = true;
-            }
             return Ok(());
         }
         let (source, needs_refresh) = {
@@ -3682,7 +3869,7 @@ impl Vm {
             let caller = self.frames.len() - 1;
             self.force_collection_member(source, member)?;
             if self.frames.len() > caller + 1 {
-                self.frames[caller].callsite_hidden = true;
+                self.frames[caller].callsite_hidden = false;
             }
         } else {
             self.jump(end)?;
@@ -4028,6 +4215,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn end_collection(&mut self) -> Result<(), RuntimeError> {
         let id = self
             .frames
@@ -4608,7 +4796,7 @@ impl Compiler<'_> {
                         iterable.unparenthesized().span,
                     );
                     let start = output.len();
-                    output.push_at(Instruction::IteratorNext { end: 0 }, iterable.span);
+                    output.push_at(Instruction::IteratorNext { end: 0 }, *span);
                     output.push(Instruction::EnterForScope {
                         bindings: parameters.len(),
                     });
@@ -4677,7 +4865,7 @@ impl Compiler<'_> {
                         value.unparenthesized().span,
                     );
                     let start = output.len();
-                    output.push_at(Instruction::IteratorNext { end: 0 }, value.span);
+                    output.push_at(Instruction::IteratorNext { end: 0 }, *span);
                     output.push_at(Instruction::SpreadMember, *span);
                     output.push(Instruction::Jump(start));
                     output[start] = Instruction::IteratorNext { end: output.len() };

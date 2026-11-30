@@ -1,12 +1,12 @@
-//! Pkl 0.32.1 release metadata mirroring `org.pkl.core.Release` with honest native runtime info.
+//! Pkl 0.33.0 release metadata mirroring `org.pkl.core.Release` with honest native runtime info.
 
 use std::sync::OnceLock;
 
 /// Compatibility baseline version string.
-pub const PKL_VERSION: &str = "0.32.1";
+pub const PKL_VERSION: &str = "0.33.0";
 pub const PKL_MAJOR: u32 = 0;
-pub const PKL_MINOR: u32 = 32;
-pub const PKL_PATCH: u32 = 1;
+pub const PKL_MINOR: u32 = 33;
+pub const PKL_PATCH: u32 = 0;
 
 /// Metadata describing the current Pkl release and host platform.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

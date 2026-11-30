@@ -1,2 +1,5 @@
 [alias]
 xtask = "run --locked --package xtask --"
+
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=-zstack-size=262144"]

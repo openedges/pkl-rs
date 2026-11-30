@@ -47,6 +47,7 @@ fn char_type(
     blocks: &mut Vec<Vec<Instruction>>,
     metadata: &mut Vec<BlockMetadata>,
     member: &str,
+    usage_span: Span,
 ) -> (TypeCheck, Span) {
     let source = crate::stdlib_sources::base();
     let start = source
@@ -68,7 +69,7 @@ fn char_type(
         Instruction::Return,
     ]);
     metadata.push(BlockMetadata {
-        source: Some(source),
+        source: Some(source.clone()),
         member: member.into(),
         inline_constraint: true,
         spans: vec![
@@ -82,21 +83,33 @@ fn char_type(
         ],
         ..Default::default()
     });
+    let constrained = TypeCheck::Constrained {
+        base: Box::new(TypeCheck::String),
+        base_span: base,
+        constraints: vec![ConstraintCode {
+            section: None,
+            block,
+            arguments: BTreeMap::new(),
+            argument_sources: BTreeMap::new(),
+            span: body,
+            module_environment: false,
+            source: "length == 1".into(),
+        }],
+    };
     (
-        TypeCheck::Constrained {
-            base: Box::new(TypeCheck::String),
-            base_span: base,
-            constraints: vec![ConstraintCode {
-                section: None,
-                block,
-                arguments: BTreeMap::new(),
-                argument_sources: BTreeMap::new(),
-                span: body,
-                module_environment: false,
-                source: "length == 1".into(),
-            }],
+        TypeCheck::NamedAlias {
+            declaration: usize::MAX,
+            name: "Char".into(),
+            arguments: Vec::new(),
+            expanded: Box::new(constrained),
+            default_origin: Some(Box::new(RuntimeFrame {
+                anonymous: false,
+                source: Some(source),
+                span: base,
+                member: member.into(),
+            })),
         },
-        base,
+        usage_span,
     )
 }
 #[cfg_attr(target_arch = "wasm32", inline(never))]
@@ -250,12 +263,13 @@ pub(super) fn blocks(
             let (ty, span) = match kind {
                 Int => (TypeCheck::Int, Span::new(at, at + 3)),
                 Text => (TypeCheck::String, Span::new(at, at + 6)),
-                Char => char_type(blocks, metadata, &member),
+                Char => char_type(blocks, metadata, &member, Span::new(at, at + 4)),
                 Predicate => (
                     TypeCheck::Function {
                         parameters: Some(vec![TypeCheck::String]),
                         result: Box::new(TypeCheck::Boolean),
                         syntax: true,
+                        parameterized: true,
                     },
                     Span::new(at, at + "(String) -> Boolean".len()),
                 ),

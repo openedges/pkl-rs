@@ -132,15 +132,15 @@ To define a non-local method, extend rather than amend the parent module (which 
         ),
         (
             r########"amends "life:/child"
-local function f<T>(x) = x
+local class C<T> {}
 "########,
-            r########"file:///Users/cody.ij.hwang/Projects/pkl-rs.stage42/target/m2/stage42-amending-members-oracle-01/workspace/local-method-generic-rejected/main.pkl"########,
+            r########"file:///Users/cody.ij.hwang/Projects/pkl-rs.stage42/target/m2/stage42-amending-members-oracle-01/workspace/local-class-generic-rejected/main.pkl"########,
             r########"–– Pkl Error ––
-Only standard library members can have type parameters.
+Only standard library classes can have type parameters.
 
-2 | local function f<T>(x) = x
-                    ^^^
-at main#f (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage42/target/m2/stage42-amending-members-oracle-01/workspace/local-method-generic-rejected/main.pkl)
+2 | local class C<T> {}
+                  ^
+at main (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage42/target/m2/stage42-amending-members-oracle-01/workspace/local-class-generic-rejected/main.pkl)
 "########,
         ),
         (

@@ -1,0 +1,9 @@
+–– Pkl Error ––
+Cannot find property `base64` in object of type `Null`.
+
+1 | null.base64
+    ^^^^^^^^^^^
+at  (repl:text)
+
+Available properties:
+(none)

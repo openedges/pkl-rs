@@ -577,13 +577,14 @@ impl Vm {
             return false;
         }
         self.reset_force_marks(index + 1);
-        let read = self.frames[index]
+        let run = self.frames[index]
             .deep_force
             .as_mut()
-            .expect("force boundary")
-            .awaiting
-            .take()
-            .expect("member read");
+            .expect("force boundary");
+        let read = run.awaiting.take().expect("member read");
+        // VmObject.force(allowUndefinedValues = true) must not leave `forced = true`
+        // when any member threw VmUndefinedValueException (Pkl 0.33.0 #1790).
+        run.incomplete.insert(read.receiver);
         let removed = self.frames.split_off(index + 1);
         for frame in removed {
             if let Some(force) = frame.force

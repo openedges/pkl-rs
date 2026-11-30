@@ -82,7 +82,7 @@ impl Parser<'_> {
     }
 
     fn type_height(&self, height: usize, base_depth: usize) -> Result<(), Diagnostic> {
-        if base_depth + height > 32 {
+        if !self.is_speculative_parse && base_depth + height > 32 {
             return Err(self.type_limit());
         }
         Ok(())
@@ -97,6 +97,7 @@ impl Parser<'_> {
         )
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn type_step(
         &mut self,
         task: Work,
@@ -106,7 +107,7 @@ impl Parser<'_> {
     ) -> Result<Option<Constraint>, Diagnostic> {
         match task {
             Work::Type(expectation) => {
-                if self.depth >= 32 {
+                if !self.is_speculative_parse && self.depth >= 32 {
                     return Err(self.type_limit());
                 }
                 self.depth += 1;
@@ -128,235 +129,11 @@ impl Parser<'_> {
                 work.push(Work::Atom(expectation));
             }
             Work::Leave => self.depth -= 1,
-            Work::Union(mut union) => {
-                let value = values.pop().expect("type union member");
-                union.height = union.height.max(value.height);
-                union.types.push(value.ty);
-                if self.is_symbol('|') {
-                    self.advance()?;
-                    if self.is_symbol('*') {
-                        if union.default.is_some() {
-                            return Err(Diagnostic::language(
-                                DiagnosticOrigin::Parser,
-                                super::DiagnosticKind::Syntax,
-                                self.token.span,
-                                "A type union cannot have more than one default type.",
-                            ));
-                        }
-                        union.default = Some(union.types.len());
-                        self.advance()?;
-                    }
-                    let expectation = union.expectation;
-                    work.push(Work::Union(union));
-                    work.push(Work::Atom(expectation));
-                } else if union.types.len() == 1 {
-                    if union.default.is_some() {
-                        return Err(Diagnostic::language(
-                            DiagnosticOrigin::Parser,
-                            super::DiagnosticKind::Syntax,
-                            Span::new(union.start, union.types[0].span.end),
-                            "Only type unions can have a default marker (*).",
-                        ));
-                    }
-                    values.push(Parsed {
-                        ty: union.types.pop().unwrap(),
-                        height: union.height,
-                        suffix: true,
-                    });
-                } else {
-                    let height = union.height + 1;
-                    self.type_height(height, base_depth)?;
-                    values.push(Parsed {
-                        ty: Type {
-                            parenthesized: false,
-                            unparenthesized_span: None,
-                            kind: TypeKind::Union {
-                                types: union.types,
-                                default: union.default,
-                            },
-                            span: Span::new(union.start, self.previous_end),
-                        },
-                        height,
-                        suffix: true,
-                    });
-                }
-            }
-            Work::Atom(expectation) => {
-                let start = self.token.span.start;
-                work.push(Work::Suffix(start));
-                let kind = match &self.token.kind {
-                    Kind::Name if matches!(self.token_str(), "unknown" | "nothing" | "module") => {
-                        let kw = self.token_str();
-                        self.advance()?;
-                        match kw {
-                            "unknown" => TypeKind::Unknown,
-                            "nothing" => TypeKind::Nothing,
-                            _ => TypeKind::Module,
-                        }
-                    }
-                    Kind::Name | Kind::QuotedName(_) => {
-                        let (name, name_span) = self.identifier()?;
-                        let mut named = Named {
-                            start,
-                            path: vec![name],
-                            name_spans: vec![name_span],
-                            arguments: Vec::new(),
-                            height: 0,
-                        };
-                        while self.is_symbol('.') {
-                            self.advance()?;
-                            let (name, span) = self.identifier()?;
-                            named.path.push(name);
-                            named.name_spans.push(span);
-                        }
-                        if self.is_symbol('<') {
-                            self.advance()?;
-                            if self.is_symbol('>') {
-                                let mut error = self.unexpected(None);
-                                error.message.push_str(" Expected a type.");
-                                return Err(error);
-                            }
-                            work.push(Work::Named(named));
-                            work.push(Work::Type(None));
-                            return Ok(None);
-                        }
-                        TypeKind::Named {
-                            path: named.path,
-                            name_spans: named.name_spans,
-                            arguments: named.arguments,
-                        }
-                    }
-                    Kind::String(_) => {
-                        let Kind::String(value) = self.advance()?.kind else {
-                            unreachable!();
-                        };
-                        TypeKind::String(value)
-                    }
-                    Kind::StringError(error) => return Err((**error).clone()),
-                    Kind::Symbol('(') => {
-                        self.advance()?;
-                        let empty = self.is_symbol(')');
-                        work.push(Work::Parameters(
-                            Parameters {
-                                expectation,
-                                start,
-                                parameters: Vec::new(),
-                                height: 0,
-                            },
-                            !empty,
-                        ));
-                        if !empty {
-                            work.push(Work::Type(Some(")")));
-                        }
-                        return Ok(None);
-                    }
-                    _ => {
-                        let token = self
-                            .lexer
-                            .source
-                            .range(self.token.span.start..self.token.span.end)
-                            .to_pkl_string();
-                        let suffix = expectation
-                            .map_or_else(|| ".".into(), |expected| format!(" or `{expected}`."));
-                        return Err(Diagnostic::language(
-                            DiagnosticOrigin::Parser,
-                            super::DiagnosticKind::Syntax,
-                            self.token.span,
-                            crate::value::PklString::from("Unexpected token `")
-                                .concat(&token)
-                                .concat(&format!("`. Expected a type{suffix}").into()),
-                        ));
-                    }
-                };
-                values.push(Parsed {
-                    ty: Type {
-                        parenthesized: false,
-                        unparenthesized_span: None,
-                        kind,
-                        span: Span::new(start, self.previous_end),
-                    },
-                    height: 1,
-                    suffix: true,
-                });
-            }
-            Work::Named(mut named) => {
-                let value = values.pop().expect("type argument");
-                named.height = named.height.max(value.height);
-                named.arguments.push(value.ty);
-                if self.is_symbol(',') {
-                    self.advance()?;
-                    if !self.is_symbol('>') {
-                        work.push(Work::Named(named));
-                        work.push(Work::Type(None));
-                        return Ok(None);
-                    }
-                }
-                self.expect('>')?;
-                let height = named.height + 1;
-                self.type_height(height, base_depth)?;
-                values.push(Parsed {
-                    ty: Type {
-                        parenthesized: false,
-                        unparenthesized_span: None,
-                        kind: TypeKind::Named {
-                            path: named.path,
-                            name_spans: named.name_spans,
-                            arguments: named.arguments,
-                        },
-                        span: Span::new(named.start, self.previous_end),
-                    },
-                    height,
-                    suffix: true,
-                });
-            }
-            Work::Parameters(mut parameters, child) => {
-                if child {
-                    let value = values.pop().expect("type parameter");
-                    parameters.height = parameters.height.max(value.height);
-                    parameters.parameters.push(value.ty);
-                    if self.is_symbol(',') {
-                        self.advance()?;
-                        if !self.is_symbol(')') {
-                            work.push(Work::Parameters(parameters, true));
-                            work.push(Work::Type(Some(")")));
-                            return Ok(None);
-                        }
-                    }
-                }
-                if !self.is_symbol(')') {
-                    return Err(self.unexpected(Some(",` or `)")));
-                }
-                let closing = self.token.span;
-                self.advance()?;
-                if self.is_operator("->") {
-                    self.advance()?;
-                    let expectation = parameters.expectation;
-                    work.push(Work::Return(parameters));
-                    work.push(Work::Type(expectation));
-                } else {
-                    if parameters.parameters.is_empty() {
-                        // ParserImpl.parseTypeAtom reports the closing token
-                        // of an empty non-function type, not a missing arrow.
-                        return Err(Diagnostic::language(
-                            DiagnosticOrigin::Parser,
-                            super::DiagnosticKind::Syntax,
-                            closing,
-                            "Unexpected token `)`. Expected a type.",
-                        ));
-                    }
-                    if parameters.parameters.len() != 1 {
-                        return Err(self.unexpected(Some("->")));
-                    }
-                    let mut ty = parameters.parameters.pop().unwrap();
-                    ty.unparenthesized_span.get_or_insert(ty.span);
-                    ty.span = Span::new(parameters.start, self.previous_end);
-                    ty.parenthesized = true;
-                    values.push(Parsed {
-                        ty,
-                        height: parameters.height,
-                        suffix: true,
-                    });
-                }
+            Work::Union(union) => self.type_step_union(union, work, values, base_depth)?,
+            Work::Atom(expectation) => self.type_step_atom(expectation, work, values)?,
+            Work::Named(named) => self.type_step_named(named, work, values, base_depth)?,
+            Work::Parameters(parameters, child) => {
+                self.type_step_parameters(parameters, child, work, values)?;
             }
             Work::Return(parameters) => {
                 let value = values.pop().expect("function return type");
@@ -405,5 +182,271 @@ impl Parser<'_> {
             }
         }
         Ok(None)
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn type_step_union(
+        &mut self,
+        mut union: Union,
+        work: &mut Vec<Work>,
+        values: &mut Vec<Parsed>,
+        base_depth: usize,
+    ) -> Result<(), Diagnostic> {
+        let value = values.pop().expect("type union member");
+        union.height = union.height.max(value.height);
+        union.types.push(value.ty);
+        if self.is_symbol('|') {
+            self.advance()?;
+            if self.is_symbol('*') {
+                if union.default.is_some() {
+                    return Err(Diagnostic::language(
+                        DiagnosticOrigin::Parser,
+                        super::DiagnosticKind::Syntax,
+                        self.token.span,
+                        "A type union cannot have more than one default type.",
+                    ));
+                }
+                union.default = Some(union.types.len());
+                self.advance()?;
+            }
+            let expectation = union.expectation;
+            work.push(Work::Union(union));
+            work.push(Work::Atom(expectation));
+        } else if union.types.len() == 1 {
+            if union.default.is_some() {
+                return Err(Diagnostic::language(
+                    DiagnosticOrigin::Parser,
+                    super::DiagnosticKind::Syntax,
+                    Span::new(union.start, union.types[0].span.end),
+                    "Only type unions can have a default marker (*).",
+                ));
+            }
+            values.push(Parsed {
+                ty: union.types.pop().unwrap(),
+                height: union.height,
+                suffix: true,
+            });
+        } else {
+            let height = union.height + 1;
+            self.type_height(height, base_depth)?;
+            values.push(Parsed {
+                ty: Type {
+                    parenthesized: false,
+                    unparenthesized_span: None,
+                    kind: TypeKind::Union {
+                        types: union.types,
+                        default: union.default,
+                    },
+                    span: Span::new(union.start, self.previous_end),
+                },
+                height,
+                suffix: true,
+            });
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn type_step_atom(
+        &mut self,
+        expectation: Option<&'static str>,
+        work: &mut Vec<Work>,
+        values: &mut Vec<Parsed>,
+    ) -> Result<(), Diagnostic> {
+        let start = self.token.span.start;
+        work.push(Work::Suffix(start));
+        let kind = match &self.token.kind {
+            Kind::Name if matches!(self.token_str(), "unknown" | "nothing" | "module" | "this") => {
+                let kw = self.token_str();
+                self.advance()?;
+                match kw {
+                    "unknown" => TypeKind::Unknown,
+                    "nothing" => TypeKind::Nothing,
+                    "module" => TypeKind::Module,
+                    _ => TypeKind::This,
+                }
+            }
+            Kind::Name | Kind::QuotedName(_) => {
+                let (name, name_span) = self.identifier()?;
+                let mut named = Named {
+                    start,
+                    path: vec![name],
+                    name_spans: vec![name_span],
+                    arguments: Vec::new(),
+                    height: 0,
+                };
+                while self.is_symbol('.') {
+                    self.advance()?;
+                    let (name, span) = self.identifier()?;
+                    named.path.push(name);
+                    named.name_spans.push(span);
+                }
+                if self.is_symbol('<') {
+                    self.advance()?;
+                    if self.is_symbol('>') {
+                        let mut error = self.unexpected(None);
+                        error.message.push_str(" Expected a type.");
+                        return Err(error);
+                    }
+                    work.push(Work::Named(named));
+                    work.push(Work::Type(None));
+                    return Ok(());
+                }
+                TypeKind::Named {
+                    path: named.path,
+                    name_spans: named.name_spans,
+                    arguments: named.arguments,
+                }
+            }
+            Kind::String(_) => {
+                let Kind::String(value) = self.advance()?.kind else {
+                    unreachable!();
+                };
+                TypeKind::String(value)
+            }
+            Kind::StringError(error) => return Err((**error).clone()),
+            Kind::Symbol('(') => {
+                self.advance()?;
+                let empty = self.is_symbol(')');
+                work.push(Work::Parameters(
+                    Parameters {
+                        expectation,
+                        start,
+                        parameters: Vec::new(),
+                        height: 0,
+                    },
+                    !empty,
+                ));
+                if !empty {
+                    work.push(Work::Type(Some(")")));
+                }
+                return Ok(());
+            }
+            _ => {
+                let token = self
+                    .lexer
+                    .source
+                    .range(self.token.span.start..self.token.span.end)
+                    .to_pkl_string();
+                let suffix =
+                    expectation.map_or_else(|| ".".into(), |expected| format!(" or `{expected}`."));
+                return Err(Diagnostic::language(
+                    DiagnosticOrigin::Parser,
+                    super::DiagnosticKind::Syntax,
+                    self.token.span,
+                    crate::value::PklString::from("Unexpected token `")
+                        .concat(&token)
+                        .concat(&format!("`. Expected a type{suffix}").into()),
+                ));
+            }
+        };
+        values.push(Parsed {
+            ty: Type {
+                parenthesized: false,
+                unparenthesized_span: None,
+                kind,
+                span: Span::new(start, self.previous_end),
+            },
+            height: 1,
+            suffix: true,
+        });
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn type_step_named(
+        &mut self,
+        mut named: Named,
+        work: &mut Vec<Work>,
+        values: &mut Vec<Parsed>,
+        base_depth: usize,
+    ) -> Result<(), Diagnostic> {
+        let value = values.pop().expect("type argument");
+        named.height = named.height.max(value.height);
+        named.arguments.push(value.ty);
+        if self.is_symbol(',') {
+            self.advance()?;
+            if !self.is_symbol('>') {
+                work.push(Work::Named(named));
+                work.push(Work::Type(None));
+                return Ok(());
+            }
+        }
+        self.expect('>')?;
+        let height = named.height + 1;
+        self.type_height(height, base_depth)?;
+        values.push(Parsed {
+            ty: Type {
+                parenthesized: false,
+                unparenthesized_span: None,
+                kind: TypeKind::Named {
+                    path: named.path,
+                    name_spans: named.name_spans,
+                    arguments: named.arguments,
+                },
+                span: Span::new(named.start, self.previous_end),
+            },
+            height,
+            suffix: true,
+        });
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn type_step_parameters(
+        &mut self,
+        mut parameters: Parameters,
+        child: bool,
+        work: &mut Vec<Work>,
+        values: &mut Vec<Parsed>,
+    ) -> Result<(), Diagnostic> {
+        if child {
+            let value = values.pop().expect("type parameter");
+            parameters.height = parameters.height.max(value.height);
+            parameters.parameters.push(value.ty);
+            if self.is_symbol(',') {
+                self.advance()?;
+                if !self.is_symbol(')') {
+                    work.push(Work::Parameters(parameters, true));
+                    work.push(Work::Type(Some(")")));
+                    return Ok(());
+                }
+            }
+        }
+        if !self.is_symbol(')') {
+            return Err(self.unexpected(Some(",` or `)")));
+        }
+        let closing = self.token.span;
+        self.advance()?;
+        if self.is_operator("->") {
+            self.advance()?;
+            let expectation = parameters.expectation;
+            work.push(Work::Return(parameters));
+            work.push(Work::Type(expectation));
+        } else {
+            if parameters.parameters.is_empty() {
+                // ParserImpl.parseTypeAtom reports the closing token
+                // of an empty non-function type, not a missing arrow.
+                return Err(Diagnostic::language(
+                    DiagnosticOrigin::Parser,
+                    super::DiagnosticKind::Syntax,
+                    closing,
+                    "Unexpected token `)`. Expected a type.",
+                ));
+            }
+            if parameters.parameters.len() != 1 {
+                return Err(self.unexpected(Some("->")));
+            }
+            let mut ty = parameters.parameters.pop().unwrap();
+            ty.unparenthesized_span.get_or_insert(ty.span);
+            ty.span = Span::new(parameters.start, self.previous_end);
+            ty.parenthesized = true;
+            values.push(Parsed {
+                ty,
+                height: parameters.height,
+                suffix: true,
+            });
+        }
+        Ok(())
     }
 }

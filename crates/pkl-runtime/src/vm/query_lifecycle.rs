@@ -11,6 +11,7 @@ pub(super) struct CodeArena {
     units: Range<usize>,
     recipes: Range<usize>,
     aliases: BTreeSet<usize>,
+    class_declarations: BTreeSet<usize>,
 }
 pub(super) struct Start {
     blocks: usize,
@@ -18,6 +19,7 @@ pub(super) struct Start {
     units: usize,
     recipes: usize,
     aliases: BTreeSet<usize>,
+    class_declarations: BTreeSet<usize>,
 }
 impl CodeArena {
     pub(super) fn begin(program: &mut Program) -> Start {
@@ -28,6 +30,7 @@ impl CodeArena {
             units: program.units.next_id(),
             recipes: program.type_recipes.next_id(),
             aliases: program.alias_definitions.keys().copied().collect(),
+            class_declarations: program.class_declarations.keys().copied().collect(),
         }
     }
     fn retire(self, program: &mut Program) {
@@ -56,6 +59,9 @@ impl CodeArena {
         program
             .alias_definitions
             .retain(|id, _| !self.aliases.contains(id));
+        program
+            .class_declarations
+            .retain(|id, _| !self.class_declarations.contains(id));
         program
             .constraint_origins
             .retain(|block, _| !self.blocks.contains(block));
@@ -89,6 +95,12 @@ impl Start {
                 .alias_definitions
                 .keys()
                 .filter(|id| !self.aliases.contains(id))
+                .copied()
+                .collect(),
+            class_declarations: program
+                .class_declarations
+                .keys()
+                .filter(|id| !self.class_declarations.contains(id))
                 .copied()
                 .collect(),
         }
@@ -194,8 +206,14 @@ impl Vm {
                 recipes.get(*recipe)
             };
             retain(index, Value::Object(*owner));
-            if let type_resolution::DeclarationValue::Value(value) = value {
-                retain(index, value.clone());
+            match value {
+                type_resolution::DeclarationValue::Value(value) => retain(index, value.clone()),
+                type_resolution::DeclarationValue::ModuleSelf(class_id)
+                | type_resolution::DeclarationValue::ThisSelf {
+                    declared_class: class_id,
+                    ..
+                } => retain(index, Value::Class(*class_id)),
+                type_resolution::DeclarationValue::Builtin(_) => {}
             }
         }
         for ((block, _), value) in &self.type_parent_defaults {
@@ -558,6 +576,7 @@ mod tests {
                 units: 0..0,
                 recipes: 10..20,
                 aliases: BTreeSet::from([100, 101]),
+                class_declarations: BTreeSet::new(),
             },
             CodeArena {
                 owner: second,
@@ -567,6 +586,7 @@ mod tests {
                 units: 0..0,
                 recipes: 20..30,
                 aliases: BTreeSet::from([200]),
+                class_declarations: BTreeSet::new(),
             },
             CodeArena {
                 owner: first,
@@ -576,6 +596,7 @@ mod tests {
                 units: 0..0,
                 recipes: 30..40,
                 aliases: BTreeSet::from([300, 301]),
+                class_declarations: BTreeSet::new(),
             },
         ];
         let declarations: Vec<_> = (0..4)
@@ -701,6 +722,7 @@ mod tests {
             units: 0..0,
             recipes: 0..0,
             aliases: BTreeSet::from([100]),
+            class_declarations: BTreeSet::new(),
         });
         vm.alias_singletons.insert(100, alias);
         let mut roots = Vec::new();
@@ -1747,6 +1769,13 @@ mod tests {
         start(&mut vm, "stable");
         settle(&mut vm, &[], false);
         let initial = counts(&vm);
+        let matches_expression_source = |source: &crate::value::RuntimeSource, expression: &str| {
+            let text = source.text.original();
+            *text == expression
+                || *text
+                    == PklString::from(crate::diagnostic::EXPRESSION_PREAMBLE)
+                        .concat(&expression.into())
+        };
         let mut failures = Vec::new();
         for _ in 0..8 {
             for expression in ["(", "throw(\"failed query\")", "new Missing {}"] {
@@ -1756,7 +1785,7 @@ mod tests {
                     error.frames.iter().any(|frame| frame
                         .source
                         .as_ref()
-                        .is_some_and(|source| source.text.original() == expression)),
+                        .is_some_and(|source| matches_expression_source(source, expression))),
                     "{error:?}"
                 );
                 failures.push((expression, error));
@@ -1771,7 +1800,7 @@ mod tests {
                 frame
                     .source
                     .as_ref()
-                    .is_some_and(|source| source.text.original() == expression)
+                    .is_some_and(|source| matches_expression_source(source, expression))
             }));
         }
     }

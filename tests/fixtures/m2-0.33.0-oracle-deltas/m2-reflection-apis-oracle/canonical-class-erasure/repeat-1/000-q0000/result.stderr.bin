@@ -1,0 +1,18 @@
+–– Pkl Error ––
+Cannot find type `DoesNotExist`.
+
+7 | qualified: b.Class<DoesNotExist>
+                       ^^^^^^^^^^^^
+at stage103.classErasure#Declaration (file:///stage103/review-class-erasure.pkl)
+
+Searched in the following places:
+* Module `stage103.classErasure` and any supermodules
+* Module `pkl#base`
+
+10 | hidden mirror = reflect.Class(Declaration)
+                                   ^^^^^^^^^^^
+at stage103.classErasure#mirror (file:///stage103/review-class-erasure.pkl)
+
+1 | mirror.properties["simple"].type.typeArguments[0].getClass().simpleName
+    ^^^^^^
+at  (repl:text)

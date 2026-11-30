@@ -46,6 +46,9 @@ pub enum ForeignOperation {
         is_mapping: bool,
     },
     ProtobufMappingKeyRootNullPointer,
+    UnknownPklDataType {
+        value: PklString,
+    },
 }
 
 /// One original VM activation. All source data outlives executable retirement.
@@ -151,6 +154,12 @@ impl ForeignExceptionProvenance {
             ForeignOperation::ProtobufMappingKeyRootNullPointer => (
                 "java.lang.NullPointerException",
                 "Cannot invoke \"com.oracle.truffle.api.nodes.RootNode.getCallTarget()\" because the return value of \"org.pkl.core.ast.type.TypeNode$ListingOrMappingTypeNode.getRootNode()\" is null".into(),
+            ),
+            ForeignOperation::UnknownPklDataType { value } => (
+                "org.pkl.core.runtime.VmBugException",
+                PklString::from("Unknown Pkl data type `")
+                    .concat(value)
+                    .concat(&"`.".into()),
             ),
         };
         Self {
@@ -769,6 +778,7 @@ impl ForeignExceptionProvenance {
             ForeignOperation::ProtobufMappingKeyRootNullPointer => {
                 protobuf_listing_or_mapping_root_frames(true, true, self.origin.as_ref(), profile)
             }
+            ForeignOperation::UnknownPklDataType { .. } => Vec::new(),
         };
         if matches!(
             self.operation,
@@ -803,11 +813,15 @@ impl ForeignExceptionProvenance {
                 .and_then(|o| o.platform_metadata.as_ref()),
         )
         .into();
-        let diagnostic_str = self
-            .origin
-            .as_ref()
-            .and_then(|origin| project_origin_diagnostic(origin, &self.message, profile))
-            .unwrap_or_else(|| ordinary_diagnostic.clone());
+        let diagnostic_str =
+            if matches!(self.operation, ForeignOperation::UnknownPklDataType { .. }) {
+                ordinary_diagnostic.clone()
+            } else {
+                self.origin
+                    .as_ref()
+                    .and_then(|origin| project_origin_diagnostic(origin, &self.message, profile))
+                    .unwrap_or_else(|| ordinary_diagnostic.clone())
+            };
         graph
             .render_pkl_bug(bug_id, &diagnostic_str, &release_info, &"\n".into())
             .unwrap_or(diagnostic_str)
@@ -907,7 +921,7 @@ fn project_origin_diagnostic(
         .iter()
         .map(|frame| {
             if frame.anonymous {
-                PklString::default()
+                frame.member.clone()
             } else {
                 frame.source.module_name.concat(&frame.member)
             }
@@ -944,6 +958,16 @@ fn project_origin_diagnostic(
         .collect();
 
     let mut rendering = PreparedDiagnostic::new(message, &render_frames, None);
+    if pending.iter().any(|frame| {
+        frame.source.uri == "repl:text"
+            && frame
+                .source
+                .text
+                .original()
+                .starts_with(crate::diagnostic::EXPRESSION_PREAMBLE)
+    }) {
+        rendering.set_for_expression_input(true);
+    }
     let effective_transformer = if profile == DiagnosticProfile::CliBundledSettings
         && origin.frame_transformer == crate::logging::FrameTransformer::Host
     {
@@ -1218,9 +1242,9 @@ fn release_info(platform: Option<&crate::logging::PlatformMetadata>) -> String {
             } else {
                 format!("Java {java_version}")
             };
-            format!("Pkl 0.32.1 ({os_part}, {flavor})")
+            format!("Pkl 0.33.0 ({os_part}, {flavor})")
         }
-        None => "Pkl 0.32.1 (unknown, pkl-rust 0.32.1)".to_string(),
+        None => "Pkl 0.33.0 (unknown, pkl-rust 0.33.0)".to_string(),
     }
 }
 

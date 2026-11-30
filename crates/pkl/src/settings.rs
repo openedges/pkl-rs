@@ -10,7 +10,6 @@ pub use pkl_runtime::packages::project::{
 };
 use std::fmt;
 use std::io::IsTerminal;
-use std::path::Path;
 use std::str::FromStr;
 
 /// Built-in Pkl output formats (`org.pkl.core.OutputFormat`).
@@ -181,6 +180,14 @@ pub struct PklSettings {
 impl PklSettings {
     /// Loads `PklSettings` from a `settings.pkl` module source (e.g. `pkl:settings` or file path).
     pub fn load(source: &crate::ModuleSource) -> Result<Self> {
+        Self::load_with_cache_dir(source, pkl_host_native::default_module_cache_dir())
+    }
+
+    /// Loads `PklSettings` with an explicit module cache directory (`None` disables caching, #1900).
+    pub fn load_with_cache_dir(
+        source: &crate::ModuleSource,
+        module_cache_dir: Option<std::path::PathBuf>,
+    ) -> Result<Self> {
         let mut evaluator = crate::EvaluatorBuilder::preconfigured()
             .with_allowed_modules(
                 pkl_runtime::packages::project::SETTINGS_ALLOWED_MODULES
@@ -194,7 +201,7 @@ impl PklSettings {
                     .map(|s| (*s).to_string())
                     .collect(),
             )
-            .with_module_cache_dir(None)
+            .with_module_cache_dir(module_cache_dir)
             .build()?;
         let bytes = evaluator.evaluate_expression_pkl_binary(source, "output.value")?;
         let decoded = pkl_runtime::pkl_binary_decode::decode_lossless(&bytes)
@@ -207,15 +214,29 @@ impl PklSettings {
         })
     }
 
-    /// Loads `PklSettings` from the default `~/.pkl/settings.pkl` if present, otherwise `pkl:settings`.
-    pub fn load_from_pkl_home_dir() -> Result<Self> {
-        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-            let path = Path::new(&home).join(".pkl").join("settings.pkl");
-            if path.is_file() {
-                return Self::load(&crate::ModuleSource::path(&path));
-            }
+    /// Loads `PklSettings` from the Pkl 0.33.0 XDG / Windows / legacy `~/.pkl/settings.pkl` location
+    /// (`PklSettings.loadFromSystem`, #1809).
+    pub fn load_from_system() -> Result<Self> {
+        Self::load_from_system_with_cache_dir(pkl_host_native::default_module_cache_dir())
+    }
+
+    /// Loads `PklSettings` from the system location with an explicit module cache directory (#1900).
+    pub fn load_from_system_with_cache_dir(
+        module_cache_dir: Option<std::path::PathBuf>,
+    ) -> Result<Self> {
+        if let Some(path) = pkl_host_native::system_settings_file()
+            && path.exists()
+        {
+            pkl_host_native::debug_log(&format!("Loading settings file from {}", path.display()));
+            return Self::load_with_cache_dir(&crate::ModuleSource::path(&path), module_cache_dir);
         }
         Ok(Self::default())
+    }
+
+    /// Loads `PklSettings` from the system/legacy location.
+    /// Deprecated in Apple Pkl 0.33.0 in favor of [`Self::load_from_system`].
+    pub fn load_from_pkl_home_dir() -> Result<Self> {
+        Self::load_from_system()
     }
 }
 

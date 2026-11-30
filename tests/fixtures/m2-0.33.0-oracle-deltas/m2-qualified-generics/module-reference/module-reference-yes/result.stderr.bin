@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Expected 2 function arguments but got 3.
+
+38 | external const function Reference<Domain, Type>(
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.ref#Reference (https://github.com/apple/pkl/blob/0.33.0/stdlib/ref.pkl#L38)
+
+7 | referenceValue = ref.Reference(d, Int, null)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at qualified-generics#referenceValue (file:///stage70/qualified-generics.pkl)
+
+1 | referenceValue is ref.Reference<D, Int>
+    ^^^^^^^^^^^^^^
+at  (repl:text)

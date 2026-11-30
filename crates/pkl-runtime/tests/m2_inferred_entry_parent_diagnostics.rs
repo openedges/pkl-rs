@@ -1,12 +1,17 @@
 //! Exact Java diagnostic boundaries for inferred collection-parent validation.
 //! Captured absolute URIs are virtual identities; source text is supplied in memory.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::SourceProbe;
 
 fn observe(id: &str, uri: &str, source: &str, expression: &str, kind: &str, expected: &str) {
     let mut probe = SourceProbe::new_module_evaluator("compact", false, false, false).unwrap();
-    let expected = expected.encode_utf16().collect::<Vec<_>>();
+    let (expected_kind, expected) =
+        historical_0_32_0::oracle_0_33_0_outcome(&format!("m2-inferred-new-values/{id}"))
+            .map(|(k, u, _)| (k, u))
+            .unwrap_or_else(|| (kind, historical_0_32_0::project_str_u16(expected)));
     for _ in 0..2 {
         probe
             .evaluate_module_source(uri, Some(source), expression, 0, None)
@@ -29,8 +34,8 @@ fn observe(id: &str, uri: &str, source: &str, expression: &str, kind: &str, expe
             break;
         }
         let event = terminal.expect("inferred entry diagnostic poll bound");
-        assert_eq!(event.kind, kind, "{id}");
-        let actual = if kind == "value" {
+        assert_eq!(event.kind, expected_kind, "{id}");
+        let actual = if expected_kind == "value" {
             event.value
         } else {
             event.error
@@ -52,14 +57,18 @@ fn inferred_entry_parent_validation_uses_unavailable_source() {
         r########"–– Pkl Error ––
 Cannot instantiate, or amend an instance of, external class `String`.
 
-4 | result: A<"literal"> = 1
-                           ^
-at types-stage18-default-listing-literal#result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/types-stage18-default-listing-literal.pkl)
+3 | typealias A<T> = Int((new Listing<T> {new {}})[0].p > 0)
+                                          ^^^^^^
+at types-stage18-default-listing-literal#A[#1] (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/types-stage18-default-listing-literal.pkl)
 
 To create an instance of an external class, use its literal syntax or constructor method.
 Examples:
 * `123` uses literal syntax to create an instance of class `Int`.
 * `Pair(1, 2)` uses the `Pair()` constructor method to create an instance of class `Pair`.
+
+4 | result: A<"literal"> = 1
+                           ^
+at types-stage18-default-listing-literal#result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/types-stage18-default-listing-literal.pkl)
 
 1 | result
     ^^^^^^
@@ -75,14 +84,18 @@ at  (repl:text)
         r########"–– Pkl Error ––
 Cannot instantiate, or amend an instance of, external class `Set`.
 
-3 | result = values[0].length
-             ^^^^^^^^^
-at set-stage23-constructor-listing-default#result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/set-stage23-constructor-listing-default.pkl)
+2 | values = new Listing<S<Int>> {new {}}
+                                  ^^^^^^
+at set-stage23-constructor-listing-default#values[#1] (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/set-stage23-constructor-listing-default.pkl)
 
 To create an instance of an external class, use its literal syntax or constructor method.
 Examples:
 * `123` uses literal syntax to create an instance of class `Int`.
 * `Pair(1, 2)` uses the `Pair()` constructor method to create an instance of class `Pair`.
+
+3 | result = values[0].length
+             ^^^^^^^^^
+at set-stage23-constructor-listing-default#result (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/tests/fixtures/m2/set-stage23-constructor-listing-default.pkl)
 
 1 | result
     ^^^^^^

@@ -691,14 +691,11 @@ impl Lexer {
         while self.lookahead != EOF {
             if prev == i32::from(b'*') && self.lookahead == i32::from(b'/') {
                 self.next_char();
-                break;
+                return Ok(());
             }
             prev = self.next_char();
         }
-        if self.lookahead == EOF {
-            return Err(self.unexpected_end_of_file());
-        }
-        Ok(())
+        Err(self.unexpected_end_of_file())
     }
 
     fn lex_hex_number(&mut self) -> Result<(), FormatError> {

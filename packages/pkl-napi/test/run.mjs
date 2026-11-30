@@ -60,8 +60,8 @@ async function test(name, fn) {
 }
 
 await test("dual ESM/CJS identity and capabilities", async () => {
-  assert.equal(PKL_VERSION, "0.32.1");
-  assert.equal(cjsPkg.PKL_VERSION, "0.32.1");
+  assert.equal(PKL_VERSION, "0.33.0");
+  assert.equal(cjsPkg.PKL_VERSION, "0.33.0");
   assert.equal(esmPkg.PklError, cjsPkg.PklError);
   assert.equal(esmPkg.ModuleSource, cjsPkg.ModuleSource);
   assert.equal(esmPkg.PklObject, cjsPkg.PklObject);

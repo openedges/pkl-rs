@@ -419,13 +419,28 @@ pub fn decode_command_spec(
     reserved_flags: &BTreeSet<String>,
     reserved_shorts: &BTreeSet<String>,
 ) -> Result<CommandSpec, String> {
-    if source_meta.assigned_options {
-        return Err("Commands must not assign or amend property `options`.".to_string());
-    }
-    if source_meta.assigned_parent {
-        return Err("Commands must not assign or amend property `parent`.".to_string());
-    }
-    decode_command_node(decoded, source_meta, reserved_flags, reserved_shorts)
+    let mut path = vec!["[root]".to_string()];
+    let res = (|| {
+        if source_meta.assigned_options {
+            return Err("Commands must not assign or amend property `options`.".to_string());
+        }
+        if source_meta.assigned_parent {
+            return Err("Commands must not assign or amend property `parent`.".to_string());
+        }
+        decode_command_node(
+            decoded,
+            source_meta,
+            reserved_flags,
+            reserved_shorts,
+            &mut path,
+        )
+    })();
+    res.map_err(|msg| {
+        format!(
+            "{msg}\n\nError occurred while parsing command definition: {}",
+            path.join(" > ")
+        )
+    })
 }
 
 fn map_get<'a>(val: &'a DecodedValue, key: &str) -> Option<&'a DecodedValue> {
@@ -464,6 +479,7 @@ fn decode_command_node(
     source_meta: &SourceCommandMetadata,
     reserved_flags: &BTreeSet<String>,
     reserved_shorts: &BTreeSet<String>,
+    path: &mut Vec<String>,
 ) -> Result<CommandSpec, String> {
     if as_bool(map_get(val, "isCommand")) != Some(true) {
         let actual = as_str(map_get(val, "actualClass")).unwrap_or_else(|| "Module".into());
@@ -481,6 +497,11 @@ fn decode_command_node(
         })
         .collect();
     let name = as_str(map_get(val, "name")).unwrap_or_else(|| "command".into());
+    if path.len() > 1
+        && let Some(last) = path.last_mut()
+    {
+        *last = name.clone();
+    }
     let description = as_str(map_get(val, "description"));
     let hidden = as_bool(map_get(val, "hide")).unwrap_or(false);
     let no_op = as_bool(map_get(val, "noOp")).unwrap_or(false);
@@ -699,15 +720,18 @@ fn decode_command_node(
     }
 
     let mut subcommands = Vec::new();
-    let mut sub_names = BTreeSet::new();
-    for sub_val in as_list(map_get(val, "subcommands")) {
-        let sub = decode_command_node(sub_val, source_meta, reserved_flags, reserved_shorts)?;
-        if !sub_names.insert(sub.name.clone()) {
+    let mut sub_names: BTreeMap<String, usize> = BTreeMap::new();
+    for (idx, sub_val) in as_list(map_get(val, "subcommands")).iter().enumerate() {
+        path.push(format!("subcommands[{idx}]"));
+        let sub = decode_command_node(sub_val, source_meta, reserved_flags, reserved_shorts, path)?;
+        path.pop();
+        if let Some(&existing_idx) = sub_names.get(&sub.name) {
             return Err(format!(
-                "Command `{name}` has subcommands with conflicting name \"{}\".\nElements of `command.subcommands` must have unique `name` values.",
+                "Command `{name}` has subcommands with conflicting name \"{}\" at index `{existing_idx}` and index `{idx}`.\nElements of `command.subcommands` must have unique `name` values.",
                 sub.name
             ));
         }
+        sub_names.insert(sub.name.clone(), idx);
         subcommands.push(sub);
     }
 

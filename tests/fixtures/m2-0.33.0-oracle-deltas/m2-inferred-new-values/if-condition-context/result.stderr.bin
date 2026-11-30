@@ -1,0 +1,8 @@
+–– Pkl Error ––
+Cannot tell which parent to amend.
+
+1 | `THE REPL TEXT EXPR` = (if (new { name = "condition" } is Person) new { name = "yes" } else new { name = "no" }).name
+                                ^^^
+at repl:text#`THE REPL TEXT EXPR` (repl:text)
+
+Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.

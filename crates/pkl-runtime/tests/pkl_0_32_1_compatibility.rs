@@ -220,7 +220,7 @@ fn pkl_0_32_1_eval_expression_reads_local_property_import_class_alias_and_const(
     );
     assert_eq!(
         eval_single("local class C { x: Int = 7 }\n", Some("new C {}")).unwrap(),
-        "new C { x = 7 }"
+        "new main#C { x = 7 }"
     );
     assert_eq!(
         eval_single(

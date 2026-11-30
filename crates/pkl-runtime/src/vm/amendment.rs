@@ -34,6 +34,7 @@ pub(super) fn mixin_type(argument: TypeCheck) -> TypeCheck {
             parameters: Some(vec![argument.clone()]),
             result: Box::new(argument),
             syntax: true,
+            parameterized: true,
         }),
     }
 }
@@ -182,13 +183,16 @@ impl Vm {
         {
             return Ok(());
         }
-        let (id, default_kind, typed_parameter) = match target {
+        let (id, default_kind) = match target {
             ParameterTarget::Parent {
                 kind,
                 has_parent,
-                typed,
+                typed: _,
             } => {
-                let value = has_parent.then(|| self.stack.last()).flatten();
+                let mut value = has_parent.then(|| self.stack.last().cloned()).flatten();
+                while let Some(Value::NullWithDefault(null_id)) = value {
+                    value = self.heap.null_default(null_id).ok();
+                }
                 if matches!(
                     value,
                     Some(
@@ -207,16 +211,16 @@ impl Vm {
                 ) {
                     return Ok(());
                 }
-                let id = match value {
+                let id = match &value {
                     Some(Value::Class(class)) => {
                         if self.class_external(*class)? {
                             return Ok(());
                         }
                         Some(self.heap.get_class(*class)?.prototype)
                     }
-                    _ => value.and_then(Value::heap_id),
+                    other => other.as_ref().and_then(Value::heap_id),
                 };
-                (id, kind, typed)
+                (id, kind)
             }
             ParameterTarget::Builder { .. } => (
                 self.frames
@@ -224,12 +228,10 @@ impl Vm {
                     .and_then(|frame| frame.builders.last())
                     .copied(),
                 CollectionKind::Dynamic,
-                true,
             ),
             ParameterTarget::Value => (
                 self.stack.last().and_then(Value::heap_id),
                 CollectionKind::Dynamic,
-                true,
             ),
         };
         let (kind, typed_object) = if let Some(id) = id {
@@ -246,12 +248,6 @@ impl Vm {
         };
         if !generator && kind == CollectionKind::Dynamic && !typed_object {
             return Ok(());
-        }
-        if !typed_parameter {
-            return Err(RuntimeError::new(
-                ErrorKind::Unsupported,
-                "Untyped parameterized object generators encounter an upstream internal error.",
-            ));
         }
         let message = match kind {
             CollectionKind::Listing => {

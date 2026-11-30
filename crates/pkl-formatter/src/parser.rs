@@ -44,9 +44,67 @@ enum ExpectError<'a> {
     MissingDelimiter(&'a str),
 }
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const MAX_PARSE_DEPTH: usize = 128;
+const MAX_SPECULATIVE_TOKEN_COUNT: usize = 5_000_000;
+
+struct TypeArgumentCandidatesScanner {
+    found: Vec<usize>,
+    /// `None` marks `(`, `[`, `{`, or string interpolation; `Some(char_index)` marks `<`.
+    pending: Vec<Option<usize>>,
+    current_pending: Option<usize>,
+}
+
+impl TypeArgumentCandidatesScanner {
+    fn new() -> Self {
+        Self {
+            found: Vec::new(),
+            pending: Vec::new(),
+            current_pending: None,
+        }
+    }
+
+    fn add_pending(&mut self, char_index: usize) {
+        self.pending.push(Some(char_index));
+    }
+
+    fn accept(&mut self, token: Token, char_index: usize) {
+        if token.is_affix() {
+            return;
+        }
+        if let Some(pending_idx) = self.current_pending.take()
+            && token == Token::LParen
+        {
+            self.found.push(pending_idx);
+        }
+        match token {
+            Token::Lt => self.pending.push(Some(char_index)),
+            Token::Gt => {
+                if let Some(Some(lt_idx)) = self.pending.last().copied() {
+                    self.pending.pop();
+                    self.current_pending = Some(lt_idx);
+                }
+            }
+            Token::LParen | Token::LBrack | Token::LBrace | Token::InterpolationStart => {
+                self.pending.push(None);
+            }
+            Token::RParen | Token::RBrack | Token::RBrace => {
+                while let Some(top) = self.pending.pop() {
+                    if top.is_none() {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn candidates(mut self) -> Vec<usize> {
+        self.found.sort_unstable();
+        self.found
+    }
+}
 
 pub(crate) struct GenericParser {
     source: Vec<u16>,
@@ -54,14 +112,28 @@ pub(crate) struct GenericParser {
     cursor: usize,
     depth: usize,
     param_cache: HashMap<usize, bool>,
+    speculative_token_count: usize,
+    is_speculative_parse: bool,
+    max_backtrack_span: Option<FullSpan>,
+    failed_type_arg_attempts: HashSet<usize>,
+    type_arg_candidates: Option<Vec<usize>>,
 }
 
 impl GenericParser {
-    pub(crate) fn parse_module_with_source(input: &str) -> Result<(Node, Vec<u16>), FormatError> {
+    fn new(input: &str) -> Result<Self, FormatError> {
         let mut lexer = Lexer::new(input);
         let mut tokens = Vec::new();
         loop {
-            let token = lexer.next_token()?;
+            let token = match lexer.next_token() {
+                Ok(token) => token,
+                Err(FormatError::Lexer { message, .. }) => {
+                    return Err(FormatError::Parser {
+                        message,
+                        span: lexer.full_span(),
+                    });
+                }
+                Err(other) => return Err(other),
+            };
             let ft = FullToken {
                 token,
                 span: lexer.full_span(),
@@ -73,22 +145,54 @@ impl GenericParser {
                 break;
             }
         }
-        let mut parser = Self {
+        Ok(Self {
             source: lexer.into_source(),
             tokens,
             cursor: 0,
             depth: 0,
             param_cache: HashMap::new(),
-        };
+            speculative_token_count: 0,
+            is_speculative_parse: false,
+            max_backtrack_span: None,
+            failed_type_arg_attempts: HashSet::new(),
+            type_arg_candidates: None,
+        })
+    }
+
+    pub(crate) fn parse_module_with_source(input: &str) -> Result<(Node, Vec<u16>), FormatError> {
+        let mut parser = Self::new(input)?;
         let module = parser.parse_module()?;
+        if let Some(span) = parser.max_backtrack_span {
+            return Err(Self::parser_error_at(error::max_backtrack_count(), span));
+        }
         Ok((module, parser.source))
+    }
+
+    pub(crate) fn parse_expression_with_source(
+        input: &str,
+    ) -> Result<(Node, Vec<u16>), FormatError> {
+        let mut parser = Self::new(input)?;
+        let expr = parser.parse_expression_input()?;
+        if let Some(span) = parser.max_backtrack_span {
+            return Err(Self::parser_error_at(error::max_backtrack_count(), span));
+        }
+        Ok((expr, parser.source))
+    }
+
+    fn parse_expression_input(&mut self) -> Result<Node, FormatError> {
+        self.ff();
+        let expr = self.parse_expr(None, 1)?;
+        self.ff();
+        if self.lookahead_token() != Token::Eof {
+            let got = self.current().text(&self.source);
+            return Err(self.parser_error(error::unexpected_token(&got, "end of file")));
+        }
+        Ok(expr)
     }
 
     fn enter_depth(&mut self) -> Result<(), FormatError> {
         if self.depth >= MAX_PARSE_DEPTH {
-            return Err(self.parser_error(format!(
-                "Maximum syntax nesting depth ({MAX_PARSE_DEPTH}) exceeded."
-            )));
+            return Err(self.parser_error(error::too_deeply_nested()));
         }
         self.depth += 1;
         Ok(())
@@ -116,6 +220,14 @@ impl GenericParser {
     }
 
     fn next(&mut self) -> FullToken {
+        if self.is_speculative_parse {
+            if self.speculative_token_count > MAX_SPECULATIVE_TOKEN_COUNT
+                && self.max_backtrack_span.is_none()
+            {
+                self.max_backtrack_span = Some(self.span_lookahead());
+            }
+            self.speculative_token_count += 1;
+        }
         let tmp = self.current();
         if self.cursor + 1 < self.tokens.len() {
             self.cursor += 1;
@@ -125,10 +237,6 @@ impl GenericParser {
 
     fn prev(&self) -> FullToken {
         self.token_at(self.cursor.saturating_sub(1))
-    }
-
-    fn no_semicolon_inbetween(&self) -> bool {
-        self.cursor == 0 || self.prev().token != Token::Semicolon
     }
 
     fn backtrack_to(&mut self, point: usize) {
@@ -368,7 +476,7 @@ impl GenericParser {
         while self.lookahead() == Token::Dot {
             self.ff_into(&mut children);
             let tk = self.next();
-            children.push(Node::leaf(NodeType::Terminal, tk.span));
+            children.push(make_terminal(tk));
             self.ff_into(&mut children);
             children.push(self.parse_identifier()?);
         }
@@ -466,15 +574,16 @@ impl GenericParser {
         headers.push(self.parse_identifier()?);
         self.ff_into(&mut headers);
         if self.lookahead_token() == Token::Lt {
-            headers.push(self.parse_type_parameter_list()?);
+            headers.push(self.parse_type_parameter_list(true)?);
             self.ff_into(&mut headers);
         }
+        children.push(Node::from_children(NodeType::TypealiasHeader, headers));
+        self.ff_into(&mut children);
         self.expect_into(
             Token::Assign,
-            &mut headers,
+            &mut children,
             ExpectError::UnexpectedToken("="),
         )?;
-        children.push(Node::from_children(NodeType::TypealiasHeader, headers));
         let mut body = Vec::new();
         self.ff_into(&mut body);
         body.push(self.parse_type(None)?);
@@ -495,7 +604,7 @@ impl GenericParser {
         headers.push(self.parse_identifier()?);
         if self.lookahead() == Token::Lt {
             self.ff_into(&mut headers);
-            headers.push(self.parse_type_parameter_list()?);
+            headers.push(self.parse_type_parameter_list(true)?);
         }
         if self.lookahead() == Token::Extends {
             let mut extend = Vec::new();
@@ -564,13 +673,13 @@ impl GenericParser {
             NodeType::ClassPropertyHeaderBegin,
             header_begin,
         ));
+        children.push(Node::from_children(NodeType::ClassPropertyHeader, header));
         let mut has_type_annotation = false;
         if self.lookahead() == Token::Colon {
-            self.ff_into(&mut header);
-            header.push(self.parse_type_annotation()?);
+            self.ff_into(&mut children);
+            children.push(self.parse_type_annotation()?);
             has_type_annotation = true;
         }
-        children.push(Node::from_children(NodeType::ClassPropertyHeader, header));
         if self.lookahead() == Token::Assign {
             self.ff_into(&mut children);
             let assign = self.next();
@@ -605,10 +714,10 @@ impl GenericParser {
         )?;
         self.ff_into(&mut headers);
         headers.push(self.parse_identifier()?);
-        children.push(Node::from_children(NodeType::ClassMethodHeader, headers));
+        children.push(Node::from_children(NodeType::MethodHeader, headers));
         self.ff_into(&mut children);
         if self.lookahead_token() == Token::Lt {
-            children.push(self.parse_type_parameter_list()?);
+            children.push(self.parse_type_parameter_list(false)?);
             self.ff_into(&mut children);
         }
         children.push(self.parse_parameter_list()?);
@@ -623,7 +732,7 @@ impl GenericParser {
             let mut body = Vec::new();
             self.ff_into(&mut body);
             body.push(self.parse_expr(None, 1)?);
-            children.push(Node::from_children(NodeType::ClassMethodBody, body));
+            children.push(Node::from_children(NodeType::MethodBody, body));
         }
         Ok(Node::from_children(NodeType::ClassMethod, children))
     }
@@ -673,7 +782,7 @@ impl GenericParser {
             self.ff_into(&mut members);
         }
         if !members.is_empty() {
-            children.push(Node::from_children(NodeType::ObjectMemberList, members));
+            children.push(Node::from_children(NodeType::ObjectMemberElements, members));
         }
         let rbrace = self.next();
         children.push(make_terminal(rbrace));
@@ -792,13 +901,13 @@ impl GenericParser {
             NodeType::ObjectPropertyHeaderBegin,
             header_begin,
         ));
+        children.push(Node::from_children(NodeType::ObjectPropertyHeader, header));
         let mut has_type_annotation = false;
         if self.lookahead() == Token::Colon {
-            self.ff_into(&mut header);
-            header.push(self.parse_type_annotation()?);
+            self.ff_into(&mut children);
+            children.push(self.parse_type_annotation()?);
             has_type_annotation = true;
         }
-        children.push(Node::from_children(NodeType::ObjectPropertyHeader, header));
         if has_type_annotation || self.lookahead() == Token::Assign {
             self.ff_into(&mut children);
             self.expect_into(
@@ -831,10 +940,10 @@ impl GenericParser {
         )?;
         self.ff_into(&mut headers);
         headers.push(self.parse_identifier()?);
-        children.push(Node::from_children(NodeType::ClassMethodHeader, headers));
+        children.push(Node::from_children(NodeType::MethodHeader, headers));
         self.ff_into(&mut children);
         if self.lookahead_token() == Token::Lt {
-            children.push(self.parse_type_parameter_list()?);
+            children.push(self.parse_type_parameter_list(false)?);
             self.ff_into(&mut children);
         }
         children.push(self.parse_parameter_list()?);
@@ -851,21 +960,23 @@ impl GenericParser {
         let mut body = Vec::new();
         self.ff_into(&mut body);
         body.push(self.parse_expr(None, 1)?);
-        children.push(Node::from_children(NodeType::ClassMethodBody, body));
+        children.push(Node::from_children(NodeType::MethodBody, body));
         Ok(Node::from_children(NodeType::ObjectMethod, children))
     }
 
     fn parse_member_predicate(&mut self) -> Result<Node, FormatError> {
         let mut children = Vec::new();
+        let mut header = Vec::new();
         let lpred = self.next();
-        children.push(make_terminal(lpred));
-        self.ff_into(&mut children);
-        children.push(self.parse_expr(None, 1)?);
-        self.ff_into(&mut children);
+        header.push(make_terminal(lpred));
+        self.ff_into(&mut header);
+        header.push(self.parse_expr(None, 1)?);
+        self.ff_into(&mut header);
         let first_brack = self.expect(Token::RBrack, ExpectError::UnexpectedToken("]]"))?;
-        children.push(make_terminal(first_brack));
+        header.push(make_terminal(first_brack));
         let second_brack = self.expect(Token::RBrack, ExpectError::UnexpectedToken("]]"))?;
-        children.push(make_terminal(second_brack));
+        header.push(make_terminal(second_brack));
+        children.push(Node::from_children(NodeType::MemberPredicateHeader, header));
         if first_brack.span.char_index + 1 != second_brack.span.char_index {
             let span = first_brack.span.end_with(second_brack.span);
             let text = String::from_utf16_lossy(
@@ -903,17 +1014,15 @@ impl GenericParser {
             &mut header,
             ExpectError::UnexpectedToken("]"),
         )?;
-        if self.lookahead() == Token::Assign {
-            self.ff_into(&mut header);
+        children.push(Node::from_children(NodeType::ObjectEntryHeader, header));
+        self.ff_into(&mut children);
+        if self.lookahead_token() == Token::Assign {
             let assign = self.next();
-            header.push(make_terminal(assign));
-            children.push(Node::from_children(NodeType::ObjectEntryHeader, header));
+            children.push(make_terminal(assign));
             self.ff_into(&mut children);
             children.push(self.parse_expr(None, 1)?);
             return Ok(Node::from_children(NodeType::ObjectEntry, children));
         }
-        children.push(Node::from_children(NodeType::ObjectEntryHeader, header));
-        self.ff_into(&mut children);
         children.extend(self.parse_body_list()?);
         Ok(Node::from_children(NodeType::ObjectEntry, children))
     }
@@ -1075,18 +1184,86 @@ impl GenericParser {
 
     fn parse_unqualified_access_expr(&mut self) -> Result<Node, FormatError> {
         let mut children = Vec::new();
-        children.push(self.parse_identifier()?);
-        if self.lookahead() == Token::LParen
-            && self.no_semicolon_inbetween()
-            && self.current().new_lines_between == 0
-        {
-            self.ff_into(&mut children);
-            children.push(self.parse_argument_list()?);
-        }
+        self.parse_access(&mut children)?;
         Ok(Node::from_children(
             NodeType::UnqualifiedAccessExpr,
             children,
         ))
+    }
+
+    fn parse_access(&mut self, children: &mut Vec<Node>) -> Result<(), FormatError> {
+        children.push(self.parse_identifier()?);
+        if let Some(type_args) = self.try_parse_type_argument_list(children)? {
+            // `try_parse_type_argument_list` guarantees that an argument list follows
+            children.push(type_args);
+            self.ff_into(children);
+            children.push(self.parse_argument_list()?);
+        } else {
+            let full_lookahead = self.full_lookahead();
+            if full_lookahead.tk.token == Token::LParen
+                && !full_lookahead.has_semicolon
+                && full_lookahead.tk.new_lines_between == 0
+            {
+                self.ff_into(children);
+                children.push(self.parse_argument_list()?);
+            }
+        }
+        Ok(())
+    }
+
+    fn try_parse_type_argument_list(
+        &mut self,
+        children: &mut Vec<Node>,
+    ) -> Result<Option<Node>, FormatError> {
+        let full_lookahead = self.full_lookahead();
+        let lt_char_index = full_lookahead.tk.span.char_index;
+        if full_lookahead.tk.token != Token::Lt
+            || full_lookahead.has_semicolon
+            || full_lookahead.tk.new_lines_between != 0
+            || self.failed_type_arg_attempts.contains(&lt_char_index)
+            || !self.is_type_arg_candidate(lt_char_index)
+        {
+            return Ok(None);
+        }
+        let saved_cursor = self.cursor;
+        let saved_is_speculative = self.is_speculative_parse;
+        self.is_speculative_parse = true;
+        let mut affixes = Vec::new();
+        self.ff_into(&mut affixes);
+        let parsed = self.parse_type_argument_list();
+        self.is_speculative_parse = saved_is_speculative;
+        if let Some(span) = self.max_backtrack_span {
+            return Err(Self::parser_error_at(error::max_backtrack_count(), span));
+        }
+        if let Ok(type_args) = parsed {
+            let fla = self.full_lookahead();
+            if fla.tk.token == Token::LParen && !fla.has_semicolon && fla.tk.new_lines_between == 0
+            {
+                children.extend(affixes);
+                return Ok(Some(type_args));
+            }
+        }
+        self.failed_type_arg_attempts.insert(lt_char_index);
+        self.backtrack_to(saved_cursor);
+        Ok(None)
+    }
+
+    fn is_type_arg_candidate(&mut self, char_index: usize) -> bool {
+        if self.type_arg_candidates.is_none() {
+            let mut scanner = TypeArgumentCandidatesScanner::new();
+            scanner.add_pending(char_index);
+            let start = self.tokens[self.cursor..]
+                .iter()
+                .position(|tk| tk.token == Token::Lt && tk.span.char_index == char_index)
+                .map_or(self.cursor + 1, |off| self.cursor + off + 1);
+            for tk in self.tokens.iter().skip(start) {
+                scanner.accept(tk.token, tk.span.char_index);
+            }
+            self.type_arg_candidates = Some(scanner.candidates());
+        }
+        self.type_arg_candidates
+            .as_ref()
+            .is_some_and(|candidates| candidates.binary_search(&char_index).is_ok())
     }
 
     fn parse_expr_atom(&mut self, expectation: Option<&str>) -> Result<Node, FormatError> {
@@ -1225,11 +1402,7 @@ impl GenericParser {
             let dot = self.next();
             children.push(make_terminal(dot));
             self.ff_into(&mut children);
-            children.push(self.parse_identifier()?);
-            if self.lookahead() == Token::LParen {
-                self.ff_into(&mut children);
-                children.push(self.parse_argument_list()?);
-            }
+            self.parse_access(&mut children)?;
             Ok(Node::from_children(NodeType::SuperAccessExpr, children))
         } else {
             self.expect_into(
@@ -1359,7 +1532,9 @@ impl GenericParser {
             let token = self.next().token;
             self.ff();
             if token == Token::RParen {
-                return self.lookahead_token() == Token::Arrow;
+                // `()` is only valid as an empty parameter list;
+                // let `parse_function_literal` report the missing `->`.
+                return true;
             }
             if token == Token::Underscore {
                 return true;
@@ -1553,20 +1728,9 @@ impl GenericParser {
             &mut children,
             ExpectError::UnexpectedToken("("),
         )?;
-        if self.lookahead() == Token::RParen {
-            self.ff_into(&mut children);
-            let rparen = self.next();
-            children.push(make_terminal(rparen));
-            return Ok(Node::from_children(NodeType::ParenthesizedExpr, children));
-        }
-        let mut elements = Vec::new();
-        self.ff_into(&mut elements);
-        elements.push(self.parse_expr(Some(")"), 1)?);
-        self.ff_into(&mut elements);
-        children.push(Node::from_children(
-            NodeType::ParenthesizedExprElements,
-            elements,
-        ));
+        self.ff_into(&mut children);
+        children.push(self.parse_expr(Some(")"), 1)?);
+        self.ff_into(&mut children);
         self.expect_into(
             Token::RParen,
             &mut children,
@@ -1676,6 +1840,7 @@ impl GenericParser {
             Token::Unknown => Node::leaf(NodeType::UnknownType, self.next().span),
             Token::Nothing => Node::leaf(NodeType::NothingType, self.next().span),
             Token::Module => Node::leaf(NodeType::ModuleType, self.next().span),
+            Token::This => Node::leaf(NodeType::ThisType, self.next().span),
             Token::LParen => self.parse_parenthesized_or_function_type(expectation)?,
             Token::Identifier => {
                 let mut children = Vec::new();
@@ -1687,7 +1852,7 @@ impl GenericParser {
                 Node::from_children(NodeType::DeclaredType, children)
             }
             Token::StringStart => Node::from_children(
-                NodeType::StringConstantType,
+                NodeType::StringLiteralType,
                 vec![self.parse_string_constant()?],
             ),
             _ => {
@@ -1775,9 +1940,7 @@ impl GenericParser {
                 continue;
             }
             let fla = self.full_lookahead();
-            if fla.tk.token == Token::LParen
-                && self.no_semicolon_inbetween()
-                && fla.tk.new_lines_between == 0
+            if fla.tk.token == Token::LParen && !fla.has_semicolon && fla.tk.new_lines_between == 0
             {
                 let mut children = vec![ty];
                 self.ff_into(&mut children);
@@ -1882,12 +2045,17 @@ impl GenericParser {
         Ok(bodies)
     }
 
-    fn parse_type_parameter_list(&mut self) -> Result<Node, FormatError> {
+    fn parse_type_parameter_list(
+        &mut self,
+        allow_variance_modifiers: bool,
+    ) -> Result<Node, FormatError> {
         let mut children = Vec::new();
         self.expect_into(Token::Lt, &mut children, ExpectError::UnexpectedToken("<"))?;
         self.ff_into(&mut children);
         let mut elements = Vec::new();
-        self.parse_list_of(Token::Gt, &mut elements, Self::parse_type_parameter)?;
+        self.parse_list_of(Token::Gt, &mut elements, |p| {
+            p.parse_type_parameter(allow_variance_modifiers)
+        })?;
         children.push(Node::from_children(
             NodeType::TypeParameterListElements,
             elements,
@@ -1947,9 +2115,12 @@ impl GenericParser {
         Ok(Node::from_children(NodeType::ArgumentList, children))
     }
 
-    fn parse_type_parameter(&mut self) -> Result<Node, FormatError> {
+    fn parse_type_parameter(&mut self, allow_variance_modifier: bool) -> Result<Node, FormatError> {
         let mut children = Vec::new();
         if matches!(self.lookahead_token(), Token::In | Token::Out) {
+            if !allow_variance_modifier {
+                return Err(self.parser_error(error::type_parameter_variance_not_allowed()));
+            }
             let tk = self.next();
             children.push(make_terminal(tk));
         }
@@ -1988,15 +2159,18 @@ impl GenericParser {
         children.push(make_terminal(start_tk));
         while self.lookahead_token() != Token::StringEnd {
             match self.lookahead_token() {
-                Token::StringPart
-                | Token::StringEscapeNewline
+                Token::StringPart => {
+                    let tk = self.next();
+                    children.push(Node::leaf(NodeType::StringChars, tk.span));
+                }
+                Token::StringEscapeNewline
                 | Token::StringEscapeTab
                 | Token::StringEscapeQuote
                 | Token::StringEscapeBackslash
                 | Token::StringEscapeReturn
                 | Token::StringEscapeUnicode => {
                     let tk = self.next();
-                    children.push(make_terminal(tk));
+                    children.push(Node::leaf(NodeType::StringEscape, tk.span));
                 }
                 Token::StringEscapeContinuation => {
                     return Err(
@@ -2019,7 +2193,7 @@ impl GenericParser {
         }
         let end_tk = self.next();
         children.push(make_terminal(end_tk));
-        Ok(Node::from_children(NodeType::StringChars, children))
+        Ok(Node::from_children(NodeType::StringConstant, children))
     }
 
     fn parse_list_of<F>(
@@ -2077,5 +2251,61 @@ fn make_affix(tk: FullToken) -> Node {
 }
 
 fn make_terminal(tk: FullToken) -> Node {
-    Node::leaf(NodeType::Terminal, tk.span)
+    let kind = match tk.token {
+        // keywords
+        Token::Amends => NodeType::AmendsKeyword,
+        Token::As => NodeType::AsKeyword,
+        Token::Class => NodeType::ClassKeyword,
+        Token::Else => NodeType::ElseKeyword,
+        Token::Extends => NodeType::ExtendsKeyword,
+        Token::For => NodeType::ForKeyword,
+        Token::Function => NodeType::FunctionKeyword,
+        Token::If => NodeType::IfKeyword,
+        Token::Import => NodeType::ImportKeyword,
+        Token::ImportStar => NodeType::ImportStarKeyword,
+        Token::In => NodeType::InKeyword,
+        Token::Let => NodeType::LetKeyword,
+        Token::Module => NodeType::ModuleKeyword,
+        Token::New => NodeType::NewKeyword,
+        Token::Out => NodeType::OutKeyword,
+        Token::Read => NodeType::ReadKeyword,
+        Token::ReadQuestion => NodeType::ReadQuestionKeyword,
+        Token::ReadStar => NodeType::ReadStarKeyword,
+        Token::Super => NodeType::SuperKeyword,
+        Token::Throw => NodeType::ThrowKeyword,
+        Token::Trace => NodeType::TraceKeyword,
+        Token::TypeAlias => NodeType::TypealiasKeyword,
+        Token::When => NodeType::WhenKeyword,
+        // punctuation
+        Token::Arrow => NodeType::Arrow,
+        Token::Assign => NodeType::Assign,
+        Token::At => NodeType::At,
+        Token::Colon => NodeType::Colon,
+        Token::Comma => NodeType::Comma,
+        Token::Dot => NodeType::Dot,
+        Token::Gt => NodeType::Gt,
+        Token::LBrace => NodeType::LBrace,
+        Token::LBrack => NodeType::LBrack,
+        Token::LParen => NodeType::LParen,
+        Token::LPred => NodeType::LPred,
+        Token::Lt => NodeType::Lt,
+        Token::Minus => NodeType::Minus,
+        Token::Not => NodeType::Not,
+        Token::QSpread => NodeType::QSpread,
+        Token::Question => NodeType::Question,
+        Token::RBrace => NodeType::RBrace,
+        Token::RBrack => NodeType::RBrack,
+        Token::RParen => NodeType::RParen,
+        Token::Spread => NodeType::Spread,
+        Token::Star => NodeType::Star,
+        Token::Underscore => NodeType::Underscore,
+        Token::Union => NodeType::Union,
+        // string delimiters
+        Token::InterpolationStart => NodeType::InterpolationStart,
+        Token::StringStart => NodeType::StringStart,
+        Token::StringMultiStart => NodeType::StringMultiStart,
+        Token::StringEnd => NodeType::StringEnd,
+        other => unreachable!("not a terminal token: {other:?}"),
+    };
+    Node::leaf(kind, tk.span)
 }

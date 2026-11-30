@@ -38,9 +38,13 @@ pub(super) fn resolve(expression: &Expr, names: &FastMap<Span, Binding>) -> Opti
                 ExprKind::Float(value) => ConstantToken::Float((-value).to_bits()),
                 _ => return None,
             },
-            ExprKind::Call { callee, arguments }
-                if matches!(&callee.kind, ExprKind::Name(name) if name == "List")
-                    && names.get(&callee.span) == Some(&Binding::ImplicitMethod) =>
+            ExprKind::Call {
+                callee,
+                type_arguments,
+                arguments,
+            } if type_arguments.is_empty()
+                && matches!(&callee.kind, ExprKind::Name(name) if name == "List")
+                && names.get(&callee.span) == Some(&Binding::ImplicitMethod) =>
             {
                 work.extend(arguments.iter().rev());
                 ConstantToken::List(arguments.len())

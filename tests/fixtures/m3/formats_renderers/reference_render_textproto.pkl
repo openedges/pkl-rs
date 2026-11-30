@@ -1,7 +1,7 @@
 import "pkl:ref"
 import "pkl:protobuf"
 
-class MyDomain extends ref.Domain {
+class MyDomain extends ref.AbstractDomain {
   function renderReference(reference) = "my-ref(\(reference.getData()))"
 }
 local domain = new MyDomain {}
@@ -10,6 +10,6 @@ class Holder {
   r: ref.Reference<MyDomain, String>
 }
 output {
-  value = new Holder { r = ref.Reference(domain, String, "data") }
+  value = new Holder { r = ref.Reference<MyDomain, String>(domain, "data") }
   renderer = new protobuf.Renderer {}
 }

@@ -114,7 +114,7 @@ fn version_outputs_honest_native_banner() {
         assert_eq!(code, 0);
         assert!(stderr.is_empty(), "unexpected stderr: {stderr:?}");
         assert!(
-            stdout.starts_with("pkldoc-rs 0.32.1 (") && stdout.ends_with(", native)\n"),
+            stdout.starts_with("pkldoc-rs 0.33.0 (") && stdout.ends_with(", native)\n"),
             "unexpected version banner: {stdout:?}"
         );
     }
@@ -385,9 +385,9 @@ fn stdlib_doc_package_info_generates_symlink_and_pages() {
     let link = out_dir.join("pkl/current");
     assert_eq!(
         fs::read_link(&link).expect("pkl/current symlink"),
-        Path::new("0.32.1")
+        Path::new("0.33.0")
     );
-    assert!(out_dir.join("pkl/0.32.1/sample/index.html").is_file());
+    assert!(out_dir.join("pkl/0.33.0/sample/index.html").is_file());
     assert_eq!(
         fs::read_to_string(out_dir.join(".pkldoc/VERSION")).unwrap(),
         "2"
@@ -561,4 +561,70 @@ issueTracker = "vbscript:msgbox(1)"
             "vbscript: URL leaked in {rel}:\n{html}"
         );
     }
+}
+
+#[test]
+fn pkl_0_33_0_pkldoc_generates_docs_for_generic_methods_and_this_self_type() {
+    let tmp = TempDir::new("pkl-0330-docs");
+    let pkg_dir = tmp.path().join("pkg");
+    let out_dir = tmp.path().join("out");
+    let cache_dir = tmp.path().join("cache");
+    fs::create_dir_all(&pkg_dir).unwrap();
+    fs::write(
+        pkg_dir.join("doc-package-info.pkl"),
+        r#"/// 0.33.0 package docs test.
+amends "pkl:DocPackageInfo"
+name = "com.example.v0330"
+version = "0.33.0"
+importUri = "package://example.com/v0330@0.33.0/"
+authors { "test@example.com" }
+sourceCode = "https://example.com/v0330"
+sourceCodeUrlScheme = "https://example.com/v0330/blob/0.33.0%{path}#L%{line}-%{endLine}"
+issueTracker = "https://example.com/v0330/issues"
+"#,
+    )
+    .unwrap();
+    fs::write(
+        pkg_dir.join("Sample.pkl"),
+        r#"/// Sample module exercising 0.33.0 types.
+module com.example.v0330.Sample
+
+/// Generic helper method.
+function identity<T>(value: T): T = value
+
+/// Open class with `this` self-type.
+open class Node {
+  /// Returns another instance of `this`.
+  function merge(other: this): this = other
+}
+"#,
+    )
+    .unwrap();
+
+    let (code, _stdout, stderr) = run(&[
+        "--output-dir",
+        out_dir.to_str().unwrap(),
+        "--cache-dir",
+        cache_dir.to_str().unwrap(),
+        "--no-symlinks",
+        "--test-mode",
+        pkg_dir.join("doc-package-info.pkl").to_str().unwrap(),
+        pkg_dir.join("Sample.pkl").to_str().unwrap(),
+    ]);
+    assert_eq!(code, 0, "stderr: {stderr}");
+    let sample_html =
+        fs::read_to_string(out_dir.join("com.example.v0330/0.33.0/Sample/index.html"))
+            .expect("Sample/index.html");
+    assert!(
+        sample_html
+            .contains("<span class=\"name-decl\">identity</span>&lt;<a class=\"param1\">T</a>&gt;")
+            && sample_html.contains("index.html#identity().T"),
+        "missing generic method signature in Sample/index.html:\n{sample_html}"
+    );
+    let node_html = fs::read_to_string(out_dir.join("com.example.v0330/0.33.0/Sample/Node.html"))
+        .expect("Node.html");
+    assert!(
+        node_html.contains("merge") && node_html.contains("this"),
+        "missing `this` self-type in Node.html:\n{node_html}"
+    );
 }

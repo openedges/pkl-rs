@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+4 | class D extends ref.Domain {
+                        ^^^^^^
+at pkl.base#D (file:///stage82/base-display.pkl)
+
+7 | local d: D = new {}
+             ^
+at pkl.base (file:///stage82/base-display.pkl)

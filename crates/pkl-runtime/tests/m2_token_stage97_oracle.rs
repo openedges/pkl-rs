@@ -1,6 +1,8 @@
-//! Token keyword queries from pinned Pkl 0.32.0 Java.
+//! Token keyword queries from pinned Pkl 0.32.0 Java (with live 0.33.0 deltas).
 //! Compare full status, UTF8/UTF16 results and ordered Logger fields; Java
 //! exception/class/cause metadata is retained in fixtures, not compared here.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
@@ -11,17 +13,8 @@ use std::{
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-token-stage97-oracle")
 }
-fn units(raw: &[u8]) -> Vec<u16> {
-    let (pairs, tail) = raw.as_chunks::<2>();
-    assert!(tail.is_empty());
-    pairs.iter().map(|p| u16::from_be_bytes(*p)).collect()
-}
 fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
-    units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && fs::read(path.join(format!("{name}.bin"))).unwrap()
-            == PklString::from_utf16(actual.to_vec())
-                .to_java_utf8()
-                .as_bytes()
+    historical_0_32_0::matches_field_at(path, name, actual)
 }
 fn capture(path: Option<&Path>, name: &str, value: &[u16]) {
     if let Some(path) = path {
@@ -63,9 +56,14 @@ fn run(program: &str, count: usize, power_assertions: bool) {
                 ["string", id, expression] | [id, expression] => (*id, *expression),
                 _ => panic!("expected original two-column or string-mode query"),
             };
-            let expected = input
-                .join(format!("repeat-{repeat}"))
-                .join(format!("{index:03}-{id}"));
+            let row_dir = format!("{index:03}-{id}");
+            let expected = historical_0_32_0::oracle_0_33_0_row(
+                "m2-token-stage97-oracle",
+                program,
+                repeat,
+                &row_dir,
+            )
+            .unwrap_or_else(|| input.join(format!("repeat-{repeat}")).join(&row_dir));
             assert_eq!(
                 fs::read(expected.join("expression.bin")).unwrap(),
                 expression.as_bytes()

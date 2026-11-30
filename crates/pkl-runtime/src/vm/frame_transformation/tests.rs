@@ -311,7 +311,7 @@ fn raw_stdlib_sources_default_and_identity_frames_have_distinct_boundaries() {
     assert_eq!(
         transformed.module_uri,
         format!(
-            "https://github.com/apple/pkl/blob/0.32.1/stdlib/ref.pkl#L{}",
+            "https://github.com/apple/pkl/blob/0.33.0/stdlib/ref.pkl#L{}",
             raw.start_line
         )
     );
@@ -521,11 +521,11 @@ fn foreign_log_failures_use_enclosing_member_header_and_keep_trace_root() {
             LogFrame {
                 module_uri: "repl:text".into(),
                 member_name: Some("".into()),
-                source_lines: vec![expression.into()].into(),
+                source_lines: vec![format!("`THE REPL TEXT EXPR` = {expression}").into()].into(),
                 start_line: 1,
-                start_column: 1,
+                start_column: 24,
                 end_line: 1,
-                end_column: expression.len(),
+                end_column: 23 + expression.len(),
             },
         ]
     };

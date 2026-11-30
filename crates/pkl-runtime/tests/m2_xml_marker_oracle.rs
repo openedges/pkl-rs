@@ -1,5 +1,7 @@
-//! Explicit-URI Java expression-string captures for XML marker controls.
+//! Explicit-URI Java expression-string captures for XML marker controls (with live 0.33.0 deltas).
 //! Compare Java UTF-8 replacement bytes and the original UTF-16 code units.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::evaluation::{EvaluationOptions, scalar_expression_text_with_options};
 use pkl_runtime::value::PklString;
 use std::fs;
@@ -78,7 +80,11 @@ fn java_xml_marker_matches_full_expression_results() {
         assert_eq!(module, "main");
         assert_eq!(expression, "output.text");
         for (mode, power_assertions) in [("on", true), ("off", false)] {
-            let oracle = input.join(mode);
+            let orig = input.join(mode);
+            let oracle = historical_0_32_0::oracle_0_33_0_path(&format!(
+                "m2-xml-marker-oracle/{case}/{mode}"
+            ))
+            .unwrap_or_else(|| orig.clone());
             let actual = scalar_expression_text_with_options(
                 source.as_str(),
                 uri.as_str(),
@@ -97,7 +103,7 @@ fn java_xml_marker_matches_full_expression_results() {
                 &mut mismatches,
             );
             check_text(
-                &oracle,
+                &orig,
                 "expression",
                 &PklString::from(expression.as_str()),
                 case,
@@ -122,8 +128,8 @@ fn java_xml_marker_matches_full_expression_results() {
             );
             // Java exception classes are retained as provenance; Rust has no
             // corresponding Java class to compare. Require both captured files.
-            let _ = bytes(&oracle, "result.error-class.bin");
-            let _ = bytes(&oracle, "result.error-class.code-units.bin");
+            let _ = bytes(&orig, "result.error-class.bin");
+            let _ = bytes(&orig, "result.error-class.code-units.bin");
         }
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));

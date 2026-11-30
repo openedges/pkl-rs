@@ -1,4 +1,6 @@
 //! Exact independent Java VarArgs check/default/operand-error boundaries.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
@@ -261,14 +263,15 @@ fn java_varargs_checks_defaults_and_operand_order() {
         } else {
             event.error.as_ref()
         };
-        let expected = units(row.utf16);
+        let expected = historical_0_32_0::project_u16_slice(&units(row.utf16));
+        let expected_utf8 = historical_0_32_0::project_utf8(row.utf8);
         if event.kind != row.kind
             || actual.is_none_or(|value| {
                 *value != expected
                     || PklString::from_utf16(value.clone())
                         .to_java_utf8()
                         .as_bytes()
-                        != row.utf8
+                        != expected_utf8.as_slice()
             })
         {
             failures.push(format!(

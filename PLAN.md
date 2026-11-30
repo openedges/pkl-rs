@@ -1,6 +1,38 @@
 # 구현 계획
 
-## 현재 상태 — `v0.32.1` 업그레이드 및 로컬 봉인 검증 완료 (`2026-11-29`, 고정 `rustc 1.98.1`, `local_strict_gates_passed: true`, `release_ready: false` [호스티드 CI 7타깃 대기])
+## 현재 상태 — `v0.33.0` 업그레이드 및 로컬 봉인 검증 완료 (`2026-11-30`, 고정 `rustc 1.98.1`, `local_strict_gates_passed: true`, `release_ready: false` [호스티드 CI 7타깃 대기])
+
+기존 `v0.32.0`/`v0.32.1` 검증 기록(`target/ga-0.32.*`, 동결된 `tests/fixtures/m2-*` 및 `reports/m0`–`m7`)과 `0.33.0` 1차 봉인 기록(`target/ga-0.33.0/sealed/`, `wasm-node-typed-conversion` RSS `178.61 MiB` 적발 원 기록)을 모두 원형 그대로 보존한 상태에서 참조 기준선을 **Apple Pkl `0.33.0`** 로 업그레이드하고, `0.33.0` 언어·표준 라이브러리·CLI·`pkldoc` 기능 구현과 Wasm 메모리/TurboFan 최적화(Pass 1–6)를 완료해 **신규 단일 봉인 번들(`target/ga-0.33.0/sealed-v2`) 및 M2–M6 차등 검증에서 로컬 엄격 게이트 전원(`m7_manifest.py --local-checkpoint` Exit `0`)을 통과**했다. 미검증 교차 OS·호스티드 CI 7타깃(`darwin-x64`, `linux-{x64,arm64}-{gnu,musl}`, `win32-x64-msvc`, `hosted-ci`)은 `v0.33.0` 태그 푸시 시 [.github/workflows/release.yml](.github/workflows/release.yml)에서 빌드·증명된다.
+
+### `v0.33.0` 업그레이드 핵심 조치 요약
+- **참조 기준선·오라클·버전 락스텝**:
+  - 서브모듈 갱신: `external/pkl` @ `5ee1f296e3503abd8ac8e9b27d197b2f779ea408` (`0.33.0`, 단축 커밋 `5ee1f29`), `external/pkl-pantry` @ `59304320887069fe98e5454d63dcade1267c0196`.
+  - 공식 `0.33.0` 오라클 SHA-256 고정 및 검증([oracle.lock.json](oracle.lock.json)): `pkl-tools-0.33.0.jar` (`30,960,941 B`, `ec9a5680...4a7dc0621`), 공식 `native-image-0.33.0/{pkl,pkldoc}-macos-aarch64` (`88,494,016 B` [`e39c157d...743849b2`] / `86,111,064 B` [`f5a3a210...86dae9c4`]).
+  - 내장 표준 라이브러리 25개 모듈(`crates/pkl-runtime/src/stdlib/*.pkl`, `pkl:net`·`pkl:syntax` 추가, `588` builtins), 전 크레이트/`Cargo.lock`/npm 패키지(`@openedges/pkl-wasm`, `@openedges/pkl-napi`)/CLI·런타임 버전 배너(`0.33.0`, `User-Agent: pkl-rs/0.33.0`), 법적 고지(`NOTICE`/`THIRD-PARTY-NOTICES.md`), 전 호환성 매니페스트 일괄 동기화(`tools/check_release_version.py --tag v0.33.0` PASS).
+- **Apple Pkl `0.33.0` 기능 구현**:
+  - **제네릭 메서드 & `This` 자기 타입**: `function foo<T>(...)` 선언·오버라이드 타입 파라미터 아리티 검증·타입 인자 추론/치환·런타임 타입 검사, 클래스/모듈 내 `This` 자기 타입 해석·검사 및 `pkldoc` 문서 생성.
+  - **언어 의미론·파서·표준 라이브러리**: 구체 클래스 `abstract` 메서드 강제 및 `abstract` 프로퍼티 제거, `let` 바인딩·메서드 인자 내 추론형 `new { ... }`, EOF 블록 주석 처리, `Map`/`Set` 부호 있는 0(`-0.0`/`0.0`) 해시 버킷 병합, `Map` 중복 키 덮어쓰기·`join`/`toString`·지연 컬렉션, 신규 `pkl:net`·`pkl:syntax` 모듈 및 `pkl:ref` `abstract class Domain` / 2-인자 `Reference<Domain, Type>` 반영.
+  - **CLI & `pkldoc`**: `0.33.0` CPU 프로파일러 CLI 플래그·리포팅, `pkl project package` 옵션 및 `pkl:Command` 브레드크럼 진단, `pkldoc` `0.33.0` 동기화(`pkl-rs` 브랜드 파비콘 보존).
+- **Wasm 피크 RSS·TurboFan/Liftoff 최적화 (Pass 1–6, `-25.2 MiB` 절감)**:
+  - `crates/pkl-runtime/src/{vm.rs,heap.rs,resolver.rs,parser.rs,source/text.rs,vm/{collections.rs,rendering.rs,primitives.rs,columnar_value.rs,collection_conversions.rs,collection_transforms.rs,base_snapshot.rs}}`에서 콜드/대형 TurboFan·Liftoff 함수를 `#[cfg_attr(target_arch = "wasm32", inline(never))]`로 분할·아웃라인하고(네이티브 핫 경로는 `#[cfg_attr(not(target_arch = "wasm32"), inline(always))]`로 회귀 0), `Vm::step`/`try_eval_pure_member`의 `Instruction::clone` 및 `wasm32` `SourceText::find`의 `StrSearcher`/`TwoWaySearcher`를 제거해 TurboFan 컴파일 피크 메모리를 `31.80 → 6.47 MiB`(-80%)로 감축.
+  - `wasm32` 전용 무의존성 순수 Rust LZ77 압축(16 KiB 윈도, `build.rs` 빌드 타임 왕복 검증)을 25개 `stdlib/*.pkl` 및 `java_regex` Unicode/문자명 테이블에 적용, `host/security.rs` 평문 허용 패턴 리터럴 패스트 패스(기본 허용 목록의 불필요한 정규식 컴파일 제거), `build_base_snapshot()` 전용 `Program::build_uncached()` 사용, `.cargo/config.toml` `wasm32` 스택 256 KiB(`-zstack-size=262144`) 설정.
+  - 결과: `wasm-node-typed-conversion` peak RSS `178.61 → 153.42 MiB` (`m7-bench` **`0.974x`** vs Temurin 21 `157.54 MiB`, `m7-js` **`0.934x`**), Wasm 선형 메모리 `4.94 → 3.19 MiB`, `pkl_wasm_bg.wasm` **`5,428,571 B` 원시 / `2,023,998 B` (`1.930 MiB <= 2.50 MiB`) gzip-9**.
+
+### 최종 `v0.33.0` 로컬 봉인 검증 결과 (`2026-11-30`, 고정 `rustc 1.98.1`, 로컬 macOS `arm64`, 호스티드 CI 아님)
+- **정적·린트·단위·패키징**: `cargo xtask verify`, `cargo fmt --all -- --check`, workspace/`wasm32` `clippy -D warnings`, `wasm32-unknown-unknown` `cargo check`, `cargo test --workspace --exclude pkl-host-native --locked --offline` 및 `cargo test -p pkl-host-native --locked --offline` (`21/21` 루프백 포함 워크스페이스 전원 통과, `pkl_0_33_0_compatibility`·`cli_parity` `13/13`·`pkldoc_cli` `11/11`), `check_release_version.py --tag v0.33.0`, M2–M7 매니페스트 `--check`, `@openedges/pkl-wasm@0.33.0` (`13/13`), `@openedges/pkl-napi@0.33.0` (`14/14`) 전원 통과.
+- **차등 호환성 검증 (`target/ga-0.33.0/compat`, `compat-v2`, `compat-v3`, `compat-v4`)**:
+  - **M2**: `LanguageSnippetTests` `1,074/1,074` + `package-project-eval`/`jvm-classpath` `68/68` + `m2_class_lifecycle` + `m2_identifier_tables` 통과.
+  - **M3 strict**: **`118/118`** + `1,921` stdlib 센서스(`0` 실패), **M4 전체 5-레인**: **`432/432`** (Pantry 29개 패키지), **M5 strict**: **`154/154`**, **M6 strict**: **`80/80` PASS + `6/6` `capability-blocked` + 3-브라우저 스모크 PASS** (`target/ga-0.33.0/compat-v4/m6/diff`, `target/ga-0.33.0/sealed-v2/browser-smoke`).
+- **단일 봉인 번들 (`target/ga-0.33.0/sealed-v2`)**:
+  - **M7 퍼징 & 장기 메모리 소크**: **`215/215 PASS`** (`sealed-v2/fuzz`, `--verify-strict` Exit `0`), **`18/18 bounded`** (`sealed-v2/soak`, 누수 0건·오류 0건, `--verify-strict` Exit `0`).
+  - **M7 전체 34-워크로드 벤치마크 (`sealed-v2/bench`, `--profile full --baseline both`, `--verify-strict` Exit `0`)**:
+    - **공식 Apple Pkl `0.33.0` `native-image` (15 CLI/서버/`pkldoc`)**: **`15 / 15 PASS`** — 실행 시간 **`0.052x–0.927x`**, peak RSS **`0.135x–0.767x`** (`pkldoc-single-package:cold-cli` `0.927x` 시간 / `0.752x` RSS).
+    - **라이브 핀 Temurin `21.0.13.1+2-LTS` (34 워크로드)**: **`34 / 34 PASS`** — 실행 시간 **`0.011x–0.801x`**, 비-브라우저 peak RSS **`0.039x–0.974x`** (`import-graph:persistent` **`0.97 us` [`0.184x` / `0.054x`]**, `import-graph:fresh-evaluator` **`197.28 us` [`0.801x` / `0.069x`]**, `stdlib-collections:fresh-evaluator` **`102.76 us` [`0.366x` / `0.058x`]**, `wasm-node-typed-conversion` **`7.83 us` [`0.161x` / `0.974x`]**).
+    - **보관 M0 GraalVM CE `25.0.1` Core-6**: **`18 / 18 PASS`** (`0.012x–0.894x` 시간, `0.016x–0.063x` RSS; `import-graph:persistent` **`0.894x`**, `import-graph:fresh-evaluator` **`0.871x`**).
+  - **3-브라우저 JS/Wasm 전체 분석 (`sealed-v2/js-analysis`, `--profile full`) & 스모크 (`sealed-v2/browser-smoke`)**: **`10 / 10 PASS`** (`napi-node` `0.228x`/`0.328x` [RSS `0.386x`/`0.872x`], `wasm-node` `0.430x`/`0.169x` [RSS `0.500x`/`0.934x`], `chromium` `0.409x`/`0.171x`, `firefox` `0.580x`/`0.294x`, `webkit` `0.343x`/`0.114x`; `pkl_wasm_bg.wasm` **`5,428,571 B` 원시 / `2,023,998 B` [`1.930 MiB`] gzip-9**, `typed-conversion` 선형 메모리 `3.19 MiB`).
+  - **통합 릴리스 게이트 (`tools/m7_manifest.py --local-checkpoint`)**: **Exit `0`** (`integrity_passed: true`, `benchmark_strict_passed: true`, `soak_strict_passed: true`, `fuzz_strict_passed: true`, `local_strict_gates_passed: true`, `verified_platforms: ["browser-chromium", "browser-firefox", "browser-webkit", "darwin-arm64"]`; 미검증 7타깃 `["darwin-x64", "linux-x64-gnu", "linux-arm64-gnu", "linux-x64-musl", "linux-arm64-musl", "win32-x64-msvc", "hosted-ci"]`은 호스티드 CI `v0.33.0` 릴리스 워크플로 대상).
+
+## 이전 기록 — `v0.32.1` 업그레이드 및 로컬 봉인 검증 완료 (`2026-11-29`, 고정 `rustc 1.98.1`, `local_strict_gates_passed: true`, `release_ready: false` [호스티드 CI 7타깃 대기])
 
 기존 `v0.32.0` 검증 기록(`target/ga-0.32.0*`, 동결된 `tests/fixtures/m2-*` 및 `reports/m0`–`m7`)과 `0.32.1` 초기 시도 기록(`target/ga-0.32.1/sealed/m7-bench*`, `target/ga-0.32.1/wasm-rss-probe*`)을 모두 원형 그대로 보존한 상태에서 참조 기준선을 **Apple Pkl `0.32.1`** 로 업그레이드하고, 업스트림 `0.32.1` 동작 수정 3건(`#1788`, `#1760`, `#1749`), Windows `pkl-napi` 이벤트 루프 테스트 안정화, V8 Liftoff Wasm 피크 RSS 아웃라이닝을 구현해 **로컬 엄격 게이트 전원(`target/ga-0.32.1/sealed-v2` + `compat-m2-m6` + `sealed/m5` + `quick`, `m7-release --local-checkpoint` Exit `0`)을 통과**했다. 미검증 교차 OS·호스티드 CI 7타깃(`darwin-x64`, `linux-{x64,arm64}-{gnu,musl}`, `win32-x64-msvc`, `hosted-ci`)은 `v0.32.1` 태그 푸시 시 [.github/workflows/release.yml](.github/workflows/release.yml)에서 빌드·증명된다.
 

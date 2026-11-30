@@ -20,15 +20,15 @@ pub const DEFAULT_MAX_REDIRECTS: usize = 20;
 
 /// Default User-Agent identifying `pkl-rs` (`pkl-rs/<ver> (<os>; <flavor>)`).
 pub const DEFAULT_USER_AGENT: &str = if cfg!(target_os = "macos") {
-    "pkl-rs/0.32.1 (macOS; native)"
+    "pkl-rs/0.33.0 (macOS; native)"
 } else if cfg!(target_os = "linux") {
-    "pkl-rs/0.32.1 (Linux; native)"
+    "pkl-rs/0.33.0 (Linux; native)"
 } else if cfg!(target_os = "windows") {
-    "pkl-rs/0.32.1 (Windows; native)"
+    "pkl-rs/0.33.0 (Windows; native)"
 } else if cfg!(target_arch = "wasm32") {
-    "pkl-rs/0.32.1 (wasm; wasm)"
+    "pkl-rs/0.33.0 (wasm; wasm)"
 } else {
-    "pkl-rs/0.32.1 (unknown; native)"
+    "pkl-rs/0.33.0 (unknown; native)"
 };
 
 const RESERVED_HEADER_NAMES: &[&str] = &[

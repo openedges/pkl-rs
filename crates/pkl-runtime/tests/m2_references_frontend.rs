@@ -13,7 +13,9 @@ fn span(source: &str, fragment: &str) -> Span {
 
 // Type names resolve during owner initialization so earlier declarations can
 // publish or fail before a later unresolved name is reached.
-fn initialize_error(source: &str) -> pkl_runtime::value::RuntimeError {
+fn initialize_result(
+    source: &str,
+) -> Result<pkl_runtime::value::Value, pkl_runtime::value::RuntimeError> {
     use pkl_runtime::vm::{Vm, VmPoll, compile_module};
     let mut program =
         compile_module(&resolve_module(&parse_module(source).unwrap()).unwrap()).unwrap();
@@ -25,7 +27,7 @@ fn initialize_error(source: &str) -> pkl_runtime::value::RuntimeError {
             pkl_runtime::vm::VmPoll::Glob(_) => {
                 panic!("unexpected glob request in non-glob regression")
             }
-            VmPoll::Ready(result) => return result.unwrap_err(),
+            VmPoll::Ready(result) => return result,
             VmPoll::Yielded => {}
             VmPoll::Log(_) | VmPoll::TransformFrame(_) => panic!("unexpected logger request"),
             VmPoll::Module(request) => vm
@@ -230,42 +232,17 @@ fn imports_share_the_property_namespace_but_keep_methods_separate() {
 }
 
 #[test]
-fn generic_reference_constraint_validation_keeps_alias_bodies_and_the_declaration_name() {
-    let source = "import \"pkl:ref\"\ntypealias Ref<T> = ref.Reference<ref.Domain, T>\ntypealias Ref2<T> = Ref<T(isEmpty)>\nfoo: Ref2<String>";
-    let error = initialize_error(source);
-    assert_eq!(
-        error.message,
-        "`Reference` referent type argument may not include type constraints."
-    );
-    assert_eq!(
-        error
-            .frames
-            .iter()
-            .map(|frame| (
-                frame.member.as_str().expect("well-formed frame label"),
-                frame.span
-            ))
-            .collect::<Vec<_>>(),
-        vec![
-            ("#Ref", span(source, "ref.Reference<ref.Domain, T>")),
-            ("#Ref2", span(source, "Ref<T(isEmpty)>")),
-            ("", {
-                let usage = span(source, "Ref2<String>");
-                Span::new(usage.start, usage.start + 4)
-            }),
-        ]
-    );
-    assert!(error.frames.iter().all(|frame| frame.source.is_none()));
+fn generic_reference_constraints_are_accepted_during_initialization_in_0_33_0() {
+    // Pkl 0.33.0 (#1838 / #1957): constraints on Reference referent type arguments
+    // are permitted and erased during VmReference type normalization.
+    let source = "import \"pkl:ref\"\ntypealias Ref<T> = ref.Reference<ref.AbstractDomain, T>\ntypealias Ref2<T> = Ref<T(isEmpty)>\nfoo: Ref2<String>";
+    assert!(initialize_result(source).is_ok());
 }
 
 #[test]
-fn constraints_authored_in_alias_arguments_keep_the_complete_use_site_span() {
-    let source = "import \"pkl:ref\"\ntypealias Ref<T> = ref.Reference<ref.Domain, T>\ntypealias Ref2<T> = Ref<T>\nfoo: Ref2<String(isEmpty)>";
-    let error = initialize_error(source);
-    assert_eq!(
-        error.frames.last().unwrap().span,
-        span(source, "Ref2<String(isEmpty)>")
-    );
+fn constraints_authored_in_alias_arguments_are_accepted_in_0_33_0() {
+    let source = "import \"pkl:ref\"\ntypealias Ref<T> = ref.Reference<ref.AbstractDomain, T>\ntypealias Ref2<T> = Ref<T>\nfoo: Ref2<String(isEmpty)>";
+    assert!(initialize_result(source).is_ok());
 }
 
 #[test]
@@ -287,23 +264,9 @@ fn nested_raw_interpolations_keep_full_delimiters_separate_from_expression_spans
 }
 
 #[test]
-fn direct_reference_constraint_validation_omits_only_the_outer_referent_alias_frame() {
-    let source = "import \"pkl:ref\"\ntypealias First = Second\ntypealias Second = String(isEmpty)\nfoo: ref.Reference<ref.Domain, First>";
-    let error = initialize_error(source);
-    assert_eq!(
-        error
-            .frames
-            .iter()
-            .map(|frame| (
-                frame.member.as_str().expect("well-formed frame label"),
-                frame.span
-            ))
-            .collect::<Vec<_>>(),
-        vec![
-            ("#Second", span(source, "String(isEmpty)")),
-            ("", span(source, "ref.Reference<ref.Domain, First>")),
-        ]
-    );
+fn direct_reference_constraint_referent_alias_is_accepted_in_0_33_0() {
+    let source = "import \"pkl:ref\"\ntypealias First = Second\ntypealias Second = String(isEmpty)\nfoo: ref.Reference<ref.AbstractDomain, First>";
+    assert!(initialize_result(source).is_ok());
 }
 
 #[test]

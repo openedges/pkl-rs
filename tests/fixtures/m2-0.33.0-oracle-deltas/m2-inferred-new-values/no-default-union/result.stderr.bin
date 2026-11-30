@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Cannot instantiate type `String|Person`.
+
+1 | new String|Person {}
+    ^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

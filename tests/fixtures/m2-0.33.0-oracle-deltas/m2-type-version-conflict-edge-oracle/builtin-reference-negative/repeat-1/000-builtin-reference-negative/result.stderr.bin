@@ -1,0 +1,18 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+4 | class D extends ref.Domain {
+                        ^^^^^^
+at pkl.ref#D (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage82-type-version-conflict-edge-oracle-01/capture-01/programs/builtin-reference-negative/module.pkl)
+
+7 | r: Reference = ref.Reference(new D {}, String, null)
+                                     ^
+at pkl.ref#r (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage82-type-version-conflict-edge-oracle-01/capture-01/programs/builtin-reference-negative/module.pkl)
+
+7 | r: Reference = ref.Reference(new D {}, String, null)
+                                 ^^^^^^^^
+at <unknown> (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage57/target/m2/stage82-type-version-conflict-edge-oracle-01/capture-01/programs/builtin-reference-negative/module.pkl)
+
+1 | r
+    ^
+at  (repl:text)

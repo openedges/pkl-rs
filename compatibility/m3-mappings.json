@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline": {
-    "version": "0.32.1",
-    "revision": "9ed02459c136435a50ea32619c33258c149cf95f"
+    "version": "0.33.0",
+    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408"
   },
   "scope": "Reviewed M3 standard-library, builtin, renderer, parser, binary, and output-surface provenance mappings. Non-M3 items are explicitly separated rather than counted as passes.",
   "deferred_sources": [
@@ -110,6 +110,15 @@
         "m3:reflect:stdlib-math"
       ]
     },
+    "pkl:net": {
+      "implementation_links": [
+        { "path": "crates/pkl-runtime/src/vm/net.rs", "symbol": "parse_url" }
+      ],
+      "case_ids": [
+        "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/api/url.pkl",
+        "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/api/urlHelpers.pkl"
+      ]
+    },
     "pkl:pklbinary": {
       "implementation_links": [
         { "path": "crates/pkl-runtime/src/vm/pkl_binary_render.rs", "symbol": "begin_pkl_binary_render" },
@@ -208,6 +217,15 @@
       "case_ids": [
         "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/api/shellModule.pkl",
         "m3:reflect:stdlib-shell"
+      ]
+    },
+    "pkl:syntax": {
+      "implementation_links": [
+        { "path": "crates/pkl-runtime/src/vm/syntax_stdlib.rs", "symbol": "Operation" }
+      ],
+      "case_ids": [
+        "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/syntax/query.pkl",
+        "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/syntax/render.pkl"
       ]
     },
     "pkl:test": {

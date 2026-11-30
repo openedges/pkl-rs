@@ -1,10 +1,10 @@
 {
   "baseline": {
     "checkout": "external/pkl",
-    "revision": "9ed02459c136435a50ea32619c33258c149cf95f",
-    "source_url_template": "https://github.com/apple/pkl/blob/9ed02459c136435a50ea32619c33258c149cf95f/{path}#L{line}",
+    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408",
+    "source_url_template": "https://github.com/apple/pkl/blob/5ee1f296e3503abd8ac8e9b27d197b2f779ea408/{path}#L{line}",
     "url": "https://github.com/apple/pkl.git",
-    "version": "0.32.1"
+    "version": "0.33.0"
   },
   "browser_wasm_targets": {
     "engine_time_exceptions": {
@@ -64,28 +64,28 @@
     "execution_time_max": 1.0,
     "expected_eligible_workload_count": 15,
     "peak_rss_max": 1.0,
-    "repl_jline_stderr_note": "Official Apple Pkl 0.32.1 native-image pkl repl reads System.getProperty(\"user.home\")/.pkl/repl-history via JLine and may emit benign JLine history log lines to stderr; Rust pkl repl remains strictly verified for stderr == b\"\" and 100% raw-byte stdout parity.",
+    "repl_jline_stderr_note": "Official Apple Pkl 0.33.0 native-image pkl repl reads System.getProperty(\"user.home\")/.pkl/repl-history via JLine and may emit benign JLine history log lines to stderr; Rust pkl repl remains strictly verified for stderr == b\"\" and 100% raw-byte stdout parity.",
     "required_for_cli_server_pkldoc": true
   },
   "pinned_native_image_reference": {
-    "baseline_version": "0.32.1",
+    "baseline_version": "0.33.0",
     "distributions": {
       "Darwin-arm64": {
-        "cache_subdir": "native-image-0.32.1",
+        "cache_subdir": "native-image-0.33.0",
         "pkl": {
-          "bytes": 99267360,
+          "bytes": 88494016,
           "filename": "pkl-macos-aarch64",
-          "sha256": "563eb51c9a20b16a3625464ed745c675ed9750381f2126722696a0d7cac1d9d3",
-          "url": "https://github.com/apple/pkl/releases/download/0.32.1/pkl-macos-aarch64",
-          "version_prefix": "Pkl 0.32.1 (",
+          "sha256": "e39c157df0f00a35d34b46270a768784edcaf509aafbf743849b27b4c83ef83b",
+          "url": "https://github.com/apple/pkl/releases/download/0.33.0/pkl-macos-aarch64",
+          "version_prefix": "Pkl 0.33.0 (",
           "version_suffix": ", native)\n"
         },
         "pkldoc": {
-          "bytes": 99250152,
+          "bytes": 86111064,
           "filename": "pkldoc-macos-aarch64",
-          "sha256": "18621adbdbd12ea40c242e3ec927e91c258bfc7121f1ca2328f478cbfdf2758b",
-          "url": "https://github.com/apple/pkl/releases/download/0.32.1/pkldoc-macos-aarch64",
-          "version_prefix": "pkldoc 0.32.1 (",
+          "sha256": "f5a3a210bb5f1b99703273b59e42fbb3f9a202579b0044b9786dae9c4d946b0a",
+          "url": "https://github.com/apple/pkl/releases/download/0.33.0/pkldoc-macos-aarch64",
+          "version_prefix": "pkldoc 0.33.0 (",
           "version_suffix": ", native)\n"
         }
       }
@@ -113,7 +113,7 @@
       "server-session:steady-server",
       "stdlib-collections:cold-cli"
     ],
-    "scope": "Explicit 2026-11-23 baseline decision: Official Apple Pkl 0.32.1 prebuilt native-image binaries (pkl and pkldoc, SHA-256 pinned in oracle.lock.json) are the primary <= 1.00x execution time and os.wait4 peak RSS strict gate for all 15 CLI, server, and pkldoc workloads (cold-cli and steady-server). Live Temurin 21.0.13.1+2-LTS and archived M0 GraalVM CE 25.0.1 remain recorded separately, and all 19 embedded API and JS/Wasm workloads remain strictly gated against pinned JVM (plus the 2026-11-22 browser Wasm contract) because official native-image ships CLI executables only.",
+    "scope": "Explicit 2026-11-23 baseline decision: Official Apple Pkl 0.33.0 prebuilt native-image binaries (pkl and pkldoc, SHA-256 pinned in oracle.lock.json) are the primary <= 1.00x execution time and os.wait4 peak RSS strict gate for all 15 CLI, server, and pkldoc workloads (cold-cli and steady-server). Live Temurin 21.0.13.1+2-LTS and archived M0 GraalVM CE 25.0.1 remain recorded separately, and all 19 embedded API and JS/Wasm workloads remain strictly gated against pinned JVM (plus the 2026-11-22 browser Wasm contract) because official native-image ships CLI executables only.",
     "status": "pinned-required-release-baseline"
   },
   "platform_matrix": [
@@ -175,115 +175,117 @@
   ],
   "prior_milestones": [
     {
-      "bytes": 8634577,
+      "bytes": 9394259,
       "counts": {
         "api_by_scope": {
-          "internal-source-candidate": 5194,
-          "source-candidate": 3646
+          "internal-source-candidate": 5781,
+          "source-candidate": 3875
         },
         "builtins_without_external_member": [],
         "by_category": {
-          "builtin": 542,
+          "builtin": 588,
           "cli_argument": 6,
           "cli_command": 17,
-          "cli_option": 86,
-          "java_api": 8243,
-          "kotlin_api": 597,
-          "language_parser": 137,
+          "cli_option": 91,
+          "java_api": 8975,
+          "kotlin_api": 681,
+          "language_parser": 140,
           "language_token": 109,
           "protocol_field": 119,
           "protocol_tag": 19,
           "renderer": 17,
-          "resource": 27,
-          "specification": 487,
-          "stdlib": 1222
+          "resource": 28,
+          "specification": 494,
+          "stdlib": 1316
         },
-        "external_members": 542,
+        "external_members": 588,
         "external_members_without_builtin": [],
-        "items": 11628,
-        "sources": 985,
+        "items": 12600,
+        "sources": 1085,
         "sources_by_module": {
-          "build-logic": 32,
+          "build-logic": 43,
           "docs": 16,
-          "pkl-cli": 31,
+          "libpkl": 14,
+          "pkl-cli": 32,
           "pkl-codegen-java": 4,
           "pkl-codegen-kotlin": 4,
           "pkl-commons": 6,
-          "pkl-commons-cli": 18,
-          "pkl-commons-test": 54,
+          "pkl-commons-cli": 17,
+          "pkl-commons-test": 64,
           "pkl-config-java": 45,
           "pkl-config-kotlin": 4,
-          "pkl-core": 591,
+          "pkl-core": 639,
           "pkl-doc": 43,
           "pkl-executor": 15,
           "pkl-formatter": 8,
           "pkl-gradle": 32,
-          "pkl-parser": 51,
+          "pkl-parser": 57,
+          "pkl-profiler": 9,
           "pkl-server": 7,
-          "stdlib": 24
+          "stdlib": 26
         },
         "stdlib_by_visibility": {
-          "local": 21,
-          "public": 1201
+          "local": 24,
+          "public": 1292
         }
       },
-      "description": "Pinned Pkl 0.32.1 source, corpus, smoke, regressions, and M0 GraalVM CE 25.0.1 baseline",
+      "description": "Pinned Pkl 0.33.0 source, corpus, smoke, regressions, and M0 GraalVM CE 25.0.1 baseline",
       "manifest": "compatibility/inventory.json",
       "milestone": "M0",
-      "sha256": "880ee56577758e57f883bfb8e66d6a9276a5f8a44ed888cb23a5c9eea2882d13"
+      "sha256": "7cd0976825da90a1f6e1647432c3f4e20ceb4410793b7fbbc529c9bcae2b78f9"
     },
     {
-      "bytes": 8029418,
+      "bytes": 8391475,
       "counts": {
-        "cases": 4589,
+        "cases": 4703,
         "cases_by_execution": {
-          "ready": 4578,
+          "ready": 4692,
           "unmapped": 11
         },
-        "requirements": 475,
+        "requirements": 477,
         "requirements_by_kind": {
-          "language_parser": 137,
+          "language_parser": 140,
           "language_token": 109,
           "semantic-family": 31,
-          "specification": 198
+          "specification": 197
         }
       },
       "description": "Whole-language 4,586-case (4,575 ready) and 475-requirement differential inventory",
       "manifest": "compatibility/m2-language.json",
       "milestone": "M2",
-      "sha256": "44e672fa9a0c9825f8e35a2682f34eef0f87b82b848bf521c0afa053ca9097ef"
+      "sha256": "ca88b9accf52044aea44aa6df69d7817ccf627904edb118a882690172dffc880"
     },
     {
-      "bytes": 111079,
+      "bytes": 112062,
       "counts": {
-        "builtin_total": 542,
-        "inventory_total_m3_category_items": 1781,
+        "builtin_total": 588,
+        "inventory_total_m3_category_items": 1921,
         "m3_differential_cases": 118,
         "m3_differential_cases_by_lane": {
           "formats-renderers": 77,
           "output-files": 13,
           "pklbinary-decode": 28
         },
-        "probe_plan_rows": 560,
+        "probe_plan_rows": 606,
         "renderer_total": 17,
         "stdlib_by_visibility": {
-          "local": 21,
-          "public": 1201
+          "local": 24,
+          "public": 1292
         },
         "stdlib_deferred": 8,
-        "stdlib_m3_required": 1214,
-        "stdlib_total": 1222
+        "stdlib_m3_required": 1308,
+        "stdlib_total": 1316
       },
       "description": "1,781 stdlib/builtin/renderer mechanical census + 118 3-lane output/binary differential cases",
       "manifest": "compatibility/m3-stdlib-output.json",
       "milestone": "M3",
-      "sha256": "2f180bc7170142c3155b73310f69a83287c9546c8f7992a349fcf53929027ffb"
+      "sha256": "71ff6279512db7d66b36d68d1584929d3245695b869cd2bc79897b5179619638"
     },
     {
-      "bytes": 41463,
+      "bytes": 41870,
       "counts": {
         "bundled_ca_roots_exact_match": true,
-        "functional_stdlib_items": 104,
+        "functional_stdlib_items": 105,
         "inventory_cli_command_dispositions": {
           "deferred:M5": 7,
           "excluded": 2,
@@ -291,12 +293,12 @@
         },
         "inventory_cli_command_total": 17,
         "inventory_cli_option_dispositions": {
-          "deferred:M5": 23,
-          "excluded": 19,
+          "deferred:M5": 25,
+          "excluded": 21,
           "m3-covered": 13,
-          "m4-required": 31
+          "m4-required": 32
         },
-        "inventory_cli_option_total": 86,
+        "inventory_cli_option_total": 91,
         "inventory_protocol_field_dispositions": {
           "deferred:M5": 82,
           "m4-required": 37
@@ -309,11 +311,11 @@
         "inventory_protocol_tag_total": 19,
         "inventory_resource_dispositions": {
           "deferred:M5": 17,
-          "m4-required": 3,
-          "non-applicable": 4,
+          "m4-required": 1,
+          "non-applicable": 7,
           "shared-core": 3
         },
-        "inventory_resource_total": 27,
+        "inventory_resource_total": 28,
         "m4_requirement_groups": 16,
         "m4_static_cases": 86,
         "m4_static_cases_by_lane": {
@@ -321,8 +323,8 @@
           "host-io-http-security": 48,
           "projects-packages-cache": 27
         },
-        "m4_total_5lane_cases": 429,
-        "pantry_dev_cases": 126,
+        "m4_total_5lane_cases": 432,
+        "pantry_dev_cases": 129,
         "pantry_packaged_cases": 217,
         "pantry_unfixed_external_inputs": 2,
         "pantry_verified_offline_remote_packages": 7
@@ -330,15 +332,15 @@
       "description": "16 requirement groups, 429 5-lane offline Host I/O, packages, and all 29 Pantry packages",
       "manifest": "compatibility/m4-io-packages.json",
       "milestone": "M4",
-      "sha256": "18056dbbbf9ac5ff0535cc8b80a432eec23fcdeea41ecd1513a8c642dae8628b"
+      "sha256": "71876c27d089328053e9f05fff6fe8151615c264294e8fd5057796daeb0b9697"
     },
     {
-      "bytes": 64484,
+      "bytes": 65219,
       "counts": {
-        "corpus_formatter_snippet_cases": 30,
-        "excluded_2026_11_20_java_api": 8243,
-        "excluded_2026_11_20_kotlin_api": 597,
-        "functional_stdlib_items": 121,
+        "corpus_formatter_snippet_cases": 31,
+        "excluded_2026_11_20_java_api": 8975,
+        "excluded_2026_11_20_kotlin_api": 681,
+        "functional_stdlib_items": 123,
         "inventory_cli_argument_total": 6,
         "inventory_cli_command_dispositions": {
           "excluded": 2,
@@ -347,17 +349,17 @@
         },
         "inventory_cli_command_total": 17,
         "inventory_cli_option_dispositions": {
-          "excluded": 19,
+          "excluded": 21,
           "m3-covered": 12,
-          "m4-exercised": 29,
-          "m5-new": 26
+          "m4-exercised": 30,
+          "m5-new": 28
         },
         "inventory_cli_option_m5_new_breakdown": {
-          "m5:cli-other": 15,
+          "m5:cli-other": 17,
           "m5:format": 6,
           "m5:pkldoc": 5
         },
-        "inventory_cli_option_total": 86,
+        "inventory_cli_option_total": 91,
         "inventory_protocol_field_dispositions": {
           "m4-required": 37,
           "m5-required": 82
@@ -370,26 +372,27 @@
         "inventory_protocol_tag_total": 19,
         "inventory_resource_dispositions": {
           "excluded-jvm-spi": 2,
-          "m4-required": 3,
+          "m4-required": 1,
           "m5-pkldoc": 17,
-          "non-applicable-build": 2,
+          "non-applicable-build": 4,
+          "non-applicable-test": 1,
           "shared-core": 3
         },
-        "inventory_resource_total": 27,
+        "inventory_resource_total": 28,
         "m5_cases_by_lane": {
-          "formatter": 43,
+          "formatter": 44,
           "pkldoc": 17,
           "repl": 12,
           "rust-api-and-cli": 59,
           "server": 22
         },
-        "m5_dynamic_formatter_snippet_cases": 30,
+        "m5_dynamic_formatter_snippet_cases": 31,
         "m5_requirement_groups": 16,
         "m5_requirement_impl_status": {
           "linked": 16
         },
         "m5_static_cases": 123,
-        "m5_total_5lane_cases": 153,
+        "m5_total_5lane_cases": 154,
         "pkldoc_branded_icon_replacements": 4,
         "pkldoc_vendored_assets_exact_matches": 13,
         "pkldoc_vendored_assets_status": "exact-match-with-branded-icons",
@@ -398,7 +401,7 @@
       "description": "16 requirement groups, 142 5-lane Rust API, CLI, REPL, server, formatter, and pkldoc cases",
       "manifest": "compatibility/m5-product-tools.json",
       "milestone": "M5",
-      "sha256": "105f016ef845494ec261ca76ea3131550edaa71fc8ea9f35f31d91d634807246"
+      "sha256": "d48501f59975e50fa489bfeaa2c731466cd049dbc12bfae582ac33ee25bac980"
     },
     {
       "bytes": 37159,
@@ -434,7 +437,7 @@
       "description": "14 requirement groups, 80 executable + 6 capability-blocked Wasm/N-API & packaging cases",
       "manifest": "compatibility/m6-wasm-napi.json",
       "milestone": "M6",
-      "sha256": "25115cd6687a055ab33f87ff578546809882ff2d2690bdafceec677ff365a3e7"
+      "sha256": "3cac6476d0d1a7fb6eb8225b693f934665c627eb5034912fc1b859027984712c"
     }
   ],
   "requirements": {
@@ -452,12 +455,12 @@
       "implementation_links": [
         {
           "path": "tools/m7_fuzz.py",
-          "sha256": "18a995e4ca745f86373604059a021480919aaceb58a4fb756a24416af046d486",
+          "sha256": "8556d85141bdfcff81f8fbeaf048a688cc8623b9c3fad2687d80be52d178628b",
           "symbol": "verify_report"
         },
         {
           "path": "tools/m7_fuzz.py",
-          "sha256": "18a995e4ca745f86373604059a021480919aaceb58a4fb756a24416af046d486",
+          "sha256": "8556d85141bdfcff81f8fbeaf048a688cc8623b9c3fad2687d80be52d178628b",
           "symbol": "classify_fuzz_case"
         },
         {
@@ -470,7 +473,7 @@
       "track": "fuzz"
     },
     "m7:perf:core-6-cold-cli": {
-      "description": "Core 6 workloads cold CLI execution time and os.wait4 peak RSS <= 1.00x pinned Official Apple Pkl 0.32.1 native-image (plus Temurin 21 live and M0 GraalVM 25 reference)",
+      "description": "Core 6 workloads cold CLI execution time and os.wait4 peak RSS <= 1.00x pinned Official Apple Pkl 0.33.0 native-image (plus Temurin 21 live and M0 GraalVM 25 reference)",
       "implementation_links": [
         {
           "path": "tools/oracle.py",
@@ -479,12 +482,12 @@
         },
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "_run_cold_cli_pair"
         },
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "evaluate_ratio_verdict"
         }
       ],
@@ -509,12 +512,12 @@
         },
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "parse_probe_series"
         },
         {
           "path": "crates/pkl-runtime/src/vm/base_snapshot.rs",
-          "sha256": "4a8a793ddbf1b3e4e4bd75964aed67dfcc19ceb149a495168e4b0c9f0951e4ec",
+          "sha256": "c04c77a0bcef3f6b911949086df6e1d1a8a2e1623dea9de6e492b37af98cf3cf",
           "symbol": "BaseSnapshot"
         }
       ],
@@ -539,7 +542,7 @@
         },
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "_run_api_probe_pair"
         },
         {
@@ -564,7 +567,7 @@
       "implementation_links": [
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "_run_js_binding_workload"
         },
         {
@@ -589,7 +592,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/columnar_value.rs",
-          "sha256": "404c1af1a9d9f14ae5d854fe878ab699385151dfe6a135aaa6500e87b5ff366a",
+          "sha256": "b5f6a251f2fa07d3c26d534af3afb604971f00ea7a2aef996f0b9b1b071301c0",
           "symbol": "ColumnarValueBuffer"
         },
         {
@@ -599,7 +602,7 @@
         },
         {
           "path": "packages/pkl-napi/src/runtime.cjs",
-          "sha256": "d84f1b0fcefb606342b285058131b42c5e0859e545ee659f6f30bb6a851b89ed",
+          "sha256": "23c8ba1a0de18656fcf365fbf8914416cbe54ce34836aa4c88b94f2b0859c572",
           "symbol": "tryDecodePklBinaryFast"
         }
       ],
@@ -615,11 +618,11 @@
       ]
     },
     "m7:perf:packages-http-cache": {
-      "description": "Warm package-2 cache and cold HTTPS mirror download + localhost HTTP resource read via M4FixtureServers (<= 1.00x Official Apple Pkl 0.32.1 native-image & Temurin 21)",
+      "description": "Warm package-2 cache and cold HTTPS mirror download + localhost HTTP resource read via M4FixtureServers (<= 1.00x Official Apple Pkl 0.33.0 native-image & Temurin 21)",
       "implementation_links": [
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "_run_packages_http_workload"
         }
       ],
@@ -631,11 +634,11 @@
       ]
     },
     "m7:perf:reflection-stdlib": {
-      "description": "import \"pkl:reflect\" stdlib reflection cold CLI (<= 1.00x Official Apple Pkl 0.32.1 native-image & Temurin 21) and persistent evaluator (<= 1.00x Temurin 21) time & peak RSS",
+      "description": "import \"pkl:reflect\" stdlib reflection cold CLI (<= 1.00x Official Apple Pkl 0.33.0 native-image & Temurin 21) and persistent evaluator (<= 1.00x Temurin 21) time & peak RSS",
       "implementation_links": [
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "run_suite"
         },
         {
@@ -652,16 +655,16 @@
       ]
     },
     "m7:perf:renderers-files-binary": {
-      "description": "Multi-renderer output.files (7 text renderers) and pkl-binary MessagePack encoding time & peak RSS <= 1.00x Official Apple Pkl 0.32.1 native-image (plus Temurin 21)",
+      "description": "Multi-renderer output.files (7 text renderers) and pkl-binary MessagePack encoding time & peak RSS <= 1.00x Official Apple Pkl 0.33.0 native-image (plus Temurin 21)",
       "implementation_links": [
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "_run_output_files_workload"
         },
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "_run_cold_cli_pair"
         }
       ],
@@ -673,21 +676,21 @@
       ]
     },
     "m7:perf:repl-server-formatter-pkldoc": {
-      "description": "Product tools: REPL piped session, MessagePack 0x20-0x25 server steady throughput, formatter, and pkldoc site generation (<= 1.00x Official Apple Pkl 0.32.1 native-image & Temurin 21)",
+      "description": "Product tools: REPL piped session, MessagePack 0x20-0x25 server steady throughput, formatter, and pkldoc site generation (<= 1.00x Official Apple Pkl 0.33.0 native-image & Temurin 21)",
       "implementation_links": [
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "_run_server_workload"
         },
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "_run_pkldoc_workload"
         },
         {
           "path": "tools/m7_benchmark.py",
-          "sha256": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
+          "sha256": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
           "symbol": "is_benign_jline_repl_stderr"
         }
       ],
@@ -705,7 +708,7 @@
       "implementation_links": [
         {
           "path": "tools/m7_manifest.py",
-          "sha256": "e104bd03e325f96c705fc4f448a74f0977c527940c0192ddc7b5b7d177e18633",
+          "sha256": "411dc53f65e5823922cd885c21135e75c7811f1cb7c968364d5e4882ecf0e391",
           "symbol": "verify_release"
         },
         {
@@ -715,7 +718,7 @@
         },
         {
           "path": ".github/workflows/release.yml",
-          "sha256": "8c7bb38c57d064b4a9ac7d2a8249f2d3c3939a1b998f58ce1fb7c00b8eed8195",
+          "sha256": "893d8edd9f223aa50cfa7e5fd264be848b13068bc4ffd56ae62eeb520e8b7eec",
           "symbol": "assemble-and-release"
         },
         {
@@ -732,7 +735,7 @@
       "implementation_links": [
         {
           "path": "tools/m7_memory_soak.py",
-          "sha256": "aada76b319555ea3686e3defc2f267e5f1b4fe9caeb37f701529c22bc938d4df",
+          "sha256": "b7a6290eff8e4c0dbeb6dbbc31581df728159d34a733078e513d895cf7884961",
           "symbol": "analyze_series"
         },
         {
@@ -773,7 +776,7 @@
       "implementation_links": [
         {
           "path": "tools/m7_memory_soak.py",
-          "sha256": "aada76b319555ea3686e3defc2f267e5f1b4fe9caeb37f701529c22bc938d4df",
+          "sha256": "b7a6290eff8e4c0dbeb6dbbc31581df728159d34a733078e513d895cf7884961",
           "symbol": "verify_report"
         },
         {
@@ -800,22 +803,22 @@
     }
   },
   "schema_version": 1,
-  "scope": "Unified M7 Release Verification manifest aggregating M0-M6 compatibility inventories with M7 performance & peak RSS parity (pinned Official Apple Pkl 0.32.1 native-image <= 1.00x time & peak RSS primary gate for all 15 CLI/server/pkldoc workloads; pinned Temurin 21 JVM + M0 GraalVM CE 25.0.1 + 2026-11-22 browser Wasm contract for all 19 embedded API and JS/Wasm workloads), long-running memory reclamation soak across Native/N-API/Wasm, seeded differential fuzzing, and release OS/browser/CI matrix accounting.",
+  "scope": "Unified M7 Release Verification manifest aggregating M0-M6 compatibility inventories with M7 performance & peak RSS parity (pinned Official Apple Pkl 0.33.0 native-image <= 1.00x time & peak RSS primary gate for all 15 CLI/server/pkldoc workloads; pinned Temurin 21 JVM + M0 GraalVM CE 25.0.1 + 2026-11-22 browser Wasm contract for all 19 embedded API and JS/Wasm workloads), long-running memory reclamation soak across Native/N-API/Wasm, seeded differential fuzzing, and release OS/browser/CI matrix accounting.",
   "sources": {
-    "benchmarks/m7_workloads.json": "dd6cf254413ec88cf0feb8c2e8e2ea14176b945ee5443e052673412991e6f136",
-    "compatibility/inventory.json": "880ee56577758e57f883bfb8e66d6a9276a5f8a44ed888cb23a5c9eea2882d13",
-    "compatibility/m2-language.json": "44e672fa9a0c9825f8e35a2682f34eef0f87b82b848bf521c0afa053ca9097ef",
-    "compatibility/m3-stdlib-output.json": "2f180bc7170142c3155b73310f69a83287c9546c8f7992a349fcf53929027ffb",
-    "compatibility/m4-io-packages.json": "18056dbbbf9ac5ff0535cc8b80a432eec23fcdeea41ecd1513a8c642dae8628b",
-    "compatibility/m5-product-tools.json": "105f016ef845494ec261ca76ea3131550edaa71fc8ea9f35f31d91d634807246",
-    "compatibility/m6-wasm-napi.json": "25115cd6687a055ab33f87ff578546809882ff2d2690bdafceec677ff365a3e7",
-    "compatibility/m7-mappings.json": "acd606fb605b7f72f24e8973e26fa191fedfd2960c03b2fe9859c3eb1cf232f6",
-    "oracle.lock.json": "8e87e6bd43ea9eafba04160f0a9920a93c046af969b2c8392f73121b5168afb5",
-    "references.lock": "c19b1f6717cc5d19f6a8be80ceb628d02cf12a0d07511739bd2eb6e267ff65b7",
+    "benchmarks/m7_workloads.json": "4c2ffcc53451abc9fa414d6940994c4ca3ca49e3f6a18aadf981aef2278a635b",
+    "compatibility/inventory.json": "7cd0976825da90a1f6e1647432c3f4e20ceb4410793b7fbbc529c9bcae2b78f9",
+    "compatibility/m2-language.json": "ca88b9accf52044aea44aa6df69d7817ccf627904edb118a882690172dffc880",
+    "compatibility/m3-stdlib-output.json": "71ff6279512db7d66b36d68d1584929d3245695b869cd2bc79897b5179619638",
+    "compatibility/m4-io-packages.json": "71876c27d089328053e9f05fff6fe8151615c264294e8fd5057796daeb0b9697",
+    "compatibility/m5-product-tools.json": "d48501f59975e50fa489bfeaa2c731466cd049dbc12bfae582ac33ee25bac980",
+    "compatibility/m6-wasm-napi.json": "3cac6476d0d1a7fb6eb8225b693f934665c627eb5034912fc1b859027984712c",
+    "compatibility/m7-mappings.json": "0eb3d6837850531ac874c47c26123be624a3d603f9839931baeae8ecb054226f",
+    "oracle.lock.json": "8cfefb788c4aff851ef8434237f4424657a5f04002021d84155d2eadaa305f39",
+    "references.lock": "49fc3138b34bfaaa988fc9eb1a6ffe31003bc30afa6b903c2a86620c542a1a9d",
     "reports/m0/benchmarks.json": "ecab898e432e0fcd0ae81e1cda44fa2789df20c6a158531b6d42389173251914",
-    "tools/m7_benchmark.py": "7172dff23987114d751a9fbf64a26277e45fc3a08aacbedc6ab510669b75a875",
-    "tools/m7_fuzz.py": "18a995e4ca745f86373604059a021480919aaceb58a4fb756a24416af046d486",
-    "tools/m7_memory_soak.py": "aada76b319555ea3686e3defc2f267e5f1b4fe9caeb37f701529c22bc938d4df",
+    "tools/m7_benchmark.py": "9a927e311fcd2d07bc3c5350a3cb7033ef48f7e56082e65d714ac83933508dc3",
+    "tools/m7_fuzz.py": "8556d85141bdfcff81f8fbeaf048a688cc8623b9c3fad2687d80be52d178628b",
+    "tools/m7_memory_soak.py": "b7a6290eff8e4c0dbeb6dbbc31581df728159d34a733078e513d895cf7884961",
     "tools/oracle.py": "b9f26d733fc4247d9e2e29b3630cf40bccfa4b5724034671d014d451eaa0dbe7"
   },
   "target_ratios": {

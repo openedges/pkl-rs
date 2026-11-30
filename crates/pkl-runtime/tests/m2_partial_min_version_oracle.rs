@@ -43,20 +43,38 @@ fn direct_primary_results_preserve_complete_java_error_and_string_channels() {
             "result",
             EvaluationOptions::default(),
         );
-        // Under Pkl 0.32.1, `minPklVersion = "0.32.1"` is now satisfied (verified against
-        // live Apple Pkl 0.32.1 `pkl-tools-0.32.1.jar`): `version-next-patch-complete`
-        // succeeds with "ok", and `version-next-patch-syntax` proceeds to its parse error.
+        // Under Pkl 0.33.0, `minPklVersion = "0.32.1"`, `"0.33.0-dev.1"`, and
+        // `"0.33.0+build.1"` are satisfied (verified directly against `pkl-macos-aarch64` 0.33.0),
+        // and `ast-invalid-modifier-high` (`minPklVersion = "99.9.9"`, `abstract value = 1`)
+        // reports the minPklVersion failure before abstract-property validation (#1637).
         if id == "version-next-patch-complete" {
-            let value = actual.expect("minPklVersion 0.32.1 succeeds on Pkl 0.32.1");
-            assert_eq!(value.to_java_utf8(), "ok", "{id} 0.32.1 value");
+            let value = actual.expect("minPklVersion 0.32.1 succeeds on Pkl 0.33.0");
+            assert_eq!(value.to_java_utf8(), "ok", "{id} 0.33.0 value");
             continue;
         }
-        if id == "version-next-patch-syntax" {
-            let err = actual.expect_err("minPklVersion 0.32.1 reaches parse error on Pkl 0.32.1");
+        if matches!(
+            id,
+            "version-next-patch-syntax"
+                | "version-future-prerelease-syntax"
+                | "version-future-build-syntax"
+        ) {
+            let err =
+                actual.expect_err("minPklVersion <= 0.33.0 reaches parse error on Pkl 0.33.0");
             let expected_err = format!(
                 "–– Pkl Error ––\nUnexpected end of file.\n\n4 | value = (\n             ^\nat {name} ({uri})\n"
             );
-            assert_eq!(err.to_java_utf8(), expected_err, "{id} 0.32.1 syntax error");
+            assert_eq!(err.to_java_utf8(), expected_err, "{id} 0.33.0 syntax error");
+            continue;
+        }
+        if id == "ast-invalid-modifier-high" {
+            let err =
+                actual.expect_err("ast-invalid-modifier-high fails minPklVersion on Pkl 0.33.0");
+            let expected_err = "–– Pkl Error ––\nModule `declared.primaryName` requires Pkl version 99.9.9 or higher, but your Pkl version is 0.33.0.\n";
+            assert_eq!(
+                err.to_java_utf8(),
+                expected_err,
+                "{id} 0.33.0 minPklVersion error"
+            );
             continue;
         }
         let status = fs::read(path.join("status.bin")).unwrap();

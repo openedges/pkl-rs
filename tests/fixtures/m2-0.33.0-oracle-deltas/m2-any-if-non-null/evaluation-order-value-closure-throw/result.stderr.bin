@@ -1,0 +1,10 @@
+–– Pkl Error ––
+closure boom
+
+1 | 10.ifNonNull((x) -> throw("closure boom"))
+                        ^^^^^^^^^^^^^^^^^^^^^
+at repl:text.<function#1> (repl:text)
+
+1 | 10.ifNonNull((x) -> throw("closure boom"))
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

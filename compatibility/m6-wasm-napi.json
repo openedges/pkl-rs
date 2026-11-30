@@ -46,7 +46,7 @@
     "napi_specific_exports": [
       "Project"
     ],
-    "version": "0.32.1",
+    "version": "0.33.0",
     "wasm_package": "@openedges/pkl-wasm",
     "wasm_specific_exports": [
       "init",
@@ -55,10 +55,10 @@
   },
   "baseline": {
     "checkout": "external/pkl",
-    "revision": "9ed02459c136435a50ea32619c33258c149cf95f",
-    "source_url_template": "https://github.com/apple/pkl/blob/9ed02459c136435a50ea32619c33258c149cf95f/{path}#L{line}",
+    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408",
+    "source_url_template": "https://github.com/apple/pkl/blob/5ee1f296e3503abd8ac8e9b27d197b2f779ea408/{path}#L{line}",
     "url": "https://github.com/apple/pkl.git",
-    "version": "0.32.1"
+    "version": "0.33.0"
   },
   "capability_matrix": {
     "napi-node": {
@@ -163,7 +163,7 @@
         "m6:parity:output-bytes-raw",
         "m6:parity:error-diagnostic-exact"
       ],
-      "description": "4-way / 5-endpoint raw-byte parity on shared portable corpus: Java 0.32.1 == Native Rust pkl == Node N-API == Wasm Node == Wasm Browser (per-target reporting without masking gaps)",
+      "description": "4-way / 5-endpoint raw-byte parity on shared portable corpus: Java 0.33.0 == Native Rust pkl == Node N-API == Wasm Node == Wasm Browser (per-target reporting without masking gaps)",
       "executable_case_ids": [
         "m6:parity:language-core-pcf",
         "m6:parity:stdlib-math-semver-regex",
@@ -181,22 +181,22 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/evaluation/session.rs",
-          "sha256": "80529489e424a0aa126e4e5b705820f064aad967ae40587e7a2824b109f61cb5",
+          "sha256": "65a116adb7f2cb2f9ca8b2bded858ff220fec5c7aeffbfccc01ba77d2b179f07",
           "symbol": "SourceSession"
         },
         {
           "path": "crates/pkl-cli/src/eval_cmd.rs",
-          "sha256": "9fa844684224ce85c92bb26ebc287c791ce768d882e7a3e9b426d0989a89730f",
+          "sha256": "4954ed95af14d3c04ab51889bc03595c628d12fe5795405b78fa522f77788639",
           "symbol": "cmd_eval"
         },
         {
           "path": "crates/pkl-wasm/src/product/evaluator.rs",
-          "sha256": "e554354dd69999838754f64f047f36e7c4148c5535d5f66ec2d5faabe37d169e",
+          "sha256": "c02d7ef6b8115c2562f1d461162083739f59bab5559003ad30a192a90c98bbbd",
           "symbol": "WasmEvaluator"
         },
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "NativeEvaluator"
         },
         {
@@ -233,17 +233,17 @@
       "implementation_links": [
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "EvalAsyncTask"
         },
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "EvalCloseTask"
         },
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "product_monotonic_clock_ms"
         },
         {
@@ -263,7 +263,7 @@
         },
         {
           "path": "packages/pkl-napi/src/runtime.cjs",
-          "sha256": "d84f1b0fcefb606342b285058131b42c5e0859e545ee659f6f30bb6a851b89ed",
+          "sha256": "23c8ba1a0de18656fcf365fbf8914416cbe54ce34836aa4c88b94f2b0859c572",
           "symbol": "parseTimeoutMs"
         },
         {
@@ -303,17 +303,17 @@
       "implementation_links": [
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "NativeEvaluator"
         },
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "product_format"
         },
         {
           "path": "crates/pkl-napi/src/schema.rs",
-          "sha256": "68b5be56f6f51748af51fcb9df2f93e02cd362b502f00e5f5e20ab658f6743b1",
+          "sha256": "ba77a19ec1f3590707050ecbd6c26ec16bb55318fe7f9eabbbbfe65a2904b024",
           "symbol": "module_schema_to_js"
         },
         {
@@ -328,7 +328,7 @@
         },
         {
           "path": "packages/pkl-napi/src/runtime.cjs",
-          "sha256": "d84f1b0fcefb606342b285058131b42c5e0859e545ee659f6f30bb6a851b89ed",
+          "sha256": "23c8ba1a0de18656fcf365fbf8914416cbe54ce34836aa4c88b94f2b0859c572",
           "symbol": "capabilities"
         },
         {
@@ -338,7 +338,7 @@
         },
         {
           "path": "packages/pkl-napi/src/index.d.ts",
-          "sha256": "7d737de55be4df7b9eb8747cf6dda87a45405a7f2791241b8d9069d082307760",
+          "sha256": "b0b3235668bd8ea4ea2bc4173c58f73bfc0a68906863e7ff5c640f496eaf0e43",
           "symbol": "PklError"
         }
       ],
@@ -386,7 +386,7 @@
         },
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "NativeExternalReaderOption"
         }
       ],
@@ -421,17 +421,17 @@
         },
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "NativeProject"
         },
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "NativeHttpOptions"
         },
         {
           "path": "packages/pkl-napi/src/runtime.cjs",
-          "sha256": "d84f1b0fcefb606342b285058131b42c5e0859e545ee659f6f30bb6a851b89ed",
+          "sha256": "23c8ba1a0de18656fcf365fbf8914416cbe54ce34836aa4c88b94f2b0859c572",
           "symbol": "Project"
         }
       ],
@@ -458,7 +458,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "8a4e89fa84bb7b226a29f52daf2eded2d6e07e1c87133c361a0d40a73d3c2c55",
+          "sha256": "b5395be9c55a7138d25630a5572b7be8de75cd90e61811e671e1edbb9d292904",
           "symbol": "NativeHost"
         },
         {
@@ -468,17 +468,17 @@
         },
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "NativeAnalyzer"
         },
         {
           "path": "crates/pkl-napi/src/product.rs",
-          "sha256": "66c41da55760e8259ca565e2b4955d1caf8938d926381bdd05c6ff7b5a56c286",
+          "sha256": "ccdadf11ed3b7a458271cf5cfd0be7394d4e94826e0d0d4c39b9846f30c4cdf7",
           "symbol": "AnalyzeImportGraphTask"
         },
         {
           "path": "packages/pkl-napi/src/runtime.cjs",
-          "sha256": "d84f1b0fcefb606342b285058131b42c5e0859e545ee659f6f30bb6a851b89ed",
+          "sha256": "23c8ba1a0de18656fcf365fbf8914416cbe54ce34836aa4c88b94f2b0859c572",
           "symbol": "buildNativeOptions"
         }
       ],
@@ -532,7 +532,7 @@
       "implementation_links": [
         {
           "path": "packages/pkl-wasm/package.json",
-          "sha256": "6bd37dbdf0c4bb181a5d1331a6dd18d1da7cc54a9c783a19d63cdc1b8dead994",
+          "sha256": "369e2557c83c72d468655f06f877f8324ca94ff327830feab4a0b7e514d00777",
           "symbol": "pklPlatformSupport"
         },
         {
@@ -542,12 +542,12 @@
         },
         {
           "path": "packages/pkl-wasm/src/index.d.ts",
-          "sha256": "62b4f1eb4589cf26af6c157477635bdb6ac7612ccf191ee64b33b7c1b01247fe",
+          "sha256": "7cdd8c03134af18dbb9a83757d3cd022490bbc7018e972bad37ad5470c970b85",
           "symbol": "VirtualFileSystem"
         },
         {
           "path": "packages/pkl-napi/package.json",
-          "sha256": "2f6539c7e4f29eae4d7532ca3f2c73e1f5f1cbdb4077b99bf74bdbfe4919276d",
+          "sha256": "8698e59a2bcfd4abdb0b3fa4e899a00de5256c7f6f585fe56652b26a502536cd",
           "symbol": "pklPlatformSupport"
         },
         {
@@ -557,7 +557,7 @@
         },
         {
           "path": "packages/pkl-napi/src/index.d.ts",
-          "sha256": "7d737de55be4df7b9eb8747cf6dda87a45405a7f2791241b8d9069d082307760",
+          "sha256": "b0b3235668bd8ea4ea2bc4173c58f73bfc0a68906863e7ff5c640f496eaf0e43",
           "symbol": "createEvaluator"
         }
       ],
@@ -585,12 +585,12 @@
       "implementation_links": [
         {
           "path": "packages/pkl-wasm/src/runtime.mjs",
-          "sha256": "6338be743607f8c10fe1d1876f38bfce02a715d606bcaae4f1a029ffe6f7dbc2",
+          "sha256": "31b94bfb3a705ebba2a02cb2a9d0f828a09fa0f1d0de9dd1c2a6d6997a8252f3",
           "symbol": "capabilities"
         },
         {
           "path": "packages/pkl-wasm/src/host.mjs",
-          "sha256": "5ee0be5ff0498539d04bd5da5a54033ff9cd909b035aa98a6b9a7032b29ebd70",
+          "sha256": "9da8886d11beeaa841e9a1fd0874b3e05810f8495e22e33e2ec4bbe088097e00",
           "symbol": "getDeferredWasmCapabilityError"
         },
         {
@@ -600,7 +600,7 @@
         },
         {
           "path": "crates/pkl-wasm/src/product/host_core.rs",
-          "sha256": "215c44c46ff51d4025b59f1bf870cf994403d48e0f8cae5156014d422d8e8742",
+          "sha256": "3322db9caa387dbb5da04496ec04d9fee30f1ca06f03a64e3b4423855fec3cb2",
           "symbol": "WasmHostCore"
         }
       ],
@@ -645,12 +645,12 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/evaluation/session.rs",
-          "sha256": "80529489e424a0aa126e4e5b705820f064aad967ae40587e7a2824b109f61cb5",
+          "sha256": "65a116adb7f2cb2f9ca8b2bded858ff220fec5c7aeffbfccc01ba77d2b179f07",
           "symbol": "SourceSession"
         },
         {
           "path": "crates/pkl-wasm/src/product/evaluator.rs",
-          "sha256": "e554354dd69999838754f64f047f36e7c4148c5535d5f66ec2d5faabe37d169e",
+          "sha256": "c02d7ef6b8115c2562f1d461162083739f59bab5559003ad30a192a90c98bbbd",
           "symbol": "WasmEvaluator"
         },
         {
@@ -690,7 +690,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/pkl_binary_decode.rs",
-          "sha256": "ab90da799d768c61e313e9681c40a63d85fcd8018d706a2c884fd0cdd2b27041",
+          "sha256": "a199784194e482aeb50d4ee4f10b596f02586f952b63eb9ded14a308d160f421",
           "symbol": "DecodedValue"
         },
         {
@@ -715,7 +715,7 @@
         },
         {
           "path": "packages/pkl-wasm/src/host.mjs",
-          "sha256": "5ee0be5ff0498539d04bd5da5a54033ff9cd909b035aa98a6b9a7032b29ebd70",
+          "sha256": "9da8886d11beeaa841e9a1fd0874b3e05810f8495e22e33e2ec4bbe088097e00",
           "symbol": "normalizeTimeoutMs"
         },
         {
@@ -747,7 +747,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-formatter/src/lib.rs",
-          "sha256": "9d89303ac1936c6493310c3ed5a19578042295c9c01807d8e8a1c58a0403aae2",
+          "sha256": "4b802a7ff41c1bf621142f99e6b388f73be07237b2c93dec17246870bcd0f040",
           "symbol": "Formatter"
         },
         {
@@ -757,7 +757,7 @@
         },
         {
           "path": "crates/pkl-wasm/src/product/schema.rs",
-          "sha256": "d6f8c13c475016407d8db3cebb3ba887ed23097b16698bccd8f8741450037bd0",
+          "sha256": "ebce945efde987377902ee93b9b6fb0bc0a6d946379f89fd2f11b183f0f71ba8",
           "symbol": "module_schema_to_js"
         },
         {
@@ -809,22 +809,22 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/security.rs",
-          "sha256": "a2693b4d4820a94c172f3d497aff62ee4f7448303b548bad7336fdda0ecdff5d",
+          "sha256": "67dfd1d9ca08ccb126f91b0a054ab7e5d90b3d93712b907ae2d3d85af8013c06",
           "symbol": "SecurityPolicy"
         },
         {
           "path": "crates/pkl-runtime/src/packages/zip.rs",
-          "sha256": "ba525ebcedb135969f2c7c3e85fb544706b7a27eb5c362fc1c46980acb003424",
+          "sha256": "c0dc3a391c2d0f7a768b173a36e2d1bfc7222a070301d2283f547ac2a0073081",
           "symbol": "ZipArchive"
         },
         {
           "path": "crates/pkl-wasm/src/product/host_core.rs",
-          "sha256": "215c44c46ff51d4025b59f1bf870cf994403d48e0f8cae5156014d422d8e8742",
+          "sha256": "3322db9caa387dbb5da04496ec04d9fee30f1ca06f03a64e3b4423855fec3cb2",
           "symbol": "WasmHostCore"
         },
         {
           "path": "crates/pkl-wasm/src/product/host_core.rs",
-          "sha256": "215c44c46ff51d4025b59f1bf870cf994403d48e0f8cae5156014d422d8e8742",
+          "sha256": "3322db9caa387dbb5da04496ec04d9fee30f1ca06f03a64e3b4423855fec3cb2",
           "symbol": "WasmPackageCache"
         },
         {
@@ -839,7 +839,7 @@
         },
         {
           "path": "packages/pkl-wasm/src/host.mjs",
-          "sha256": "5ee0be5ff0498539d04bd5da5a54033ff9cd909b035aa98a6b9a7032b29ebd70",
+          "sha256": "9da8886d11beeaa841e9a1fd0874b3e05810f8495e22e33e2ec4bbe088097e00",
           "symbol": "driveWasmSession"
         }
       ],
@@ -877,12 +877,12 @@
       "implementation_links": [
         {
           "path": "packages/pkl-wasm/src/runtime.mjs",
-          "sha256": "6338be743607f8c10fe1d1876f38bfce02a715d606bcaae4f1a029ffe6f7dbc2",
+          "sha256": "31b94bfb3a705ebba2a02cb2a9d0f828a09fa0f1d0de9dd1c2a6d6997a8252f3",
           "symbol": "init"
         },
         {
           "path": "packages/pkl-wasm/src/runtime.mjs",
-          "sha256": "6338be743607f8c10fe1d1876f38bfce02a715d606bcaae4f1a029ffe6f7dbc2",
+          "sha256": "31b94bfb3a705ebba2a02cb2a9d0f828a09fa0f1d0de9dd1c2a6d6997a8252f3",
           "symbol": "isNodeRuntime"
         },
         {
@@ -897,7 +897,7 @@
         },
         {
           "path": "crates/pkl-wasm/src/product/evaluator.rs",
-          "sha256": "e554354dd69999838754f64f047f36e7c4148c5535d5f66ec2d5faabe37d169e",
+          "sha256": "c02d7ef6b8115c2562f1d461162083739f59bab5559003ad30a192a90c98bbbd",
           "symbol": "WasmEvaluator"
         }
       ],
@@ -908,14 +908,14 @@
   "schema_version": 1,
   "scope": "Complete M6 Wasm & N-API Product Completion manifest: unified `@openedges/pkl-wasm` (browser + Node, VFS, async loaders, pure-Wasm package archives) and `@openedges/pkl-napi` (dual ESM+CJS, native FS/HTTP/HTTPS/CA/proxy/projects/packages/external readers, non-blocking async + cancel/timeout/close), lossless BigInt/Uint8Array/UTF-16 & 64-bit clock, 4-way cross-target raw-byte parity (Java == Native == N-API == Wasm), clean-install packaging verification, and explicit capability-gap honesty (`capability-blocked` separated and never counted as compatibility passes). Freshness checks never claim runtime compatibility passes (`coverage_gate: null`).",
   "sources": {
-    "compatibility/inventory.json": "880ee56577758e57f883bfb8e66d6a9276a5f8a44ed888cb23a5c9eea2882d13",
-    "compatibility/m6-mappings.json": "cb5df9202cd7cb9ff339275ca7ba0426735b631b4f2b94672a2543c3d3f2fc80",
-    "tests/fixtures/m6/cases.json": "1e5dd2df42963c83cb64ad8227d8c57b9625bd883a897dce93ec517a215fa28e",
+    "compatibility/inventory.json": "7cd0976825da90a1f6e1647432c3f4e20ceb4410793b7fbbc529c9bcae2b78f9",
+    "compatibility/m6-mappings.json": "c981122afcc4ee77f3e58fa8288c6f68137106f364d581a913199f60a915711f",
+    "tests/fixtures/m6/cases.json": "ea36b246ff9d8840f1e7094ee973e53e14fa74ccb4ca24fa671a41a588621c06",
     "tests/fixtures/m6/oracle/M6OracleProbe.java": "9e2525a08382b98fcd5ee5cd8a9a8d2a035db925ae973641220869311ed76a1f",
     "tests/fixtures/m6/runners/canonical_value.mjs": "cf227ed499da5d21400668963d2053f03d001a78d30dde7b3c8ad4566925acb7",
-    "tests/fixtures/m6/runners/case_executor.mjs": "a563f0d0980b4f3938c8d34519db50936d24a5fc66b8b165aeea1cdb189b1b3d",
+    "tests/fixtures/m6/runners/case_executor.mjs": "de562fedf539225a2cc5706ebbfd89be19a066afe2af9f13d7ed850be912e4cd",
     "tests/fixtures/m6/runners/run_napi_node.mjs": "f7b3c3691ec892a93ce30f407debd985357003694ec69ceb20cdc68b91106a80",
-    "tests/fixtures/m6/runners/run_packaging_check.mjs": "803810047feaf0b3375068147b4461283708015c9d9e6a2204fd2a0397937dd1",
+    "tests/fixtures/m6/runners/run_packaging_check.mjs": "28086ad9dd9305d8fc0118796bb29196d810ef6a49d1391b5156b22595ce07e4",
     "tests/fixtures/m6/runners/run_wasm_browser.mjs": "67bbe0c6ea221e38d1296d9b6b4dd35056e82783ea132be87ab8597606a6a22a",
     "tests/fixtures/m6/runners/run_wasm_node.mjs": "cf269be87e33a9b69b2243ac506d38180c5c40ec2b24d02f326563d3573b4f6e",
     "tools/platform/package.json": "803c8d50727edfe67dc349b657824a76157e6dc4b1af0b8ebbe22976ca91d51c"

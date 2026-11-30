@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Expected value of type `String`, but got type `Int`.
+Value: 1
+
+1 | new Mapping<String, Int> { [1] = 2 }
+                ^^^^^^
+at  (repl:text)
+
+1 | new Mapping<String, Int> { [1] = 2 }
+                                ^
+at repl:text[1] (repl:text)

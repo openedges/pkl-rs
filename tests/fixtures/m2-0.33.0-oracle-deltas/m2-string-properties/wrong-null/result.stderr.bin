@@ -1,0 +1,9 @@
+–– Pkl Error ––
+Cannot find property `isBlank` in object of type `Null`.
+
+1 | null.isBlank
+    ^^^^^^^^^^^^
+at  (repl:text)
+
+Available properties:
+(none)

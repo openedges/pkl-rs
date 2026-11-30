@@ -543,7 +543,7 @@ pub(crate) fn prepare_runtime_error(
         .enumerate()
         .map(|(index, frame)| {
             if frame.anonymous {
-                return PklString::default();
+                return frame.member.clone();
             }
             if index == 0
                 && let Some(frontend) = &error.frontend
@@ -648,6 +648,9 @@ pub(crate) fn prepare_runtime_error(
             .as_ref()
             .map_or(0, |frontend| frontend.diagnostic.highlight_offset_utf16()),
     );
+    if error.from_expression_input && !error.suppress_repl_preamble_strip {
+        prepared.set_for_expression_input(true);
+    }
     if let Some((headline, trailer)) = &error.uncolored_message_split {
         prepared.set_message_split(headline.clone(), trailer.clone());
     }

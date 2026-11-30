@@ -172,7 +172,8 @@ impl Duration {
         Some(result)
     }
     pub(crate) fn java_hash(self) -> i32 {
-        let nanos = self.nanos();
+        // Adding 0.0 normalizes -0.0 to +0.0 (Pkl 0.33.0 #1922).
+        let nanos = self.nanos() + 0.0;
         let bits = if nanos.is_nan() {
             0x7ff8000000000000
         } else {
@@ -181,6 +182,17 @@ impl Duration {
         (bits ^ (bits >> 32)) as i32
     }
 }
+
+/// Returns `true` if `x` is a mathematical integer that can be represented
+/// exactly as a signed 64-bit integer (`MathUtils.isMathematicalIntegerFittingLong`,
+/// Pkl 0.33.0 #1935).
+#[inline]
+pub(crate) fn is_mathematical_integer_fitting_long(x: f64) -> bool {
+    // -2^63 and +2^63 are both exact IEEE 754 doubles.
+    x.is_finite()
+        && x.fract() == 0.0
+        && (-9223372036854775808.0..9223372036854775808.0).contains(&x)
+}
 impl PartialEq for Duration {
     fn eq(&self, other: &Self) -> bool {
         self.reference == other.reference || self.nanos() == other.nanos()
@@ -188,10 +200,9 @@ impl PartialEq for Duration {
 }
 impl std::fmt::Display for Duration {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // DurationUtils.toPklString uses Java's saturating double-to-long cast
-        // for all finite integral doubles, including negative zero and values
-        // outside the signed long range.
-        let value = if self.value.is_finite() && self.value.fract() == 0.0 {
+        // DurationUtils.toPklString prints values fitting in a signed 64-bit
+        // integer as integers, and larger integral doubles in float form (#1935).
+        let value = if is_mathematical_integer_fitting_long(self.value) {
             (self.value as i64).to_string()
         } else {
             crate::numeric::double_to_string(self.value)

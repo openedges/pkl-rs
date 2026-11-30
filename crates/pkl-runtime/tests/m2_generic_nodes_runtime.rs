@@ -101,11 +101,13 @@ fn generic_let_root_shares_resolution_across_argument_types() {
 }
 
 #[test]
-fn substitution_crosses_inline_and_lambda_but_not_let_call_targets() {
+fn substitution_crosses_inline_lambda_and_let_call_targets() {
+    // Pkl 0.33.0 (#1796 / #1916): typealias type parameters substitute across
+    // inline constraints, lambdas, and let bodies alike.
     for (constraint, expected) in [
         ("this is T", false),
         ("(n)->n is T", false),
-        ("let(n=this)n is T", true),
+        ("let(n=this)n is T", false),
     ] {
         let (mut vm, module) = module(&format!(
             "typealias A<T> =Int({constraint})\none=1 is A<Int>\ntwo=2 is A<String>"
@@ -132,17 +134,19 @@ fn generic_collection_amendments_instantiate_actual_class_defaults() {
 }
 
 #[test]
-fn substituted_reference_referents_validate_when_the_authored_use_is_reached() {
+fn substituted_reference_referents_erase_constraints_and_evaluate_lhs_lazily() {
+    // Pkl 0.33.0 (#1838 / #1957): constraints on Reference referent type arguments
+    // are permitted and erased during VmReference type normalization.
     for body in [
         "throw(\"value\") is ref.Reference<D,T>",
         "(x) -> throw(\"value\") is ref.Reference<D,T>",
     ] {
         let (mut vm, module) = module(&format!(
-            "import \"pkl:ref\"\nclass D extends ref.Domain {{}}\ntypealias Positive=Int(this>0)\ntypealias A<T> = Int({body})\nresult=1 is A<Positive>\nplain=1 is A<Int>"
+            "import \"pkl:ref\"\nclass D extends ref.AbstractDomain {{ function renderReference(r) = \"\" }}\ntypealias Positive=Int(this>0)\ntypealias A<T> = Int({body})\nresult=1 is A<Positive>\nplain=1 is A<Int>"
         ));
         assert_eq!(
             member(&mut vm, module, "result").unwrap_err().message,
-            "`Reference` referent type argument may not include type constraints."
+            "value"
         );
         assert_eq!(
             member(&mut vm, module, "plain").unwrap_err().message,
@@ -150,12 +154,9 @@ fn substituted_reference_referents_validate_when_the_authored_use_is_reached() {
         );
     }
     let (mut vm, module) = module(
-        "import \"pkl:ref\"\nclass D extends ref.Domain {}\ntypealias Positive=Int(this>0)\ntypealias A<T> = Int(this>0 || this is ref.Reference<D,T>)\nshort=1 is A<Positive>\nreached=0 is A<Positive>\ntypealias L<T> = Int(let(n=this)n is ref.Reference<D,T>)\nunbound=0 is L<Positive>",
+        "import \"pkl:ref\"\nclass D extends ref.AbstractDomain { function renderReference(r) = \"\" }\ntypealias Positive=Int(this>0)\ntypealias A<T> = Int(this>0 || this is ref.Reference<D,T>)\nshort=1 is A<Positive>\nreached=0 is A<Positive>\ntypealias L<T> = Int(let(n=this)n is ref.Reference<D,T>)\nunbound=0 is L<Positive>",
     );
     assert_eq!(member(&mut vm, module, "short"), Ok(Value::Bool(true)));
-    assert_eq!(
-        member(&mut vm, module, "reached").unwrap_err().message,
-        "`Reference` referent type argument may not include type constraints."
-    );
+    assert_eq!(member(&mut vm, module, "reached"), Ok(Value::Bool(false)));
     assert_eq!(member(&mut vm, module, "unbound"), Ok(Value::Bool(false)));
 }

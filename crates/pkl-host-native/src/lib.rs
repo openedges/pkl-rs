@@ -8,14 +8,20 @@
 
 pub mod certs;
 pub mod cli;
+pub mod dirs;
 pub mod driver;
 pub mod fs;
 pub mod http;
 pub mod modulepath;
 pub mod package_host;
+pub mod profiler;
 pub mod zip_archive;
 
 pub use certs::{BUNDLED_PKL_CA_ROOTS_PEM, CaCertSource};
+pub use dirs::{
+    debug_log, is_debug_enabled, legacy_pkl_home_dir, repl_history_file, system_ca_certs_dir,
+    system_module_cache_dir, system_settings_file,
+};
 pub use driver::{
     CleanupReport, CustomModuleReader, CustomResourceReader, CustomSecurityChecker,
     EvalTimeoutGuard, HostFrameTransformer, HostLogger, NativeHost, NativeHostConfig,
@@ -39,4 +45,5 @@ pub use modulepath::{
 pub use package_host::{
     DiskPackageCache, NativePackageTransport, NativePackagerHost, default_module_cache_dir,
 };
+pub use profiler::{CpuProfiler, CpuProfilerGuard, DEFAULT_CPU_SAMPLE_PERIOD_MS};
 pub use zip_archive::ZipReader;

@@ -4,7 +4,7 @@ These instructions apply to agents making changes in this repository. Explicit u
 
 ## Scope and current status
 
-- The compatibility baseline is **Pkl 0.32.1**. Use the sources pinned in `references.lock` and the Git submodules.
+- The compatibility baseline is **Pkl 0.33.0**. Use the sources pinned in `references.lock` and the Git submodules.
 - M0 baseline tooling and initial Java evidence are available. M1 adds a bounded shared Rust frontend/VM/heap/Host with native, browser, and Node experiments, not the full evaluator. See `reports/m0/README.md` and `reports/m1/README.md` for scope and known gaps. Do not describe builds, Java replay, or bounded experiment success as complete language/API compatibility or achievement of the performance targets.
 - M2 is in progress. Its whole-language inventory and selected raw comparisons are described in `docs/m2-language.md`. Inventory freshness, evidence integrity, and the selected development contract are separate from the strict full completion gate. Preserve known failures and unmapped requirements.
 - Read `INTENT.md` for goals and scope, `PLAN.md` for the phase overview, execution order, and work status, and `TESTING.md` for the verification contract. Use `docs/architecture.md` for design guidance. Maintain the roadmap and detailed execution plan together in `PLAN.md`.
@@ -15,7 +15,7 @@ These instructions apply to agents making changes in this repository. Explicit u
 
 ## Compatibility and design
 
-- Differential verification against the Java 0.32.1 oracle determines compatibility. Do not generate expected results from the Rust implementation and claim compatibility.
+- Differential verification against the Java 0.33.0 oracle determines compatibility. Do not generate expected results from the Rust implementation and claim compatibility.
 - Compare output, errors, and generated files as raw bytes. Do not hide differences with `trim`, sorting, reserialization, or partial message comparisons.
 - Do not count missing tests, unexecuted checks, unimplemented features, or known failures as passes. Record the reason and scope of temporary exceptions and account for them in release criteria.
 - Share the evaluation engine, value model, diagnostics, and renderers across native, Wasm, and N-API targets. Keep platform-specific I/O behind the Host interface.

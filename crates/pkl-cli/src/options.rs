@@ -87,6 +87,10 @@ impl SubcommandKind {
     pub const fn default_power_assertions(self) -> bool {
         matches!(self, Self::Eval | Self::Test)
     }
+
+    pub const fn allows_profile_options(self) -> bool {
+        matches!(self, Self::Eval | Self::Test | Self::Run)
+    }
 }
 
 /// Parsed CLI options shared across Pkl subcommands (`BaseOptions.kt` + subcommand options).
@@ -122,12 +126,16 @@ pub struct ParsedCliOptions {
     pub test_mode: bool,
     pub test_port: Option<u16>,
     pub power_assertions: bool,
+    // CPU profiler options (`ProfileOptions.kt`, #1823)
+    pub profile_cpu_output: Option<PathBuf>,
+    pub profile_cpu_sample_period: i64,
     // Eval / Analyze / Project Package options
     pub output_path: Option<String>,
     pub multiple_file_output_path: Option<String>,
     pub expression: Option<String>,
     pub module_output_separator: String,
     pub skip_publish_check: bool,
+    pub install: bool,
     pub no_transitive: bool,
     // Test options (`TestOptions.kt`)
     pub junit_reports: Option<PathBuf>,
@@ -172,11 +180,14 @@ impl ParsedCliOptions {
             test_mode: false,
             test_port: None,
             power_assertions: kind.default_power_assertions(),
+            profile_cpu_output: None,
+            profile_cpu_sample_period: pkl_host_native::DEFAULT_CPU_SAMPLE_PERIOD_MS,
             output_path: None,
             multiple_file_output_path: None,
             expression: None,
             module_output_separator: "---".to_string(),
             skip_publish_check: false,
+            install: false,
             no_transitive: false,
             junit_reports: None,
             junit_aggregate_reports: false,
@@ -441,6 +452,21 @@ pub fn parse_options(
             "--no-power-assertions" if kind.allows_power_assertions_flag() => {
                 opts.power_assertions = false;
             }
+            "--profile-cpu-output" if kind.allows_profile_options() => {
+                opts.profile_cpu_output = Some(PathBuf::from(take_value(flag)?));
+            }
+            "--profile-cpu-sample-period" if kind.allows_profile_options() => {
+                let val = take_value(flag)?;
+                let period = val.parse::<i64>().map_err(|_| {
+                    CliError::usage(
+                        usage,
+                        &format!(
+                            "invalid value for --profile-cpu-sample-period: {val} is not a valid integer"
+                        ),
+                    )
+                })?;
+                opts.profile_cpu_sample_period = period;
+            }
             "-o" | "--output-path"
                 if matches!(kind, SubcommandKind::Eval | SubcommandKind::AnalyzeImports) =>
             {
@@ -460,6 +486,15 @@ pub fn parse_options(
             }
             "--skip-publish-check" if kind == SubcommandKind::ProjectPackage => {
                 opts.skip_publish_check = true;
+            }
+            "--install" if kind == SubcommandKind::ProjectPackage => {
+                if inline_val.is_some() {
+                    return Err(CliError::usage(
+                        usage,
+                        &format!("option {flag} does not take a value"),
+                    ));
+                }
+                opts.install = true;
             }
             "--no-transitive" if kind == SubcommandKind::DownloadPackage => {
                 opts.no_transitive = true;
@@ -505,6 +540,13 @@ pub fn parse_options(
             }
         }
         i += 1;
+    }
+
+    if opts.install && opts.no_cache {
+        return Err(CliError::usage(
+            usage,
+            "invalid value for --install: not compatible with --no-cache",
+        ));
     }
 
     Ok((opts, positionals))

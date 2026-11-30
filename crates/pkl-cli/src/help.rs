@@ -1,4 +1,4 @@
-//! Verbatim Apple Pkl 0.32.0 CLI help texts and Clikt shell-completion scripts.
+//! Verbatim Apple Pkl 0.33.0 CLI help texts and Clikt shell-completion scripts.
 
 pub const HELP_ROOT: &str = "\
 Usage: pkl [<options>] <command> [<args>]...
@@ -20,7 +20,7 @@ Commands:
   shell-completion  Generate a completion script for the given shell
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_EVAL: &str = "\
@@ -47,8 +47,7 @@ Options:
                                  and 'always'.
   --no-cache                     Disable caching of packages
   -f, --format=<text>            Output format to generate. <json, jsonnet, pcf,
-                                 properties, plist, textproto, xml, yaml,
-                                 pkl-binary>
+                                 properties, plist, xml, yaml, pkl-binary>
   -e, --env-var=<name=value>     Environment variable to set (repeatable).
   --module-path=<path1:path2>    Directories, ZIP archives, or JAR archives to
                                  search when resolving modulepath: URIs.
@@ -91,13 +90,18 @@ Options:
   --power-assertions / --no-power-assertions
                                  Enable power assertions for detailed assertion
                                  failure messages.
+  --profile-cpu-output=<path>    The file to write CPU profiler output to.
+                                 Omitting this option disables CPU profiling.
+  --profile-cpu-sample-period=<int>
+                                 Duration, in milliseconds, for the CPU profiler
+                                 to poll for samples.
   -h, --help                     Show this message and exit
 
 Arguments:
   <modules>  Module paths or URIs to evaluate.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_TEST: &str = "\
@@ -124,8 +128,7 @@ Options:
                                   and 'always'.
   --no-cache                      Disable caching of packages
   -f, --format=<text>             Output format to generate. <json, jsonnet,
-                                  pcf, properties, plist, textproto, xml, yaml,
-                                  pkl-binary>
+                                  pcf, properties, plist, xml, yaml, pkl-binary>
   -e, --env-var=<name=value>      Environment variable to set (repeatable).
   --module-path=<path1:path2>     Directories, ZIP archives, or JAR archives to
                                   search when resolving modulepath: URIs.
@@ -163,6 +166,11 @@ Options:
                                   The name of the root JUnit test suite.
   --overwrite                     Force generation of expected examples.
   --test-reporter=(spec|minimal)  Which test reporter to use for CLI output.
+  --profile-cpu-output=<path>     The file to write CPU profiler output to.
+                                  Omitting this option disables CPU profiling.
+  --profile-cpu-sample-period=<int>
+                                  Duration, in milliseconds, for the CPU
+                                  profiler to poll for samples.
   --power-assertions / --no-power-assertions
                                   Enable power assertions for detailed assertion
                                   failure messages.
@@ -172,7 +180,7 @@ Arguments:
   <modules>  Module paths or URIs to evaluate.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_REPL: &str = "\
@@ -199,8 +207,7 @@ Options:
                                and 'always'.
   --no-cache                   Disable caching of packages
   -f, --format=<text>          Output format to generate. <json, jsonnet, pcf,
-                               properties, plist, textproto, xml, yaml,
-                               pkl-binary>
+                               properties, plist, xml, yaml, pkl-binary>
   -e, --env-var=<name=value>   Environment variable to set (repeatable).
   --module-path=<path1:path2>  Directories, ZIP archives, or JAR archives to
                                search when resolving modulepath: URIs.
@@ -235,7 +242,7 @@ Options:
   -h, --help                   Show this message and exit
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_SERVER: &str = "\
@@ -247,7 +254,7 @@ Options:
   -h, --help  Show this message and exit
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_FORMAT: &str = "\
@@ -286,7 +293,7 @@ Arguments:
   <paths>  Files or directory to check. Use - to read from stdin.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_RUN: &str = "\
@@ -313,8 +320,7 @@ Options:
                                and 'always'.
   --no-cache                   Disable caching of packages
   -f, --format=<text>          Output format to generate. <json, jsonnet, pcf,
-                               properties, plist, textproto, xml, yaml,
-                               pkl-binary>
+                               properties, plist, xml, yaml, pkl-binary>
   -e, --env-var=<name=value>   Environment variable to set (repeatable).
   --module-path=<path1:path2>  Directories, ZIP archives, or JAR archives to
                                search when resolving modulepath: URIs.
@@ -347,13 +353,18 @@ Options:
                                file.
   --no-project                 Disables loading settings and dependencies from
                                the PklProject file.
+  --profile-cpu-output=<path>  The file to write CPU profiler output to.
+                               Omitting this option disables CPU profiling.
+  --profile-cpu-sample-period=<int>
+                               Duration, in milliseconds, for the CPU profiler
+                               to poll for samples.
 
 Arguments:
   <module>  Root pkl:Command module to invoke.
   <args>
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_SHELL_COMPLETION: &str = "\
@@ -365,7 +376,7 @@ Options:
   -h, --help  Show this message and exit
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_PROJECT: &str = "\
@@ -381,7 +392,7 @@ Commands:
   package  Verify package(s), and prepare package artifacts to be published.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_PROJECT_RESOLVE: &str = "\
@@ -423,8 +434,7 @@ Options:
                                and 'always'.
   --no-cache                   Disable caching of packages
   -f, --format=<text>          Output format to generate. <json, jsonnet, pcf,
-                               properties, plist, textproto, xml, yaml,
-                               pkl-binary>
+                               properties, plist, xml, yaml, pkl-binary>
   -e, --env-var=<name=value>   Environment variable to set (repeatable).
   --module-path=<path1:path2>  Directories, ZIP archives, or JAR archives to
                                search when resolving modulepath: URIs.
@@ -455,7 +465,7 @@ Arguments:
   <dir>  The project directories to resolve dependencies for
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_PROJECT_PACKAGE: &str = "\
@@ -512,8 +522,7 @@ Options:
                                   and 'always'.
   --no-cache                      Disable caching of packages
   -f, --format=<text>             Output format to generate. <json, jsonnet,
-                                  pcf, properties, plist, textproto, xml, yaml,
-                                  pkl-binary>
+                                  pcf, properties, plist, xml, yaml, pkl-binary>
   -e, --env-var=<name=value>      Environment variable to set (repeatable).
   --module-path=<path1:path2>     Directories, ZIP archives, or JAR archives to
                                   search when resolving modulepath: URIs.
@@ -547,13 +556,15 @@ Options:
   --output-path=<path>            The directory to write artifacts to
   --skip-publish-check            Skip checking if a package has already been
                                   published with different contents
+  --install                       Install the built package into the module
+                                  cache dir
   -h, --help                      Show this message and exit
 
 Arguments:
   <dir>  The project directories to package
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_DOWNLOAD_PACKAGE: &str = "\
@@ -591,8 +602,7 @@ Options:
                                and 'always'.
   --no-cache                   Disable caching of packages
   -f, --format=<text>          Output format to generate. <json, jsonnet, pcf,
-                               properties, plist, textproto, xml, yaml,
-                               pkl-binary>
+                               properties, plist, xml, yaml, pkl-binary>
   -e, --env-var=<name=value>   Environment variable to set (repeatable).
   --module-path=<path1:path2>  Directories, ZIP archives, or JAR archives to
                                search when resolving modulepath: URIs.
@@ -632,7 +642,7 @@ Arguments:
   <package>  The package URIs to download
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_ANALYZE: &str = "\
@@ -647,7 +657,7 @@ Commands:
   imports  Prints the graph of modules imported by the input module(s).
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const HELP_ANALYZE_IMPORTS: &str = "\
@@ -674,8 +684,7 @@ Options:
                                and 'always'.
   --no-cache                   Disable caching of packages
   -f, --format=<text>          Output format to generate. <json, jsonnet, pcf,
-                               properties, plist, textproto, xml, yaml,
-                               pkl-binary>
+                               properties, plist, xml, yaml, pkl-binary>
   -e, --env-var=<name=value>   Environment variable to set (repeatable).
   --module-path=<path1:path2>  Directories, ZIP archives, or JAR archives to
                                search when resolving modulepath: URIs.
@@ -714,7 +723,7 @@ Arguments:
   <modules>  Module paths or URIs to evaluate.
 
 For more information, visit
-https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage
+https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage
 ";
 
 pub const COMPLETION_BASH: &str = include_str!("../assets/completion_bash.sh");

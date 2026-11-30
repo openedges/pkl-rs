@@ -105,6 +105,7 @@ pub(super) fn blocks(
                         parameters: Some(vec![TypeCheck::Any]),
                         result: Box::new(TypeCheck::Any),
                         syntax: true,
+                        parameterized: true,
                     })),
                     Instruction::Pop,
                 ]);
@@ -295,6 +296,7 @@ impl Vm {
             .cloned()
             .ok_or_else(|| invalid("conversion argument"))
     }
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn begin_conversion(&mut self, operation: Operation) -> Result<(), RuntimeError> {
         let source = self.conversion_receiver()?;
         let kind = self.heap.get(source)?.collection_kind;
@@ -341,6 +343,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn conversion_next(&mut self, end: usize) -> Result<(), RuntimeError> {
         if self
             .frames
@@ -556,6 +559,7 @@ impl Vm {
         self.stack.extend([run.key.take().unwrap(), value]);
         Ok(())
     }
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn append_converted_member(&mut self) -> Result<(), RuntimeError> {
         let value = self.pop()?;
         let run = self.frames.last().unwrap().conversion_run.as_ref().unwrap();
@@ -592,6 +596,7 @@ impl Vm {
             Some(value),
         )
     }
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn end_conversion(&mut self) -> Result<(), RuntimeError> {
         let frame = self.frames.last_mut().unwrap();
         frame.conversion_run.take();

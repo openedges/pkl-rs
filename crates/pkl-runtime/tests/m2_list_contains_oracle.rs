@@ -11,25 +11,8 @@ use std::{
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-list-contains-oracle")
 }
-fn field(path: &Path, live_0_32_1: bool, name: &str, actual: &[u16]) -> bool {
-    let expected_units = fs::read(path.join(format!("{name}.code-units.bin"))).unwrap();
-    let expected_utf8 = fs::read(path.join(format!("{name}.bin"))).unwrap();
-    let (units, utf8) = if live_0_32_1 {
-        (
-            historical_0_32_0::raw_utf16be_units(&expected_units),
-            expected_utf8,
-        )
-    } else {
-        (
-            historical_0_32_0::project_utf16be_units(&expected_units),
-            historical_0_32_0::project_utf8(&expected_utf8),
-        )
-    };
-    units == actual
-        && utf8
-            == PklString::from_utf16(actual.to_vec())
-                .to_java_utf8()
-                .as_bytes()
+fn field(path: &Path, _live_0_32_1: bool, name: &str, actual: &[u16]) -> bool {
+    historical_0_32_0::matches_field_at(path, name, actual)
 }
 fn capture(path: Option<&Path>, name: &str, value: &[u16]) {
     if let Some(path) = path {
@@ -67,12 +50,20 @@ fn run(program: &str) {
             let id = columns[1];
             let expression = columns[2];
             let row_dir = format!("{index:03}-{id}");
-            let (expected, live_0_32_1) = match historical_0_32_0::session_locals_0_32_1_row(
+            let (expected, live_0_32_1) = match historical_0_32_0::oracle_0_33_0_row(
                 "m2-list-contains-oracle",
                 program,
                 repeat,
                 &row_dir,
-            ) {
+            )
+            .or_else(|| {
+                historical_0_32_0::session_locals_0_32_1_row(
+                    "m2-list-contains-oracle",
+                    program,
+                    repeat,
+                    &row_dir,
+                )
+            }) {
                 Some(path) => (path, true),
                 None => (input.join("repeat-0").join(&row_dir), false),
             };

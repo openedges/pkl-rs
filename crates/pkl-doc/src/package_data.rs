@@ -984,7 +984,7 @@ fn find_types_used_by(
             if enclosing.simple_name() != MODULE_CLASS_NAME {
                 let mod_name = enclosing.module_name();
                 let mod_path = mod_name
-                    .get(enclosing_package.module_name_prefix.len()..)
+                    .strip_prefix(&enclosing_package.module_name_prefix)
                     .unwrap_or(mod_name)
                     .replace('.', "/");
                 push_unique_type_ref(
@@ -1000,6 +1000,7 @@ fn find_types_used_by(
                 );
             }
         }
+        PType::This => {}
         PType::Nullable(inner) => {
             find_types_used_by(store, inner, enclosing, enclosing_package, result);
         }

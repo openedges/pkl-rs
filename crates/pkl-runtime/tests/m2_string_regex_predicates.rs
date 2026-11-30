@@ -4,6 +4,7 @@ mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
+use std::fs;
 type RawField = (&'static [u8], &'static [u8]);
 struct Row {
     id: &'static str,
@@ -24,10 +25,16 @@ fn matches(raw: RawField, actual: &[u16]) -> bool {
                 .as_bytes()
 }
 fn run(source: &str, uri: &str, rows: &[Row]) {
-    for _ in 0..2 {
+    for repeat in 0..2 {
         let mut probe = SourceProbe::new_module_evaluator("compact", true, false, false).unwrap();
         let mut failures = Vec::new();
-        for row in rows {
+        for (index, row) in rows.iter().enumerate() {
+            let delta = historical_0_32_0::oracle_0_33_0_row(
+                "m2-string-regex-predicates",
+                "string-regex-predicates",
+                repeat,
+                &format!("{index:03}-{}", row.id),
+            );
             probe
                 .evaluate_module_source(uri, Some(source), row.expression, 0, None)
                 .unwrap();
@@ -61,12 +68,24 @@ fn run(source: &str, uri: &str, rows: &[Row]) {
                             .unwrap_or_else(|| "null".encode_utf16().collect()),
                         position.encode_utf16().collect(),
                     ];
-                    if row.logs.get(logs).is_none_or(|expected| {
-                        expected
+                    let log_ok = if let Some(dir) = &delta {
+                        ["level", "message", "module-uri", "member", "position"]
                             .iter()
                             .zip(actual.iter())
-                            .any(|(e, a)| !matches(*e, a))
-                    }) {
+                            .all(|(name, a)| {
+                                let stem = format!("log-{logs:03}.{name}");
+                                dir.join(format!("{stem}.bin")).exists()
+                                    && historical_0_32_0::matches_field_at(dir, &stem, a)
+                            })
+                    } else {
+                        row.logs.get(logs).is_some_and(|expected| {
+                            expected
+                                .iter()
+                                .zip(actual.iter())
+                                .all(|(e, a)| matches(*e, a))
+                        })
+                    };
+                    if !log_ok {
                         failures.push(format!("{} log {}: {:?}", row.id, logs, log));
                     }
                     logs += 1;
@@ -81,11 +100,29 @@ fn run(source: &str, uri: &str, rows: &[Row]) {
             let event = terminal.expect("bounded Regex poll");
             let stdout = event.value.as_deref().unwrap_or(&[]);
             let stderr = event.error.as_deref().unwrap_or(&[]);
-            if event.kind != row.kind
-                || !matches(row.stdout, stdout)
-                || !matches(row.stderr, stderr)
-                || logs != row.logs.len()
-            {
+            let row_ok = if let Some(dir) = &delta {
+                let status = fs::read_to_string(dir.join("result.status.bin")).unwrap();
+                let exp_kind = if status == "success\n" {
+                    "value"
+                } else {
+                    "error"
+                };
+                let exp_logs: usize = fs::read_to_string(dir.join("logs.count.bin"))
+                    .unwrap()
+                    .trim_end_matches('\n')
+                    .parse()
+                    .unwrap();
+                event.kind == exp_kind
+                    && historical_0_32_0::matches_field_at(dir, "result.stdout", stdout)
+                    && historical_0_32_0::matches_field_at(dir, "result.stderr", stderr)
+                    && logs == exp_logs
+            } else {
+                event.kind == row.kind
+                    && matches(row.stdout, stdout)
+                    && matches(row.stderr, stderr)
+                    && logs == row.logs.len()
+            };
+            if !row_ok {
                 failures.push(format!(
                     "{}: expected {} logs{}, got {:?} logs{}",
                     row.id,

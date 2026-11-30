@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+2 | foo: ref.Reference<ref.Domain, String(isEmpty)>
+                           ^^^^^^
+at reference-alias-regression (file:///stage69-72/reference-alias-regression.pkl)

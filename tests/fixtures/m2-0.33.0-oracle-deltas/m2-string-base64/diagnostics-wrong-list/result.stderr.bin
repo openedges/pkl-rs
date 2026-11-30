@@ -1,0 +1,26 @@
+–– Pkl Error ––
+Cannot find property `base64` in object of type `List`.
+
+1 | List(1).base64
+    ^^^^^^^^^^^^^^
+at  (repl:text)
+
+Available properties:
+distinct
+first
+firstOrNull
+isDistinct
+isEmpty
+isNotEmpty
+last
+lastIndex
+lastOrNull
+length
+max
+maxOrNull
+min
+minOrNull
+rest
+restOrNull
+single
+singleOrNull

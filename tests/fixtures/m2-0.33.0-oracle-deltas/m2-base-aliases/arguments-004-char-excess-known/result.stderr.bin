@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Expected 0 type arguments but got 1.
+
+1 | result: Char<String> = "x"
+            ^^^^^^^^^^^^
+at base-alias-oracle (file:///stage71/base-alias-oracle.pkl)

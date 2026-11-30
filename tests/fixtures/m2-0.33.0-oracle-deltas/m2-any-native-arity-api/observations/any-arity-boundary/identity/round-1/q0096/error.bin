@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Expected 1 function argument but got 0.
+
+62 | external function ifNonNull<Result>(transform: (this) -> Result): Result?
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Any.ifNonNull (pkl:base)
+
+1 | pair.ifNonNull()
+    ^^^^^^^^^^^^^^^^
+at  (repl:text)

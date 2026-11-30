@@ -536,8 +536,26 @@ fn failed_self_superclass_preserves_the_original_followup_method_error() {
         SourceSessionOptions::default(),
     )
     .unwrap();
+    // Under Apple Pkl 0.33.0 (#1867 EmptyObjectLiteralNode.java:92), `new C {}`
+    // adds an `at <unknown>` frame when its parent evaluation fails outside its span.
+    let expected_0_33_0_first = concat!(
+        "–– Pkl Error ––\n",
+        "Class `main#C` cannot extend itself.\n\n",
+        "2 | class C extends self.C {}\n",
+        "                    ^^^^^^\n",
+        "at main#C (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage41/target/m2/stage41-loader-oracle-03/workspace/self-class-parent-error/main.pkl)\n\n",
+        "3 | answer=new C {}\n",
+        "               ^\n",
+        "at main#answer (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage41/target/m2/stage41-loader-oracle-03/workspace/self-class-parent-error/main.pkl)\n\n",
+        "3 | answer=new C {}\n",
+        "           ^^^^^^^^\n",
+        "at <unknown> (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage41/target/m2/stage41-loader-oracle-03/workspace/self-class-parent-error/main.pkl)\n\n",
+        "1 | answer\n",
+        "    ^^^^^^\n",
+        "at  (repl:text)\n",
+    );
     for expected in [
-        include_bytes!("../../../tests/fixtures/m2-module-loading/origins/stage41-loader-oracle-03/cases/self-class-parent-error/0/calls/outer-0.stderr.bin").as_slice(),
+        expected_0_33_0_first.as_bytes(),
         include_bytes!("../../../tests/fixtures/m2-module-loading/origins/stage41-loader-oracle-03/cases/self-class-parent-error/0/calls/outer-1.stderr.bin").as_slice(),
     ] {
         session.start_path(0, 0, None).unwrap();

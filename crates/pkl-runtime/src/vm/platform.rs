@@ -235,14 +235,14 @@ impl Vm {
 
         let lang_class = self.get_or_create_module_class(module_id, "Language")?;
         let lang =
-            self.instantiate_typed(lang_class, vec![("version", Value::string("0.32.1"))])?;
+            self.instantiate_typed(lang_class, vec![("version", Value::string("0.33.0"))])?;
 
         let rt_class = self.get_or_create_module_class(module_id, "Runtime")?;
         let rt = self.instantiate_typed(
             rt_class,
             vec![
                 ("name", Value::string("pkl-rust")),
-                ("version", Value::string("0.32.1")),
+                ("version", Value::string("0.33.0")),
             ],
         )?;
 
@@ -251,7 +251,7 @@ impl Vm {
             vm_class,
             vec![
                 ("name", Value::string("pkl-runtime")),
-                ("version", Value::string("0.32.1")),
+                ("version", Value::string("0.33.0")),
             ],
         )?;
 

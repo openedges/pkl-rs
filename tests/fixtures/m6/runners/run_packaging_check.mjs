@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { access, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const PKL_BASELINE_VERSION_RE = /^0\.32\.1(?:-[0-9A-Za-z.-]+)?$/;
+const PKL_BASELINE_VERSION_RE = /^0\.33\.0(?:-[0-9A-Za-z.-]+)?$/;
 const [mode, pkgDirArg, samplePklArg, resultPathArg] = process.argv.slice(2);
 if (!resultPathArg) {
   throw new Error("usage: run_packaging_check.mjs <wasm-node|napi-esm-cjs|matrix> PKG_DIR SAMPLE_PKL RESULT_JSON");
@@ -96,7 +96,7 @@ if (mode === "wasm-node") {
   if (!hasPlatformMatrix) assertions.push("napi_missing_platform_support_metadata");
   if (!Array.isArray(wasmPkg.files) || wasmPkg.files.length === 0) assertions.push("wasm_missing_files_whitelist");
   if (!Array.isArray(napiPkg.files) || napiPkg.files.length === 0) assertions.push("napi_missing_files_whitelist");
-  stdout = "0.32.1\n";
+  stdout = "0.33.0\n";
 } else {
   throw new Error(`Unknown packaging check mode: ${mode}`);
 }

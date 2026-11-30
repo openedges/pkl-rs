@@ -27,6 +27,7 @@ pub(crate) enum StringPredicate {
 struct Compiled {
     pattern: PklString,
     regex: Arc<Utf16Regex>,
+    ends_with: std::sync::OnceLock<Result<Utf16Regex, RegexError>>,
     reference: Token,
 }
 #[derive(Clone, Debug)]
@@ -44,6 +45,7 @@ impl PklRegex {
         Ok(Self(Arc::new(Compiled {
             pattern,
             regex: Arc::new(regex),
+            ends_with: std::sync::OnceLock::new(),
             reference: Token::fresh(),
         })))
     }
@@ -65,6 +67,7 @@ impl PklRegex {
         Self(Arc::new(Compiled {
             pattern,
             regex,
+            ends_with: std::sync::OnceLock::new(),
             reference: Token::fresh(),
         }))
     }
@@ -117,12 +120,55 @@ impl PklRegex {
                 .map(|m| m.is_some())
                 .map_err(RegexError::Execution),
             StringPredicate::EndsWith => {
-                let mut matcher = self.0.regex.matcher(&units, limits);
-                let mut end = None;
-                while let Some(m) = matcher.find().map_err(RegexError::Execution)? {
-                    end = Some(m.end);
-                }
-                Ok(end == Some(units.len()))
+                // Pkl 0.33.0 (`StringNodes.endsWith`, #1880 / #1884): compile
+                // `"(?:" + pattern + suffix` (with `\\E` fallback on unclosed group
+                // from an unmatched `\\Q`) and run `find()` so overlapping matches
+                // and reluctant quantifiers anchor at `\\z`.
+                let compiled = self.0.ends_with.get_or_init(|| {
+                    let source = self.0.regex.source();
+                    let suffix: &[u16] = if self.0.regex.comments_enabled() {
+                        &[b'\n' as u16, b')' as u16, b'\\' as u16, b'z' as u16]
+                    } else {
+                        &[b')' as u16, b'\\' as u16, b'z' as u16]
+                    };
+                    let mut wrapped = Vec::with_capacity(3 + source.len() + suffix.len());
+                    wrapped.extend_from_slice(&[b'(' as u16, b'?' as u16, b':' as u16]);
+                    wrapped.extend_from_slice(source);
+                    wrapped.extend_from_slice(suffix);
+                    match crate::regex::compile_utf16(&wrapped, "Uu") {
+                        Ok(regex) => Ok(regex),
+                        Err(error)
+                            if error.kind == CompileErrorKind::Syntax
+                                && error.message.to_java_utf8().contains("Unclosed group") =>
+                        {
+                            let mut quoted =
+                                Vec::with_capacity(3 + source.len() + 2 + suffix.len());
+                            quoted.extend_from_slice(&[b'(' as u16, b'?' as u16, b':' as u16]);
+                            quoted.extend_from_slice(source);
+                            quoted.extend_from_slice(&[b'\\' as u16, b'E' as u16]);
+                            quoted.extend_from_slice(suffix);
+                            crate::regex::compile_utf16(&quoted, "Uu").map_err(|e| match e.kind {
+                                CompileErrorKind::Syntax => RegexError::Syntax(e.message),
+                                CompileErrorKind::Unsupported
+                                | CompileErrorKind::NestingBudgetExceeded => {
+                                    RegexError::Unsupported(e.message)
+                                }
+                            })
+                        }
+                        Err(error) => Err(match error.kind {
+                            CompileErrorKind::Syntax => RegexError::Syntax(error.message),
+                            CompileErrorKind::Unsupported
+                            | CompileErrorKind::NestingBudgetExceeded => {
+                                RegexError::Unsupported(error.message)
+                            }
+                        }),
+                    }
+                });
+                let ends_with_regex = compiled.as_ref().map_err(Clone::clone)?;
+                ends_with_regex
+                    .find(&units, limits)
+                    .map(|m| m.is_some())
+                    .map_err(RegexError::Execution)
             }
         }
     }
@@ -323,18 +369,19 @@ impl RegexCursor {
             .map(|m| self.text.snapshot(m, self.matcher.regex().group_count()))
             .transpose()
     }
-    /// StringNodes.findLast re-evaluates the last region with opaque bounds.
-    /// It is not equivalent to returning the last previously observed captures.
+    /// Pkl 0.33.0 (`StringNodes.findLast`, #1908): reset the matcher to the
+    /// last match's start offset without setting an opaque region, so
+    /// lookbehind / lookahead assertions see surrounding input characters.
     pub(crate) fn last_region(&mut self) -> Result<Option<RegexMatchData>, RegexError> {
         let mut last = None;
         while let Some(m) = self.matcher.find().map_err(RegexError::Execution)? {
-            last = Some((m.start, m.end));
+            last = Some(m.start);
         }
-        let Some((start, end)) = last else {
+        let Some(start) = last else {
             return Ok(None);
         };
         self.matcher
-            .looking_at_region(start, end)
+            .find_from(start)
             .map_err(RegexError::Execution)?
             .map(|m| self.text.snapshot(m, self.matcher.regex().group_count()))
             .transpose()

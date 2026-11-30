@@ -33,28 +33,65 @@ fn read_varint(data: &[u8], pos: &mut usize) -> u32 {
 
 fn decoded_names() -> &'static DecodedNames {
     DECODED_NAMES.get_or_init(|| {
-        let mut pos = 0usize;
-        let count = read_varint(PACKED_NAMES, &mut pos) as usize;
-        let mut pool = Vec::with_capacity(920_000);
-        let mut entries = Vec::with_capacity(count);
-        let mut prev_start = 0usize;
-        for _ in 0..count {
-            let prefix = usize::from(PACKED_NAMES[pos]);
-            pos += 1;
-            let suffix_len = read_varint(PACKED_NAMES, &mut pos) as usize;
-            let suffix = &PACKED_NAMES[pos..pos + suffix_len];
-            pos += suffix_len;
-            let cp = read_varint(PACKED_NAMES, &mut pos);
-            let start = pool.len();
-            if prefix > 0 {
-                pool.extend_from_within(prev_start..prev_start + prefix);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let unpacked = crate::stdlib_sources::decompress_lz(PACKED_NAMES);
+            let data: &[u8] = &unpacked;
+            let mut pos = 0usize;
+            let count = read_varint(data, &mut pos) as usize;
+            let mut pool = Vec::with_capacity(920_000);
+            let mut entries = Vec::with_capacity(count);
+            let mut prev_start = 0usize;
+            for _ in 0..count {
+                let prefix = usize::from(data[pos]);
+                pos += 1;
+                let suffix_len = read_varint(data, &mut pos) as usize;
+                let suffix = &data[pos..pos + suffix_len];
+                pos += suffix_len;
+                let start = pool.len();
+                if prefix > 0 {
+                    pool.extend_from_within(prev_start..prev_start + prefix);
+                }
+                pool.extend_from_slice(suffix);
+                let total_len = prefix + suffix_len;
+                entries.push((start as u32, total_len as u32, 0u32));
+                prev_start = start;
             }
-            pool.extend_from_slice(suffix);
-            let total_len = prefix + suffix_len;
-            entries.push((start as u32, total_len as u32, cp));
-            prev_start = start;
+            let mut prev_cp = 0i64;
+            for entry in &mut entries {
+                let zz = read_varint(data, &mut pos);
+                let delta = i64::from(zz >> 1) ^ -i64::from(zz & 1);
+                prev_cp += delta;
+                entry.2 = prev_cp as u32;
+            }
+            DecodedNames { pool, entries }
         }
-        DecodedNames { pool, entries }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let data: &[u8] = PACKED_NAMES;
+            let mut pos = 0usize;
+            let count = read_varint(data, &mut pos) as usize;
+            let mut pool = Vec::with_capacity(920_000);
+            let mut entries = Vec::with_capacity(count);
+            let mut prev_start = 0usize;
+            for _ in 0..count {
+                let prefix = usize::from(data[pos]);
+                pos += 1;
+                let suffix_len = read_varint(data, &mut pos) as usize;
+                let suffix = &data[pos..pos + suffix_len];
+                pos += suffix_len;
+                let cp = read_varint(data, &mut pos);
+                let start = pool.len();
+                if prefix > 0 {
+                    pool.extend_from_within(prev_start..prev_start + prefix);
+                }
+                pool.extend_from_slice(suffix);
+                let total_len = prefix + suffix_len;
+                entries.push((start as u32, total_len as u32, cp));
+                prev_start = start;
+            }
+            DecodedNames { pool, entries }
+        }
     })
 }
 

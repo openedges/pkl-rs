@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Cannot find key `"alias"`.
+
+1 | mirror.properties["alias"].type.typeArguments[0].referent.name
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

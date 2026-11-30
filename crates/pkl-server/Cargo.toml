@@ -1,6 +1,6 @@
 [package]
 name = "pkl-server"
-description = "Native stdio MessagePack IPC server (`pkl server`) for Pkl 0.32.1"
+description = "Native stdio MessagePack IPC server (`pkl server`) for Pkl 0.33.0"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

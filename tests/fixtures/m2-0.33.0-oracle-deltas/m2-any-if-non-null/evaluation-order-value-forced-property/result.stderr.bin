@@ -1,0 +1,14 @@
+–– Pkl Error ––
+lazy property boom
+
+13 | lazyBomb = throw("lazy property boom")
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at any-if-non-null#lazyBomb (file:///stage58/any-if-non-null.pkl)
+
+1 | 10.ifNonNull((x) -> lazyBomb)
+                        ^^^^^^^^
+at repl:text.<function#1> (repl:text)
+
+1 | 10.ifNonNull((x) -> lazyBomb)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

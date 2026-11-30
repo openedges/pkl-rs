@@ -1,0 +1,9 @@
+–– Pkl Error ––
+Cannot find property `isBlank` in object of type `Boolean`.
+
+1 | true.isBlank
+    ^^^^^^^^^^^^
+at  (repl:text)
+
+Available properties:
+(none)

@@ -1,0 +1,7 @@
+–– Pkl Error ––
+Type constraint `isBase64` violated.
+Value: "~"
+
+1 | "~" as String(isBase64)
+                  ^^^^^^^^
+at  (repl:text)

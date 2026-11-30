@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Expected key of type `Int`, but got type `String`.
+
+1 | (Listing) { ["k"] = 7 }
+                 ^^^
+at  (repl:text)

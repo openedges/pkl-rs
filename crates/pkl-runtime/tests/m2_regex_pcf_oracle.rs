@@ -1,5 +1,7 @@
-//! All51 ordinary Regex PCF contracts from pinned Java, including exact authored-error controls.
+//! All51 ordinary Regex PCF contracts from pinned Java (with live 0.33.0 deltas), including exact authored-error controls.
 //! Full status/result/error UTF8+UTF16 and ordered Logger comparison; cause/process fields remain provenance.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
@@ -10,17 +12,8 @@ use std::{
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/m2-regex-pcf-oracle")
 }
-fn units(raw: &[u8]) -> Vec<u16> {
-    let (pairs, tail) = raw.as_chunks::<2>();
-    assert!(tail.is_empty());
-    pairs.iter().map(|p| u16::from_be_bytes(*p)).collect()
-}
 fn field(path: &Path, name: &str, actual: &[u16]) -> bool {
-    units(&fs::read(path.join(format!("{name}.code-units.bin"))).unwrap()) == actual
-        && fs::read(path.join(format!("{name}.bin"))).unwrap()
-            == PklString::from_utf16(actual.to_vec())
-                .to_java_utf8()
-                .as_bytes()
+    historical_0_32_0::matches_field_at(path, name, actual)
 }
 fn capture(path: Option<&Path>, name: &str, value: &[u16]) {
     if let Some(path) = path {
@@ -61,7 +54,13 @@ fn run(program: &str, count: usize, power_assertions: bool) {
             assert_eq!(columns.len(), 3);
             assert_eq!(columns[0], "string");
             let id = columns[1];
-            let expected = input.join(format!("repeat-{repeat}")).join(columns[2]);
+            let expected = historical_0_32_0::oracle_0_33_0_row(
+                "m2-regex-pcf-oracle",
+                program,
+                repeat,
+                columns[2],
+            )
+            .unwrap_or_else(|| input.join(format!("repeat-{repeat}")).join(columns[2]));
             let expression = fs::read_to_string(expected.join("expression.bin")).unwrap();
             assert!(field(
                 &expected,

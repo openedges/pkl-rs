@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find method `isNotEmpty` in class `String`.
+
+1 | "".isNotEmpty()
+    ^^^^^^^^^^^^^^^
+at  (repl:text)
+
+Did you mean any of the following?
+isNotEmpty
+isEmpty

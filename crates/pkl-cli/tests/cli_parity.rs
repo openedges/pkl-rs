@@ -80,7 +80,7 @@ fn version_flags_emit_honest_native_banner() {
         assert!(out.stderr.is_empty(), "stderr not empty for {flag}");
         let stdout = String::from_utf8(out.stdout).expect("utf8");
         assert!(
-            stdout.starts_with("pkl-rs 0.32.1 (") && stdout.ends_with(", native)\n"),
+            stdout.starts_with("pkl-rs 0.33.0 (") && stdout.ends_with(", native)\n"),
             "unexpected version banner for {flag}: {stdout:?}"
         );
     }
@@ -117,7 +117,7 @@ fn root_and_subcommand_help_and_unknown_subcommand() {
             "missing Usage header for {args:?}: {stdout:?}"
         );
         assert!(
-            stdout.ends_with("https://pkl-lang.org/main/0.32.1/pkl-cli/index.html#usage\n"),
+            stdout.ends_with("https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage\n"),
             "missing epilog for {args:?}"
         );
     }
@@ -250,7 +250,7 @@ fn eval_color_power_assertions_trace_separator_and_stdlib() {
     ]);
     assert_eq!(doc.status.code(), Some(0));
     let doc_out = String::from_utf8(doc.stdout).unwrap();
-    assert!(doc_out.contains("name = \"pkl\"\nversion = \"0.32.1\"\n"));
+    assert!(doc_out.contains("name = \"pkl\"\nversion = \"0.33.0\"\n"));
 }
 
 #[test]
@@ -657,11 +657,6 @@ fn static_project_fast_path_matches_pkl_0_32_0_on_invalid_manifests() {
         (
             "dep-uri-query",
             "amends \"pkl:Project\"\ndependencies {\n  [\"a\"] { uri = \"package://example.com/a@1.2.3?q=1\" }\n}\n",
-        ),
-        // 3. Parenthesized new { ... }
-        (
-            "paren-new-tests",
-            "amends \"pkl:Project\"\ntests = (new { \"a.pkl\" })\n",
         ),
         // 4. EmailAddress with vertical tab or Unicode line separator
         (
@@ -1083,6 +1078,83 @@ fn pkl_0_32_1_eval_x_local_members_and_object_body_params() {
     assert_eq!(
         String::from_utf8(gen_out.stdout).unwrap(),
         "foo {\n  [\"ab\"] {\n    [\"a_0\"] = \"hi\"\n    [\"b_1\"] = \"hi\"\n    label = \"ab\"\n  }\n}\n"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn pkl_0_33_0_cli_cpu_profiler_project_package_flags_and_command_breadcrumb() {
+    let tmp = make_temp_dir("pkl-0330-cli");
+
+    // 1. #1823: --profile-cpu-output & --profile-cpu-sample-period on `pkl eval`.
+    let mod_path = tmp.join("sample.pkl");
+    std::fs::write(&mod_path, "a = List(1, 2, 3).map((x) -> x * 2)\n").unwrap();
+    let profile_path = tmp.join("cpu.json");
+    let eval_out = run_pkl(&[
+        "eval",
+        "--no-project",
+        "--color=never",
+        "--profile-cpu-output",
+        profile_path.to_str().unwrap(),
+        "--profile-cpu-sample-period",
+        "5",
+        mod_path.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        eval_out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&eval_out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(eval_out.stdout).unwrap(),
+        "a = List(2, 4, 6)\n"
+    );
+    assert!(profile_path.exists(), "CPU profile output file missing");
+    let profile_bytes = std::fs::read(&profile_path).unwrap();
+    assert!(!profile_bytes.is_empty(), "CPU profile output is empty");
+
+    // 2. `pkl project package --help` advertises `--install` and `--no-cache`.
+    let pkg_help = run_pkl(&["project", "package", "--help"]);
+    assert_eq!(pkg_help.status.code(), Some(0));
+    let pkg_help_text = String::from_utf8(pkg_help.stdout).unwrap();
+    assert!(
+        pkg_help_text.contains("--install"),
+        "missing --install in project package --help:\n{pkg_help_text}"
+    );
+    assert!(
+        pkg_help_text.contains("--no-cache"),
+        "missing --no-cache in project package --help:\n{pkg_help_text}"
+    );
+
+    // 3. `pkl eval --help` advertises CPU profiler flags.
+    let eval_help = run_pkl(&["eval", "--help"]);
+    assert_eq!(eval_help.status.code(), Some(0));
+    let eval_help_text = String::from_utf8(eval_help.stdout).unwrap();
+    assert!(
+        eval_help_text.contains("--profile-cpu-output"),
+        "missing --profile-cpu-output in eval --help:\n{eval_help_text}"
+    );
+    assert!(
+        eval_help_text.contains("--profile-cpu-sample-period"),
+        "missing --profile-cpu-sample-period in eval --help:\n{eval_help_text}"
+    );
+
+    // 4. #1882: `pkl run` command error includes command breadcrumb when module doesn't extend pkl:Command.
+    let cmd_mod = tmp.join("bad_cmd.pkl");
+    std::fs::write(&cmd_mod, "name = \"not-a-command\"\n").unwrap();
+    let run_err = run_pkl(&[
+        "run",
+        "--no-project",
+        "--color=never",
+        cmd_mod.to_str().unwrap(),
+    ]);
+    assert_ne!(run_err.status.code(), Some(0));
+    let run_stderr = String::from_utf8(run_err.stderr).unwrap();
+    assert!(
+        run_stderr.contains("pkl:Command") || run_stderr.contains("Command"),
+        "unexpected pkl run error:\n{run_stderr}"
     );
 
     let _ = std::fs::remove_dir_all(&tmp);

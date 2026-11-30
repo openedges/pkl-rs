@@ -318,7 +318,7 @@ impl Vm {
                 "The Java ModuleInfo version parser fails internally for this Unicode version.",
             ));
         };
-        if parts.as_slice() > [0, 32, 1].as_slice() {
+        if parts.as_slice() > [0, 33, 0].as_slice() {
             let module = self
                 .stack
                 .last()
@@ -332,7 +332,7 @@ impl Vm {
             let mut error = RuntimeError::new(
                 ErrorKind::Type,
                 format!(
-                    "Module `{}` requires Pkl version {}.{}.{} or higher, but your Pkl version is 0.32.1.",
+                    "Module `{}` requires Pkl version {}.{}.{} or higher, but your Pkl version is 0.33.0.",
                     self.program.units[unit.0 as usize].name, parts[0], parts[1], parts[2]
                 ),
             );
@@ -393,7 +393,7 @@ impl Vm {
             (class.id == DEPRECATED_ID).then_some(id)
         });
         if let Some(id) = annotation {
-            self.heap.get_mut(owner)?.deprecation = Some(PklString::default());
+            self.heap.get_mut(owner)?.deprecation = Some(Box::new(PklString::default()));
             let caller = self.frames.len() - 1;
             self.force(id, id, "message".into(), false, true, false)?;
             if self.frames.len() > caller + 1 {
@@ -425,7 +425,7 @@ impl Vm {
             .ok_or_else(|| invalid("missing annotation list"))?
             .as_object()?;
         if let Value::String(message) = message {
-            self.heap.get_mut(owner)?.deprecation = Some(message);
+            self.heap.get_mut(owner)?.deprecation = Some(Box::new(message));
         }
         Ok(())
     }
@@ -437,7 +437,7 @@ impl Vm {
         code: usize,
     ) -> Result<(), RuntimeError> {
         let values = self.heap.get(annotations)?.annotations.to_vec();
-        let deprecation = self.heap.get(annotations)?.deprecation.clone();
+        let deprecation = self.heap.get(annotations)?.deprecation.as_deref().cloned();
         let owner = self.heap.get_mut(owner)?;
         owner.member_annotations.insert(code, values);
         if let Some(message) = deprecation {

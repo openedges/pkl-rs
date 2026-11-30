@@ -1,4 +1,6 @@
 //! Unchanged upstream reference stdout and CLI Logger bytes from Stage67 Java.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{
@@ -99,22 +101,38 @@ fn original_reference_full_output_matches_java() {
             break;
         }
         let event = terminal.expect("bounded original Reference output");
-        assert_eq!(event.kind, "bytes", "{event:?}");
-        assert_eq!(
-            event.bytes.as_deref(),
-            Some(
-                include_bytes!(
-                    "../../../tests/fixtures/m2-reference-declared-type/original-output/stdout.bin"
+        if let Some((expected_exit, expected_stdout, expected_stderr)) =
+            historical_0_32_0::oracle_0_33_0_cli("m2-reference-declared-type/original-output")
+        {
+            if expected_exit == 0 {
+                assert_eq!(event.kind, "bytes", "{event:?}");
+                assert_eq!(event.bytes.as_deref(), Some(expected_stdout.as_slice()));
+                assert_eq!(stderr, expected_stderr);
+            } else {
+                assert_eq!(event.kind, "error", "{event:?}");
+                assert_eq!(
+                    event.error_bytes.as_deref(),
+                    Some(expected_stderr.as_slice())
+                );
+            }
+        } else {
+            assert_eq!(event.kind, "bytes", "{event:?}");
+            assert_eq!(
+                event.bytes.as_deref(),
+                Some(
+                    include_bytes!(
+                        "../../../tests/fixtures/m2-reference-declared-type/original-output/stdout.bin"
+                    )
+                    .as_slice()
                 )
-                .as_slice()
-            )
-        );
-        assert_eq!(
-            stderr,
-            include_bytes!(
-                "../../../tests/fixtures/m2-reference-declared-type/original-output/stderr.bin"
-            )
-        );
+            );
+            assert_eq!(
+                stderr,
+                include_bytes!(
+                    "../../../tests/fixtures/m2-reference-declared-type/original-output/stderr.bin"
+                )
+            );
+        }
         probe.close();
         assert_eq!(probe.collect().slots, 0);
     }

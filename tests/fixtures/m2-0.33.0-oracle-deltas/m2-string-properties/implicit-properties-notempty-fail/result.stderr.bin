@@ -1,0 +1,7 @@
+–– Pkl Error ––
+Type constraint `isNotEmpty` violated.
+Value: ""
+
+1 | "" as String(isNotEmpty)
+                 ^^^^^^^^^^
+at  (repl:text)

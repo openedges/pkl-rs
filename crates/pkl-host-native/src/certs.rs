@@ -61,12 +61,19 @@ impl CaCertSource {
                 load_cert_bytes_into_store(bytes, &format!("<bytes:{idx}>"), &mut store)?;
             }
         } else {
-            let dir_files = self.discover_cacerts_dir_files()?;
+            let (dir_path, dir_files) = self.discover_cacerts_dir_files()?;
             if !dir_files.is_empty() {
+                if let Some(dir) = dir_path {
+                    crate::dirs::debug_log(&format!(
+                        "Loading CA certificates from {}",
+                        dir.display()
+                    ));
+                }
                 for path in &dir_files {
                     load_cert_file_into_store(path, &mut store)?;
                 }
             } else {
+                crate::dirs::debug_log("Using built-in CA certificates");
                 load_cert_bytes_into_store(BUNDLED_PKL_CA_ROOTS_PEM, "PklCARoots.pem", &mut store)?;
             }
         }
@@ -85,22 +92,20 @@ impl CaCertSource {
         Ok(Arc::new(config))
     }
 
-    fn discover_cacerts_dir_files(&self) -> Result<Vec<PathBuf>, HttpError> {
+    fn discover_cacerts_dir_files(&self) -> Result<(Option<PathBuf>, Vec<PathBuf>), HttpError> {
         let dir = if let Some(override_dir) = &self.cacerts_dir {
             Some(override_dir.clone())
         } else if !self.disable_home_cacerts {
-            std::env::var_os("HOME")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .map(|home| PathBuf::from(home).join(".pkl").join("cacerts"))
+            crate::dirs::system_ca_certs_dir()
         } else {
             None
         };
 
         let Some(dir) = dir else {
-            return Ok(Vec::new());
+            return Ok((None, Vec::new()));
         };
         if !dir.is_dir() {
-            return Ok(Vec::new());
+            return Ok((Some(dir), Vec::new()));
         }
         let read_dir = std::fs::read_dir(&dir).map_err(|err| {
             HttpError::HttpClientException(
@@ -123,12 +128,16 @@ impl CaCertSource {
                 )
             })?;
             let path = entry.path();
-            if path.is_file() {
+            let is_dotfile = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with('.'));
+            if path.is_file() && !is_dotfile {
                 files.push(path);
             }
         }
         files.sort();
-        Ok(files)
+        Ok((Some(dir), files))
     }
 }
 
@@ -155,7 +164,7 @@ fn load_cert_bytes_into_store(
     source_display: &str,
     store: &mut RootCertStore,
 ) -> Result<(), HttpError> {
-    if bytes.is_empty() || bytes.iter().all(u8::is_ascii_whitespace) {
+    if bytes.is_empty() {
         return Err(HttpError::HttpClientException(
             format!("CA certificate file `{source_display}` is empty.").into(),
         ));
@@ -198,11 +207,16 @@ fn load_cert_bytes_into_store(
     }
 
     for cert in certs {
-        store.add(cert).map_err(|err| {
-            HttpError::HttpClientException(
+        if let Err(err) = store.add(cert) {
+            // Pkl 0.33.0 (#1806): silently skip individual malformed certificates
+            // with duplicate X.509 extensions instead of aborting the whole bundle.
+            if err.to_string().to_ascii_lowercase().contains("duplicate") {
+                continue;
+            }
+            return Err(HttpError::HttpClientException(
                 format!("Error parsing CA certificate file `{source_display}`:\n{err}").into(),
-            )
-        })?;
+            ));
+        }
     }
     Ok(())
 }

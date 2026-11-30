@@ -1,0 +1,15 @@
+–– Pkl Error ––
+Cannot find property `length` in object of type `IntSeq`.
+
+1 | IntSeq(1, 3).ifNonNull((x) -> x.length)
+                                  ^^^^^^^^
+at repl:text.<function#1> (repl:text)
+
+Available properties:
+end
+start
+step
+
+1 | IntSeq(1, 3).ifNonNull((x) -> x.length)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

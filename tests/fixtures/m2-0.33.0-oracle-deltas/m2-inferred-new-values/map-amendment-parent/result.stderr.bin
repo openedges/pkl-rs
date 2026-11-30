@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find property `key` in object of type `Dynamic`.
+
+1 | (customMap) { ["k"] { marker = "amended" } }["k"].key
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+
+Available properties:
+default
+marker

@@ -3,6 +3,8 @@
 //! eof-newline capture-01/repeat-0 directories (18 + 3 rows).
 //! Archive SHA-256: 6589ad61464daaa0796d108221d0d2299299b4fa97b9dbd9444b1c94a4cc73d1.
 //! These rows do not replace complete process or portable comparisons.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::SourceProbe;
@@ -357,11 +359,14 @@ at repl:text (repl:text)
         } else {
             event.error
         };
-        if event.kind != kind
-            || actual.as_ref() != Some(&expected.encode_utf16().collect::<Vec<_>>())
-        {
+        let (expected_kind, expected_u16) =
+            historical_0_32_0::oracle_0_33_0_outcome(&format!("m2-amendment-frontend/{id}"))
+                .map(|(k, u, _)| (k, u))
+                .unwrap_or_else(|| (kind, expected.encode_utf16().collect::<Vec<_>>()));
+        if event.kind != expected_kind || actual.as_ref() != Some(&expected_u16) {
             failures.push(format!(
-                "{id}: {expression:?}\nexpected {kind}: {expected}\nactual {}: {}",
+                "{id}: {expression:?}\nexpected {expected_kind}: {}\nactual {}: {}",
+                String::from_utf16_lossy(&expected_u16),
                 event.kind,
                 actual
                     .map(|units| String::from_utf16_lossy(&units))

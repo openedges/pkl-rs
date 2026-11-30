@@ -1,0 +1,10 @@
+–– Pkl Error ––
+``Bär😀`` is not a valid supertype.
+
+3 | class Baz extends `Bär😀`
+                      ^^^^^^^
+at supertype-quoted#Baz (file:///stage121/supertype-quoted.pkl)
+
+133 | renderer.renderDocument(value)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Module.output.text (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L133)

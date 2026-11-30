@@ -241,8 +241,8 @@ fn initialization_failure_is_replayed_without_new_module_or_log() {
 
 #[test]
 fn source_ast_setup_failure_keeps_complete_oracle_diagnostic_before_guest_effects() {
-    // Pinned Java frontend observation: grouped new remains an inference boundary.
-    let source = "class C { x=7 }\nfoo: C=trace((new {}))\nresult=foo.x\n";
+    // Lambda body with inferred `new {}` still fails AST setup before guest effects in Pkl 0.33.0.
+    let source = "foo=(x) -> new {}\nresult=trace(1)\n";
     let mut session = SourceSession::compile(
         source,
         "file:///stage37-trace.pkl",
@@ -258,7 +258,7 @@ fn source_ast_setup_failure_keeps_complete_oracle_diagnostic_before_guest_effect
     let error = session.format_error(failure);
     assert_eq!(
         error,
-        "–– Pkl Error ––\nCannot tell which parent to amend.\n\n2 | foo: C=trace((new {}))\n                  ^^^\nat stage37-trace#foo (file:///stage37-trace.pkl)\n\nPlease specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.\n"
+        "–– Pkl Error ––\nCannot tell which parent to amend.\n\n1 | foo=(x) -> new {}\n               ^^^\nat stage37-trace#foo.<function#1> (file:///stage37-trace.pkl)\n\nPlease specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`.\n"
     );
 }
 

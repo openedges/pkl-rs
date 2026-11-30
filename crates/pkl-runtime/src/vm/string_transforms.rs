@@ -142,6 +142,7 @@ pub(super) fn blocks(
                         parameters: Some(vec![builtins::ty(builtins::REGEX_MATCH)]),
                         result: Box::new(TypeCheck::String),
                         syntax: true,
+                        parameterized: true,
                     },
                     Span::new(offset, offset + "(RegexMatch) -> String".len()),
                 )

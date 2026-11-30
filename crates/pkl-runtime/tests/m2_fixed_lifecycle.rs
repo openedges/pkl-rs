@@ -20,7 +20,7 @@ use pkl_runtime::vm::Instruction as I;
 
 const SOURCE: &str = r#"
 import "pkl:ref"
-class D extends ref.Domain {
+class D extends ref.AbstractDomain {
   function renderReference(r): String = read("mem:render") + r.getPath()[0].property
 }
 open class Base {
@@ -32,7 +32,7 @@ class Child extends Base { suffix = "child" }
 local item = new Child {}
 local amended = (item) { suffix = "amended" }
 local domain = new D {}
-reference = ref.Reference(domain, Child, new Dynamic { text = "kept" }).secret
+reference = ref.Reference<D, Child>(domain, new Dynamic { text = "kept" }).secret
 parent = read("mem:outer")
 value = amended.payload
 rendered = "\(reference)"
@@ -149,8 +149,8 @@ fn inherited_fixed_values_keep_the_amended_receiver_across_gc_reentry_and_retry(
     // VM roots that static site's executable; the module caches separately
     // retain module receivers. Reference construction and inspection each add
     // one virtual-call executable owner without retaining access-list receivers.
-    assert_eq!(initialized.added_values(session.collect(&[]), 3), 18);
-    assert_eq!(initialized.added_values(session.collect(&[]), 3), 18);
+    assert_eq!(initialized.added_values(session.collect(&[]), 7), 18);
+    assert_eq!(initialized.added_values(session.collect(&[]), 7), 18);
     session.close();
     assert_eq!(session.heap_stats().live, 0);
     assert_eq!(session.heap_stats().slots, 0);
@@ -197,8 +197,8 @@ fn inherited_hidden_fixed_reference_metadata_stays_deferred_during_render_retry(
     // The lazy ref import site and renderReference parameter-slot descriptor
     // each add one executable above the setup baseline. Reference construction,
     // the standard renderReference site and inspection add three call owners.
-    assert_eq!(initialized.added_values(session.collect(&[]), 5), 18);
-    assert_eq!(initialized.added_values(session.collect(&[]), 5), 18);
+    assert_eq!(initialized.added_values(session.collect(&[]), 9), 18);
+    assert_eq!(initialized.added_values(session.collect(&[]), 9), 18);
     session.close();
     assert_eq!(session.heap_stats().live, 0);
     assert_eq!(session.heap_stats().slots, 0);

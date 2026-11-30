@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Cannot find method `base64` in class `String`.
+
+1 | "abc".base64()
+    ^^^^^^^^^^^^^^
+at  (repl:text)
+
+Did you mean any of the following?
+base64
+base64Decoded
+base64DecodedBytes

@@ -182,7 +182,7 @@ pub fn run_cli(args: &[String]) -> i32 {
 
     let outcome = match args[0].as_str() {
         "--version" | "-v" => {
-            println!("Pkl 0.32.1");
+            println!("Pkl 0.33.0");
             Ok(0)
         }
         "--help" | "-h" => {
@@ -548,12 +548,6 @@ fn effective_working_dir(opts: &ParsedCliOptions) -> Result<PathBuf, CliError> {
     })
 }
 
-fn pkl_home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|h| PathBuf::from(h).join(".pkl"))
-}
-
 fn is_uri_like(s: &str) -> bool {
     crate::fs::is_uri_like(s)
 }
@@ -863,20 +857,21 @@ fn load_user_settings(
             }
         }
         None => {
-            let Some(home) = pkl_home_dir() else {
+            let Some(default_file) = crate::dirs::system_settings_file() else {
                 return Ok(LoadedSettings {
                     settings: PklSettings::default(),
                     http_headers: None,
                 });
             };
-            let default_file = home.join("settings.pkl");
-            if !default_file.is_file() {
+            if !default_file.exists() {
                 return Ok(LoadedSettings {
                     settings: PklSettings::default(),
                     http_headers: None,
                 });
             }
-            normalize_lexical(&default_file)
+            let norm = normalize_lexical(&default_file);
+            crate::dirs::debug_log(&format!("Loading settings file from {}", norm.display()));
+            norm
         }
     };
 
@@ -893,6 +888,15 @@ fn load_user_settings(
         .and_then(|s| s.to_str())
         .unwrap_or("settings");
 
+    let cli_module_cache_dir = if opts.no_cache {
+        None
+    } else {
+        opts.cache_dir
+            .as_deref()
+            .map(|dir| resolve_path(working_dir, dir))
+            .or_else(crate::dirs::system_module_cache_dir)
+    };
+
     let host = NativeHost::new(NativeHostConfig {
         allowed_modules: Some(
             SETTINGS_ALLOWED_MODULES
@@ -908,6 +912,7 @@ fn load_user_settings(
         ),
         properties: Vec::new(),
         environment: host_env.to_vec(),
+        module_cache_dir: cli_module_cache_dir,
         timeout_ms: opts.timeout_ms,
         test_mode: opts.test_mode,
         internal_pkl_binary_eval: true,
@@ -1015,6 +1020,14 @@ fn load_project_file(
         .root_dir
         .as_deref()
         .map(|r| resolve_path(working_dir, r));
+    let cli_module_cache_dir = if opts.no_cache {
+        None
+    } else {
+        opts.cache_dir
+            .as_deref()
+            .map(|dir| resolve_path(working_dir, dir))
+            .or_else(crate::dirs::system_module_cache_dir)
+    };
 
     let host = NativeHost::new(NativeHostConfig {
         allowed_modules: opts.allowed_modules.clone(),
@@ -1022,6 +1035,7 @@ fn load_project_file(
         root_dir,
         properties: Vec::new(),
         environment: project_env,
+        module_cache_dir: cli_module_cache_dir,
         timeout_ms: opts.timeout_ms,
         test_mode: opts.test_mode,
         power_assertions: opts.power_assertions,
@@ -1207,7 +1221,7 @@ fn default_native_user_agent() -> String {
     } else {
         std::env::consts::OS
     };
-    format!("pkl-rs/0.32.1 ({os}; native)")
+    format!("pkl-rs/0.33.0 ({os}; native)")
 }
 
 fn build_http_client_config(

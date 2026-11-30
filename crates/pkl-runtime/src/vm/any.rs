@@ -7,18 +7,28 @@ pub(super) fn blocks(
     metadata: &mut Vec<BlockMetadata>,
 ) -> BTreeMap<(Arc<str>, Arc<str>), usize> {
     let source = crate::stdlib_sources::base();
-    let signature = "external function ifNonNull<Result>(transform: (NonNull) -> Result): Result?";
+    let signature = "external function ifNonNull<Result>(transform: (this) -> Result): Result?";
     let start = source.text.find(signature).unwrap();
-    let type_start = start + signature.find("(NonNull) -> Result").unwrap();
+    let type_start = start + signature.find("(this) -> Result").unwrap();
+    let ret_start = start + signature.find("Result?").unwrap();
     let block = blocks.len();
+    let result_param = TypeCheck::MethodParameter {
+        block,
+        index: 0,
+        name: "Result".into(),
+        span: Span::new(ret_start, ret_start + "Result".len()),
+    };
+    let ret_ty = TypeCheck::Nullable(Box::new(result_param));
     blocks.push(vec![
         Instruction::LoadLocal(0),
         Instruction::CheckType(Box::new(TypeCheck::Function {
             parameters: Some(vec![TypeCheck::NonNull]),
             result: Box::new(TypeCheck::Unknown),
             syntax: true,
+            parameterized: true,
         })),
         Instruction::Primitive(primitives::Operation::IfNonNull),
+        Instruction::CheckTypeIfGenericArgs(Box::new(ret_ty)),
         Instruction::Return,
     ]);
     metadata.push(BlockMetadata {
@@ -27,13 +37,12 @@ pub(super) fn blocks(
         declaration: Some(Span::new(start, start + signature.len())),
         spans: vec![
             None,
-            Some(Span::new(
-                type_start,
-                type_start + "(NonNull) -> Result".len(),
-            )),
+            Some(Span::new(type_start, type_start + "(this) -> Result".len())),
             None,
+            Some(Span::new(ret_start, ret_start + "Result?".len())),
             None,
         ],
+        type_parameter_count: 1,
         ..Default::default()
     });
     BTreeMap::from([(("Any".into(), "ifNonNull".into()), block)])
@@ -43,7 +52,7 @@ pub(super) fn blocks(
 /// Arity is checked after authored arguments, before entering the method body.
 pub(super) fn native_declaration(name: &str) -> Option<RuntimeFrame> {
     let (method, signature) = match name {
-        "getClass" => ("getClass", "external function getClass(): Class"),
+        "getClass" => ("getClass", "external function getClass(): Class<this>"),
         "objectToString" | "scalarToString" => ("toString", "external function toString(): String"),
         _ => return None,
     };
@@ -91,6 +100,7 @@ impl Vm {
         self.stack.push(Value::Function(id));
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn any_member(&mut self, receiver: &Value, name: &PklString, method: bool) -> bool {
         // Objects must search their ordinary method ancestry first. This also
         // preserves the distinct lookup origins of local and super calls.

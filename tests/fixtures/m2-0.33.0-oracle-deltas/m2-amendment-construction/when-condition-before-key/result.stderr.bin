@@ -1,0 +1,6 @@
+–– Pkl Error ––
+condition
+
+1 | (new Dynamic {}) { when (throw("condition")) { [throw("key")] = throw("body") } }
+                             ^^^^^^^^^^^^^^^^^^
+at  (repl:text)

@@ -120,12 +120,37 @@ fn aggregate_all_eighty_primary_raw_channels_and_fail_on_any_difference() {
                 }
                 _ => (false, false, false),
             }
-        } else if id == "version-next-patch-syntax" {
-            // Verified against live Apple Pkl 0.32.1 (`pkl-tools-0.32.1.jar`):
-            // `minPklVersion = "0.32.1"` now passes, reaching the syntax error.
+        } else if matches!(
+            id,
+            "version-next-patch-syntax"
+                | "version-future-prerelease-syntax"
+                | "version-future-build-syntax"
+        ) {
+            // Verified against live Apple Pkl 0.33.0 (`pkl-macos-aarch64` 0.33.0):
+            // `minPklVersion <= 0.33.0` now passes, reaching the syntax error.
             let expected_err = PklString::from(format!(
                 "–– Pkl Error ––\nUnexpected end of file.\n\n4 | value = (\n             ^\nat {name} ({uri})\n"
             ));
+            match payload {
+                Some(("error", ref text)) => {
+                    let utf16 = encoded_units(text);
+                    let utf8 = text.to_java_utf8();
+                    fs::write(actual.join("error.code-units.bin"), &utf16).unwrap();
+                    fs::write(actual.join("error.bin"), utf8.as_bytes()).unwrap();
+                    (
+                        status == b"error\n",
+                        utf16 == encoded_units(&expected_err),
+                        utf8.as_bytes() == expected_err.to_java_utf8().as_bytes(),
+                    )
+                }
+                _ => (false, false, false),
+            }
+        } else if id == "ast-invalid-modifier-high" {
+            // Verified against live Apple Pkl 0.33.0 (#1637): `minPklVersion = "99.9.9"`
+            // fails before abstract-property-with-body validation.
+            let expected_err = PklString::from(
+                "–– Pkl Error ––\nModule `declared.primaryName` requires Pkl version 99.9.9 or higher, but your Pkl version is 0.33.0.\n",
+            );
             match payload {
                 Some(("error", ref text)) => {
                     let utf16 = encoded_units(text);

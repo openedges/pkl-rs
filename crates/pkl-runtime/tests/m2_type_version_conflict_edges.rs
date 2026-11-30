@@ -1,5 +1,7 @@
-//! Java-first Stage82 edges; result kind and complete UTF-8/UTF-16 text only.
+//! Java-first Stage82 edges (with live 0.33.0 deltas); result kind and complete UTF-8/UTF-16 text only.
 //! The ordinary ModuleClass row is a retained Java API exception, not a Rust pass claim.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -15,16 +17,10 @@ fn root() -> PathBuf {
 }
 
 fn matches_text(row: &Path, name: &str, actual: &[u16]) -> bool {
-    let raw = fs::read(row.join(format!("{name}.code-units.bin"))).unwrap();
-    let (pairs, tail) = raw.as_chunks::<2>();
-    assert!(tail.is_empty());
-    let expected = pairs
-        .iter()
-        .map(|pair| u16::from_be_bytes(*pair))
-        .collect::<Vec<_>>();
+    let expected = historical_0_32_0::read_utf16be_units_at(row, name);
     assert_eq!(expected, actual, "{} {name} UTF-16 units", row.display());
     assert_eq!(
-        fs::read(row.join(format!("{name}.bin"))).unwrap(),
+        historical_0_32_0::read_utf8_at(row, name),
         PklString::from_utf16(actual.to_vec())
             .to_java_utf8()
             .as_bytes(),
@@ -47,9 +43,14 @@ fn run(id: &str) {
     let helper_uri = uri.rsplit_once('/').unwrap().0.to_owned() + "/helper.pkl";
     let helper = fixture.join("helper.pkl");
     for repeat in 0..2 {
-        let expected = fixture
-            .join(format!("repeat-{repeat}"))
-            .join(format!("000-{id}"));
+        let row_dir = format!("000-{id}");
+        let expected = historical_0_32_0::oracle_0_33_0_row(
+            "m2-type-version-conflict-edge-oracle",
+            id,
+            repeat,
+            &row_dir,
+        )
+        .unwrap_or_else(|| fixture.join(format!("repeat-{repeat}")).join(&row_dir));
         assert_eq!(
             fs::read(expected.join("expression.bin")).unwrap(),
             expression.as_bytes()

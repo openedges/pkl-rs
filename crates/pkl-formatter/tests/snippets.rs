@@ -21,7 +21,7 @@ fn snippet_dirs() -> (PathBuf, PathBuf) {
 }
 
 #[test]
-fn all_30_upstream_formatter_snippets_match_raw_bytes_and_are_idempotent() {
+fn all_31_upstream_formatter_snippets_match_raw_bytes_and_are_idempotent() {
     let (input_dir, output_dir) = snippet_dirs();
     let mut entries: Vec<PathBuf> = fs::read_dir(&input_dir)
         .expect("read FormatterSnippetTests/input")
@@ -32,8 +32,8 @@ fn all_30_upstream_formatter_snippets_match_raw_bytes_and_are_idempotent() {
 
     assert_eq!(
         entries.len(),
-        30,
-        "expected exactly 30 upstream FormatterSnippetTests inputs"
+        31,
+        "expected exactly 31 upstream FormatterSnippetTests inputs"
     );
 
     let formatter = Formatter::default();
@@ -203,28 +203,26 @@ fn formatter_test_format_to_streaming() {
 
 #[test]
 fn lexer_and_parser_error_formatting_matches_upstream() {
-    // Lexer ParserError Display matches Java Throwable.toString()
+    // Lexer ParserError is wrapped into GenericParserError with FullSpan in Pkl 0.33.0
     let err = format_str_latest("foo = \"/foo/\\${BAR}/baz\"").unwrap_err();
-    assert!(matches!(err, FormatError::Lexer { .. }));
+    assert!(matches!(err, FormatError::Parser { .. }));
     assert_eq!(
         err.to_string(),
-        "org.pkl.parser.ParserError: Invalid character escape sequence `\\$`.\n\nValid character escape sequences are:  \\n  \\r  \\t  \\\"  \\\\ \\<newline>"
+        "Invalid character escape sequence `\\$`.\n\nValid character escape sequences are:  \\n  \\r  \\t  \\\"  \\\\ \\<newline> at (1:13 - 1:15)"
     );
 
     // Single backtick
     let err = format_str_latest("`").unwrap_err();
-    assert!(matches!(err, FormatError::Lexer { .. }));
+    assert!(matches!(err, FormatError::Parser { .. }));
     assert_eq!(
         err.to_string(),
-        "org.pkl.parser.ParserError: Unexpected character `EOF`. Did you mean `backquote`?"
+        "Unexpected character `EOF`. Did you mean `backquote`? at (1:1 - 1:2)"
     );
 
-    // Block comment at EOF without trailing newline matches upstream Lexer quirk
-    let err = format_str_latest("/* comment */").unwrap_err();
-    assert!(matches!(err, FormatError::Lexer { .. }));
+    // Block comment at EOF without trailing newline is valid in Pkl 0.33.0
     assert_eq!(
-        err.to_string(),
-        "org.pkl.parser.ParserError: Unexpected end of file."
+        format_str_latest("/* comment */").expect("EOF block comment"),
+        "/* comment */\n"
     );
 
     // Parser GenericParserError Display matches `msg at (L:C - L:C)`

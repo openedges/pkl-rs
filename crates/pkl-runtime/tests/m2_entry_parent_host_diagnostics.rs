@@ -1,5 +1,7 @@
 //! Java fixes the diagnostic and import boundary; Rust separately tests suspension.
 //! Synchronous Java callback logs do not establish full asynchronous SPI count parity.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 
@@ -98,20 +100,23 @@ fn complete_error(probe: &mut SourceProbe, expected: &[u8]) -> usize {
 
 #[test]
 fn imported_parent_resume_preserves_all_three_java_diagnostics_and_retry() {
-    let rows: [(&str, &[u8]); 3] = [
+    let rows: [(&str, &str, &[u8]); 3] = [
         (
+            "000-inferred-set-alias",
             "inferredBag()[0]",
             include_bytes!(
                 "../../../tests/fixtures/m2-entry-parent-host/repeat-0/000-inferred-set-alias/result.stderr.code-units.bin"
             ),
         ),
         (
+            "001-inferred-string-alias",
             "inferredText()[0]",
             include_bytes!(
                 "../../../tests/fixtures/m2-entry-parent-host/repeat-0/001-inferred-string-alias/result.stderr.code-units.bin"
             ),
         ),
         (
+            "002-explicit-set-control",
             "explicitBag()[0]",
             include_bytes!(
                 "../../../tests/fixtures/m2-entry-parent-host/repeat-0/002-explicit-set-control/result.stderr.code-units.bin"
@@ -122,11 +127,20 @@ fn imported_parent_resume_preserves_all_three_java_diagnostics_and_retry() {
     for repetition in 0..2 {
         // The first repetition retains the exact recorded Java query order.
         // The second checks Rust error retry and cache ownership with GC.
-        for (index, (expression, expected)) in rows.iter().enumerate() {
+        for (index, (row_dir, expression, expected)) in rows.iter().enumerate() {
             probe
                 .evaluate_module_source(MAIN_URI, Some(MAIN), *expression, 0, None)
                 .unwrap();
-            let delayed_loads = complete_error(&mut probe, expected);
+            let live_override = historical_0_32_0::oracle_0_33_0_outcome(&format!(
+                "m2-entry-parent-host/repeat-0/{row_dir}"
+            ))
+            .map(|(_, u, _)| {
+                u.into_iter()
+                    .flat_map(u16::to_be_bytes)
+                    .collect::<Vec<u8>>()
+            });
+            let expected_bytes = live_override.as_deref().unwrap_or(expected);
+            let delayed_loads = complete_error(&mut probe, expected_bytes);
             if repetition == 0 && index == 0 {
                 assert!(delayed_loads > 0, "alias load did not suspend in Host");
             }

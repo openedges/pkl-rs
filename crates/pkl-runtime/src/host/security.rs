@@ -40,7 +40,7 @@ pub const DEFAULT_ALLOWED_RESOURCES: &[&str] = &[
 struct CompiledPattern {
     raw: String,
     literal_prefix: Option<String>,
-    regex: Arc<Utf16Regex>,
+    regex: Option<Arc<Utf16Regex>>,
 }
 
 fn is_plain_literal_pattern(pattern: &str) -> bool {
@@ -67,6 +67,13 @@ fn is_plain_literal_pattern(pattern: &str) -> bool {
 
 impl CompiledPattern {
     fn compile(pattern: &str) -> Result<Self, String> {
+        if is_plain_literal_pattern(pattern) {
+            return Ok(Self {
+                raw: pattern.to_string(),
+                literal_prefix: Some(pattern.to_string()),
+                regex: None,
+            });
+        }
         let units: Vec<u16> = pattern.encode_utf16().collect();
         let regex = crate::regex::compile_utf16(&units, "").map_err(|err| {
             format!(
@@ -74,22 +81,28 @@ impl CompiledPattern {
                 err.message
             )
         })?;
-        let literal_prefix = is_plain_literal_pattern(pattern).then(|| pattern.to_string());
         Ok(Self {
             raw: pattern.to_string(),
-            literal_prefix,
-            regex: Arc::new(regex),
+            literal_prefix: None,
+            regex: Some(Arc::new(regex)),
         })
     }
 
     fn looking_at(&self, input: &PklString) -> bool {
-        if let Some(prefix) = &self.literal_prefix
-            && let Some(text) = input.as_str()
-        {
-            return text.starts_with(prefix.as_str());
+        if let Some(prefix) = &self.literal_prefix {
+            if let Some(text) = input.as_str() {
+                return text.starts_with(prefix.as_str());
+            }
+            let mut in_u16 = input.encode_utf16();
+            return prefix
+                .encode_utf16()
+                .all(|unit| in_u16.next() == Some(unit));
         }
+        let Some(regex) = &self.regex else {
+            return false;
+        };
         let units: Vec<u16> = input.encode_utf16().collect();
-        self.regex
+        regex
             .looking_at(&units, Limits::default())
             .is_ok_and(|matched| matched.is_some())
     }
@@ -631,15 +644,225 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
-/// Helper checking `file:` leading-slash requirement on decoded scheme-specific part.
+/// Helper checking `file:` URI validity matching Pkl 0.33.0 `IoUtils.validateFileUri`:
+/// 1. Decoded scheme-specific part must start with `/` (`invalidOpaqueFileUri`).
+/// 2. Raw authority must be absent (`invalidRemoteFileUri`, #629).
 pub fn validate_file_uri_has_leading_slash(uri: &PklString) -> Result<(), PklString> {
     let Some(ssp) = decoded_scheme_specific_part(uri) else {
         return Err("File URIs must have a path that starts with `/` (e.g. file:/path/to/my_module.pkl).\nTo resolve relative paths, remove the scheme prefix (remove \"file:\").".into());
     };
-    if ssp.starts_with("/") {
-        Ok(())
+    if !ssp.starts_with("/") {
+        return Err("File URIs must have a path that starts with `/` (e.g. file:/path/to/my_module.pkl).\nTo resolve relative paths, remove the scheme prefix (remove \"file:\").".into());
+    }
+    if file_uri_has_raw_authority(uri) {
+        return Err("File URIs may not include an authority.".into());
+    }
+    Ok(())
+}
+
+/// Returns true iff `uri` has a non-empty raw authority (`file://host/...`),
+/// mirroring Java `uri.getRawAuthority() != null`.
+fn file_uri_has_raw_authority(uri: &PklString) -> bool {
+    let source = crate::source::SourceText::from(uri.clone());
+    let Some((_, tail)) = source.entire().split_once(":") else {
+        return false;
+    };
+    let Some(after_slashes) = tail.strip_prefix("//") else {
+        return false;
+    };
+    // Empty authority (`file:///...`) has `rawAuthority == null` in `java.net.URI`.
+    // Authority ends at `/`, `?`, `#`, or end of URI.
+    !after_slashes.is_empty()
+        && !after_slashes.starts_with("/")
+        && !after_slashes.starts_with("?")
+        && !after_slashes.starts_with("#")
+}
+
+fn is_dot_segment(seg: &str) -> bool {
+    seg == "." || seg.eq_ignore_ascii_case("%2e")
+}
+
+fn is_dot_dot_segment(seg: &str) -> bool {
+    let bytes = seg.as_bytes();
+    let rest = if let Some(r) = bytes.strip_prefix(b".") {
+        r
+    } else if bytes.len() >= 3
+        && bytes[0] == b'%'
+        && bytes[1] == b'2'
+        && matches!(bytes[2], b'e' | b'E')
+    {
+        &bytes[3..]
     } else {
-        Err("File URIs must have a path that starts with `/` (e.g. file:/path/to/my_module.pkl).\nTo resolve relative paths, remove the scheme prefix (remove \"file:\").".into())
+        return false;
+    };
+    rest == b"."
+        || (rest.len() == 3 && rest[0] == b'%' && rest[1] == b'2' && matches!(rest[2], b'e' | b'E'))
+}
+
+fn split_raw_path_segments(raw_segments: &str, decode_slash: bool) -> Vec<&str> {
+    if !decode_slash {
+        return raw_segments.split('/').collect();
+    }
+    let bytes = raw_segments.as_bytes();
+    let mut parts = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'/' {
+            parts.push(&raw_segments[start..i]);
+            i += 1;
+            start = i;
+        } else if i + 2 < bytes.len()
+            && bytes[i] == b'%'
+            && bytes[i + 1] == b'2'
+            && matches!(bytes[i + 2], b'f' | b'F')
+        {
+            parts.push(&raw_segments[start..i]);
+            i += 3;
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    parts.push(&raw_segments[start..]);
+    parts
+}
+
+/// Exact port of Pkl 0.33.0 `IoUtils.normalizeRawPath(String, boolean)` (#1937 / #1954).
+pub fn normalize_raw_path(raw_path: &str, decode_slash: bool) -> String {
+    let is_absolute = raw_path.starts_with('/');
+    let raw_segments = if is_absolute {
+        &raw_path[1..]
+    } else {
+        raw_path
+    };
+    let segments = split_raw_path_segments(raw_segments, decode_slash);
+    let mut result: Vec<&str> = Vec::with_capacity(segments.len());
+    for (idx, &segment) in segments.iter().enumerate() {
+        let is_last = idx + 1 == segments.len();
+        if is_dot_segment(segment) {
+            if is_last {
+                result.push("");
+            }
+        } else if is_dot_dot_segment(segment) {
+            if let Some(&top) = result.last()
+                && !is_dot_dot_segment(top)
+            {
+                result.pop();
+            } else {
+                result.push(segment);
+            }
+            if is_last {
+                result.push("");
+            }
+        } else {
+            result.push(segment);
+        }
+    }
+    let mut out = String::with_capacity(raw_path.len());
+    if is_absolute {
+        out.push('/');
+    }
+    for (idx, seg) in result.iter().enumerate() {
+        if idx > 0 {
+            out.push('/');
+        }
+        out.push_str(seg);
+    }
+    out
+}
+
+fn normalize_uri_path_str(uri_str: &str, decode_slash: bool) -> String {
+    let Some(colon) = uri_str.find(':') else {
+        return uri_str.to_owned();
+    };
+    let after_colon = &uri_str[colon + 1..];
+    // Opaque URI (scheme-specific part does not start with `/`).
+    if !after_colon.starts_with('/') {
+        return uri_str.to_owned();
+    }
+    let mut path_start = colon + 1;
+    let has_authority = after_colon.starts_with("//");
+    if has_authority {
+        path_start += 2;
+        let auth_end = uri_str[path_start..]
+            .find(['/', '?', '#'])
+            .map_or(uri_str.len(), |offset| path_start + offset);
+        path_start = auth_end;
+    }
+    let path_end = uri_str[path_start..]
+        .find(['?', '#'])
+        .map_or(uri_str.len(), |offset| path_start + offset);
+    let raw_path = &uri_str[path_start..path_end];
+    let normalized_path = normalize_raw_path(raw_path, decode_slash);
+    if normalized_path == raw_path {
+        return uri_str.to_owned();
+    }
+    let mut sb = String::with_capacity(uri_str.len() + 2);
+    sb.push_str(&uri_str[..path_start]);
+    if !has_authority && normalized_path.starts_with("//") {
+        sb.push_str("/.");
+    }
+    sb.push_str(&normalized_path);
+    sb.push_str(&uri_str[path_end..]);
+    sb
+}
+
+fn normalize_uri_str(uri_str: &str, has_hierarchical_uris: bool) -> String {
+    let Some(colon) = uri_str.find(':') else {
+        return uri_str.to_owned();
+    };
+    let scheme = &uri_str[..colon];
+    if scheme.eq_ignore_ascii_case("jar") {
+        let Some(bang) = uri_str.find('!') else {
+            return uri_str.to_owned();
+        };
+        if bang <= colon + 1 {
+            return uri_str.to_owned();
+        }
+        let archive_uri = &uri_str[colon + 1..bang];
+        let normalized_archive = normalize_uri_str(archive_uri, true);
+        if normalized_archive == archive_uri {
+            return uri_str.to_owned();
+        }
+        return format!("{scheme}:{normalized_archive}{}", &uri_str[bang..]);
+    }
+    if scheme.eq_ignore_ascii_case("file") {
+        return normalize_uri_path_str(uri_str, true);
+    }
+    if scheme.eq_ignore_ascii_case("package") || scheme.eq_ignore_ascii_case("projectpackage") {
+        let Some(hash) = uri_str.find('#') else {
+            return uri_str.to_owned();
+        };
+        let asset_path = &uri_str[hash + 1..];
+        if !asset_path.starts_with('/') {
+            return uri_str.to_owned();
+        }
+        let normalized = normalize_raw_path(asset_path, true);
+        if normalized == asset_path {
+            return uri_str.to_owned();
+        }
+        return format!("{}#{normalized}", &uri_str[..hash]);
+    }
+    if has_hierarchical_uris {
+        return normalize_uri_path_str(uri_str, false);
+    }
+    uri_str.to_owned()
+}
+
+/// Exact port of Pkl 0.33.0 `IoUtils.normalizeUri(URI, boolean)` (#1937 / #1954).
+pub fn normalize_security_uri(uri: &PklString, has_hierarchical_uris: bool) -> PklString {
+    if let Some(s) = uri.as_str() {
+        let normalized = normalize_uri_str(s, has_hierarchical_uris);
+        if normalized == s {
+            uri.clone()
+        } else {
+            PklString::from(normalized)
+        }
+    } else if has_hierarchical_uris {
+        crate::host::resources::normalize_lossless_uri(uri)
+    } else {
+        uri.clone()
     }
 }
 

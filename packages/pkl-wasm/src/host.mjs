@@ -260,7 +260,8 @@ export function formatTimeoutMessage(timeoutMs) {
   } else {
     secs = `${whole}.${frac.toString().padStart(2, '0')}`;
   }
-  return `Evaluation timed out after ${secs} second(s).`;
+  const unit = secs === '1' ? 'second' : 'seconds';
+  return `Evaluation timed out after ${secs} ${unit}.`;
 }
 
 /**

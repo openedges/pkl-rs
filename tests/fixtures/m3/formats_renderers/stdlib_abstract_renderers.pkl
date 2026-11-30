@@ -1,7 +1,7 @@
 import "pkl:test"
 
-class BadValueRenderer extends ValueRenderer {}
-class BadBytesRenderer extends BytesRenderer {}
+local class BadValueRenderer extends ValueRenderer {}
+local class BadBytesRenderer extends BytesRenderer {}
 
 errValDoc = test.catch(() -> new BadValueRenderer {}.renderDocument(1))
 errValVal = test.catch(() -> new BadValueRenderer {}.renderValue(1))

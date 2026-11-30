@@ -91,6 +91,7 @@ impl Vm {
         .at(key_span))
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn string_repeat_method(&mut self, receiver: Value) {
         let id = self.heap.allocate(Object {
             function: Some(Function {
@@ -272,6 +273,7 @@ pub(super) fn encode_block(
     block
 }
 impl Vm {
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn string_encode_method(&mut self, receiver: Value) {
         let id = self.heap.allocate(Object {
             function: Some(Function {

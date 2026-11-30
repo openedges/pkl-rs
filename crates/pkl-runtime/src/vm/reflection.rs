@@ -22,6 +22,7 @@ pub enum Kind {
     NullableType,
     FunctionType,
     ModuleType,
+    ThisType,
     UnknownType,
     NothingType,
     TypeVariable,
@@ -43,6 +44,7 @@ impl Kind {
             Self::NullableType => "NullableType",
             Self::FunctionType => "FunctionType",
             Self::ModuleType => "ModuleType",
+            Self::ThisType => "ThisType",
             Self::UnknownType => "UnknownType",
             Self::NothingType => "NothingType",
             Self::TypeVariable => "TypeVariable",
@@ -123,11 +125,11 @@ impl Kind {
             Self::FunctionType => &["parameterTypes", "returnType"],
             Self::TypeVariable => &["referent"],
             Self::SourceLocation => &["line", "column", "displayUri"],
-            Self::ModuleType | Self::UnknownType | Self::NothingType => &[],
+            Self::ModuleType | Self::ThisType | Self::UnknownType | Self::NothingType => &[],
         }
     }
 }
-const KINDS: [Kind; 17] = [
+const KINDS: [Kind; 18] = [
     Kind::Module,
     Kind::Class,
     Kind::TypeAlias,
@@ -141,6 +143,7 @@ const KINDS: [Kind; 17] = [
     Kind::NullableType,
     Kind::FunctionType,
     Kind::ModuleType,
+    Kind::ThisType,
     Kind::UnknownType,
     Kind::NothingType,
     Kind::TypeVariable,
@@ -159,6 +162,7 @@ pub enum Operation {
     UnionType,
     TypeVariable,
     ModuleType,
+    ThisType,
     UnknownType,
     NothingType,
     Nullable,
@@ -179,6 +183,7 @@ impl Operation {
             "#UnionType" => Self::UnionType,
             "#TypeVariable" => Self::TypeVariable,
             "#moduleType" => Self::ModuleType,
+            "#thisType" => Self::ThisType,
             "#unknownType" => Self::UnknownType,
             "#nothingType" => Self::NothingType,
             "#Type.nullable" => Self::Nullable,
@@ -191,7 +196,11 @@ impl Operation {
     pub(super) fn arity(self) -> usize {
         match self {
             Self::FunctionType => 2,
-            Self::ModuleType | Self::UnknownType | Self::NothingType | Self::Nullable => 0,
+            Self::ModuleType
+            | Self::ThisType
+            | Self::UnknownType
+            | Self::NothingType
+            | Self::Nullable => 0,
             _ => 1,
         }
     }
@@ -619,6 +628,9 @@ impl Vm {
                 } else if let Some(class) = self.cached_reflect_class(payload.kind) {
                     let id = self.allocate_mirror_with_class(payload, class)?;
                     run.values.push(Value::Object(id));
+                } else if payload.kind == Kind::SourceLocation {
+                    run.tasks.push(Task::FactoryClass(payload));
+                    run.tasks.push(Task::ImportModule("pkl:syntax".into()));
                 } else {
                     run.tasks.push(Task::FactoryClass(payload));
                     run.tasks.push(Task::ImportReflect);
@@ -683,7 +695,7 @@ impl Vm {
                 if actual != expected {
                     let mut error = RuntimeError::new(
                         ErrorKind::Type,
-                        format!("Expected {expected} type argument(s) but got {actual}."),
+                        expected_type_arguments_msg(expected, actual),
                     );
                     // DeclaredTypeNodes throws from an external node whose
                     // source section is unavailable. Keep the caller frame,
@@ -999,6 +1011,7 @@ impl Vm {
                 run.make(Kind::TypeVariable, vec![("referent", args[0].clone())])
             }
             Operation::ModuleType => run.make(Kind::ModuleType, vec![]),
+            Operation::ThisType => run.make(Kind::ThisType, vec![]),
             Operation::UnknownType => run.make(Kind::UnknownType, vec![]),
             Operation::NothingType => run.make(Kind::NothingType, vec![]),
             Operation::Nullable => {
@@ -1086,8 +1099,8 @@ impl Vm {
 
     pub(super) fn cached_factory_members(&self, kind: Kind) -> MemberList {
         use std::sync::OnceLock;
-        static SLOT0: OnceLock<(usize, [MemberList; 17])> = OnceLock::new();
-        static SLOT1: OnceLock<(usize, [MemberList; 17])> = OnceLock::new();
+        static SLOT0: OnceLock<(usize, [MemberList; KINDS.len()])> = OnceLock::new();
+        static SLOT1: OnceLock<(usize, [MemberList; KINDS.len()])> = OnceLock::new();
         let first_code = self.program.builtin_members[&FACTORY_BASE]
             .first()
             .map_or(0, |m| m.code);
@@ -1108,6 +1121,9 @@ impl Vm {
     }
 
     pub(super) fn cached_reflect_class(&self, kind: Kind) -> Option<ObjectId> {
+        if kind == Kind::SourceLocation {
+            return self.cached_syntax_class("SourceLocation");
+        }
         let modules::CachedModule::Value(reflect_mod) = self.modules_stdlib.get("pkl:reflect")?
         else {
             return None;

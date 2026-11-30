@@ -1,0 +1,11 @@
+–– Pkl Error ––
+Expected value of type `Int`, but got type `String`.
+Value: "wrong"
+
+1 | `THE REPL TEXT EXPR` = new Listing<Int> { "wrong" }
+                                       ^^^
+at  (repl:text)
+
+1 | `THE REPL TEXT EXPR` = new Listing<Int> { "wrong" }
+                                              ^^^^^^^
+at repl:text[#1] (repl:text)

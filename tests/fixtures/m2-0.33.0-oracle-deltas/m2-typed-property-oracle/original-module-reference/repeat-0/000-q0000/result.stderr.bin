@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+4 | class D extends ref.Domain { function renderReference(reference: ref.Reference<D, Any>): String = throw("not supported") }
+                        ^^^^^^
+at stage105.moduleReference#D (file:///stage105/typed-nullable/module-reference.pkl)
+
+5 | local d: D = new {}
+             ^
+at stage105.moduleReference (file:///stage105/typed-nullable/module-reference.pkl)

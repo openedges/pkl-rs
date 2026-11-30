@@ -1,0 +1,8 @@
+–– Pkl Error ––
+Object of type `Mapping` cannot have a property (other than `default`).
+
+1 | (Mapping) { value = 7 }
+                ^^^^^
+at  (repl:text)
+
+Objects of type `Listing` and `Mapping` can only have a `default` property (and `local` properties). If you did not mean to set a property, you probably got the syntax wrong. For example, `obj { name = "Pigeon" }` sets a property, whereas `obj { ["name"] = "Pigeon" }` adds an entry.

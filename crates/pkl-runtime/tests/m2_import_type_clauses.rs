@@ -1,4 +1,6 @@
 //! Exact independent Java import-clause/type-namespace boundaries.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::{probe::SourceProbe, value::PklString};
@@ -469,7 +471,7 @@ fn java_import_clauses_are_types_but_import_values_are_not() {
         },
     ];
     let mut failures = Vec::new();
-    for row in rows {
+    for (index, row) in rows.iter().enumerate() {
         // Each source has the captured virtual URI, supplied in memory. A fresh
         // evaluator prevents one module's cached source from replacing another.
         let mut probe = SourceProbe::new_module_evaluator("compact", true, false, false).unwrap();
@@ -499,20 +501,23 @@ fn java_import_clauses_are_types_but_import_values_are_not() {
         } else {
             event.error.as_ref()
         };
-        let expected = units(row.utf16);
-        if event.kind != row.kind
+        let (expected_kind, expected, expected_utf8) = historical_0_32_0::oracle_0_33_0_outcome(
+            &format!("m2-import-type-clauses/{index:03}-{}", row.id),
+        )
+        .unwrap_or_else(|| (row.kind, units(row.utf16), row.utf8.to_vec()));
+        if event.kind != expected_kind
             || actual.is_none_or(|value| {
                 *value != expected
                     || PklString::from_utf16(value.clone())
                         .to_java_utf8()
                         .as_bytes()
-                        != row.utf8
+                        != expected_utf8.as_slice()
             })
         {
             failures.push(format!(
                 "{}: expected {} {:?}, got {} {:?}",
                 row.id,
-                row.kind,
+                expected_kind,
                 String::from_utf16_lossy(&expected),
                 event.kind,
                 actual.map(|v| String::from_utf16_lossy(v))

@@ -1,0 +1,6 @@
+–– Pkl Error ––
+parent
+
+1 | (throw("parent")) { value = throw("body") }
+     ^^^^^^^^^^^^^^^
+at  (repl:text)

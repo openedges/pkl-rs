@@ -1,0 +1,10 @@
+–– Pkl Error ––
+callback
+
+1 | (wrong.fold(0, (acc, key, value) -> throw("callback"))).toString()
+                                        ^^^^^^^^^^^^^^^^^
+at repl:text.<function#1> (repl:text)
+
+1 | (wrong.fold(0, (acc, key, value) -> throw("callback"))).toString()
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

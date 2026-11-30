@@ -1,0 +1,15 @@
+–– Pkl Error ––
+Type constraint `this.isBlank` violated.
+Value: "a"
+
+9 | typedThisFailure: String(this.isBlank) = "a"
+                             ^^^^^^^^^^^^
+at string-properties#typedThisFailure (file:///stage67/string-properties.pkl)
+
+9 | typedThisFailure: String(this.isBlank) = "a"
+                                             ^^^
+at string-properties#typedThisFailure (file:///stage67/string-properties.pkl)
+
+1 | module.typedThisFailure
+    ^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

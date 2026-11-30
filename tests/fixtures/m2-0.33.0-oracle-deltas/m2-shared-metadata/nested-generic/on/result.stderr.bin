@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+2 | class D extends ref.Domain {
+                        ^^^^^^
+at nested-generic#D (file:///stage132-shared/nested-generic.pkl)
+
+12 | output { text = if (r.ints[0]["k"] is ref.Reference<D, Int?> && r.strings[0]["k"] is ref.Reference<D, String?> && !(r.strings[0]["k"] is ref.Reference<D, Int>)) "ok" else "bad" }
+                                                         ^
+at nested-generic#output.text (file:///stage132-shared/nested-generic.pkl)

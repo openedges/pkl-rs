@@ -105,6 +105,39 @@ impl Vm {
         }
     }
 
+    pub(super) fn syntax_display_uri(
+        &mut self,
+        source_uri: Option<PklString>,
+        start_line: usize,
+        start_column: usize,
+        end_line: usize,
+        end_column: usize,
+    ) -> Result<Option<PklString>, RuntimeError> {
+        let Some(module_uri) = source_uri else {
+            return Ok(Some(PklString::default()));
+        };
+        let raw = LogFrame {
+            module_uri,
+            member_name: None,
+            source_lines: Arc::from([]),
+            start_line,
+            start_column,
+            end_line,
+            end_column,
+        };
+        let transformer = if self.in_stdlib_bootstrap() {
+            FrameTransformer::Default
+        } else {
+            self.context.frame_transformer
+        };
+        if transformer == FrameTransformer::Host {
+            self.suspend_frame_transform(raw, Continuation::Reflection)?;
+            Ok(None)
+        } else {
+            Ok(Some(transformer.transform(raw).module_uri))
+        }
+    }
+
     fn next_frame_request_id(&mut self) -> Result<u64, RuntimeError> {
         let id = self.next_request;
         self.next_request = id
@@ -161,6 +194,12 @@ impl Vm {
             .and_then(|frame| frame.warning.take())
         {
             self.publish_method_call(warning)?;
+        } else if self
+            .frames
+            .last_mut()
+            .is_some_and(|frame| std::mem::take(&mut frame.module_warning_pending))
+        {
+            // Module deprecation warning acknowledged; resume at next instruction.
         } else {
             self.frames
                 .last_mut()
@@ -218,7 +257,10 @@ impl Vm {
                 },
                 Ok(frame),
             ) => {
-                if let Err(message) = crate::diagnostic::validate_transformed_frame(&frame) {
+                if let Err(message) = crate::diagnostic::validate_transformed_frame(
+                    &frame,
+                    rendering.for_expression_input(),
+                ) {
                     let mut error =
                         RuntimeError::callback_failure(CallbackOrigin::DiagnosticRenderer, message);
                     error.rendered_diagnostic = Some(error.message.clone());

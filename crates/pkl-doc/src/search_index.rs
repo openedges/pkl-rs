@@ -596,6 +596,7 @@ fn append_type(store: &SchemaStore, ty: &PType, out: &mut String) {
         PType::Unknown => out.push_str("unknown"),
         PType::Nothing => out.push_str("nothing"),
         PType::Module => out.push_str("module"),
+        PType::This => out.push_str("this"),
         // Exact upstream quirk (`SearchIndexGenerator.kt:347`): appends `\"lit\"` so JSON encodes `\\\"lit\\\"`.
         PType::StringLiteral(lit) => {
             out.push_str("\\\"");

@@ -427,27 +427,13 @@ impl DocModule {
         source_url: Option<String>,
         examples: Vec<ModuleSchema>,
     ) -> Self {
-        // Exact upstream quirk (`DocGenerator.kt:347`):
-        // `name.pathEncoded.substring(parent.docPackageInfo.moduleNamePrefix.length).replace('.', '/')`
-        // Advance by UTF-16 code units along `char_indices()` so multi-byte UTF-8 characters
-        // match Kotlin `String.substring` without ever slicing mid-codepoint or panicking.
-        let encoded = encode_path(&schema.module_name);
-        let prefix_utf16_len = parent_info.module_name_prefix.encode_utf16().count();
-        let mut utf16_seen = 0usize;
-        let mut split_byte = encoded.len();
-        for (byte_idx, ch) in encoded.char_indices() {
-            if utf16_seen >= prefix_utf16_len {
-                split_byte = byte_idx;
-                break;
-            }
-            utf16_seen += ch.len_utf16();
-        }
-        let path = if utf16_seen < prefix_utf16_len {
-            encoded.as_str()
-        } else {
-            &encoded[split_byte..]
-        }
-        .replace('.', "/");
+        // Matches Apple Pkl 0.33.0 (`DocGenerator.kt:347`, #1909):
+        // `name.removePrefix(parent.docPackageInfo.moduleNamePrefix).pathEncoded.replace('.', '/')`
+        let stripped = schema
+            .module_name
+            .strip_prefix(&parent_info.module_name_prefix)
+            .unwrap_or(&schema.module_name);
+        let path = encode_path(stripped).replace('.', "/");
         let min_pkl_version = module_info_min_pkl_version(&schema.annotations);
         let deprecation = annotations_deprecation(&schema.annotations);
         let is_unlisted = annotations_is_unlisted(&schema.annotations);

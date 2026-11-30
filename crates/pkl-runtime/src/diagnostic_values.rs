@@ -598,7 +598,9 @@ impl Renderer<'_> {
         } else {
             if !implicit {
                 self.append("new ");
-                self.append_units(object_name(id, self.heap)?.encode_utf16());
+                self.append_units(
+                    type_name(&Value::Object(id), self.heap, self.module)?.encode_utf16(),
+                );
                 self.append(" ");
             }
             self.append("{");
@@ -827,7 +829,7 @@ mod tests {
         assert_eq!(type_name(&value, &heap, "test").unwrap(), "test#Child");
         assert_eq!(
             render(&value, &heap, "test", 80).unwrap(),
-            "new Child { z = ?; a = ?; m = ? }"
+            "new test#Child { z = ?; a = ?; m = ? }"
         );
         heap.get_mut(object).unwrap().complete_cache(
             CacheKey {
@@ -841,7 +843,7 @@ mod tests {
         let before = heap.get(object).unwrap().cache_slots.len();
         assert_eq!(
             render(&value, &heap, "test", 80).unwrap(),
-            "new Child { z = ?; a = 1; m = ? }"
+            "new test#Child { z = ?; a = 1; m = ? }"
         );
         assert_eq!(heap.get(object).unwrap().cache_slots.len(), before);
     }

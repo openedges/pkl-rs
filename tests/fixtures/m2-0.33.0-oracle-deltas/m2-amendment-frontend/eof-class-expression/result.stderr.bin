@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Unexpected token `class`.
+
+1 | class Missing {
+    ^^^^^
+at  (repl:text)

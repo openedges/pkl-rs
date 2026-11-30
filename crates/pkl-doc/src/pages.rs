@@ -922,6 +922,7 @@ impl<'a> PageCtx<'a> {
             PType::Unknown => w.text("unknown"),
             PType::Nothing => w.text("nothing"),
             PType::Module => w.text("module"),
+            PType::This => w.text("this"),
             PType::StringLiteral(lit) => w.text(&format!("\"{lit}\"")),
             PType::Class {
                 class_id,

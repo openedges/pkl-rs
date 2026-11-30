@@ -1,0 +1,10 @@
+–– Pkl Error ––
+Cannot find type `Domain` in module `pkl.ref`.
+
+3 | class Domain extends ref.Domain { function renderReference(value: ref.Reference<Domain,Any>): String = throw("render must not be reached") }
+                             ^^^^^^
+at pkl.stage103.referenceInheritance#Domain (file:///stage103/reference-module-subclass-legal.pkl)
+
+4 | hidden domain: Domain = new {}
+                   ^^^^^^
+at pkl.stage103.referenceInheritance (file:///stage103/reference-module-subclass-legal.pkl)

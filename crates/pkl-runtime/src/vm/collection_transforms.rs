@@ -224,6 +224,7 @@ pub(super) fn blocks(
                 parameters: Some(vec![TypeCheck::Any; arity]),
                 result: Box::new(TypeCheck::Any),
                 syntax: true,
+                parameterized: true,
             })),
             Instruction::BeginCollectionTransform(operation),
             Instruction::CollectionTransformNext { end: 0 },
@@ -268,21 +269,122 @@ pub(super) fn blocks(
                 code.push(Instruction::Jump(3));
             }
         }
+        let block = blocks.len();
+        let ret_span = Span::new(closing + 3, declaration_end);
+        let (type_parameter_count, generic_ret_ty) = match (class, operation) {
+            ("List", Map | Indexed | NonNull | NonNullIndexed | FlatMap | FlatMapIndexed) => {
+                let param = TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Result".into(),
+                    span: ret_span,
+                };
+                (
+                    1,
+                    Some(TypeCheck::ParameterizedCollection {
+                        kind: CollectionKind::List,
+                        arguments: vec![(param, ret_span)],
+                    }),
+                )
+            }
+            ("Set", Map | Indexed | NonNull | NonNullIndexed | FlatMap | FlatMapIndexed) => {
+                let param = TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Result".into(),
+                    span: ret_span,
+                };
+                (
+                    1,
+                    Some(TypeCheck::ParameterizedCollection {
+                        kind: CollectionKind::Set,
+                        arguments: vec![(param, ret_span)],
+                    }),
+                )
+            }
+            ("Map", Map | FlatMap) => {
+                let k = TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "NewKey".into(),
+                    span: ret_span,
+                };
+                let v = TypeCheck::MethodParameter {
+                    block,
+                    index: 1,
+                    name: "NewValue".into(),
+                    span: ret_span,
+                };
+                (
+                    2,
+                    Some(TypeCheck::ParameterizedCollection {
+                        kind: CollectionKind::Map,
+                        arguments: vec![(k, ret_span), (v, ret_span)],
+                    }),
+                )
+            }
+            ("Map", Keys) => {
+                let k = TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "NewKey".into(),
+                    span: ret_span,
+                };
+                (
+                    1,
+                    Some(TypeCheck::ParameterizedCollection {
+                        kind: CollectionKind::Map,
+                        arguments: vec![(k, ret_span), (TypeCheck::Any, ret_span)],
+                    }),
+                )
+            }
+            ("Map", Values) => {
+                let v = TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "NewValue".into(),
+                    span: ret_span,
+                };
+                (
+                    1,
+                    Some(TypeCheck::ParameterizedCollection {
+                        kind: CollectionKind::Map,
+                        arguments: vec![(TypeCheck::Any, ret_span), (v, ret_span)],
+                    }),
+                )
+            }
+            (_, Fold) => (
+                1,
+                Some(TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Result".into(),
+                    span: ret_span,
+                }),
+            ),
+            _ => (0, None),
+        };
         let end = code.len();
         code[3] = Instruction::CollectionTransformNext { end };
         if selector {
             code[6] = Instruction::CollectionDistinctStep { next: 3, end };
         }
-        code.extend([Instruction::EndCollectionTransform, Instruction::Return]);
+        code.push(Instruction::EndCollectionTransform);
         let mut spans = vec![None; code.len()];
         spans[1] = Some(Span::new(parameter, type_end));
-        let block = blocks.len();
+        if let Some(ret_ty) = generic_ret_ty {
+            code.push(Instruction::CheckTypeIfGenericArgs(Box::new(ret_ty)));
+            spans.push(Some(ret_span));
+        }
+        code.push(Instruction::Return);
+        spans.push(None);
         blocks.push(code);
         metadata.push(BlockMetadata {
             source: Some(source.clone()),
             member: format!("#{class}.{}", operation.name()).into(),
             declaration: Some(Span::new(start, declaration_end)),
             spans,
+            type_parameter_count,
             ..BlockMetadata::default()
         });
         block
@@ -562,7 +664,8 @@ impl TransformRun {
                 return None;
             }
         }
-        #[inline(always)]
+        #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+        #[cfg_attr(target_arch = "wasm32", inline(never))]
         fn fast_lookup_hint<'a>(
             obj: &'a Object,
             name: &PklString,
@@ -592,7 +695,8 @@ impl TransformRun {
             }
             super::fast_lookup_cached(obj, None, name, false)
         }
-        #[inline(always)]
+        #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+        #[cfg_attr(target_arch = "wasm32", inline(never))]
         fn fast_hop_val(
             heap: &Heap,
             oid: ObjectId,
@@ -624,7 +728,8 @@ impl TransformRun {
             }
             None
         }
-        #[inline(always)]
+        #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
+        #[cfg_attr(target_arch = "wasm32", inline(never))]
         fn fast_hop_obj(
             heap: &Heap,
             oid: ObjectId,
@@ -749,7 +854,8 @@ impl TransformRun {
         Some((done.saturating_mul(step_cost).max(1), finished))
     }
 
-    #[inline]
+    #[cfg_attr(not(target_arch = "wasm32"), inline)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn try_fast_map_next(
         &mut self,
         heap: &Heap,
@@ -818,6 +924,7 @@ impl TransformRun {
 }
 
 impl Vm {
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn collection_projection_member(
         &mut self,
         receiver: Value,
@@ -930,6 +1037,7 @@ impl Vm {
         Ok(true)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn collection_transform_method(
         &mut self,
         receiver: Value,
@@ -1164,15 +1272,26 @@ impl Vm {
             self.stack.push(fast_result);
             return self.jump(ret_pc);
         }
-        let mut members = if strict_list_len.is_some() {
-            Vec::new()
+        let listing_is_distinct =
+            matches!(operation, Operation::Projection(Projection::IsDistinct));
+        let (mut members, lazy) = if listing_is_distinct {
+            (
+                Vec::new(),
+                Some(LazyEvery {
+                    members: collections::render_members(&self.heap, source)?,
+                    seen: Vec::new(),
+                    awaiting: None,
+                }),
+            )
+        } else if strict_list_len.is_some() {
+            (Vec::new(), None)
         } else if matches!(
             operation,
             Operation::Projection(Projection::KeysHash | Projection::MapContainsValue)
         ) {
-            self.map_hash_members(source)?
+            (self.map_hash_members(source)?, None)
         } else {
-            collections::ordered_members(&self.heap, source)?
+            (collections::ordered_members(&self.heap, source)?, None)
         };
         if reverse {
             members.reverse();
@@ -1244,7 +1363,7 @@ impl Vm {
             } else {
                 None
             },
-            lazy: None,
+            lazy,
             inner: None,
             distinct: match operation {
                 Operation::Projection(
@@ -1256,18 +1375,6 @@ impl Vm {
                 _ => None,
             },
         }));
-        if matches!(operation, Operation::Projection(Projection::IsDistinct)) {
-            // VmObject.forceAndIterateMemberValues forces all direct values first.
-            frame
-                .collection_transform
-                .as_mut()
-                .unwrap()
-                .distinct
-                .as_mut()
-                .unwrap()
-                .shallow = true;
-            self.force_shallow_frame(Value::Object(source))?;
-        }
         Ok(())
     }
 
@@ -1291,26 +1398,8 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn collection_transform_next(&mut self, end: usize) -> Result<(), RuntimeError> {
-        if self
-            .frames
-            .last()
-            .and_then(|f| f.collection_transform.as_ref())
-            .and_then(|r| r.distinct.as_ref())
-            .is_some_and(|r| r.shallow)
-        {
-            self.pop()?;
-            self.frames
-                .last_mut()
-                .unwrap()
-                .collection_transform
-                .as_mut()
-                .unwrap()
-                .distinct
-                .as_mut()
-                .unwrap()
-                .shallow = false;
-        }
         if self
             .frames
             .last()
@@ -1487,6 +1576,7 @@ impl Vm {
         Ok(())
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn collection_transform_project(&mut self, next: usize) -> Result<(), RuntimeError> {
         let value = self.pop()?;
         let (operation, source, key, input) = {
@@ -1697,6 +1787,7 @@ pub(super) fn format_list_element_name(target_index: usize, idx: usize) -> PklSt
 
 impl Vm {
     /// Build a strict immutable `List` directly from precomputed elements using compact dense storage.
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn build_strict_list(&mut self, values: Vec<Value>) -> ObjectId {
         let len = values.len();
         if len == 0 {
@@ -1717,6 +1808,7 @@ impl Vm {
         })
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn append_strict_element(&mut self) -> Result<(), RuntimeError> {
         let value = self.pop()?;
         let target = self.builder()?;
@@ -1764,6 +1856,7 @@ impl Vm {
         )
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn end_collection_transform(&mut self) -> Result<(), RuntimeError> {
         let frame = self.frames.last_mut().expect("transform frame");
         let run = frame
@@ -2092,6 +2185,7 @@ pub(super) fn every_blocks(
                 parameters: Some(vec![TypeCheck::Any; arity]),
                 result: Box::new(TypeCheck::Any),
                 syntax: true,
+                parameterized: true,
             })),
             Instruction::BeginCollectionEvery,
             Instruction::CollectionTransformNext { end: 7 },
@@ -2296,6 +2390,11 @@ impl Vm {
             .collection_transform
             .as_mut()
             .unwrap();
+        if matches!(run.operation, Operation::Projection(Projection::IsDistinct)) {
+            run.current = Some((member.key, value.clone()));
+            self.stack.push(value);
+            return Ok(());
+        }
         self.stack
             .push(run.callback.clone().expect("every callback"));
         if self.heap.get(run.source)?.collection_kind == CollectionKind::Mapping {
@@ -2567,19 +2666,10 @@ impl InsertionHashIndex {
         }
     }
 }
-#[derive(Clone, Copy)]
-struct ListingDistinctLookup {
-    // Capture once before equality. A suspended comparison can reenter hashing
-    // and change an object's cache, but HashMap.putVal keeps its hash argument.
-    hash: Option<i32>,
-}
 struct DistinctRun {
     values: Vec<Value>,
     economic: crate::economic_map::EconomicMapIndex,
-    listing_index: InsertionHashIndex,
-    listing_lookup: Option<ListingDistinctLookup>,
     stage: DistinctStage,
-    shallow: bool,
     result: bool,
 }
 impl Default for DistinctRun {
@@ -2587,10 +2677,7 @@ impl Default for DistinctRun {
         Self {
             values: Vec::new(),
             economic: Default::default(),
-            listing_index: Default::default(),
-            listing_lookup: None,
             stage: DistinctStage::Lookup,
-            shallow: false,
             result: true,
         }
     }
@@ -2634,6 +2721,7 @@ impl Vm {
     // VmListingOrMapping.getCachedValue steals an Identifier-valued property
     // only through empty-member wrappers, without applying the element type.
     // Mapping.default uses this same cache path before an implicit invocation.
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn steal_collection_property(
         &mut self,
         receiver: ObjectId,
@@ -2730,59 +2818,31 @@ impl Vm {
             Operation::Projection(Projection::IsDistinct | Projection::ListIsDistinct)
                 | Operation::Callback(Transform::IsDistinctBy)
         );
-        let listing = matches!(
-            self.frames
-                .last()
-                .unwrap()
-                .collection_transform
-                .as_ref()
-                .unwrap()
-                .operation,
-            Operation::Projection(Projection::IsDistinct)
-        );
         match self.distinct_run().stage {
             DistinctStage::Lookup => {
                 // EconomicMapImpl.findLinear does not request a hash. Keep
                 // both preparation and lookup inside the actual hashed path;
                 // the fifth distinct insertion starts hashing only after append.
-                let hashed = listing || self.distinct_run().economic.has_hash();
-                let hash = match (listing, self.distinct_run().listing_lookup) {
-                    (true, Some(lookup)) => lookup.hash,
-                    _ => {
-                        let hash = if hashed {
-                            if self.prepare_keys(vec![value.clone()])? {
-                                return Ok(());
-                            }
-                            self.java_hash(&value)?
-                        } else {
-                            None
-                        };
-                        if listing {
-                            self.distinct_run_mut().listing_lookup =
-                                Some(ListingDistinctLookup { hash });
-                        }
-                        hash
+                let hashed = self.distinct_run().economic.has_hash();
+                let hash = if hashed {
+                    if self.prepare_keys(vec![value.clone()])? {
+                        return Ok(());
                     }
-                };
-                let candidates = if listing {
-                    // JDK's spread function is bijective, so equal full spread
-                    // hashes are exactly equal raw hashes. Same-hash and unknown
-                    // entries remain in insertion order; collision-tree ordering
-                    // retains the existing bounded audit scope.
-                    let run = self.distinct_run();
-                    run.listing_index.candidates(hash, &run.values)
+                    self.java_hash(&value)?
                 } else {
-                    self.distinct_run()
-                        .economic
-                        .candidates(if hashed {
-                            Some(hash.unwrap_or(0))
-                        } else {
-                            None
-                        })
-                        .into_iter()
-                        .map(|i| self.distinct_run().values[i].clone())
-                        .collect()
+                    None
                 };
+                let candidates: Vec<Value> = self
+                    .distinct_run()
+                    .economic
+                    .candidates(if hashed {
+                        Some(hash.unwrap_or(0))
+                    } else {
+                        None
+                    })
+                    .into_iter()
+                    .map(|i| self.distinct_run().values[i].clone())
+                    .collect();
                 if self.search_key(&value, candidates.clone())? {
                     return Ok(());
                 }
@@ -2793,20 +2853,11 @@ impl Vm {
                     self.pop()?;
                     if stop_on_duplicate {
                         let run = self.distinct_run_mut();
-                        run.listing_lookup = None;
                         run.result = false;
                         self.jump(end)?;
                     } else {
                         self.jump(next)?;
                     }
-                    return Ok(());
-                }
-                if listing {
-                    let run = self.distinct_run_mut();
-                    run.listing_index.insert(hash, run.values.len());
-                    run.values.push(value);
-                    run.listing_lookup = None;
-                    self.pop()?;
                     return Ok(());
                 }
                 self.distinct_run_mut().stage = DistinctStage::Grow;

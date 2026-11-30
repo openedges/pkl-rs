@@ -1,0 +1,6 @@
+–– Pkl Error ––
+parent-first
+
+1 | (throw("parent-first")) { for (x in List(throw("source"))) { [x] = throw("body") } }
+     ^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

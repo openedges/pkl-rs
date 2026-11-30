@@ -3648,7 +3648,7 @@ pub fn module_err_to_read_failure(err: ModuleHostError) -> ReadFailure {
     }
 }
 
-/// Static import declarations for all 23 Pkl 0.32.0 standard library modules (`crates/pkl-runtime/src/stdlib/*.pkl`),
+/// Static import declarations for all 25 Pkl 0.33.0 standard library modules (`crates/pkl-runtime/src/stdlib/*.pkl`),
 /// mirroring `ModuleKeys.StandardLibrary.loadSource()` for `ImportGraphAnalysis` (`pkl:*`).
 fn stdlib_analysis_source(uri: &PklString) -> Option<&'static str> {
     match uri.as_str()? {
@@ -3657,6 +3657,7 @@ fn stdlib_analysis_source(uri: &PklString) -> Option<&'static str> {
             "import \"pkl:json\"\n\
              import \"pkl:jsonnet\"\n\
              import \"pkl:math\"\n\
+             import \"pkl:net\"\n\
              import \"pkl:pklbinary\"\n\
              import \"pkl:protobuf\"\n\
              import \"pkl:xml\"\n\
@@ -3682,12 +3683,13 @@ fn stdlib_analysis_source(uri: &PklString) -> Option<&'static str> {
              import \"pkl:reflect\"\n\
              import \"pkl:semver\"\n",
         ),
-        "pkl:protobuf" => Some("import \"pkl:reflect\"\n"),
-        "pkl:reflect" => Some("import \"pkl:base\"\n"),
+        "pkl:protobuf" => Some("import \"pkl:json\"\nimport \"pkl:reflect\"\n"),
+        "pkl:reflect" => Some("import \"pkl:base\"\nimport \"pkl:syntax\"\n"),
         "pkl:release" => Some("import \"pkl:semver\"\n"),
         "pkl:settings" => Some("import \"pkl:EvaluatorSettings\"\n"),
-        "pkl:json" | "pkl:jsonnet" | "pkl:math" | "pkl:pklbinary" | "pkl:platform" | "pkl:ref"
-        | "pkl:semver" | "pkl:shell" | "pkl:test" | "pkl:xml" | "pkl:yaml" => Some(""),
+        "pkl:json" | "pkl:jsonnet" | "pkl:math" | "pkl:net" | "pkl:pklbinary" | "pkl:platform"
+        | "pkl:ref" | "pkl:semver" | "pkl:shell" | "pkl:syntax" | "pkl:test" | "pkl:xml"
+        | "pkl:yaml" => Some(""),
         _ => None,
     }
 }

@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Expected method `any-if-non-null#BoxWithMethod.ifNonNull` overriding `pkl.base#Any.ifNonNull` to have 1 type parameter, but got 0.
+
+8 | open class BoxWithMethod { function ifNonNull(f) = "override" }
+                               ^^^^^^^^^^^^^^^^^^^^^
+at any-if-non-null#BoxWithMethod (file:///stage58/any-if-non-null.pkl)
+
+1 | (new BoxWithMethod {}).ifNonNull((x) -> "base")
+         ^^^^^^^^^^^^^
+at  (repl:text)
+
+1 | (new BoxWithMethod {}).ifNonNull((x) -> "base")
+     ^^^^^^^^^^^^^^^^^^^^
+at <unknown> (repl:text)

@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Expected method `any-if-non-null#ConstShadow.ifNonNull` overriding `pkl.base#Any.ifNonNull` to have 1 type parameter, but got 0.
+
+19 | class ConstShadow { const function ifNonNull(f) = "const shadow"; const function run() = this.ifNonNull((x) -> x) }
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at any-if-non-null#ConstShadow (file:///stage58/any-if-non-null.pkl)
+
+1 | (new ConstShadow {}).run()
+         ^^^^^^^^^^^
+at  (repl:text)
+
+1 | (new ConstShadow {}).run()
+     ^^^^^^^^^^^^^^^^^^
+at <unknown> (repl:text)

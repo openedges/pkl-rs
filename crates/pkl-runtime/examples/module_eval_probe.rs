@@ -77,9 +77,7 @@ fn strip_wrapper_frames(stderr: &str, wrapper_uri: &str) -> String {
         if line.trim_start().starts_with("at ") {
             if line.contains(wrapper_uri) || line.contains("at pkl.base#Module.output.") {
                 break;
-            } else if line.contains("at pkl.EvaluatorSettings#resolvePath")
-                || line.contains("at pkl.Project#resolvedEvaluatorSettings")
-            {
+            } else if line.contains("at pkl.EvaluatorSettings#resolvePath") {
                 current_frame_lines.clear();
             } else {
                 result.append(&mut current_frame_lines);
@@ -173,7 +171,7 @@ local v = proj.output.value
 local isProj = v is Project
 local isMod = v == proj
 local rawSettings = if (isProj) v.evaluatorSettings else null
-local s = if (isProj) v.resolvedEvaluatorSettings else null
+local s = if (isProj) (if (rawSettings == null) v.resolvedEvaluatorSettings else v.resolvedEvaluatorSettings) else null
 
 output {{
   renderer = new JsonRenderer {{ indent = "" }}
@@ -1418,11 +1416,11 @@ fn adjust_test_mode_stderr(stderr: &[u8]) -> Vec<u8> {
                         let uri = &inside[..comma];
                         modified_line = format!("{}({})", &modified_line[..open], uri);
                     }
-                } else if inside.starts_with("https://github.com/apple/pkl/blob/0.32.1/stdlib/")
+                } else if inside.starts_with("https://github.com/apple/pkl/blob/0.33.0/stdlib/")
                     && let Some(pkl_end) = inside.find(".pkl#L")
                 {
                     let mod_name =
-                        &inside["https://github.com/apple/pkl/blob/0.32.1/stdlib/".len()..pkl_end];
+                        &inside["https://github.com/apple/pkl/blob/0.33.0/stdlib/".len()..pkl_end];
                     modified_line = format!("{}(pkl:{})", &modified_line[..open], mod_name);
                 }
             }

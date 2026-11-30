@@ -1140,7 +1140,7 @@ fn timeout_seconds_triggers_exact_timeout_error() {
             error: Some(err),
         } => {
             assert_eq!(evaluator_id, eval_id);
-            assert_eq!(err, "Evaluation timed out after 1 second(s).");
+            assert_eq!(err, "Evaluation timed out after 1 second.");
         }
         other => panic!("expected timeout response, got {other:?}"),
     }

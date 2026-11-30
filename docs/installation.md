@@ -39,7 +39,7 @@ Prebuilt archives are built by [.github/workflows/release.yml](../.github/workfl
 #### macOS / Linux
 
 ```sh
-VERSION=v0.32.1
+VERSION=v0.33.0
 ARCHIVE=pkl-darwin-arm64.tar.gz   # Adjust for your platform above
 
 curl -fSLO "https://github.com/openedges/pkl-rs/releases/download/${VERSION}/${ARCHIVE}"
@@ -56,7 +56,7 @@ pkl --version
 #### Windows (PowerShell)
 
 ```powershell
-$Version = "v0.32.1"
+$Version = "v0.33.0"
 $Archive = "pkl-win32-x64.zip"
 
 Invoke-WebRequest "https://github.com/openedges/pkl-rs/releases/download/$Version/$Archive" -OutFile $Archive
@@ -138,21 +138,21 @@ The public Rust evaluator API crate (`crates/pkl`) is published on crates.io as 
 
 ```toml
 [dependencies]
-pkl-lang = "0.32.1"
+pkl-lang = "0.33.0"
 ```
 
 Or install the CLI tools directly via Cargo:
 
 ```sh
-cargo install pkl-cli --version 0.32.1
-cargo install pkl-doc --version 0.32.1
+cargo install pkl-cli --version 0.33.0
+cargo install pkl-doc --version 0.33.0
 ```
 
 Git dependency consumption also works directly with zero `[patch.crates-io]` overrides:
 
 ```toml
 [dependencies]
-pkl-lang = { git = "https://github.com/openedges/pkl-rs.git", tag = "v0.32.1" }
+pkl-lang = { git = "https://github.com/openedges/pkl-rs.git", tag = "v0.33.0" }
 ```
 
 - **Minimum Supported Rust Version (MSRV)**: Rust `1.98` (workspace pinned to `1.98.1` in [rust-toolchain.toml](../rust-toolchain.toml), Rust 2024 edition).

@@ -18,6 +18,7 @@ pub struct Reference {
 enum Candidate {
     Type(TypeCheck),
     Unavailable,
+    ExternalMember,
     Pending,
 }
 
@@ -38,6 +39,7 @@ pub(crate) fn base_type(name: &str) -> Option<TypeCheck> {
                 .map(|n| vec![TypeCheck::Unknown; n]),
             result: Box::new(TypeCheck::Unknown),
             syntax: false,
+            parameterized: false,
         },
         "Pair" => TypeCheck::Pair {
             arguments: Vec::new(),
@@ -127,19 +129,20 @@ pub(crate) fn type_name_value<'a>(ty: &'a TypeCheck, module: &PklString) -> PklS
                 parameters,
                 result,
                 syntax,
+                parameterized,
             } => {
-                let mut args: Vec<_> = parameters.iter().flatten().collect();
-                if *syntax {
+                let args: Vec<_> = parameters.iter().flatten().collect();
+                if *syntax || (*parameterized && parameters.is_some()) {
                     output.push('(');
                     list(args, ", ");
                     sequence.push(Part::Text(") -> ".into()));
                     sequence.push(Part::Type(result));
+                } else if *parameterized {
+                    output.push_str("Function<");
+                    list(vec![result.as_ref()], ", ");
+                    sequence.push(Part::Text(">".into()));
                 } else {
                     output.push_value(&super::type_name_value(ty, module));
-                    output.push('<');
-                    args.push(result);
-                    list(args, ", ");
-                    sequence.push(Part::Text(">".into()));
                 }
             }
             TypeCheck::VarArgs { element, .. } => {
@@ -147,7 +150,7 @@ pub(crate) fn type_name_value<'a>(ty: &'a TypeCheck, module: &PklString) -> PklS
                 list(vec![element], ", ");
                 sequence.push(Part::Text(">".into()));
             }
-            TypeCheck::RefDomain => output.push_str("pkl.ref#Domain"),
+            TypeCheck::RefDomain => output.push_str("pkl.ref#AbstractDomain"),
             TypeCheck::Reference { domain, referent } => {
                 output.push_str("pkl.ref#Reference<");
                 list(vec![domain, referent], ", ");
@@ -208,7 +211,14 @@ pub(crate) fn type_name_value<'a>(ty: &'a TypeCheck, module: &PklString) -> PklS
                 output.push_value(value);
                 output.push('"');
             }
-            TypeCheck::Parameter { name, .. } => output.push_value(name),
+            TypeCheck::ClassType(inner) => {
+                output.push_str("Class<");
+                sequence.push(Part::Type(inner));
+                sequence.push(Part::Text(">".into()));
+            }
+            TypeCheck::Parameter { name, .. } | TypeCheck::MethodParameter { name, .. } => {
+                output.push_value(name)
+            }
             _ => output.push_value(&super::type_name_value(ty, module)),
         }
         written_bytes =
@@ -250,7 +260,135 @@ fn fold_metadata<T: Clone>(
         .expect("metadata root")
 }
 
+/// Reify any `TypeCheck::MethodParameter` references using captured
+/// `Environment.method_type_arguments` so Reference construction and
+/// type-checking inspect concrete referent/domain types.
+pub(crate) fn reify_method_params(ty: &TypeCheck, env: &Environment) -> TypeCheck {
+    fn go(ty: &TypeCheck, env: &Environment, depth: usize) -> TypeCheck {
+        if depth > 64 {
+            return TypeCheck::Unknown;
+        }
+        match ty.resolved() {
+            TypeCheck::MethodParameter { block, index, .. } => {
+                if let Some(arg) = env.method_type_arguments.get(&(*block, *index)) {
+                    let arg_env = arg.environment.as_deref().unwrap_or(env);
+                    go(&arg.ty, arg_env, depth + 1)
+                } else {
+                    TypeCheck::Unknown
+                }
+            }
+            TypeCheck::Nullable(inner) => {
+                TypeCheck::Nullable(Box::new(go(inner, env, depth + 1))).shared()
+            }
+            TypeCheck::Alias(inner) => {
+                TypeCheck::Alias(Box::new(go(inner, env, depth + 1))).shared()
+            }
+            TypeCheck::GenericAlias(inner) => {
+                TypeCheck::GenericAlias(Box::new(go(inner, env, depth + 1))).shared()
+            }
+            TypeCheck::NamedAlias {
+                declaration,
+                default_origin,
+                name,
+                arguments,
+                expanded,
+            } => TypeCheck::NamedAlias {
+                declaration: *declaration,
+                default_origin: default_origin.clone(),
+                name: name.clone(),
+                arguments: arguments
+                    .iter()
+                    .map(|arg| go(arg, env, depth + 1))
+                    .collect(),
+                expanded: Box::new(go(expanded, env, depth + 1)),
+            }
+            .shared(),
+            TypeCheck::Constrained {
+                base,
+                base_span,
+                constraints,
+            } => TypeCheck::Constrained {
+                base: Box::new(go(base, env, depth + 1)),
+                base_span: *base_span,
+                constraints: constraints.clone(),
+            }
+            .shared(),
+            TypeCheck::Union {
+                string_literals,
+                types,
+                spans,
+                labels,
+                default,
+            } => TypeCheck::Union {
+                string_literals: *string_literals,
+                types: types.iter().map(|t| go(t, env, depth + 1)).collect(),
+                spans: spans.clone(),
+                labels: labels.clone(),
+                default: *default,
+            }
+            .shared(),
+            TypeCheck::ParameterizedCollection { kind, arguments } => {
+                TypeCheck::ParameterizedCollection {
+                    kind: *kind,
+                    arguments: arguments
+                        .iter()
+                        .map(|(t, span)| (go(t, env, depth + 1), *span))
+                        .collect(),
+                }
+                .shared()
+            }
+            TypeCheck::Pair { arguments } if !arguments.is_empty() => TypeCheck::Pair {
+                arguments: arguments
+                    .iter()
+                    .map(|(t, span)| (go(t, env, depth + 1), *span))
+                    .collect(),
+            }
+            .shared(),
+            TypeCheck::CollectionBase { arguments } if !arguments.is_empty() => {
+                TypeCheck::CollectionBase {
+                    arguments: arguments
+                        .iter()
+                        .map(|(t, span)| (go(t, env, depth + 1), *span))
+                        .collect(),
+                }
+                .shared()
+            }
+            TypeCheck::Function {
+                parameters,
+                result,
+                syntax,
+                parameterized,
+            } => TypeCheck::Function {
+                parameters: parameters
+                    .as_ref()
+                    .map(|ps| ps.iter().map(|t| go(t, env, depth + 1)).collect()),
+                result: Box::new(go(result, env, depth + 1)),
+                syntax: *syntax,
+                parameterized: *parameterized,
+            }
+            .shared(),
+            TypeCheck::VarArgs { element, span } => TypeCheck::VarArgs {
+                element: Box::new(go(element, env, depth + 1)),
+                span: *span,
+            }
+            .shared(),
+            TypeCheck::ClassType(inner) => {
+                TypeCheck::ClassType(Box::new(go(inner, env, depth + 1))).shared()
+            }
+            TypeCheck::Reference { domain, referent } => TypeCheck::Reference {
+                domain: Box::new(go(domain, env, depth + 1)),
+                referent: Box::new(go(referent, env, depth + 1)),
+            }
+            .shared(),
+            _ => ty.clone(),
+        }
+    }
+    go(ty, env, 0)
+}
+
 /// Java exports nullable types as flattened unions and erases constraints.
+/// Pkl 0.33.0 preserves bare unparameterized collection/pair/function types
+/// without expanding them to `<unknown>`.
 pub(crate) fn normalize(ty: &TypeCheck, module: &PklString) -> TypeCheck {
     fold_metadata(
         ty,
@@ -271,13 +409,15 @@ pub(crate) fn normalize(ty: &TypeCheck, module: &PklString) -> TypeCheck {
             TypeCheck::Function {
                 parameters,
                 result,
-                syntax: false,
-            } => parameters
+                syntax,
+                parameterized,
+            } if *syntax || *parameterized => parameters
                 .iter()
                 .flatten()
                 .chain(std::iter::once(result.as_ref()))
                 .collect(),
             TypeCheck::VarArgs { element, .. } => vec![element],
+            TypeCheck::ClassType(inner) => vec![inner],
             TypeCheck::Reference { domain, referent } => vec![domain, referent],
             _ => Vec::new(),
         },
@@ -288,41 +428,19 @@ pub(crate) fn normalize(ty: &TypeCheck, module: &PklString) -> TypeCheck {
                 | TypeCheck::Alias(_)
                 | TypeCheck::GenericAlias(_)
                 | TypeCheck::Constrained { .. } => args.pop().expect("expanded type"),
+                TypeCheck::ClassType(_) => {
+                    TypeCheck::ClassType(Box::new(args.pop().expect("ClassType inner")))
+                }
                 TypeCheck::Nullable(_) => {
                     args.push(TypeCheck::Null);
                     union(args, module)
                 }
                 TypeCheck::Union { .. } => union(args, module),
-                TypeCheck::Collection(
-                    kind @ (CollectionKind::List
-                    | CollectionKind::Listing
-                    | CollectionKind::Mapping
-                    | CollectionKind::Map
-                    | CollectionKind::Set),
-                ) => TypeCheck::ParameterizedCollection {
-                    kind: *kind,
-                    arguments: vec![
-                        (TypeCheck::Unknown, Span::new(0, 0));
-                        if matches!(kind, CollectionKind::Mapping | CollectionKind::Map) {
-                            2
-                        } else {
-                            1
-                        }
-                    ],
-                },
                 TypeCheck::Pair { .. } => TypeCheck::Pair {
-                    arguments: if args.is_empty() {
-                        vec![(TypeCheck::Unknown, Span::new(0, 0)); 2]
-                    } else {
-                        args.into_iter().map(|ty| (ty, Span::new(0, 0))).collect()
-                    },
+                    arguments: args.into_iter().map(|ty| (ty, Span::new(0, 0))).collect(),
                 },
                 TypeCheck::CollectionBase { .. } => TypeCheck::CollectionBase {
-                    arguments: if args.is_empty() {
-                        vec![(TypeCheck::Unknown, Span::new(0, 0))]
-                    } else {
-                        args.into_iter().map(|ty| (ty, Span::new(0, 0))).collect()
-                    },
+                    arguments: args.into_iter().map(|ty| (ty, Span::new(0, 0))).collect(),
                 },
                 TypeCheck::ParameterizedCollection { kind, .. } => {
                     TypeCheck::ParameterizedCollection {
@@ -332,14 +450,16 @@ pub(crate) fn normalize(ty: &TypeCheck, module: &PklString) -> TypeCheck {
                 }
                 TypeCheck::Function {
                     parameters,
-                    syntax: false,
+                    syntax,
+                    parameterized,
                     ..
-                } => {
+                } if *syntax || *parameterized => {
                     let result = Box::new(args.pop().expect("function result"));
                     TypeCheck::Function {
                         parameters: parameters.as_ref().map(|_| args),
                         result,
                         syntax: false,
+                        parameterized: true,
                     }
                 }
                 TypeCheck::VarArgs { .. } => TypeCheck::VarArgs {
@@ -426,6 +546,7 @@ pub(crate) fn metadata_key(ty: &TypeCheck) -> String {
                 arguments.iter().map(|(ty, _)| ty).collect()
             }
             TypeCheck::VarArgs { element, .. } => vec![element],
+            TypeCheck::ClassType(inner) => vec![inner],
             TypeCheck::Reference { domain, referent } => vec![domain, referent],
             _ => Vec::new(),
         },
@@ -436,8 +557,15 @@ pub(crate) fn metadata_key(ty: &TypeCheck) -> String {
                     format!("alias:{declaration}:{args:?}")
                 }
                 TypeCheck::Function {
-                    parameters, syntax, ..
-                } => format!("function:{syntax}:{}:{args:?}", parameters.is_some()),
+                    parameters,
+                    syntax,
+                    parameterized,
+                    ..
+                } => format!(
+                    "function:{}:{:?}:{args:?}",
+                    *syntax || *parameterized,
+                    parameters.as_ref().map(Vec::len)
+                ),
                 TypeCheck::Constrained { constraints, .. } => format!(
                     "constraint:{}:{:?}",
                     args[0],
@@ -447,6 +575,7 @@ pub(crate) fn metadata_key(ty: &TypeCheck) -> String {
                         .collect::<Vec<_>>()
                 ),
                 TypeCheck::Nullable(_) => format!("nullable:{}", args[0]),
+                TypeCheck::ClassType(_) => format!("classtype:{}", args[0]),
                 TypeCheck::Union { .. } => format!("union:{args:?}"),
                 TypeCheck::ParameterizedCollection { kind, .. } => {
                     format!("collection:{kind:?}:{args:?}")
@@ -483,40 +612,6 @@ pub(crate) fn is_subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
     }
     subtype(a, b, heap)
 }
-fn function_syntax_flags(root: &TypeCheck) -> BTreeMap<usize, bool> {
-    let mut flags = BTreeMap::new();
-    fold_metadata(
-        root,
-        |ty| match ty {
-            TypeCheck::Function {
-                parameters,
-                result,
-                syntax: false,
-            } => parameters
-                .iter()
-                .flatten()
-                .chain(std::iter::once(result.as_ref()))
-                .collect(),
-            TypeCheck::ParameterizedCollection { arguments, .. }
-            | TypeCheck::Pair { arguments }
-            | TypeCheck::CollectionBase { arguments } => {
-                arguments.iter().map(|(ty, _)| ty).collect()
-            }
-            TypeCheck::VarArgs { element, .. } => vec![element],
-            TypeCheck::Reference { domain, referent } => vec![domain, referent],
-            TypeCheck::Union { types, .. } => types.iter().collect(),
-            _ => Vec::new(),
-        },
-        |ty, args: Vec<bool>| {
-            let found = matches!(ty, TypeCheck::Function { syntax: true, .. })
-                || args.into_iter().any(|x| x);
-            flags.insert(ty as *const TypeCheck as usize, found);
-            found
-        },
-    );
-    flags
-}
-
 fn class_subtype(id: usize, other: usize, heap: &Heap) -> bool {
     if id == other {
         return true;
@@ -553,8 +648,6 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
             next: usize,
         },
     }
-    let mut flags = function_syntax_flags(a);
-    flags.extend(function_syntax_flags(b));
     let mut memo = BTreeMap::new();
     let mut tasks = vec![Task::Compare((a, b))];
     let mut value = false;
@@ -613,12 +706,6 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
                     continue;
                 }
                 tasks.push(Task::Save(key));
-                if matches!(a, TypeCheck::Function { syntax: true, .. })
-                    || matches!(b, TypeCheck::Function { syntax: true, .. })
-                {
-                    value = false;
-                    continue;
-                }
                 // These pairs have explicit recursive rules below. Rechecking
                 // their complete structural equality at every depth would make
                 // a covariant differing-leaf comparison quadratic.
@@ -639,17 +726,38 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
                             TypeCheck::ParameterizedCollection { .. },
                             TypeCheck::CollectionBase { .. }
                         )
+                        | (TypeCheck::ClassType(_), TypeCheck::ClassType(_))
                         | (TypeCheck::Union { .. }, TypeCheck::Union { .. })
                 );
-                if !structural
-                    && !flags.get(&key.0).copied().unwrap_or(false)
-                    && !flags.get(&key.1).copied().unwrap_or(false)
-                    && a.equivalent(b)
-                {
+                if !structural && a.equivalent(b) {
                     value = true;
                     continue;
                 }
                 value = match (a, b) {
+                    (TypeCheck::Unknown, _)
+                    | (_, TypeCheck::Unknown)
+                    | (TypeCheck::Nothing, _)
+                    | (_, TypeCheck::Any) => true,
+                    (TypeCheck::ClassType(inner_a), TypeCheck::ClassType(inner_b)) => {
+                        tasks.push(Task::Group {
+                            pairs: vec![(inner_a, inner_b)],
+                            next: 0,
+                            all: true,
+                        });
+                        continue;
+                    }
+                    (TypeCheck::ClassType(_), TypeCheck::MetaClass(name)) if name == "Class" => {
+                        true
+                    }
+                    (TypeCheck::MetaClass(name), TypeCheck::ClassType(inner_b))
+                        if name == "Class"
+                            && matches!(
+                                inner_b.resolved(),
+                                TypeCheck::Any | TypeCheck::Unknown
+                            ) =>
+                    {
+                        true
+                    }
                     (
                         TypeCheck::IntegerAlias { name: a, .. },
                         TypeCheck::IntegerAlias { name: b, .. },
@@ -666,29 +774,7 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
                         Some("UInt32") => b.as_str() == Some("UInt"),
                         _ => false,
                     },
-                    (
-                        TypeCheck::IntegerAlias { .. },
-                        TypeCheck::Int | TypeCheck::Float | TypeCheck::Number,
-                    ) => true,
-                    (
-                        TypeCheck::Null
-                        | TypeCheck::Boolean
-                        | TypeCheck::Int
-                        | TypeCheck::Float
-                        | TypeCheck::Duration
-                        | TypeCheck::Number
-                        | TypeCheck::String
-                        | TypeCheck::Bytes
-                        | TypeCheck::Class { .. }
-                        | TypeCheck::RefDomain
-                        | TypeCheck::Collection(_)
-                        | TypeCheck::ParameterizedCollection { .. }
-                        | TypeCheck::CollectionBase { .. }
-                        | TypeCheck::Reference { .. }
-                        | TypeCheck::VarArgs { .. }
-                        | TypeCheck::Pair { .. },
-                        TypeCheck::Any,
-                    ) => true,
+                    (TypeCheck::IntegerAlias { .. }, TypeCheck::Int | TypeCheck::Number) => true,
                     (TypeCheck::Class { id, .. }, TypeCheck::RefDomain) => {
                         class_subtype(*id, DOMAIN_ID, heap)
                     }
@@ -713,37 +799,64 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
                         TypeCheck::Function {
                             parameters: a,
                             result: ar,
-                            syntax: false,
+                            syntax: a_syn,
+                            parameterized: ap,
                         },
                         TypeCheck::Function {
                             parameters: b,
                             result: br,
-                            syntax: false,
+                            syntax: b_syn,
+                            parameterized: bp,
                         },
                     ) => {
-                        let parameters = match (a, b) {
-                            (None, None) => Some(Vec::new()),
-                            (Some(a), None) if a.is_empty() => Some(Vec::new()),
-                            (Some(a), Some(b)) if a.len() == b.len() => {
-                                Some(a.iter().zip(b).map(|(a, b)| (b, a)).collect::<Vec<_>>())
+                        let ap = *ap || *a_syn;
+                        let bp = *bp || *b_syn;
+                        if !bp {
+                            // Unparameterized Function / FunctionN accepts matching
+                            // arity or any FunctionN into Function.
+                            match (a, b) {
+                                (_, None) => true,
+                                (Some(a), Some(b)) => a.len() == b.len(),
+                                _ => false,
                             }
-                            _ => None,
-                        };
-                        if let Some(parameters) = parameters {
-                            let mut pairs = vec![(ar.as_ref(), br.as_ref())];
-                            pairs.extend(parameters);
-                            tasks.push(Task::Group {
-                                pairs,
-                                next: 0,
-                                all: true,
-                            });
-                            continue;
+                        } else if !ap {
+                            // Bare Function / FunctionN has omitted type args = Any:
+                            // contravariant params are always satisfied by Any, and
+                            // covariant result Any requires Any/Unknown target.
+                            let ok_arity = match (a, b) {
+                                (None, None) | (Some(_), None) => true,
+                                (Some(a), Some(b)) => a.len() == b.len(),
+                                _ => false,
+                            };
+                            ok_arity && matches!(br.resolved(), TypeCheck::Any | TypeCheck::Unknown)
+                        } else {
+                            let parameters = match (a, b) {
+                                (None, None) | (Some(_), None) => Some(Vec::new()),
+                                (Some(a), Some(b)) if a.len() == b.len() => {
+                                    Some(a.iter().zip(b).map(|(a, b)| (b, a)).collect::<Vec<_>>())
+                                }
+                                _ => None,
+                            };
+                            if let Some(parameters) = parameters {
+                                let mut pairs = vec![(ar.as_ref(), br.as_ref())];
+                                pairs.extend(parameters);
+                                tasks.push(Task::Group {
+                                    pairs,
+                                    next: 0,
+                                    all: true,
+                                });
+                                continue;
+                            }
+                            false
                         }
-                        false
                     }
                     (TypeCheck::Pair { arguments: a }, TypeCheck::Pair { arguments: b }) => {
                         if b.is_empty() {
                             true
+                        } else if a.is_empty() {
+                            b.iter().all(|(ty, _)| {
+                                matches!(ty.resolved(), TypeCheck::Any | TypeCheck::Unknown)
+                            })
                         } else if a.len() == b.len() {
                             tasks.push(Task::Group {
                                 pairs: a.iter().zip(b).map(|((a, _), (b, _))| (a, b)).collect(),
@@ -759,6 +872,32 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
                     | (TypeCheck::Int | TypeCheck::Float, TypeCheck::Number) => true,
                     (TypeCheck::Class { id, .. }, TypeCheck::Class { id: other, .. }) => {
                         class_subtype(*id, *other, heap)
+                    }
+                    (TypeCheck::Collection(a), TypeCheck::Collection(b)) => a == b,
+                    (
+                        TypeCheck::ParameterizedCollection { kind: a, .. },
+                        TypeCheck::Collection(b),
+                    ) => a == b,
+                    (
+                        TypeCheck::Collection(a),
+                        TypeCheck::ParameterizedCollection {
+                            kind: b,
+                            arguments: ba,
+                        },
+                    ) => {
+                        a == b
+                            && ba.iter().all(|(ty, _)| {
+                                matches!(ty.resolved(), TypeCheck::Any | TypeCheck::Unknown)
+                            })
+                    }
+                    (
+                        TypeCheck::Collection(CollectionKind::List | CollectionKind::Set),
+                        TypeCheck::CollectionBase { arguments: ba },
+                    ) => {
+                        ba.is_empty()
+                            || ba.iter().all(|(ty, _)| {
+                                matches!(ty.resolved(), TypeCheck::Any | TypeCheck::Unknown)
+                            })
                     }
                     (
                         TypeCheck::ParameterizedCollection {
@@ -791,16 +930,25 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
                         },
                         TypeCheck::CollectionBase { arguments: ba },
                     ) => {
-                        if aa.len() == ba.len() {
+                        if ba.is_empty() {
+                            true
+                        } else if aa.is_empty() {
+                            ba.iter().all(|(ty, _)| {
+                                matches!(ty.resolved(), TypeCheck::Any | TypeCheck::Unknown)
+                            })
+                        } else if aa.len() == ba.len() {
                             tasks.push(Task::Group {
                                 pairs: aa.iter().zip(ba).map(|((a, _), (b, _))| (a, b)).collect(),
                                 next: 0,
                                 all: true,
                             });
                             continue;
+                        } else {
+                            false
                         }
-                        false
                     }
+                    (TypeCheck::MethodParameter { .. }, _)
+                    | (_, TypeCheck::MethodParameter { .. }) => true,
                     (
                         TypeCheck::Union { types: left, .. },
                         TypeCheck::Union { types: right, .. },
@@ -809,6 +957,14 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
                             left,
                             right,
                             next: 0,
+                        });
+                        continue;
+                    }
+                    (TypeCheck::Union { types, .. }, b) => {
+                        tasks.push(Task::Group {
+                            pairs: types.iter().map(|a| (a, b)).collect(),
+                            next: 0,
+                            all: true,
                         });
                         continue;
                     }
@@ -829,6 +985,7 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
 }
 
 impl Vm {
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn native_reference_method(&mut self, receiver: Value, name: &str) -> Value {
         let object = self.heap.allocate(Object {
             native_function: Some(Box::new(NativeFunction {
@@ -840,6 +997,7 @@ impl Vm {
         Value::Function(object)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn reference_member(
         &mut self,
         id: ObjectId,
@@ -852,14 +1010,20 @@ impl Vm {
         }
         if self.heap.get(id)?.ref_module {
             let value = match (name.as_str(), method) {
-                (Some("Reference"), true) => {
-                    self.native_reference_method(Value::Object(id), "Reference")
-                }
+                (Some("Reference"), true) => Value::Function(self.heap.allocate(Object {
+                    function: Some(Function {
+                        block: self.program.reference_constructor_block,
+                        arity: 2,
+                        method: true,
+                        captured_this: Some(Value::Object(id)),
+                    }),
+                    ..Object::default()
+                })),
                 (Some("Reference"), false) => self.builtin_class(TypeCheck::Reference {
                     domain: Box::new(TypeCheck::Any),
                     referent: Box::new(TypeCheck::Any),
                 }),
-                (Some("Domain"), false) => self.builtin_class(TypeCheck::RefDomain),
+                (Some("AbstractDomain"), false) => self.builtin_class(TypeCheck::RefDomain),
                 (Some("Access"), false) => self.builtin_class(TypeCheck::Class {
                     module: None,
                     id: ACCESS_ID,
@@ -901,23 +1065,103 @@ impl Vm {
         Ok(true)
     }
 
+    fn collect_reference_classes(&self, ty: &TypeCheck) -> Vec<ObjectId> {
+        let mut classes = Vec::new();
+        let mut seen_ids = BTreeSet::new();
+        let mut stack = vec![ty];
+        while let Some(current) = stack.pop() {
+            let current = current.resolved();
+            match current {
+                TypeCheck::Class { id, .. } => {
+                    if seen_ids.insert(*id)
+                        && let Some(class_obj) = self.heap.find_class(*id)
+                    {
+                        classes.push(class_obj);
+                    }
+                }
+                TypeCheck::Nullable(inner)
+                | TypeCheck::Alias(inner)
+                | TypeCheck::GenericAlias(inner)
+                | TypeCheck::Constrained { base: inner, .. }
+                | TypeCheck::ClassType(inner)
+                | TypeCheck::VarArgs { element: inner, .. } => stack.push(inner),
+                TypeCheck::NamedAlias {
+                    arguments,
+                    expanded,
+                    ..
+                } => {
+                    stack.push(expanded);
+                    stack.extend(arguments.iter());
+                }
+                TypeCheck::Union { types, .. } => stack.extend(types.iter()),
+                TypeCheck::ParameterizedCollection { arguments, .. }
+                | TypeCheck::Pair { arguments }
+                | TypeCheck::CollectionBase { arguments } => {
+                    stack.extend(arguments.iter().map(|(t, _)| t));
+                }
+                TypeCheck::Function {
+                    parameters, result, ..
+                } => {
+                    stack.push(result);
+                    if let Some(params) = parameters {
+                        stack.extend(params.iter());
+                    }
+                }
+                TypeCheck::Reference { domain, referent } => {
+                    stack.push(domain);
+                    stack.push(referent);
+                }
+                _ => {}
+            }
+        }
+        classes
+    }
+
+    pub(super) fn step_make_reference(&mut self) -> Result<(), RuntimeError> {
+        let data = self.pop()?;
+        let domain = self.pop()?;
+        let frame = self
+            .frames
+            .last()
+            .ok_or_else(|| invalid("MakeReference outside frame"))?;
+        let referent = if let Some(arg) = frame
+            .environment
+            .method_type_arguments
+            .get(&(frame.block, 1))
+        {
+            let env = arg.environment.as_deref().unwrap_or(&frame.environment);
+            let reified = reify_method_params(&arg.ty, env);
+            normalize(&reified, &self.program.module_name)
+        } else {
+            TypeCheck::Unknown
+        };
+        let classes = self.collect_reference_classes(&referent);
+        let reference = Reference {
+            domain,
+            data,
+            path: Vec::new(),
+            referent,
+            classes,
+            forced: false,
+        };
+        let object = self.heap.allocate(Object {
+            reference: Some(Box::new(reference)),
+            ..Object::default()
+        });
+        self.stack.push(Value::Object(object));
+        Ok(())
+    }
+
     pub(super) fn invoke_reference_native(
         &mut self,
         native: NativeFunction,
         args: Vec<Value>,
     ) -> Result<(), RuntimeError> {
-        let expected = if native.name.as_ref() == "Reference" {
-            3
-        } else {
-            0
-        };
+        let expected = 0;
         if args.len() != expected {
             let mut error = RuntimeError::new(
                 ErrorKind::Type,
-                format!(
-                    "Expected {expected} function arguments but got {}.",
-                    args.len()
-                ),
+                super::expected_function_arguments_msg(expected, args.len()),
             );
             // Native inherited Any targets retain their declaration just like
             // ordinary FunctionNode calls. The resolved target, not the receiver
@@ -970,95 +1214,22 @@ impl Vm {
             self.stack.push(Value::string(text));
             return Ok(());
         }
-        let value = if native.name.as_ref() == "Reference" {
-            if !TypeCheck::RefDomain.accepts(&args[0], &self.heap) {
-                let value = crate::diagnostic_values::render(
-                    &args[0],
-                    &self.heap,
-                    &self.program.module_name,
-                    80,
-                )?;
-                return Err(constructor_error(
-                    PklString::from("Type constraint `this is Domain` violated.\nValue: ")
-                        .concat(&value),
-                    "this is Domain",
-                ));
+        let id = native.receiver.as_object()?;
+        let reference = self
+            .heap
+            .get(id)?
+            .reference
+            .clone()
+            .ok_or_else(|| invalid("reference native receiver"))?;
+        let value = match native.name.as_ref() {
+            "getDomain" => reference.domain,
+            "getData" => reference.data,
+            "getPath" => self.reference_list(reference.path),
+            "toString" => {
+                self.render_reference(id)?;
+                return Ok(());
             }
-            let Value::Class(class_id) = args[1] else {
-                let value = crate::diagnostic_values::render(
-                    &args[1],
-                    &self.heap,
-                    &self.program.module_name,
-                    80,
-                )?;
-                let actual = crate::diagnostic_values::type_name(
-                    &args[1],
-                    &self.heap,
-                    &self.program.module_name,
-                )?;
-                return Err(constructor_error(
-                    PklString::from(format!(
-                        "Expected value of type `Class`, but got type `{actual}`.\nValue: "
-                    ))
-                    .concat(&value),
-                    "Class<T>",
-                ));
-            };
-            let object = self.heap.get(self.heap.get_class(class_id)?.prototype)?;
-            let class = object
-                .class_definition
-                .as_ref()
-                .ok_or_else(|| invalid("class metadata missing"))?;
-            let ty = object
-                .builtin_type
-                .as_deref()
-                .cloned()
-                .unwrap_or_else(|| TypeCheck::Class {
-                    // Module Class values display their module name directly,
-                    // independently of the caller's module. Keep their actual
-                    // class id for property/subtype lookup.
-                    module: if object.is_module {
-                        Some(class.name.clone())
-                    } else {
-                        class.module.clone()
-                    },
-                    id: class.id,
-                    name: if object.is_module {
-                        "ModuleClass".into()
-                    } else {
-                        class.name.clone()
-                    },
-                });
-            let reference = Reference {
-                domain: args[0].clone(),
-                data: args[2].clone(),
-                path: Vec::new(),
-                referent: normalize(&ty, &self.program.module_name),
-                classes: vec![class_id],
-                forced: false,
-            };
-            Value::Object(self.heap.allocate(Object {
-                reference: Some(Box::new(reference)),
-                ..Object::default()
-            }))
-        } else {
-            let id = native.receiver.as_object()?;
-            let reference = self
-                .heap
-                .get(id)?
-                .reference
-                .clone()
-                .ok_or_else(|| invalid("reference native receiver"))?;
-            match native.name.as_ref() {
-                "getDomain" => reference.domain,
-                "getData" => reference.data,
-                "getPath" => self.reference_list(reference.path),
-                "toString" => {
-                    self.render_reference(id)?;
-                    return Ok(());
-                }
-                _ => return Err(invalid("unknown reference native method")),
-            }
+            _ => return Err(invalid("unknown reference native method")),
         };
         self.stack.push(value);
         Ok(())
@@ -1219,6 +1390,17 @@ impl Vm {
                         &ty,
                         property,
                         key.as_ref(),
+                        false,
+                    )?);
+                }
+                Candidate::ExternalMember => {
+                    return Err(self.reference_access_error(
+                        id,
+                        &reference,
+                        &ty,
+                        property,
+                        key.as_ref(),
+                        true,
                     )?);
                 }
                 Candidate::Pending => {
@@ -1229,6 +1411,7 @@ impl Vm {
             }
         }
         reference.referent = union(candidates, &self.program.module_name);
+        reference.classes = self.collect_reference_classes(&reference.referent);
         reference.forced = false;
         reference
             .path
@@ -1246,6 +1429,7 @@ impl Vm {
         failed: &TypeCheck,
         property: Option<&PklString>,
         key: Option<&Value>,
+        external_member: bool,
     ) -> Result<RuntimeError, RuntimeError> {
         let failed = failed.resolved();
         let module = &self.program.module_name;
@@ -1267,56 +1451,63 @@ impl Vm {
                     "",
                 ),
             );
-            error.hint = Some(
-                if property == "output" && self.reference_module_class(failed) {
-                    "Cannot reference property `output` because it is defined inside external class `Module`.".into()
-                } else if property == "default"
-                    && matches!(
-                        failed,
-                        TypeCheck::Collection(
-                            CollectionKind::Dynamic
-                                | CollectionKind::Listing
-                                | CollectionKind::Mapping
-                        ) | TypeCheck::ParameterizedCollection {
-                            kind: CollectionKind::Listing | CollectionKind::Mapping,
-                            ..
-                        }
-                    )
-                {
-                    let name = match failed {
-                        TypeCheck::Collection(k)
-                        | TypeCheck::ParameterizedCollection { kind: k, .. } => format!("{k:?}"),
-                        _ => unreachable!(),
-                    };
-                    format!("Cannot reference property `default` in class `{name}`.").into()
-                } else if union {
-                    PklString::join(
-                        &[
-                            PklString::from("Cannot find property `")
-                                .concat(property)
-                                .concat(&"` in type `".into()),
-                            referent,
-                            PklString::from("`.\n\t└─ Cannot find property `")
-                                .concat(property)
-                                .concat(&"` in type `".into()),
-                            failed_type,
-                            "`.".into(),
-                        ],
-                        "",
-                    )
-                } else {
-                    PklString::join(
-                        &[
-                            PklString::from("Cannot find property `")
-                                .concat(property)
-                                .concat(&"` in type `".into()),
-                            referent,
-                            "`.".into(),
-                        ],
-                        "",
-                    )
-                },
-            );
+            error.hint = Some(if external_member {
+                PklString::join(
+                    &[
+                        PklString::from("Cannot reference external property `")
+                            .concat(property)
+                            .concat(&"` in class `".into()),
+                        failed_type,
+                        "`.".into(),
+                    ],
+                    "",
+                )
+            } else if property == "output" && self.reference_module_class(failed) {
+                "Cannot reference property `output` because it is defined inside external class `Module`.".into()
+            } else if property == "default"
+                && matches!(
+                    failed,
+                    TypeCheck::Collection(
+                        CollectionKind::Dynamic | CollectionKind::Listing | CollectionKind::Mapping
+                    ) | TypeCheck::ParameterizedCollection {
+                        kind: CollectionKind::Listing | CollectionKind::Mapping,
+                        ..
+                    }
+                )
+            {
+                let name = match failed {
+                    TypeCheck::Collection(k)
+                    | TypeCheck::ParameterizedCollection { kind: k, .. } => format!("{k:?}"),
+                    _ => unreachable!(),
+                };
+                format!("Cannot reference property `default` in class `{name}`.").into()
+            } else if union {
+                PklString::join(
+                    &[
+                        PklString::from("Cannot find property `")
+                            .concat(property)
+                            .concat(&"` in type `".into()),
+                        referent,
+                        PklString::from("`.\n\t└─ Cannot find property `")
+                            .concat(property)
+                            .concat(&"` in type `".into()),
+                        failed_type,
+                        "`.".into(),
+                    ],
+                    "",
+                )
+            } else {
+                PklString::join(
+                    &[
+                        PklString::from("Cannot find property `")
+                            .concat(property)
+                            .concat(&"` in type `".into()),
+                        referent,
+                        "`.".into(),
+                    ],
+                    "",
+                )
+            });
             error
         } else {
             let key = key.expect("subscript");
@@ -1413,6 +1604,7 @@ impl Vm {
                 let name = property.expect("property access");
                 if *id == ACCESS_ID {
                     return Ok(match scalar_property {
+                        Some("isProperty" | "isSubscript") => Candidate::Type(TypeCheck::Boolean),
                         Some("property") => Candidate::Type(normalize(
                             &TypeCheck::Nullable(Box::new(TypeCheck::String)),
                             &self.program.module_name,
@@ -1425,20 +1617,15 @@ impl Vm {
                     && *id == ds_id
                 {
                     return Ok(match scalar_property {
-                        Some("value") => Candidate::Type(TypeCheck::Number),
-                        Some("unit") => Candidate::Type(string_literal_union(&[
-                            "b", "gb", "gib", "kb", "kib", "mb", "mib", "pb", "pib", "tb", "tib",
-                        ])),
-                        Some("isPositive" | "isBinaryUnit" | "isDecimalUnit") => {
-                            Candidate::Type(TypeCheck::Boolean)
-                        }
+                        Some(
+                            "value" | "unit" | "isPositive" | "isBinaryUnit" | "isDecimalUnit",
+                        ) => Candidate::ExternalMember,
                         _ => Candidate::Unavailable,
                     });
                 }
                 if *id == classes::REGEX {
                     return Ok(match scalar_property {
-                        Some("pattern") => Candidate::Type(TypeCheck::String),
-                        Some("groupCount") => Candidate::Type(TypeCheck::Int),
+                        Some("pattern" | "groupCount") => Candidate::ExternalMember,
                         _ => Candidate::Unavailable,
                     });
                 }
@@ -1446,17 +1633,22 @@ impl Vm {
                     && *id == seq_id
                 {
                     return Ok(match scalar_property {
-                        Some("start" | "end" | "step") => Candidate::Type(TypeCheck::Int),
+                        Some("start" | "end" | "step") => Candidate::ExternalMember,
                         _ => Candidate::Unavailable,
                     });
                 }
-                if self.heap.find_class(*id).is_none() && builtins::name(*id).is_some() {
-                    let _ = self.builtin_class(builtins::ty(*id));
+                if self.heap.find_class(*id).is_none() {
+                    if builtins::name(*id).is_some() {
+                        let _ = self.builtin_class(builtins::ty(*id));
+                    } else if self.materialize_declared_class(*id)? {
+                        return Ok(Candidate::Pending);
+                    }
                 }
-                let mut current = self
+                let receiver_proto = self
                     .heap
                     .find_class(*id)
                     .map(|class| self.heap.get_class(class).expect("live class").prototype);
+                let mut current = receiver_proto;
                 let mut found = false;
                 let mut visited = BTreeSet::new();
                 while let Some(owner) = current {
@@ -1469,18 +1661,23 @@ impl Vm {
                         .iter()
                         .find(|m| !m.local && !m.method && &m.name == name)
                     {
+                        if member.external() {
+                            return Ok(Candidate::ExternalMember);
+                        }
                         found = true;
                         if let Some(ty) = &member.ty {
                             let ty = ty.clone();
                             // Class metadata carries a lexical declaration recipe,
                             // not a value check. Resolve it in the declaring
-                            // prototype's environment before exporting metadata.
+                            // prototype's environment while binding `this` to the
+                            // referent's receiver class prototype.
                             let mut environment = object.environment.clone();
-                            environment.this_value = Some(Value::Object(owner));
+                            environment.this_value =
+                                Some(Value::Object(receiver_proto.unwrap_or(owner)));
                             environment.scopes.insert(
                                 0,
                                 Scope {
-                                    receiver: owner,
+                                    receiver: receiver_proto.unwrap_or(owner),
                                     owner,
                                 },
                             );
@@ -1501,6 +1698,18 @@ impl Vm {
                 }
                 TypeCheck::Unknown
             }
+            TypeCheck::Collection(kind) if property.is_none() => {
+                let key = key.expect("subscript key");
+                match kind {
+                    CollectionKind::List | CollectionKind::Listing
+                        if matches!(key, Value::Int(_)) =>
+                    {
+                        TypeCheck::Unknown
+                    }
+                    CollectionKind::Mapping | CollectionKind::Map => TypeCheck::Unknown,
+                    _ => return Ok(Candidate::Unavailable),
+                }
+            }
             TypeCheck::ParameterizedCollection { kind, arguments } if property.is_none() => {
                 let key = key.expect("subscript key");
                 match kind {
@@ -1510,92 +1719,56 @@ impl Vm {
                         normalize(&arguments[0].0, &self.program.module_name)
                     }
                     CollectionKind::Mapping | CollectionKind::Map
-                        if reference_key_matches(&arguments[0].0, key, &self.heap) =>
+                        if reference_key_matches(
+                            &arguments[0].0,
+                            key,
+                            &self.heap,
+                            &self.program.module_name,
+                        ) =>
                     {
                         normalize(&arguments[1].0, &self.program.module_name)
                     }
                     _ => return Ok(Candidate::Unavailable),
                 }
             }
-            // Note: Upstream VmModifier.export only exports Modifier.EXTERNAL on
-            // classes, never on properties (VmModifier.java:174), so PClass.Property
-            // .isExternal() is always false in Pkl 0.32.0 and all builtin properties
-            // below are referenceable (only Listing/Mapping reject property access).
+            // Pkl 0.33.0 VmReference checks `prop.isExternal()` directly on VmClass
+            // (`VmReference.java:256`), rejecting external properties on builtin classes
+            // with `EXTERNAL_MEMBER` while keeping non-external properties on abstract
+            // base classes (`Collection`, `Number`) referenceable.
             TypeCheck::Collection(CollectionKind::List)
             | TypeCheck::ParameterizedCollection {
                 kind: CollectionKind::List,
                 ..
-            } if property.is_some() => {
-                let elem = builtin_type_param(usize::MAX - 501, "Element");
-                let nullable = |inner: TypeCheck| {
-                    normalize(
-                        &TypeCheck::Nullable(Box::new(inner)),
-                        &self.program.module_name,
-                    )
-                };
-                match scalar_property {
-                    Some("length" | "lastIndex") => TypeCheck::Int,
-                    Some("isEmpty" | "isNotEmpty" | "isDistinct") => TypeCheck::Boolean,
-                    Some("first" | "last" | "single" | "min" | "minOrNull" | "max") => elem,
-                    Some("firstOrNull" | "lastOrNull" | "singleOrNull" | "maxOrNull") => {
-                        nullable(elem)
-                    }
-                    Some("rest" | "distinct") => {
-                        parameterized_collection(CollectionKind::List, vec![elem])
-                    }
-                    Some("restOrNull") => {
-                        nullable(parameterized_collection(CollectionKind::List, vec![elem]))
-                    }
-                    _ => return Ok(Candidate::Unavailable),
-                }
-            }
+            } if property.is_some() => match scalar_property {
+                Some(
+                    "length" | "isEmpty" | "isNotEmpty" | "lastIndex" | "first" | "firstOrNull"
+                    | "rest" | "restOrNull" | "last" | "lastOrNull" | "single" | "singleOrNull"
+                    | "isDistinct" | "distinct" | "min" | "minOrNull" | "max" | "maxOrNull",
+                ) => return Ok(Candidate::ExternalMember),
+                _ => return Ok(Candidate::Unavailable),
+            },
             TypeCheck::Collection(CollectionKind::Set)
             | TypeCheck::ParameterizedCollection {
                 kind: CollectionKind::Set,
                 ..
-            } if property.is_some() => {
-                let elem = builtin_type_param(usize::MAX - 502, "Element");
-                let nullable = |inner: TypeCheck| {
-                    normalize(
-                        &TypeCheck::Nullable(Box::new(inner)),
-                        &self.program.module_name,
-                    )
-                };
-                match scalar_property {
-                    Some("length") => TypeCheck::Int,
-                    Some("isEmpty" | "isNotEmpty") => TypeCheck::Boolean,
-                    Some("first" | "last" | "single" | "min" | "minOrNull" | "max") => elem,
-                    Some("firstOrNull" | "lastOrNull" | "singleOrNull" | "maxOrNull") => {
-                        nullable(elem)
-                    }
-                    Some("rest") => parameterized_collection(CollectionKind::Set, vec![elem]),
-                    Some("restOrNull") => {
-                        nullable(parameterized_collection(CollectionKind::Set, vec![elem]))
-                    }
-                    _ => return Ok(Candidate::Unavailable),
-                }
-            }
+            } if property.is_some() => match scalar_property {
+                Some(
+                    "length" | "isEmpty" | "isNotEmpty" | "first" | "firstOrNull" | "rest"
+                    | "restOrNull" | "last" | "lastOrNull" | "single" | "singleOrNull" | "min"
+                    | "minOrNull" | "max" | "maxOrNull",
+                ) => return Ok(Candidate::ExternalMember),
+                _ => return Ok(Candidate::Unavailable),
+            },
             TypeCheck::Collection(CollectionKind::Map)
             | TypeCheck::ParameterizedCollection {
                 kind: CollectionKind::Map,
                 ..
-            } if property.is_some() => {
-                let key = builtin_type_param(usize::MAX - 503, "Key");
-                let value = builtin_type_param(usize::MAX - 504, "Value");
-                match scalar_property {
-                    Some("length") => TypeCheck::Int,
-                    Some("isEmpty" | "isNotEmpty") => TypeCheck::Boolean,
-                    Some("keys") => parameterized_collection(CollectionKind::Set, vec![key]),
-                    Some("values") => parameterized_collection(CollectionKind::List, vec![value]),
-                    Some("entries") => parameterized_collection(
-                        CollectionKind::List,
-                        vec![TypeCheck::Pair {
-                            arguments: vec![(key, Span::new(0, 0)), (value, Span::new(0, 0))],
-                        }],
-                    ),
-                    _ => return Ok(Candidate::Unavailable),
+            } if property.is_some() => match scalar_property {
+                Some("length" | "isEmpty" | "isNotEmpty" | "keys" | "values" | "entries") => {
+                    return Ok(Candidate::ExternalMember);
                 }
-            }
+                _ => return Ok(Candidate::Unavailable),
+            },
             TypeCheck::CollectionBase { .. } if property.is_some() => {
                 let elem = builtin_type_param(usize::MAX - 500, "Element");
                 let nullable = |inner: TypeCheck| {
@@ -1620,47 +1793,35 @@ impl Vm {
                 }
             }
             TypeCheck::Pair { .. } if property.is_some() => match scalar_property {
-                Some("first" | "key") => builtin_type_param(usize::MAX - 505, "First"),
-                Some("second" | "value") => builtin_type_param(usize::MAX - 506, "Second"),
+                Some("first" | "second" | "key" | "value") => {
+                    return Ok(Candidate::ExternalMember);
+                }
                 _ => return Ok(Candidate::Unavailable),
             },
             TypeCheck::String if property.is_some() => match scalar_property {
-                Some("length" | "lastIndex" | "sha256Int") => TypeCheck::Int,
                 Some(
-                    "isEmpty" | "isNotEmpty" | "isBlank" | "isNotBlank" | "isRegex"
-                    | "isGlobPattern" | "isBase64",
-                ) => TypeCheck::Boolean,
-                Some("md5" | "sha1" | "sha256" | "base64" | "base64Decoded") => TypeCheck::String,
-                Some("base64DecodedBytes") => TypeCheck::Bytes,
-                Some("chars") => {
-                    parameterized_collection(CollectionKind::List, vec![TypeCheck::String])
-                }
-                Some("codePoints") => {
-                    parameterized_collection(CollectionKind::List, vec![TypeCheck::Int])
-                }
+                    "length" | "lastIndex" | "isEmpty" | "isNotEmpty" | "isBlank" | "isNotBlank"
+                    | "isRegex" | "isGlobPattern" | "isBase64" | "isValidUrl" | "md5" | "sha1"
+                    | "sha256" | "sha256Int" | "base64" | "base64Decoded" | "base64DecodedBytes"
+                    | "chars" | "codePoints",
+                ) => return Ok(Candidate::ExternalMember),
                 _ => return Ok(Candidate::Unavailable),
             },
             TypeCheck::Int if property.is_some() => match scalar_property {
-                Some("ns" | "us" | "ms" | "s" | "min" | "h" | "d") => TypeCheck::Duration,
                 Some(
-                    "b" | "kb" | "mb" | "gb" | "tb" | "pb" | "kib" | "mib" | "gib" | "tib" | "pib",
-                ) => classes::named_type("DataSize").expect("DataSize class"),
-                Some("sign" | "abs" | "ceil" | "floor" | "inv") => TypeCheck::Int,
-                Some(
-                    "isPositive" | "isFinite" | "isInfinite" | "isNaN" | "isEven" | "isOdd"
-                    | "isNonZero",
-                ) => TypeCheck::Boolean,
+                    "ns" | "us" | "ms" | "s" | "min" | "h" | "d" | "b" | "kb" | "mb" | "gb" | "tb"
+                    | "pb" | "kib" | "mib" | "gib" | "tib" | "pib" | "sign" | "abs" | "ceil"
+                    | "floor" | "inv" | "isPositive" | "isFinite" | "isInfinite" | "isNaN"
+                    | "isEven" | "isOdd" | "isNonZero",
+                ) => return Ok(Candidate::ExternalMember),
                 _ => return Ok(Candidate::Unavailable),
             },
             TypeCheck::Float if property.is_some() => match scalar_property {
-                Some("ns" | "us" | "ms" | "s" | "min" | "h" | "d") => TypeCheck::Duration,
                 Some(
-                    "b" | "kb" | "mb" | "gb" | "tb" | "pb" | "kib" | "mib" | "gib" | "tib" | "pib",
-                ) => classes::named_type("DataSize").expect("DataSize class"),
-                Some("sign" | "abs" | "ceil" | "floor") => TypeCheck::Float,
-                Some("isPositive" | "isFinite" | "isInfinite" | "isNaN" | "isNonZero") => {
-                    TypeCheck::Boolean
-                }
+                    "ns" | "us" | "ms" | "s" | "min" | "h" | "d" | "b" | "kb" | "mb" | "gb" | "tb"
+                    | "pb" | "kib" | "mib" | "gib" | "tib" | "pib" | "sign" | "abs" | "ceil"
+                    | "floor" | "isPositive" | "isFinite" | "isInfinite" | "isNaN" | "isNonZero",
+                ) => return Ok(Candidate::ExternalMember),
                 _ => return Ok(Candidate::Unavailable),
             },
             TypeCheck::Number if property.is_some() => match scalar_property {
@@ -1675,16 +1836,17 @@ impl Vm {
                 _ => return Ok(Candidate::Unavailable),
             },
             TypeCheck::Duration if property.is_some() => match scalar_property {
-                Some("value") => TypeCheck::Number,
-                Some("isoString") => TypeCheck::String,
-                Some("unit") => string_literal_union(&["d", "h", "min", "ms", "ns", "s", "us"]),
-                Some("isPositive") => TypeCheck::Boolean,
+                Some("value" | "isoString" | "unit" | "isPositive") => {
+                    return Ok(Candidate::ExternalMember);
+                }
                 _ => return Ok(Candidate::Unavailable),
             },
             TypeCheck::Bytes if property.is_some() => match scalar_property {
-                Some("length" | "sha256Int") => TypeCheck::Int,
-                Some("size") => classes::named_type("DataSize").expect("DataSize class"),
-                Some("base64" | "hex" | "md5" | "sha1" | "sha256") => TypeCheck::String,
+                Some(
+                    "length" | "size" | "base64" | "hex" | "md5" | "sha1" | "sha256" | "sha256Int",
+                ) => {
+                    return Ok(Candidate::ExternalMember);
+                }
                 _ => return Ok(Candidate::Unavailable),
             },
             TypeCheck::MetaClass(name)
@@ -1692,7 +1854,12 @@ impl Vm {
                     && name == "Class"
                     && scalar_property == Some("simpleName") =>
             {
-                TypeCheck::String
+                return Ok(Candidate::ExternalMember);
+            }
+            TypeCheck::ClassType(_)
+                if property.is_some() && scalar_property == Some("simpleName") =>
+            {
+                return Ok(Candidate::ExternalMember);
             }
             _ => return Ok(Candidate::Unavailable),
         };
@@ -1705,30 +1872,15 @@ fn builtin_type_param(block: usize, name: &str) -> TypeCheck {
         name: name.into(),
     }
 }
-fn parameterized_collection(kind: CollectionKind, arguments: Vec<TypeCheck>) -> TypeCheck {
-    TypeCheck::ParameterizedCollection {
-        kind,
-        arguments: arguments
-            .into_iter()
-            .map(|ty| (ty, Span::new(0, 0)))
-            .collect(),
-    }
-}
-fn string_literal_union(literals: &[&str]) -> TypeCheck {
-    TypeCheck::Union {
-        string_literals: false,
-        types: literals
-            .iter()
-            .map(|literal| TypeCheck::StringLiteral((*literal).into()))
-            .collect(),
-        spans: Vec::new(),
-        labels: Vec::new(),
-        default: None,
-    }
-    .shared()
-}
-fn reference_key_matches(ty: &TypeCheck, key: &Value, heap: &Heap) -> bool {
-    let mut pending = vec![ty];
+/// Pkl 0.33.0 (`VmReference.getCandidateSubscriptType`, #1933): checks whether
+/// the normalized key type is `unknown`, a matching string literal, or a class
+/// type that is a superclass of `key`'s runtime class.
+fn reference_key_matches(ty: &TypeCheck, key: &Value, heap: &Heap, module: &PklString) -> bool {
+    let normalized = normalize(ty, module);
+    let Ok(actual) = classes::runtime_class(key, heap) else {
+        return false;
+    };
+    let mut pending = vec![&normalized];
     while let Some(ty) = pending.pop() {
         let ty = ty.resolved();
         let matches = match ty {
@@ -1737,14 +1889,35 @@ fn reference_key_matches(ty: &TypeCheck, key: &Value, heap: &Heap) -> bool {
                 pending.extend(types.iter().rev());
                 false
             }
-            TypeCheck::Class { id, .. } => {
-                matches!(key,Value::Object(object) if collections::typed_class_ref(heap,*object).ok().flatten().is_some_and(|c| c.id==*id))
+            TypeCheck::StringLiteral(literal) => {
+                matches!(key, Value::String(value) if value == literal)
             }
-            TypeCheck::Any
-            | TypeCheck::NonNull
-            | TypeCheck::Number
-            | TypeCheck::IntegerAlias { .. } => false,
-            _ => ty.accepts(key, heap),
+            TypeCheck::IntegerAlias { .. }
+            | TypeCheck::Nothing
+            | TypeCheck::Parameter { .. }
+            | TypeCheck::MethodParameter { .. }
+            | TypeCheck::Function { syntax: true, .. } => false,
+            _ => {
+                if let Some(expected) = classes::BuiltinClass::from_type(ty) {
+                    match actual {
+                        classes::RuntimeClass::Builtin(actual_builtin) => {
+                            expected.is_superclass_of(actual_builtin)
+                        }
+                        classes::RuntimeClass::Declared(actual_class) => {
+                            classes::class_is_subclass_of(actual_class, expected.id(), heap)
+                        }
+                    }
+                } else if let TypeCheck::Class { id, .. } = ty {
+                    match actual {
+                        classes::RuntimeClass::Declared(actual_class) => {
+                            classes::class_is_subclass_of(actual_class, *id, heap)
+                        }
+                        classes::RuntimeClass::Builtin(_) => false,
+                    }
+                } else {
+                    false
+                }
+            }
         };
         if matches {
             return true;
@@ -1771,28 +1944,94 @@ pub(crate) fn export_type_name_value(
     ))
 }
 
-fn constructor_error(message: impl Into<PklString>, fragment: &str) -> RuntimeError {
+/// Pkl 0.33.0 (`RefNodes.Reference`, #1849): compiled generic 2-argument
+/// constructor `Reference<Domain, Type>(domain: Domain(this is AbstractDomain), data: Any)`.
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+pub(super) fn constructor_block(
+    blocks: &mut Vec<Vec<Instruction>>,
+    metadata: &mut Vec<BlockMetadata>,
+) -> usize {
     let source = crate::stdlib_sources::reference();
-    let declaration = source
+    let decl_start = source
         .text
-        .find("external const function Reference")
-        .expect("reference declaration");
-    let start = declaration
-        + source
+        .find("external const function Reference<Domain, Type>(")
+        .expect("pinned Reference constructor");
+    let find_after = |needle: &str| {
+        let offset = source
             .text
             .entire()
-            .range(declaration..)
-            .find(fragment)
-            .expect("constructor type");
-    let span = Span::new(start, start + fragment.len());
-    let mut error = RuntimeError::new(ErrorKind::Type, message).at(span);
-    error.frames.push(RuntimeFrame {
-        anonymous: false,
-        span,
+            .range(decl_start..)
+            .find(needle)
+            .expect("pinned Reference fragment");
+        Span::new(decl_start + offset, decl_start + offset + needle.len())
+    };
+    let domain_param_span = find_after("Domain(this is AbstractDomain)");
+    let domain_type_span = Span::new(domain_param_span.start, domain_param_span.start + 6);
+    let constraint_span = find_after("this is AbstractDomain");
+    let any_span = find_after("Any");
+    let decl_end = find_after("): Reference<Domain, Type>").end;
+    let decl_span = Span::new(decl_start, decl_end);
+
+    let constraint_block = blocks.len();
+    blocks.push(vec![
+        Instruction::LoadCustomThis,
+        Instruction::TestType(Box::new(TypeCheck::RefDomain)),
+        Instruction::Return,
+    ]);
+    metadata.push(BlockMetadata {
+        source: Some(source.clone()),
+        spans: vec![Some(constraint_span), Some(constraint_span), None],
         member: "#Reference".into(),
-        source: Some(source),
+        ..BlockMetadata::default()
     });
-    error
+
+    let block = blocks.len();
+    let domain_ty = TypeCheck::Constrained {
+        base: Box::new(TypeCheck::MethodParameter {
+            block,
+            index: 0,
+            name: "Domain".into(),
+            span: domain_type_span,
+        }),
+        base_span: domain_param_span,
+        constraints: vec![ConstraintCode {
+            section: None,
+            block: constraint_block,
+            arguments: BTreeMap::new(),
+            argument_sources: BTreeMap::new(),
+            span: constraint_span,
+            module_environment: false,
+            source: "this is AbstractDomain".into(),
+        }],
+    };
+
+    blocks.push(vec![
+        Instruction::LoadLocal(1),
+        Instruction::CheckType(Box::new(domain_ty.clone())),
+        Instruction::LoadLocal(0),
+        Instruction::MakeReference,
+        Instruction::Return,
+    ]);
+    metadata.push(BlockMetadata {
+        source: Some(source),
+        spans: vec![None, Some(domain_param_span), None, None, None],
+        member: "#Reference".into(),
+        declaration: Some(decl_span),
+        type_parameter_count: 2,
+        method_parameter_types: vec![domain_ty, TypeCheck::Any],
+        method_parameter_sources: vec![
+            Some(TypeArgumentSource {
+                span: domain_param_span,
+                text: "Domain(this is AbstractDomain)".into(),
+            }),
+            Some(TypeArgumentSource {
+                span: any_span,
+                text: "Any".into(),
+            }),
+        ],
+        ..BlockMetadata::default()
+    });
+    block
 }
 
 /// Ordinary bytecode backs Access defaults, computed flags, and its property constraint.
@@ -1939,32 +2178,32 @@ mod generic_metadata_tests {
                 "imported.module#Child",
             ),
         ] {
-            let prototype = vm.heap.allocate(Object {
-                is_module,
-                class_definition: Some(Box::new(Class {
-                    module: module.map(PklString::from),
-                    origin_uri: None,
-                    id: if is_module { 700 } else { 701 },
-                    name: name.into(),
-                    open: false,
-                    abstract_: false,
-                })),
-                ..Default::default()
-            });
-            let class = vm.heap.allocate_class(prototype);
-            vm.invoke_reference_native(
-                NativeFunction {
-                    receiver: Value::Null,
-                    name: "Reference".into(),
+            let ty = TypeCheck::Class {
+                module: if is_module {
+                    Some(name.into())
+                } else {
+                    module.map(PklString::from)
                 },
-                vec![domain.clone(), Value::Class(class), Value::Null],
-            )
-            .unwrap();
-            let reference = vm.stack.pop().unwrap().as_object().unwrap();
-            let reference = vm.heap.get(reference).unwrap().reference.as_ref().unwrap();
+                id: if is_module { 700 } else { 701 },
+                name: if is_module {
+                    "ModuleClass".into()
+                } else {
+                    name.into()
+                },
+            };
+            let reference = Reference {
+                domain: domain.clone(),
+                data: Value::Null,
+                path: Vec::new(),
+                referent: normalize(&ty, &"caller".into()),
+                classes: Vec::new(),
+                forced: false,
+            };
             assert_eq!(
-                export_type_name_value(reference, &vm.heap, &"caller".into()).unwrap(),
-                PklString::from(format!("pkl.ref#Reference<pkl.ref#Domain, {expected}>"))
+                export_type_name_value(&reference, &vm.heap, &"caller".into()).unwrap(),
+                PklString::from(format!(
+                    "pkl.ref#Reference<pkl.ref#AbstractDomain, {expected}>"
+                ))
             );
         }
         vm.close();
@@ -2213,12 +2452,16 @@ mod generic_metadata_tests {
                 parameters: Some(vec![ty]),
                 result: Box::new(TypeCheck::Boolean),
                 syntax: true,
+                parameterized: true,
             }
             .shared()
         };
         let a = arrow(alias(1));
         let b = arrow(alias(2));
-        assert_ne!(
+        // Un-normalized metadata preserves distinct alias declarations;
+        // Pkl 0.33.0 VmType normalization expands aliases inside arrow functions.
+        assert_ne!(metadata_key(&a), metadata_key(&b));
+        assert_eq!(
             metadata_key(&normalize(&a, &"test".into())),
             metadata_key(&normalize(&b, &"test".into()))
         );
@@ -2226,7 +2469,7 @@ mod generic_metadata_tests {
             type_name(&a, &"test".into()),
             "(test#Alias<String>) -> Boolean"
         );
-        assert!(!is_subtype(&a, &a, &Heap::default()));
+        assert!(is_subtype(&a, &a, &Heap::default()));
         let constrained = |source: &str| {
             TypeCheck::Constrained {
                 base: Box::new(TypeCheck::Int),

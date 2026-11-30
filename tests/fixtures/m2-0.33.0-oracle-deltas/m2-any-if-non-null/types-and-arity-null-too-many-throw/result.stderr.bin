@@ -1,0 +1,6 @@
+–– Pkl Error ––
+second argument
+
+1 | null.ifNonNull((x) -> x, throw("second argument"))
+                             ^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

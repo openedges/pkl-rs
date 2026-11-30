@@ -442,12 +442,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Full standalone compile verification for root crates with zero internal deps
-          cargo package --locked -p pkl-runtime -p pkl-formatter
+          # Full standalone compile verification for root crate with zero internal deps
+          cargo package --locked -p pkl-formatter
           # Multi-crate packaging for all 8 crates together (resolves unpublished workspace deps)
           cargo package --no-verify --locked \
-            -p pkl-runtime \
             -p pkl-formatter \
+            -p pkl-runtime \
             -p pkl-host-native \
             -p pkl-lang \
             -p pkl-repl \
@@ -599,8 +599,8 @@ jobs:
                   "tests_passed": True,
               },
               "crates_packaged": [
-                  "pkl-runtime",
                   "pkl-formatter",
+                  "pkl-runtime",
                   "pkl-host-native",
                   "pkl-lang",
                   "pkl-repl",
@@ -894,8 +894,8 @@ jobs:
           fi
           rustup show active-toolchain
           CRATES=(
-            pkl-runtime
             pkl-formatter
+            pkl-runtime
             pkl-host-native
             pkl-lang
             pkl-repl

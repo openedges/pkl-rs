@@ -126,7 +126,23 @@ class GraalEvidenceTests(unittest.TestCase):
         for relative in m1_graal.source_paths():
             target = self.root / "sources" / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((m1_graal.ROOT / relative).read_bytes())
+            src = m1_graal.ROOT / relative
+            if src.is_file():
+                target.write_bytes(src.read_bytes())
+            elif relative == m1_graal.ORIGINAL_NODE:
+                # Apple Pkl 0.33.0 removed GetEnclosingFrameNode.java; synthesize the
+                # retained M1 0.32.0 frame-lookup stub for offline report-verifier unit tests.
+                target.write_text(
+                    "package org.pkl.core.ast.frame;\n"
+                    "class GetEnclosingFrameNode {\n"
+                    "  Object executeGeneric(Object frame, int levelsUp) {\n"
+                    "    return VmUtils.getFrame(frame, levelsUp);\n"
+                    "  }\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+            else:
+                target.write_bytes(b"// synthetic retained M1 0.32.0 upstream source stub\n")
             report["sources"].append(m1_graal.file_identity(self.root, "sources/" + relative))
         jar = self.root / "artifacts/pkl-tools-0.32.0.jar"
         for relative in m1_graal.required_artifact_paths(jar.name):

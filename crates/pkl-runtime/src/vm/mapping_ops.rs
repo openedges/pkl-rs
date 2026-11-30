@@ -234,6 +234,7 @@ impl Vm {
     }
 
     /// Subscript retains its evaluated operands in the run across suspension.
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn resume_entry_lookup(&mut self) -> Result<bool, RuntimeError> {
         let args = self
             .frames
@@ -267,6 +268,7 @@ impl Vm {
         Ok(false)
     }
 
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn super_entry_lookup(
         &mut self,
         receiver: ObjectId,

@@ -1,0 +1,23 @@
+–– Pkl Error ––
+Expected value of type `Function1`, but got type `Int`.
+Value: 1
+
+2098 | hidden default: (Int) -> Element = (_) -> new Dynamic {}
+                       ^^^^^^^^^^^^^^^^
+at pkl.base#Listing.default (https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L2098)
+
+1 | (new Listing { default = 1; 1 }) { [0] = new { marker = "value" } }[0]
+                             ^
+at repl:text.default (repl:text)
+
+1 | (new Listing { default = 1; 1 }) { [0] = new { marker = "value" } }[0]
+                                             ^^^
+at repl:text[0] (repl:text)
+
+1 | (new Listing { default = 1; 1 }) { [0] = new { marker = "value" } }[0]
+                                             ^^^^^^^^^^^^^^^^^^^^^^^^
+at repl:text[0] (repl:text)
+
+1 | (new Listing { default = 1; 1 }) { [0] = new { marker = "value" } }[0]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

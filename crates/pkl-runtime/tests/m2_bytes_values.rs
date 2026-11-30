@@ -1,5 +1,7 @@
 //! Complete Java 0.32.0 string observations, including IntSeq construction.
 //! Authority: tests/fixtures/m2-bytes-values/oracle-evidence.tar.gz, capture-05/repeat-0.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::probe::{SourceEvent, SourceProbe};
@@ -2549,7 +2551,7 @@ at  (repl:text)
         } else {
             event.value
         };
-        let expected_units: Vec<_> = expected.encode_utf16().collect();
+        let expected_units = historical_0_32_0::project_str_u16(expected);
         if actual_kind != kind || actual.as_deref() != Some(expected_units.as_slice()) {
             mismatches.push(format!(
                 "{id}: expected {kind} {expected:?}; actual {actual_kind} {:?}",

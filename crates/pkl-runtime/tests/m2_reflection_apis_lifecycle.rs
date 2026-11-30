@@ -251,14 +251,15 @@ hidden mirror = reflect.Class(Declaration)
 }
 
 #[test]
-fn canonical_class_type_erases_arguments_without_resolving_them() {
+fn canonical_class_type_retains_resolved_type_arguments_in_0_33_0() {
+    // Pkl 0.33.0 (#1698): Class<T> resolves and retains its type argument in reflection mirrors.
     const SOURCE: &str = r#"module stage103.classErasure
 import "pkl:reflect"
 import "pkl:base" as b
 typealias ClassAlias<T> = Class<T>
 class Declaration {
   simple: Class<String>
-  qualified: b.Class<DoesNotExist>
+  qualified: b.Class<Int>
   alias: ClassAlias<String>
 }
 hidden mirror = reflect.Class(Declaration)
@@ -267,12 +268,12 @@ hidden explicit = reflect.DeclaredType(reflect.Class(Class)).withTypeArgument(re
     let mut probe = SourceProbe::new_module_evaluator("compact", false, false, false).unwrap();
     for (expression, expected) in [
         (
-            r#"mirror.properties["simple"].type.typeArguments[0].getClass().simpleName"#,
-            "UnknownType",
+            r#"mirror.properties["simple"].type.typeArguments[0].referent.name"#,
+            "String",
         ),
         (
-            r#"mirror.properties["qualified"].type.typeArguments[0].getClass().simpleName"#,
-            "UnknownType",
+            r#"mirror.properties["qualified"].type.typeArguments[0].referent.name"#,
+            "Int",
         ),
         (
             r#"mirror.properties["alias"].type.typeArguments[0].referent.name"#,
@@ -280,7 +281,7 @@ hidden explicit = reflect.DeclaredType(reflect.Class(Class)).withTypeArgument(re
         ),
         (
             r#"mirror.properties["alias"].type.referent.referent.typeArguments[0].getClass().simpleName"#,
-            "UnknownType",
+            "TypeVariable",
         ),
         (r#"explicit.typeArguments[0].referent.name"#, "String"),
     ] {

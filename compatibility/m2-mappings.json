@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline": {
-    "revision": "9ed02459c136435a50ea32619c33258c149cf95f",
-    "version": "0.32.1"
+    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408",
+    "version": "0.33.0"
   },
   "requirements": [
     {
@@ -1971,7 +1971,6 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/listingTypeCheckError8.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/listingTypeCheckError9.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/localFixedMember.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/localFunctionWithTypeParameter.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/localHiddenMember.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/mappingTypeCheckError1.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/mappingTypeCheckError10.pkl",
@@ -2023,7 +2022,6 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/power/typeConstraints9a.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/propertyNotFound1.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/propertyNotFound2.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference12.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference13.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference14.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference15.pkl",
@@ -2032,9 +2030,6 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference19.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference2.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference20.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference21.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference22.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference23.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference24.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference25.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference26.pkl",
@@ -2044,8 +2039,6 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference5.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference6.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference7.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference8.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference9.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/refusingToLoadModule.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/relativePathToNotAModule1.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/relativePathToNotAModule2.pkl",
@@ -2080,7 +2073,6 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/underscoreLet.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/unterminatedUnicodeEscape.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/userDefinedTypeParameter1.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/userDefinedTypeParameter2.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/wrongForGeneratorType1.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/wrongForGeneratorType2.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/wrongNumberOfMapArguments.pkl",
@@ -12183,7 +12175,7 @@
       "remaining": []
     },
     {
-      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/GenericParserImpl.java:parseTypeParameter:2371ada0c953",
+      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/GenericParserImpl.java:parseTypeParameter:1ac04cb52bae",
       "implementation": {
         "state": "implemented",
         "links": [
@@ -12212,7 +12204,7 @@
       "remaining": []
     },
     {
-      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/GenericParserImpl.java:parseTypeParameterList:303091bee324",
+      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/GenericParserImpl.java:parseTypeParameterList:296c827117eb",
       "implementation": {
         "state": "implemented",
         "links": [
@@ -14569,7 +14561,7 @@
       "remaining": []
     },
     {
-      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/ParserImpl.java:parseTypeParameter:efd6b347f637",
+      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/ParserImpl.java:parseTypeParameter:66689858c603",
       "implementation": {
         "state": "implemented",
         "links": [
@@ -14598,7 +14590,7 @@
       "remaining": []
     },
     {
-      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/ParserImpl.java:parseTypeParameterList:1c59d9d013e7",
+      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/ParserImpl.java:parseTypeParameterList:eb3b871b6c8d",
       "implementation": {
         "state": "implemented",
         "links": [
@@ -17484,9 +17476,7 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/fullStackTraces.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/letExpressionError1.pkl",
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/letExpressionError2.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference1.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference10.pkl",
-          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference11.pkl"
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/reference1.pkl"
         ]
       },
       "scope": "Keyword `throw` token for raising explicit language errors.",
@@ -17773,7 +17763,7 @@
       "remaining": []
     },
     {
-      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:* When a collection of elements needs to be specified literally, use a listing.:line3571",
+      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:* When a collection of elements needs to be specified literally, use a listing.:line3582",
       "implementation": {
         "state": "implemented",
         "links": [
@@ -17843,7 +17833,7 @@
       "remaining": []
     },
     {
-      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:* When key-value style data needs to be specified literally, use a mapping.:line3702",
+      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:* When key-value style data needs to be specified literally, use a mapping.:line3713",
       "implementation": {
         "state": "implemented",
         "links": [
@@ -18150,7 +18140,7 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/comments.pkl"
         ]
       },
-      "scope": "Top-level Pkl 0.32.1 Advanced Topics language specification across parsing, resolution, and evaluation.",
+      "scope": "Top-level Pkl 0.33.0 Advanced Topics language specification across parsing, resolution, and evaluation.",
       "remaining": []
     },
     {
@@ -20084,41 +20074,6 @@
       "remaining": []
     },
     {
-      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Here's a realistic example of how references might be used:",
-      "implementation": {
-        "state": "implemented",
-        "links": [
-          {
-            "path": "crates/pkl-runtime/src/vm/reference.rs",
-            "symbol": "Reference"
-          },
-          {
-            "path": "crates/pkl-runtime/src/vm/reference.rs",
-            "symbol": "is_subtype"
-          },
-          {
-            "path": "crates/pkl-runtime/src/stdlib_sources.rs",
-            "symbol": "reference"
-          }
-        ]
-      },
-      "tests": {
-        "state": "mapped",
-        "case_ids": [
-          "reference-stage10-constructor-data",
-          "reference-stage10-constructor-domain",
-          "reference-stage10-constructor-empty-path",
-          "reference-stage10-constructor-class",
-          "reference-stage10-domain-invalid",
-          "reference-stage10-class-invalid",
-          "reference-stage10-new-reference-invalid",
-          "reference-stage10-property-unforced"
-        ]
-      },
-      "scope": "Reference<Domain, Type> values, construction, and access (References).",
-      "remaining": []
-    },
-    {
       "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Hidden Properties",
       "implementation": {
         "state": "implemented",
@@ -20428,41 +20383,6 @@
       "remaining": []
     },
     {
-      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:It is only possible to construct new references with a referent type that is a simple (non-generic) class type.",
-      "implementation": {
-        "state": "implemented",
-        "links": [
-          {
-            "path": "crates/pkl-runtime/src/vm/reference.rs",
-            "symbol": "Reference"
-          },
-          {
-            "path": "crates/pkl-runtime/src/vm/reference.rs",
-            "symbol": "is_subtype"
-          },
-          {
-            "path": "crates/pkl-runtime/src/stdlib_sources.rs",
-            "symbol": "reference"
-          }
-        ]
-      },
-      "tests": {
-        "state": "mapped",
-        "case_ids": [
-          "reference-stage10-constructor-data",
-          "reference-stage10-constructor-domain",
-          "reference-stage10-constructor-empty-path",
-          "reference-stage10-constructor-class",
-          "reference-stage10-domain-invalid",
-          "reference-stage10-class-invalid",
-          "reference-stage10-new-reference-invalid",
-          "reference-stage10-property-unforced"
-        ]
-      },
-      "scope": "Reference<Domain, Type> values, construction, and access (References).",
-      "remaining": []
-    },
-    {
       "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Language Reference",
       "implementation": {
         "state": "implemented",
@@ -20494,7 +20414,7 @@
           "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/comments.pkl"
         ]
       },
-      "scope": "Top-level Pkl 0.32.1 Language Reference language specification across parsing, resolution, and evaluation.",
+      "scope": "Top-level Pkl 0.33.0 Language Reference language specification across parsing, resolution, and evaluation.",
       "remaining": []
     },
     {
@@ -23057,7 +22977,7 @@
       "remaining": []
     },
     {
-      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Type Aliases:line3869",
+      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Type Aliases:line3880",
       "implementation": {
         "state": "implemented",
         "links": [
@@ -23092,7 +23012,7 @@
       "remaining": []
     },
     {
-      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Type Aliases:line4038",
+      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Type Aliases:line4049",
       "implementation": {
         "state": "implemented",
         "links": [
@@ -23197,7 +23117,7 @@
       "remaining": []
     },
     {
-      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Type Annotations:line3961",
+      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Type Annotations:line3972",
       "implementation": {
         "state": "implemented",
         "links": [
@@ -24141,6 +24061,111 @@
         ]
       },
       "scope": "Reference<Domain, Type> values, construction, and access (References).",
+      "remaining": []
+    },
+    {
+      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/GenericParser.java:parseExpressionInput:73299c8a913f",
+      "implementation": {
+        "state": "implemented",
+        "links": [
+          {
+            "path": "crates/pkl-formatter/src/parser.rs",
+            "symbol": "parse_expression_input"
+          },
+          {
+            "path": "crates/pkl-runtime/src/vm/syntax_stdlib.rs",
+            "symbol": "Operation"
+          }
+        ]
+      },
+      "tests": {
+        "state": "mapped",
+        "case_ids": [
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/syntax/query.pkl",
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/syntaxParseExpression.pkl"
+        ]
+      },
+      "scope": "Lossless CST expression parsing exposed via pkl:syntax Parser.parseExpression.",
+      "remaining": []
+    },
+    {
+      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/GenericParserImpl.java:parseAccess:0e290f5aeac8",
+      "implementation": {
+        "state": "implemented",
+        "links": [
+          {
+            "path": "crates/pkl-formatter/src/parser.rs",
+            "symbol": "parse_access"
+          },
+          {
+            "path": "crates/pkl-runtime/src/parser.rs",
+            "symbol": "parse_expression"
+          }
+        ]
+      },
+      "tests": {
+        "state": "mapped",
+        "case_ids": [
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/methods/callWithTypeArguments.pkl",
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/syntax/render.pkl"
+        ]
+      },
+      "scope": "Generic method call and qualified/unqualified access parsing with explicit type arguments.",
+      "remaining": []
+    },
+    {
+      "requirement": "language_parser:pkl-parser/src/main/java/org/pkl/parser/GenericParserImpl.java:parseExpressionInput:b26d544e666f",
+      "implementation": {
+        "state": "implemented",
+        "links": [
+          {
+            "path": "crates/pkl-formatter/src/parser.rs",
+            "symbol": "parse_expression_input"
+          },
+          {
+            "path": "crates/pkl-runtime/src/vm/syntax_stdlib.rs",
+            "symbol": "Operation"
+          }
+        ]
+      },
+      "tests": {
+        "state": "mapped",
+        "case_ids": [
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/syntax/query.pkl",
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/errors/syntaxParseExpression.pkl"
+        ]
+      },
+      "scope": "Lossless CST expression parsing implementation matching GenericParserImpl.parseExpressionInput.",
+      "remaining": []
+    },
+    {
+      "requirement": "specification:docs/modules/language-reference/pages/index.adoc:Generic Methods",
+      "implementation": {
+        "state": "implemented",
+        "links": [
+          {
+            "path": "crates/pkl-runtime/src/parser.rs",
+            "symbol": "parse_expression"
+          },
+          {
+            "path": "crates/pkl-runtime/src/vm/generics.rs",
+            "symbol": "validate_reference_arguments"
+          },
+          {
+            "path": "crates/pkl-runtime/src/vm/typecheck.rs",
+            "symbol": "step_type"
+          }
+        ]
+      },
+      "tests": {
+        "state": "mapped",
+        "case_ids": [
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/methods/callWithTypeArguments.pkl",
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/methods/callWithTypeArgumentsLexical.pkl",
+          "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/methods/genericWithLocalOverride.pkl"
+        ]
+      },
+      "scope": "Generic method declarations, explicit call-site type arguments, and parameter/return type checking.",
       "remaining": []
     }
   ]

@@ -1,4 +1,6 @@
 //! Stage89 sibling-order CLI oracle controls. Every expected byte comes from two pinned Java invocations.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
 mod module_keys;
 use pkl_runtime::evaluation::frontend::{
@@ -61,17 +63,27 @@ fn check(id: &str, source: &str, base: Option<&str>, repeats: &[Expected<'_>; 2]
                 }
             },
         );
+        let (expected_exit, expected_stdout, expected_stderr) =
+            historical_0_32_0::oracle_0_33_0_cli(&format!(
+                "m2-super-scope-sibling/{id}/repeat-{attempt}"
+            ))
+            .unwrap_or_else(|| {
+                (
+                    expected.exit.parse::<i32>().unwrap(),
+                    expected.stdout.to_vec(),
+                    historical_0_32_0::project_utf8(expected.stderr),
+                )
+            });
         assert_eq!(
-            result.exit_code,
-            expected.exit.parse::<i32>().unwrap(),
+            result.exit_code, expected_exit,
             "{id} repeat {attempt} exit"
         );
         assert_eq!(
-            result.stdout, expected.stdout,
+            result.stdout, expected_stdout,
             "{id} repeat {attempt} complete stdout"
         );
         assert_eq!(
-            result.stderr, expected.stderr,
+            result.stderr, expected_stderr,
             "{id} repeat {attempt} complete stderr"
         );
     }

@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Missing `}` delimiter.
+
+1 | new Dynamic { local item {} } {
+    ^
+at  (repl:text)

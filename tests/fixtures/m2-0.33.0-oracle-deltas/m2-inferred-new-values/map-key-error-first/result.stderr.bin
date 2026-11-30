@@ -1,0 +1,6 @@
+–– Pkl Error ––
+map-key-first
+
+1 | (customMap) { [throw("map-key-first")] = new { marker = "value" } }["k"]
+                   ^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

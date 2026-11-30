@@ -146,7 +146,7 @@ def inspect_generated(packages_root, preparation_manifest):
     manifest_path = safe_path(preparation_manifest)
     preparation = read_json(manifest_path)
     if (preparation.get('package_names') != list(PACKAGES)
-            or preparation.get('upstream_revision') != '9ed02459c136435a50ea32619c33258c149cf95f'
+            or preparation.get('upstream_revision') != '5ee1f296e3503abd8ac8e9b27d197b2f779ea408'
             or preparation.get('input_count') != 19 or len(preparation.get('inputs', [])) != 19):
         raise ValueError('preparation is not the reviewed five-package input set')
     inputs = []

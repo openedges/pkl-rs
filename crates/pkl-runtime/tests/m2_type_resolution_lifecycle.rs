@@ -201,27 +201,32 @@ fn shared_program_does_not_share_failure_publication_or_generic_bindings() {
 }
 
 #[test]
-fn nested_generic_metadata_preserves_authored_aliases_without_forcing_bodies() {
+fn nested_generic_metadata_normalizes_authored_aliases_without_forcing_bodies() {
+    // Pkl 0.33.0 (#1838 VmType): VmReference expands non-preserved aliases
+    // inside function referent types without forcing property bodies or unused aliases.
     let program = program(
         r#"
 import "pkl:ref"
 typealias T = MissingGlobal
 typealias Identity<T> = T
 typealias Nested<T> = List<Identity<T>>
-class D extends ref.Domain { function renderReference(r): String = "ok" }
+class D extends ref.AbstractDomain { function renderReference(r): String = "ok" }
 class A { p: (Nested<Int>) -> Nested<String> = read("mem:must-not-run") }
 class B { p: (Nested<Int>) -> Nested<String> = read("mem:must-not-run") }
 class C { p: (List<Int>) -> List<String> = read("mem:must-not-run") }
 local d = new D {}
-same = ref.Reference(d, A, null).p == ref.Reference(d, B, null).p
-distinct = ref.Reference(d, A, null).p != ref.Reference(d, C, null).p
+same = ref.Reference<D, A>(d, null).p == ref.Reference<D, B>(d, null).p
+normalizedEqual = ref.Reference<D, A>(d, null).p == ref.Reference<D, C>(d, null).p
 "#,
     );
     let mut vm = Vm::new(program.clone());
     vm.start(program.entry, vec![]).unwrap();
     let module = ready(&mut vm).unwrap();
     assert_eq!(member(&mut vm, &module, "same"), Ok(Value::Bool(true)));
-    assert_eq!(member(&mut vm, &module, "distinct"), Ok(Value::Bool(true)));
+    assert_eq!(
+        member(&mut vm, &module, "normalizedEqual"),
+        Ok(Value::Bool(true))
+    );
     assert_eq!(
         vm.member_state(module.as_object().unwrap(), "T").unwrap(),
         LazyState::Unevaluated

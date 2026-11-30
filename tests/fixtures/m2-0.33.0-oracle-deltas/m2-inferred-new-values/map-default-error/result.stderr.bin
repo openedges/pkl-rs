@@ -1,0 +1,14 @@
+–– Pkl Error ––
+map-default-first
+
+1 | (new Mapping { default = (_) -> throw("map-default-first"); ["k"] = 1 }) { ["k"] = new { marker = "value" } }["k"]
+                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+at repl:text.default.<function#1> (repl:text)
+
+1 | (new Mapping { default = (_) -> throw("map-default-first"); ["k"] = 1 }) { ["k"] = new { marker = "value" } }["k"]
+                                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^
+at repl:text["k"] (repl:text)
+
+1 | (new Mapping { default = (_) -> throw("map-default-first"); ["k"] = 1 }) { ["k"] = new { marker = "value" } }["k"]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)

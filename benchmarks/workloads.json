@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "baseline": "0.32.1",
+  "baseline": "0.33.0",
   "scope": "Initial Java native subset; no Rust results or performance target verdict",
   "api_settings": {"per_request_timeout": null, "process_timeout": "maximum warmup plus 120 seconds; timed out processes are rejected"},
   "sampling": {

@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Unexpected token `]`. Expected `]`.
+
+1 | new Mapping { [] { value = 1 } }
+                   ^
+at  (repl:text)

@@ -83,12 +83,6 @@ pub fn effective_working_dir(opts: &ParsedCliOptions) -> Result<PathBuf, CliErro
     })
 }
 
-pub fn pkl_home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|h| PathBuf::from(h).join(".pkl"))
-}
-
 pub fn is_uri_like(s: &str) -> bool {
     pkl_host_native::is_uri_like(s)
 }
@@ -419,20 +413,21 @@ pub fn load_user_settings(
             }
         }
         None => {
-            let Some(home) = pkl_home_dir() else {
+            let Some(default_file) = pkl_host_native::system_settings_file() else {
                 return Ok(LoadedSettings {
                     settings: PklSettings::default(),
                     http_headers: None,
                 });
             };
-            let default_file = home.join("settings.pkl");
-            if !default_file.is_file() {
+            if !default_file.exists() {
                 return Ok(LoadedSettings {
                     settings: PklSettings::default(),
                     http_headers: None,
                 });
             }
-            normalize_lexical(&default_file)
+            let norm = normalize_lexical(&default_file);
+            pkl_host_native::debug_log(&format!("Loading settings file from {}", norm.display()));
+            norm
         }
     };
 
@@ -449,6 +444,15 @@ pub fn load_user_settings(
         .and_then(|s| s.to_str())
         .unwrap_or("settings");
 
+    let cli_module_cache_dir = if opts.no_cache {
+        None
+    } else {
+        opts.cache_dir
+            .as_deref()
+            .map(|dir| resolve_path(working_dir, dir))
+            .or_else(pkl_host_native::default_module_cache_dir)
+    };
+
     let host = NativeHost::new(NativeHostConfig {
         allowed_modules: Some(
             SETTINGS_ALLOWED_MODULES
@@ -464,6 +468,7 @@ pub fn load_user_settings(
         ),
         properties: Vec::new(),
         environment: host_env.to_vec(),
+        module_cache_dir: cli_module_cache_dir,
         timeout_ms: opts.timeout_ms,
         test_mode: opts.test_mode,
         internal_pkl_binary_eval: true,
@@ -571,6 +576,14 @@ pub fn load_project_file(
         .root_dir
         .as_deref()
         .map(|r| resolve_path(working_dir, r));
+    let cli_module_cache_dir = if opts.no_cache {
+        None
+    } else {
+        opts.cache_dir
+            .as_deref()
+            .map(|dir| resolve_path(working_dir, dir))
+            .or_else(pkl_host_native::default_module_cache_dir)
+    };
 
     let host = NativeHost::new(NativeHostConfig {
         allowed_modules: opts.allowed_modules.clone(),
@@ -578,6 +591,7 @@ pub fn load_project_file(
         root_dir,
         properties: Vec::new(),
         environment: project_env,
+        module_cache_dir: cli_module_cache_dir,
         timeout_ms: opts.timeout_ms,
         test_mode: opts.test_mode,
         power_assertions: opts.power_assertions,
@@ -763,7 +777,7 @@ fn default_native_user_agent() -> String {
     } else {
         std::env::consts::OS
     };
-    format!("pkl-rs/0.32.1 ({os}; native)")
+    format!("pkl-rs/0.33.0 ({os}; native)")
 }
 
 pub fn build_http_client_config(
@@ -885,6 +899,7 @@ pub fn build_native_host_config(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_native_host(
     opts: &ParsedCliOptions,
     working_dir: &Path,
@@ -893,6 +908,29 @@ pub fn build_native_host(
     effective_headers: Option<&HttpHeaderMap>,
     extra_properties: &[(String, String)],
     use_color: bool,
+) -> Result<NativeHost, CliError> {
+    build_native_host_with_profiler(
+        opts,
+        working_dir,
+        project,
+        effective,
+        effective_headers,
+        extra_properties,
+        use_color,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_native_host_with_profiler(
+    opts: &ParsedCliOptions,
+    working_dir: &Path,
+    project: Option<&LoadedProject>,
+    effective: &EffectiveSettings,
+    effective_headers: Option<&HttpHeaderMap>,
+    extra_properties: &[(String, String)],
+    use_color: bool,
+    cpu_profiler: Option<Arc<pkl_host_native::CpuProfiler>>,
 ) -> Result<NativeHost, CliError> {
     let config = build_native_host_config(
         opts,
@@ -906,7 +944,26 @@ pub fn build_native_host(
     if let Some(ref fmt) = opts.output_format {
         ext = ext.with_output_format(fmt.clone());
     }
+    if let Some(profiler) = cpu_profiler {
+        ext = ext.with_cpu_profiler(profiler);
+    }
     NativeHost::with_extensions(config, ext).map_err(CliError::err)
+}
+
+/// Starts CPU profiling after evaluator creation (`#1931`) if `--profile-cpu-output` was given.
+pub fn start_cpu_profiler(
+    profiler: Option<&Arc<pkl_host_native::CpuProfiler>>,
+    opts: &ParsedCliOptions,
+    working_dir: &Path,
+) -> Result<Option<pkl_host_native::CpuProfilerGuard>, CliError> {
+    let (Some(profiler), Some(raw_output)) = (profiler, opts.profile_cpu_output.as_deref()) else {
+        return Ok(None);
+    };
+    let output_path = resolve_path(working_dir, raw_output);
+    let guard = profiler
+        .start(output_path, opts.profile_cpu_sample_period)
+        .map_err(CliError::err)?;
+    Ok(Some(guard))
 }
 
 pub fn build_standalone_package_resolver(

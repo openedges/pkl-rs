@@ -1,0 +1,6 @@
+–– Pkl Error ––
+Expected a function with 1 parameters, but got 0.
+
+1 | ((zero) { x -> added = x }).apply()
+      ^^^^
+at  (repl:text)

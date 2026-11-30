@@ -1,0 +1,1 @@
+`THE REPL TEXT EXPR` = pair.toMap(trace("MUST-NOT-LOG"))

@@ -1008,7 +1008,7 @@ impl SourceSession {
                                 error.frontend = Some(Arc::new(crate::modules::ModuleDiagnostic {
                                     diagnostic: *diagnostic,
                                     source: source.clone(),
-                                    member: "repl:text".into(),
+                                    member: "".into(),
                                 }));
                                 error
                             }
@@ -1019,7 +1019,7 @@ impl SourceSession {
                                 anonymous: false,
                                 source: Some(source.clone()),
                                 span: error.span.unwrap_or(Span::new(0, expression.len_bytes())),
-                                member: "repl:text".into(),
+                                member: "".into(),
                             });
                         }
                         program_mut
@@ -1656,6 +1656,12 @@ impl SourceSession {
     }
     pub fn is_closed(&self) -> bool {
         self.host.is_closed()
+    }
+    pub fn set_profiling_enabled(&mut self, enabled: bool) {
+        self.host.set_profiling_enabled(enabled);
+    }
+    pub fn sample_stack_frames(&self) -> Vec<crate::profiler::ProfileFrame> {
+        self.host.sample_stack_frames()
     }
     /// A recorded initialization failure survives cleanup of the cached error.
     /// Property errors and Host-wide cancellation/timeouts do not change it:

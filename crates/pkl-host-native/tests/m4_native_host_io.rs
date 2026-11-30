@@ -264,7 +264,7 @@ fn root_dir_blocks_escape_nonexistent_symlink_jar_and_unc() {
     assert_ne!(code, 0);
     assert!(stderr.contains("root directory (`--root-dir`)"), "{stderr}");
 
-    // UNC/authority file://127.0.0.1/... rejected immediately without network I/O
+    // UNC/authority file://127.0.0.1/... rejected immediately without network I/O (Pkl 0.33.0 #629)
     let start = Instant::now();
     let (code, _, stderr) = eval_text(
         &make_host(),
@@ -273,7 +273,10 @@ fn root_dir_blocks_escape_nonexistent_symlink_jar_and_unc() {
     );
     assert_ne!(code, 0);
     assert!(start.elapsed() < Duration::from_secs(2));
-    assert!(stderr.contains("root directory (`--root-dir`)"), "{stderr}");
+    assert!(
+        stderr.contains("File URIs may not include an authority."),
+        "{stderr}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -521,11 +524,19 @@ fn real_https_tls_ca_certificates_and_invalid_ca_errors() {
 
     // Empty CA cert file -> `emptyCertFile`
     let empty_pem = tmp.path().join("empty.pem");
-    fs::write(&empty_pem, "   \n").unwrap();
+    fs::write(&empty_pem, "").unwrap();
     let err = CaCertSource::from_files(vec![empty_pem])
         .build_tls_config()
         .unwrap_err();
     assert!(format!("{err:?}").contains("is empty."));
+
+    // Whitespace-only CA cert file -> `cannotParseCertFile` / `No certificate data found` (Pkl 0.33.0 #1806)
+    let ws_pem = tmp.path().join("whitespace.pem");
+    fs::write(&ws_pem, "   \n").unwrap();
+    let err = CaCertSource::from_files(vec![ws_pem])
+        .build_tls_config()
+        .unwrap_err();
+    assert!(format!("{err:?}").contains("No certificate data found"));
 
     // Corrupt PEM -> `cannotParseCertFile`
     let bad_pem = tmp.path().join("corrupt.pem");
@@ -821,7 +832,7 @@ fn stalled_http_aborts_on_cancel_flag_and_monotonic_timeout_enforces_deadline() 
     );
     assert_ne!(code, 0);
     assert_eq!(
-        stderr, "Evaluation timed out after 0.15 second(s).\n",
+        stderr, "Evaluation timed out after 0.15 seconds.\n",
         "expected exact timeout diagnostic without Pkl Error banner, got: {stderr:?}"
     );
 }

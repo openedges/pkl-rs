@@ -100,7 +100,7 @@ fn parse_errors_report_exact_stderr_and_exit_1() {
     assert_eq!(code, EXIT_ERROR);
     assert_eq!(stdout, "");
     let expected = format!(
-        "Could not format `{}`: org.pkl.parser.ParserError: Invalid character escape sequence `\\$`.\n\nValid character escape sequences are:  \\n  \\r  \\t  \\\"  \\\\ \\<newline>\nAn error occurred during formatting.\n",
+        "Could not format `{}`: Invalid character escape sequence `\\$`.\n\nValid character escape sequences are:  \\n  \\r  \\t  \\\"  \\\\ \\<newline> at (1:13 - 1:15)\nAn error occurred during formatting.\n",
         file.display()
     );
     assert_eq!(stderr, expected);

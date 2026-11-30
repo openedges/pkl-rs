@@ -333,7 +333,7 @@ fn http_redirects_301_302_303_307_308_and_per_hop_header_isolation() {
             .contains(&("Authorization".into(), "Bearer secret-a".into()))
     );
     assert!(
-        pkl_runtime::host::http::DEFAULT_USER_AGENT.starts_with("pkl-rs/0.32.1 ("),
+        pkl_runtime::host::http::DEFAULT_USER_AGENT.starts_with("pkl-rs/0.33.0 ("),
         "unexpected default User-Agent: {}",
         pkl_runtime::host::http::DEFAULT_USER_AGENT
     );
@@ -783,7 +783,11 @@ fn timeout_formatting_and_host_session_timeout_message_match_pkl_0_32_0() {
     assert_eq!(format_timeout_seconds(1225), "1.22"); // half-even
     assert_eq!(
         format_timeout_message(500),
-        "Evaluation timed out after 0.5 second(s)."
+        "Evaluation timed out after 0.5 seconds."
+    );
+    assert_eq!(
+        format_timeout_message(1000),
+        "Evaluation timed out after 1 second."
     );
 
     // Infinite loop program expires with exact upstream timeout message
@@ -794,7 +798,7 @@ fn timeout_formatting_and_host_session_timeout_message_match_pkl_0_32_0() {
     match session.poll(600, 10) {
         HostPoll::Ready(Err(err)) => {
             assert_eq!(err.kind, ErrorKind::Timeout);
-            assert_eq!(err.message, "Evaluation timed out after 0.5 second(s).");
+            assert_eq!(err.message, "Evaluation timed out after 0.5 seconds.");
         }
         other => panic!("expected Timeout error, got {other:?}"),
     }
@@ -806,8 +810,8 @@ fn review_regressions_user_agent_redirect_final_uri_cidr_port_jar_magic_and_io_s
     use pkl_runtime::host::http::DEFAULT_USER_AGENT;
     use pkl_runtime::host::modulepath::{EXECUTABLE_JAR_HEADER, is_zip_or_executable_jar_magic};
 
-    // 1. Default User-Agent includes platform/flavor (`pkl-rs/0.32.0 (<os>; <flavor>)`)
-    assert!(DEFAULT_USER_AGENT.starts_with("pkl-rs/0.32.1 ("));
+    // 1. Default User-Agent includes platform/flavor (`pkl-rs/0.33.0 (<os>; <flavor>)`)
+    assert!(DEFAULT_USER_AGENT.starts_with("pkl-rs/0.33.0 ("));
     assert!(DEFAULT_USER_AGENT.ends_with(')'));
 
     // 2. Final redirected URI is reported in non-200 status errors (`HttpUtils.checkHasStatusCode200`)
