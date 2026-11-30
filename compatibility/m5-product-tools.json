@@ -848,7 +848,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "b5395be9c55a7138d25630a5572b7be8de75cd90e61811e671e1edbb9d292904",
+          "sha256": "f8bc68774c82613dd4950a52247f094ee2c8db912db238b6c79a482cc5468b59",
           "symbol": "NativeHost"
         }
       ],
@@ -912,7 +912,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-cli/src/run_cmd.rs",
-          "sha256": "971870f61c42349189cf65a83629d268a14e8af7098fa0e20145996884db71b1",
+          "sha256": "30f0912149d7c755bb3baefcaf423f2f94c7da531c1ee4bee112e47ba5933131",
           "symbol": "cmd_run"
         },
         {
@@ -1266,7 +1266,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "b5395be9c55a7138d25630a5572b7be8de75cd90e61811e671e1edbb9d292904",
+          "sha256": "f8bc68774c82613dd4950a52247f094ee2c8db912db238b6c79a482cc5468b59",
           "symbol": "NativeHost"
         }
       ],
@@ -1305,7 +1305,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "b5395be9c55a7138d25630a5572b7be8de75cd90e61811e671e1edbb9d292904",
+          "sha256": "f8bc68774c82613dd4950a52247f094ee2c8db912db238b6c79a482cc5468b59",
           "symbol": "NativeHostConfig"
         }
       ],

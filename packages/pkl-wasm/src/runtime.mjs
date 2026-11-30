@@ -52,7 +52,7 @@ export function capabilities() {
  */
 export async function init(input = undefined) {
   if (initialized) return;
-  if (initPromise && input === undefined) {
+  if (initPromise) {
     return initPromise;
   }
   const run = async () => {

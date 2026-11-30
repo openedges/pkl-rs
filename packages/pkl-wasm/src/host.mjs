@@ -241,7 +241,7 @@ export function buildRustHostConfig(options = {}) {
 }
 
 /**
- * Formats a millisecond timeout matching Pkl 0.32.0's `format_timeout_message`.
+ * Formats a millisecond timeout matching Pkl 0.33.0's `format_timeout_message`.
  * @param {bigint} timeoutMs
  * @returns {string}
  */

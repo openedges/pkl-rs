@@ -90,8 +90,36 @@ pub(super) fn blocks(
                 .find(&format!("external function {name}"))
                 .unwrap();
         let end = start + source.text.entire().range(start..).find("\n").unwrap();
+        let block = blocks.len();
         let mut code = Vec::new();
         let mut spans = Vec::new();
+        let type_parameter_count = match operation {
+            SelectMap => 2,
+            ToTyped | SetAdd => 1,
+            _ => 0,
+        };
+        if operation == SetAdd {
+            let elem_start = start
+                + source
+                    .text
+                    .entire()
+                    .range(start..end)
+                    .find("element: Other")
+                    .expect("pinned Set.add element")
+                + "element: ".len();
+            let elem_span = Span::new(elem_start, elem_start + "Other".len());
+            code.extend([
+                Instruction::LoadLocal(0),
+                Instruction::CheckTypeIfGenericArgs(Box::new(TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Other".into(),
+                    span: elem_span,
+                })),
+                Instruction::Pop,
+            ]);
+            spans.extend([None, Some(elem_span), None]);
+        }
         if operation == SelectMap {
             for (local, label, ty) in [
                 (1, "keyExtractor: ", "(Element) -> Key"),
@@ -180,15 +208,72 @@ pub(super) fn blocks(
             code[next] = Instruction::ConversionNext { end: code.len() };
             code.push(Instruction::EndConversion);
         }
-        code.push(Instruction::Return);
         spans.resize(code.len(), None);
-        let block = blocks.len();
+        if operation == SelectMap {
+            let ret_start = start
+                + source
+                    .text
+                    .entire()
+                    .range(start..)
+                    .find("): Map<Key, Value>")
+                    .expect("pinned toMap return")
+                + "): ".len();
+            let ret_span = Span::new(ret_start, ret_start + "Map<Key, Value>".len());
+            code.push(Instruction::CheckTypeIfGenericArgs(Box::new(
+                TypeCheck::ParameterizedCollection {
+                    kind: CollectionKind::Map,
+                    arguments: vec![
+                        (
+                            TypeCheck::MethodParameter {
+                                block,
+                                index: 0,
+                                name: "Key".into(),
+                                span: ret_span,
+                            },
+                            ret_span,
+                        ),
+                        (
+                            TypeCheck::MethodParameter {
+                                block,
+                                index: 1,
+                                name: "Value".into(),
+                                span: ret_span,
+                            },
+                            ret_span,
+                        ),
+                    ],
+                },
+            )));
+            spans.push(Some(ret_span));
+        } else if operation == ToTyped {
+            let ret_start = start
+                + source
+                    .text
+                    .entire()
+                    .range(start..end)
+                    .find("): ")
+                    .expect("pinned toTyped return")
+                + "): ".len();
+            let ret_span = Span::new(ret_start, end);
+            code.push(Instruction::CheckTypeIfGenericArgs(Box::new(
+                TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Type".into(),
+                    span: ret_span,
+                },
+            )));
+            spans.push(Some(ret_span));
+        }
+        code.push(Instruction::Return);
+        spans.push(None);
         blocks.push(code);
         metadata.push(BlockMetadata {
             source: Some(source.clone()),
             member: format!("#{class}.{name}").into(),
             declaration: Some(Span::new(start, end)),
             spans,
+            type_parameter_count,
             ..Default::default()
         });
         result.insert((class, name), (block, arity));

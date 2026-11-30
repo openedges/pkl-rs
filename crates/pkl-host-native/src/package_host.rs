@@ -318,8 +318,10 @@ impl DiskPackageCache {
             }
         }
 
+        // `Path::exists` follows symlinks (false for a dangling symlink), so always attempt the
+        // removal; `remove_possibly_readonly` ignores `NotFound` and never chmods through links.
         #[cfg(not(unix))]
-        if overwrite && target_path.exists() {
+        if overwrite {
             let _ = remove_possibly_readonly(target_path);
         }
 

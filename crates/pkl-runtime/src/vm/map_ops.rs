@@ -26,8 +26,42 @@ pub(super) fn blocks(
             .unwrap();
     let close = start + source.text.entire().range(start..).find("): Map<").unwrap();
     let end = close + source.text.entire().range(close..).find("\n").unwrap();
+    let key_start = start
+        + source
+            .text
+            .entire()
+            .range(start..end)
+            .find("key: NewKey")
+            .expect("pinned Map.put key")
+        + "key: ".len();
+    let key_span = Span::new(key_start, key_start + "NewKey".len());
+    let val_start = start
+        + source
+            .text
+            .entire()
+            .range(start..end)
+            .find("value: NewValue")
+            .expect("pinned Map.put value")
+        + "value: ".len();
+    let val_span = Span::new(val_start, val_start + "NewValue".len());
     let block = blocks.len();
     blocks.push(vec![
+        Instruction::LoadLocal(1),
+        Instruction::CheckTypeIfGenericArgs(Box::new(TypeCheck::MethodParameter {
+            block,
+            index: 0,
+            name: "NewKey".into(),
+            span: key_span,
+        })),
+        Instruction::Pop,
+        Instruction::LoadLocal(0),
+        Instruction::CheckTypeIfGenericArgs(Box::new(TypeCheck::MethodParameter {
+            block,
+            index: 1,
+            name: "NewValue".into(),
+            span: val_span,
+        })),
+        Instruction::Pop,
         Instruction::Primitive(primitives::Operation::MapOps(Operation::PutContains)),
         Instruction::Primitive(primitives::Operation::MapOps(Operation::PutClone)),
         Instruction::Primitive(primitives::Operation::MapOps(Operation::PutAssociate)),
@@ -37,7 +71,19 @@ pub(super) fn blocks(
         source: Some(source),
         member: "#Map.put".into(),
         declaration: Some(Span::new(start, end)),
-        spans: vec![None; 4],
+        spans: vec![
+            None,
+            Some(key_span),
+            None,
+            None,
+            Some(val_span),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ],
+        type_parameter_count: 2,
         ..Default::default()
     });
     let remove_start = class

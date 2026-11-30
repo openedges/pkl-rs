@@ -1,4 +1,4 @@
-//! Node.js N-API bindings for the shared Pkl 0.32.0 runtime and native host; no Java fallback.
+//! Node.js N-API bindings for the shared Pkl 0.33.0 runtime and native host; no Java fallback.
 pub mod bridge;
 pub mod error;
 pub mod product;

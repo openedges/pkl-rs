@@ -82,7 +82,7 @@ impl Parser<'_> {
     }
 
     fn type_height(&self, height: usize, base_depth: usize) -> Result<(), Diagnostic> {
-        if !self.is_speculative_parse && base_depth + height > 32 {
+        if base_depth + height > 32 {
             return Err(self.type_limit());
         }
         Ok(())
@@ -107,7 +107,7 @@ impl Parser<'_> {
     ) -> Result<Option<Constraint>, Diagnostic> {
         match task {
             Work::Type(expectation) => {
-                if !self.is_speculative_parse && self.depth >= 32 {
+                if self.depth >= 32 {
                     return Err(self.type_limit());
                 }
                 self.depth += 1;

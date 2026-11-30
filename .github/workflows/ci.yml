@@ -107,6 +107,9 @@ jobs:
     steps:
       - name: Preserve reference fixture line endings
         run: git config --global core.autocrlf false
+      # Packaging smoke never reads the repository-level differential fixtures under
+      # /tests/fixtures/ (non-test builds only embed crate sources; fixture includes are
+      # #[cfg(test)]), so skip their ~500k blobs to keep checkout fast.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           submodules: recursive
@@ -114,6 +117,7 @@ jobs:
           sparse-checkout: |
             /*
             !/reports/m2/
+            !/tests/fixtures/
           sparse-checkout-cone-mode: false
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain

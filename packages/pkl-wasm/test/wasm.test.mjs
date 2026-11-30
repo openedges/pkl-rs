@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -1274,6 +1274,105 @@ test('Round 3 regressions: API unification, non-closing timeout/cancel, BOM, sec
     () => new PklReference('d', 1n, null),
     (e) => e instanceof PklError && e.kind === 'invalid-argument',
   );
+});
+
+test('v0.33.0 regressions: Wasm stack/decode depth safety (no poisoning), deep format, PType this, concurrent init', async () => {
+  // 1. P0: Deep pkl-binary payload (depth 650) rejects cleanly as PklError(decode) without
+  // overflowing the Wasm shadow stack or poisoning subsequent calls.
+  const depth = 650;
+  const deepListMsgpack = new Uint8Array(depth * 3 + 1);
+  for (let i = 0; i < depth; i += 1) {
+    deepListMsgpack[i * 3] = 0x92;
+    deepListMsgpack[i * 3 + 1] = 0x05;
+    deepListMsgpack[i * 3 + 2] = 0x91;
+  }
+  deepListMsgpack[depth * 3] = 0x01;
+
+  for (const strict of [false, true]) {
+    assert.throws(
+      () => decodePklBinary(deepListMsgpack, { strict }),
+      (e) =>
+        e instanceof PklError &&
+        e.kind === 'decode' &&
+        !String(e.message).includes('memory access out of bounds'),
+    );
+  }
+  // Singleton Wasm instance remains healthy immediately after rejected deep decode.
+  assert.equal(format('x=1\n'), 'x = 1\n');
+
+  const ev = await createEvaluator();
+  try {
+    // Valid deeply nested Pkl List(List(...)) evaluates to pkl-binary bytes and rejects
+    // cleanly in evaluateOutputValue without trapping or poisoning the evaluator.
+    const deepPkl = `res = ${'List('.repeat(depth)}1${')'.repeat(depth)}\n`;
+    const bin = await ev.evaluateOutputBytes(ModuleSource.text(deepPkl));
+    assert.ok(bin.length > 0);
+    await assert.rejects(
+      ev.evaluateOutputValue(ModuleSource.text(deepPkl)),
+      (e) =>
+        e instanceof PklError &&
+        e.kind === 'decode' &&
+        !String(e.message).includes('memory access out of bounds'),
+    );
+    assert.equal(
+      await ev.evaluateExpression(ModuleSource.text('ok = 20 + 22\n'), 'ok'),
+      '42',
+    );
+
+    // 2. Verifier Defect #2: deep format() across depths 100..130 never traps on Wasm stack.
+    for (const d of [100, 110, 120, 125]) {
+      const listSrc = `x = ${'List('.repeat(d)}42${')'.repeat(d)}\n`;
+      assert.ok(format(listSrc).includes('42'));
+      const objSrc = `${Array.from({ length: d }, (_, i) => `l${i} {`).join(' ')} a = 1 ${'}'.repeat(d)}\n`;
+      assert.ok(format(objSrc).replace(/\s+/g, ' ').includes('a = 1'));
+      const parenSrc = `x = ${'('.repeat(d)}1 + 1${')'.repeat(d)}\n`;
+      assert.ok(format(parenSrc).replace(/\s+/g, ' ').includes('1 + 1'));
+    }
+    // Exhaustive sweep across 100..130 verifying clean success or clean PklError (zero Wasm traps)
+    for (let d = 100; d <= 130; d += 1) {
+      for (const src of [
+        `x = ${'List('.repeat(d)}42${')'.repeat(d)}\n`,
+        `${Array.from({ length: d }, (_, i) => `l${i} {`).join(' ')} a = 1 ${'}'.repeat(d)}\n`,
+        `x = ${'('.repeat(d)}1 + 1${')'.repeat(d)}\n`,
+      ]) {
+        try {
+          const formatted = format(src);
+          assert.ok(formatted.length > 0);
+        } catch (err) {
+          assert.ok(
+            err instanceof PklError && !String(err.message).includes('memory access out of bounds'),
+            `unexpected trap at depth ${d}: ${err}`,
+          );
+        }
+      }
+    }
+    for (const tooDeep of [
+      `x = ${'List('.repeat(130)}42${')'.repeat(130)}\n`,
+      `${Array.from({ length: 130 }, (_, i) => `l${i} {`).join(' ')} a = 1 ${'}'.repeat(130)}\n`,
+      `x = ${'('.repeat(130)}1 + 1${')'.repeat(130)}\n`,
+    ]) {
+      assert.throws(
+        () => format(tooDeep),
+        (e) =>
+          e instanceof PklError &&
+          !String(e.message).includes('memory access out of bounds'),
+      );
+    }
+    assert.equal(format('after=1+2\n'), 'after = 1 + 2\n');
+
+    // 3. P1: Pkl 0.33.0 `this` self type schema emission and TypeScript PType union parity.
+    const schema = await ev.evaluateSchema(
+      ModuleSource.text('class SelfBox { function self(): this = this }\n', 'file:///self_box.pkl'),
+    );
+    assert.deepEqual(schema.classes.SelfBox.methods.self.returnType, { kind: 'this' });
+    const dtsText = readFileSync(join(PKG_DIR, 'dist', 'index.d.ts'), 'utf8');
+    assert.ok(dtsText.includes('{ kind: "this" }'), 'dist/index.d.ts must include PType { kind: "this" }');
+  } finally {
+    await ev.close();
+  }
+
+  // 4. P3: Concurrent init(input) calls are idempotent and deduplicated.
+  await Promise.all([init(new Uint8Array()), init(new Uint8Array())]);
 });
 
 test('npm pack tarball installs cleanly in isolated temp directory and executes in Node', () => {

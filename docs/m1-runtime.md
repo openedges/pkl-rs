@@ -56,7 +56,9 @@ receiver. It deliberately does not memoize the parent body. This follows pinned
 whose comment explicitly notes the absence of caching. Ordinary and local reads
 follow the separate receiver/owner paths in
 [`VmUtils`](../external/pkl/pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java)
-and [`ReadLocalPropertyNode`](../external/pkl/pkl-core/src/main/java/org/pkl/core/ast/expression/member/ReadLocalPropertyNode.java).
+and [`ReadLocalPropertyNode`](https://github.com/apple/pkl/blob/e51fb2f91774265666f94980ec630db794a4db2d/pkl-core/src/main/java/org/pkl/core/ast/expression/member/ReadLocalPropertyNode.java)
+(pinned Pkl 0.32.0 revision; Pkl 0.33.0 refactors this into
+[`AbstractReadLocalPropertyNode`](../external/pkl/pkl-core/src/main/java/org/pkl/core/ast/expression/member/AbstractReadLocalPropertyNode.java)).
 Let initializers execute before their bodies, as in
 [`LetExprNode`](../external/pkl/pkl-core/src/main/java/org/pkl/core/ast/expression/binary/LetExprNode.java).
 

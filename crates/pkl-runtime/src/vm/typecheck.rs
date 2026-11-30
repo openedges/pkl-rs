@@ -362,6 +362,15 @@ enum Task {
 
 const MAX_UNION_TYPECHECK_BRANCHES: usize = 65_536;
 
+impl TypeRun {
+    pub(super) fn outermost_alias_span(&self) -> Option<Span> {
+        self.tasks.iter().find_map(|task| match task {
+            Task::AliasUsageFrame(frame) => Some(frame.span),
+            _ => None,
+        })
+    }
+}
+
 pub(super) struct TypeRun {
     pub(super) node: Option<TypeNodeId>,
     value: Value,

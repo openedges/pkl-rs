@@ -5,7 +5,7 @@ See [README.md](README.md) for the product overview, [docs/installation.md](docs
 ## Workflow
 
 1. Follow [docs/installation.md](docs/installation.md) to preserve reference fixture line endings (`core.autocrlf=false`) and initialize the pinned Git submodules under `external/`, then check the reference pins with `cargo xtask verify`.
-2. Review project goals and scope in [INTENT.md](INTENT.md), roadmap and current status in [PLAN.md](PLAN.md), and architecture guidance in [docs/architecture.md](docs/architecture.md). Establish semantics from the pinned `external/pkl` `0.32.0` sources and tests.
+2. Review project goals and scope in [INTENT.md](INTENT.md), roadmap and current status in [PLAN.md](PLAN.md), and architecture guidance in [docs/architecture.md](docs/architecture.md). Establish semantics from the pinned `external/pkl` `0.33.0` sources and tests.
 3. Keep changes focused and explain their effects on observable behavior. Do not add placeholders that return success for unimplemented APIs or add Java fallbacks to production Rust evaluation paths.
 4. Update [CHANGELOG.md](CHANGELOG.md) for notable user-facing changes and update [NOTICE](NOTICE) / [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) whenever adding or modifying third-party dependencies or embedded assets.
 5. Run checks appropriate to the changed area (see below) and record exact results, provenance, and any unverified scope. See [SECURITY.md](SECURITY.md) for reporting vulnerabilities privately.
@@ -22,7 +22,7 @@ Follow the full [Versioning, Branch & Tag Policy](docs/versioning.md):
 
 - Separate the shared pure-Wasm engine (`crates/pkl-runtime`, `crates/pkl-formatter`) from platform-specific Host capabilities (`crates/pkl-host-native`, `crates/pkl-wasm`, `crates/pkl-napi`). Keep evaluation semantics and error formats consistent across native, Wasm, and N-API targets.
 - Maintain `unsafe_code = "deny"` across the workspace and keep `@openedges/pkl-wasm` (`pkl_wasm_bg.wasm`) within the `2.50 MiB` (`2,621,440 B`) gzip-9 budget.
-- Support compatibility changes with actual pinned Pkl `0.32.0` oracle results (Temurin `21.0.13.1+2-LTS` + `pkl-tools-0.32.0.jar`, and Official Apple Pkl `0.32.0` `native-image` for CLI/server/`pkldoc` performance) and reproducible inputs. Compare raw bytes without trimming, sorting, or reserialization.
+- Support compatibility changes with actual pinned Pkl `0.33.0` oracle results (Temurin `21.0.13.1+2-LTS` + `pkl-tools-0.33.0.jar`, and Official Apple Pkl `0.33.0` `native-image` for CLI/server/`pkldoc` performance) and reproducible inputs. Compare raw bytes without trimming, sorting, or reserialization.
 - Before adding dependencies, review their purpose, `wasm32-unknown-unknown` support, licensing, and binary/memory impact. Track `Cargo.lock` and always pass `--locked` in CI and verification commands.
 - **Documentation language rules**: Write standard project documentation in English (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`, `INTENT.md`, `TESTING.md`, `docs/*.md`). Write planning documents in Korean (`PLAN.md`, implementation plans, task plans). Preserve code, commands, identifiers, file paths, and upstream reference files unchanged.
 
@@ -42,7 +42,7 @@ python3 tools/local_verify.py --list
 Include the following in change descriptions:
 
 - The problem being addressed and the observable behavior change.
-- Relevant Pkl `0.32.0` source, oracle, or benchmark evidence.
+- Relevant Pkl `0.33.0` source, oracle, or benchmark evidence.
 - Exact checks run, provenance (local vs. hosted CI), and outcomes.
 - Known mismatches, unexecuted checks, and remaining platform gaps.
 

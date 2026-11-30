@@ -148,7 +148,7 @@ absolute paths for JVM API probes. Keep subprocess output as bytes.
 Use `ensure_oracle(repository_root, fetch=False, profile="performance")` for
 measurements against the optimizing GraalVM runtime, and
 `ensure_native_image_oracle(repository_root, fetch=False)` to retrieve verified
-paths and hashes for the pinned Official Apple Pkl `0.32.0` `native-image`
+paths and hashes for the pinned Official Apple Pkl `0.33.0` `native-image`
 `pkl` and `pkldoc` CLI executables (`exact_native_image_lock_match: true`).
 
 ## Upstream build, Truffle, and licensing
@@ -156,7 +156,10 @@ paths and hashes for the pinned Official Apple Pkl `0.32.0` `native-image`
 The pinned `pkl-tools/pkl-tools.gradle.kts` defines the shaded publication.
 Upstream source builds require JDK 25 or newer and target JVM bytecode 17 by
 default; this is distinct from this project's selected runtime JDK 21.
-`gradle/libs.versions.toml` pins Graal/Truffle dependencies to `25.0.1`.
+`gradle/libs.versions.toml` pins Graal/Truffle dependencies to `25.2.4`
+(`graalVm`; native-image builds use GraalVM JDK `25.0.4`), matching
+`oracle.lock.json::truffle.version`. This build-time Truffle version is distinct
+from the separately pinned GraalVM CE `25.0.1` `performance` runtime below.
 The default reference runtime is Temurin HotSpot using the artifact's bundled Truffle
 runtime, with no external Graal compiler, no additional polyglot engine flags,
 and no native-image executable. Upstream suppresses its interpreter-only warning

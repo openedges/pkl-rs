@@ -86,7 +86,7 @@ pub struct WasmHostConfig {
     pub custom_resource_readers: Vec<CustomResourceReaderMeta>,
 }
 
-/// Pure-Wasm package metadata and ZIP archive cache with strict Pkl 0.32.0 SHA-256 verification.
+/// Pure-Wasm package metadata and ZIP archive cache with strict Pkl 0.33.0 SHA-256 verification.
 #[derive(Default)]
 pub struct WasmPackageCache {
     metadata: BTreeMap<String, (DependencyMetadata, Vec<u8>)>,
@@ -970,7 +970,7 @@ impl WasmHostCore {
                     encoded_asset,
                 );
             }
-            // No PklProject in pure Wasm -> match exact Pkl 0.32.0 message
+            // No PklProject in pure Wasm -> match exact Pkl 0.33.0 message
             let err = ModuleHostError::SecurityManagerException {
                 message: Some(
                     "Cannot resolve dependency because there is no project found.\n\nIf you meant to import a path that starts with `@`, prefix the path with `./` (e.g. `import \"./@myPath\").\nIf you meant to import a dependency, ensure that this file is within a directory that contains a PklProject module."
@@ -1169,7 +1169,7 @@ impl WasmHostCore {
             return self.finish_module_resolve_ok(&request, resolved, None);
         }
 
-        // Builtin Pkl 0.32.0 standard library (`pkl:*`), supporting both VM evaluation (`Resolve`)
+        // Builtin Pkl 0.33.0 standard library (`pkl:*`), supporting both VM evaluation (`Resolve`)
         // and static import graph analysis (`ResolveKey` + subsequent `LoadSource`).
         if key.kind == ModuleKeyKind::StandardLibrary {
             let Some(stub_src) = stdlib_analysis_source(&key.uri) else {

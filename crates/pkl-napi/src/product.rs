@@ -33,6 +33,7 @@ use pkl_runtime::{
     diagnostic::TypeDiagnostic,
     evaluation::{frontend::DiagnosticProfile, session::SourceSession},
     external_reader::ExternalReaderConfig,
+    glob::{GlobCompletion, GlobHostError, GlobReader, GlobRequest, GlobRequestKind},
     host::{
         HostPoll, format_timeout_message,
         http::{HttpClientConfig, NoProxyRule, ProxyAddress, ProxyConfig},
@@ -40,9 +41,10 @@ use pkl_runtime::{
     },
     logging::FrameTransformer,
     modules::{
-        ModuleCapabilities, ModuleCompletion, ModuleHostError, ModuleKeyKind, ModuleRequestKind,
-        ModuleSource as RuntimeModuleSource, ModuleSourceSpec, ResolvedModule, ResolvedModuleKey,
-        analyze::{AnalysisPoll, ImportGraphAnalysis},
+        ModuleCapabilities, ModuleCompletion, ModuleHostError, ModuleIdentity, ModuleKeyId,
+        ModuleKeyKind, ModuleRequest, ModuleRequestKind, ModuleSource as RuntimeModuleSource,
+        ModuleSourceSpec, ResolvedModule, ResolvedModuleKey,
+        analyze::{AnalysisPoll, FailureCause, ImportGraphAnalysis, PendingGlobInfo},
     },
     packages::{
         project::{DEFAULT_EDITOR_URL_SCHEME, ProjectDependenciesManager},
@@ -59,7 +61,7 @@ use pkl_runtime::{
     source::{SourceMap, SourceText},
     value::{ErrorKind, PklString, RuntimeError, Value},
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Condvar, Mutex, OnceLock,
@@ -3694,6 +3696,9 @@ pub struct AnalyzedGraphData {
     resolved_imports: Vec<(PklString, PklString)>,
 }
 
+/// Static import declarations for all 25 Pkl 0.33.0 standard library modules
+/// (`crates/pkl-runtime/src/stdlib/*.pkl`), kept in lockstep with
+/// `crates/pkl-wasm/src/product/host_core.rs::stdlib_analysis_source`.
 fn stdlib_analysis_source(uri: &str) -> Option<&'static str> {
     match uri {
         "pkl:analyze" => Some("import \"pkl:reflect\"\n"),
@@ -3701,6 +3706,7 @@ fn stdlib_analysis_source(uri: &str) -> Option<&'static str> {
             "import \"pkl:json\"\n\
              import \"pkl:jsonnet\"\n\
              import \"pkl:math\"\n\
+             import \"pkl:net\"\n\
              import \"pkl:pklbinary\"\n\
              import \"pkl:protobuf\"\n\
              import \"pkl:xml\"\n\
@@ -3726,12 +3732,13 @@ fn stdlib_analysis_source(uri: &str) -> Option<&'static str> {
              import \"pkl:reflect\"\n\
              import \"pkl:semver\"\n",
         ),
-        "pkl:protobuf" => Some("import \"pkl:reflect\"\n"),
-        "pkl:reflect" => Some("import \"pkl:base\"\n"),
+        "pkl:protobuf" => Some("import \"pkl:json\"\nimport \"pkl:reflect\"\n"),
+        "pkl:reflect" => Some("import \"pkl:base\"\nimport \"pkl:syntax\"\n"),
         "pkl:release" => Some("import \"pkl:semver\"\n"),
         "pkl:settings" => Some("import \"pkl:EvaluatorSettings\"\n"),
-        "pkl:json" | "pkl:jsonnet" | "pkl:math" | "pkl:pklbinary" | "pkl:platform" | "pkl:ref"
-        | "pkl:semver" | "pkl:shell" | "pkl:test" | "pkl:xml" | "pkl:yaml" => Some(""),
+        "pkl:json" | "pkl:jsonnet" | "pkl:math" | "pkl:net" | "pkl:pklbinary" | "pkl:platform"
+        | "pkl:ref" | "pkl:semver" | "pkl:shell" | "pkl:syntax" | "pkl:test" | "pkl:xml"
+        | "pkl:yaml" => Some(""),
         _ => None,
     }
 }
@@ -3809,6 +3816,813 @@ fn format_analysis_failure_for_napi(
     }
 }
 
+const MAX_ANALYSIS_GLOB_LIST_CALLS: usize = 4096;
+const MAX_ANALYSIS_GLOB_BRACE_EXPANSIONS: usize = 256;
+
+fn is_windows_drive_segment(seg: &str) -> bool {
+    let bytes = seg.as_bytes();
+    bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+fn percent_decode_segment(raw: &str) -> String {
+    if !raw.contains('%') {
+        return raw.to_string();
+    }
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn encode_uri_segment(seg: &str) -> String {
+    let mut out = String::with_capacity(seg.len());
+    for ch in seg.chars() {
+        let cp = ch as u32;
+        if cp > 0x7f
+            || ch.is_ascii_alphanumeric()
+            || matches!(
+                ch,
+                '-' | '.'
+                    | '_'
+                    | '~'
+                    | '!'
+                    | '$'
+                    | '&'
+                    | '\''
+                    | '('
+                    | ')'
+                    | '*'
+                    | '+'
+                    | ','
+                    | ';'
+                    | '='
+                    | ':'
+                    | '@'
+            )
+        {
+            out.push(ch);
+        } else {
+            let mut buf = [0u8; 4];
+            for byte in ch.encode_utf8(&mut buf).as_bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    out
+}
+
+fn join_hierarchical_uri(prefix: &str, segments: &[String]) -> PklString {
+    if segments.is_empty() {
+        return PklString::from(format!("{prefix}/"));
+    }
+    let mut out = String::from(prefix);
+    for seg in segments {
+        out.push('/');
+        out.push_str(&encode_uri_segment(seg));
+    }
+    if segments.len() == 1 && is_windows_drive_segment(&segments[0]) {
+        out.push('/');
+    }
+    PklString::from(out)
+}
+
+fn has_glob_wildcard(seg: &str) -> bool {
+    let mut escaped = false;
+    for ch in seg.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => escaped = true,
+            '*' | '?' | '[' | '{' => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn unescape_glob_literal(seg: &str) -> String {
+    let mut out = String::with_capacity(seg.len());
+    let mut escaped = false;
+    for ch in seg.chars() {
+        if escaped {
+            out.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else {
+            out.push(ch);
+        }
+    }
+    if escaped {
+        out.push('\\');
+    }
+    out
+}
+
+fn expand_glob_braces(pattern: &str) -> std::result::Result<Vec<String>, &'static str> {
+    let mut results = vec![pattern.to_string()];
+    let mut idx = 0;
+    while idx < results.len() {
+        let cur = results[idx].clone();
+        let mut open = None;
+        let mut close = None;
+        let mut depth = 0usize;
+        let mut escaped = false;
+        for (byte_i, ch) in cur.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match ch {
+                '\\' => escaped = true,
+                '{' => {
+                    if depth == 0 {
+                        open = Some(byte_i);
+                    }
+                    depth += 1;
+                }
+                '}' if depth > 0 => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(byte_i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let (Some(start), Some(end)) = (open, close) else {
+            idx += 1;
+            continue;
+        };
+        let prefix = &cur[..start];
+        let body = &cur[start + 1..end];
+        let suffix = &cur[end + 1..];
+        let mut alts = Vec::new();
+        let mut part_start = 0usize;
+        let mut inner_depth = 0usize;
+        let mut inner_esc = false;
+        for (byte_i, ch) in body.char_indices() {
+            if inner_esc {
+                inner_esc = false;
+                continue;
+            }
+            match ch {
+                '\\' => inner_esc = true,
+                '{' => inner_depth += 1,
+                '}' if inner_depth > 0 => inner_depth -= 1,
+                ',' if inner_depth == 0 => {
+                    alts.push(&body[part_start..byte_i]);
+                    part_start = byte_i + 1;
+                }
+                _ => {}
+            }
+        }
+        alts.push(&body[part_start..]);
+        if results.len() - 1 + alts.len() > MAX_ANALYSIS_GLOB_BRACE_EXPANSIONS {
+            return Err("Glob brace expansion exceeded complexity limit.");
+        }
+        results.remove(idx);
+        for (offset, alt) in alts.into_iter().enumerate() {
+            let mut expanded = String::with_capacity(prefix.len() + alt.len() + suffix.len());
+            expanded.push_str(prefix);
+            expanded.push_str(alt);
+            expanded.push_str(suffix);
+            results.insert(idx + offset, expanded);
+        }
+    }
+    Ok(results)
+}
+
+#[derive(Debug)]
+enum GlobTok {
+    Branch {
+        skip_to: usize,
+    },
+    GlobStar,
+    Star,
+    AnyChar,
+    Literal(char),
+    CharClass {
+        negated: bool,
+        chars: Vec<char>,
+        ranges: Vec<(char, char)>,
+    },
+}
+
+fn segment_has_globstar(seg: &str) -> bool {
+    let chars: Vec<char> = seg.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] == '\\' {
+            i += 2;
+            continue;
+        }
+        if chars[i] == '*' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn compile_glob_expr(pattern: &str, tokens: &mut Vec<GlobTok>) {
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' if i + 1 < chars.len() => {
+                tokens.push(GlobTok::Literal(chars[i + 1]));
+                i += 2;
+            }
+            '*' => {
+                let mut star_count = 0usize;
+                while i + star_count < chars.len() && chars[i + star_count] == '*' {
+                    star_count += 1;
+                }
+                if star_count >= 2 {
+                    if !matches!(tokens.last(), Some(GlobTok::GlobStar)) {
+                        tokens.push(GlobTok::GlobStar);
+                    }
+                } else if !matches!(tokens.last(), Some(GlobTok::Star | GlobTok::GlobStar)) {
+                    tokens.push(GlobTok::Star);
+                }
+                i += star_count;
+            }
+            '?' => {
+                tokens.push(GlobTok::AnyChar);
+                i += 1;
+            }
+            '[' => {
+                let mut close = None;
+                let mut j = i + 1;
+                while j < chars.len() {
+                    if chars[j] == '\\' && j + 1 < chars.len() {
+                        j += 2;
+                        continue;
+                    }
+                    if chars[j] == ']' && j > i + 1 {
+                        close = Some(j);
+                        break;
+                    }
+                    j += 1;
+                }
+                if let Some(end) = close {
+                    let mut k = i + 1;
+                    let negated = k < end && matches!(chars[k], '!' | '^');
+                    if negated {
+                        k += 1;
+                    }
+                    let mut single_chars = Vec::new();
+                    let mut ranges = Vec::new();
+                    while k < end {
+                        let ch = if chars[k] == '\\' && k + 1 < end {
+                            k += 1;
+                            chars[k]
+                        } else {
+                            chars[k]
+                        };
+                        if k + 2 < end && chars[k + 1] == '-' {
+                            let hi = if chars[k + 2] == '\\' && k + 3 < end {
+                                k += 3;
+                                chars[k]
+                            } else {
+                                k += 2;
+                                chars[k]
+                            };
+                            ranges.push((ch, hi));
+                        } else {
+                            single_chars.push(ch);
+                        }
+                        k += 1;
+                    }
+                    tokens.push(GlobTok::CharClass {
+                        negated,
+                        chars: single_chars,
+                        ranges,
+                    });
+                    i = end + 1;
+                } else {
+                    tokens.push(GlobTok::Literal('['));
+                    i += 1;
+                }
+            }
+            ch => {
+                tokens.push(GlobTok::Literal(ch));
+                i += 1;
+            }
+        }
+    }
+}
+
+fn compile_path_glob(segments: &[String]) -> Vec<GlobTok> {
+    let mut tokens = Vec::new();
+    for (idx, seg) in segments.iter().enumerate() {
+        let is_last = idx + 1 == segments.len();
+        if seg == "**" && !is_last {
+            // Collapse redundant consecutive `**/` segments.
+            let redundant = tokens.len() >= 3
+                && matches!(tokens[tokens.len() - 1], GlobTok::Literal('/'))
+                && matches!(tokens[tokens.len() - 2], GlobTok::GlobStar)
+                && matches!(tokens[tokens.len() - 3], GlobTok::Branch { .. });
+            if !redundant {
+                let base_idx = tokens.len();
+                tokens.push(GlobTok::Branch {
+                    skip_to: base_idx + 3,
+                });
+                tokens.push(GlobTok::GlobStar);
+                tokens.push(GlobTok::Literal('/'));
+            }
+        } else {
+            compile_glob_expr(seg, &mut tokens);
+            if !is_last {
+                tokens.push(GlobTok::Literal('/'));
+            }
+        }
+    }
+    tokens
+}
+
+fn match_glob_tokens(tokens: &[GlobTok], text: &str) -> bool {
+    let text_chars: Vec<char> = text.chars().collect();
+    let t_len = tokens.len();
+    let s_len = text_chars.len();
+    let stride = s_len + 1;
+    let total_states = (t_len + 1).saturating_mul(stride);
+    if total_states > 4_000_000 {
+        return false;
+    }
+    let mut visited = vec![false; total_states];
+    let mut stack = vec![(0usize, 0usize)];
+    while let Some((ti, si)) = stack.pop() {
+        if ti == t_len {
+            if si == s_len {
+                return true;
+            }
+            continue;
+        }
+        let key = ti * stride + si;
+        if visited[key] {
+            continue;
+        }
+        visited[key] = true;
+        match &tokens[ti] {
+            GlobTok::Branch { skip_to } => {
+                stack.push((*skip_to, si));
+                stack.push((ti + 1, si));
+            }
+            GlobTok::GlobStar => {
+                stack.push((ti + 1, si));
+                if si < s_len {
+                    stack.push((ti, si + 1));
+                }
+            }
+            GlobTok::Star => {
+                stack.push((ti + 1, si));
+                if si < s_len && text_chars[si] != '/' {
+                    stack.push((ti, si + 1));
+                }
+            }
+            GlobTok::AnyChar => {
+                if si < s_len && text_chars[si] != '/' {
+                    stack.push((ti + 1, si + 1));
+                }
+            }
+            GlobTok::Literal(ch) => {
+                if si < s_len && text_chars[si] == *ch {
+                    stack.push((ti + 1, si + 1));
+                }
+            }
+            GlobTok::CharClass {
+                negated,
+                chars,
+                ranges,
+            } => {
+                if si < s_len && text_chars[si] != '/' {
+                    let ch = text_chars[si];
+                    let in_set =
+                        chars.contains(&ch) || ranges.iter().any(|&(lo, hi)| ch >= lo && ch <= hi);
+                    if if *negated { !in_set } else { in_set } {
+                        stack.push((ti + 1, si + 1));
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn glob_segment_matches(pattern: &str, text: &str) -> std::result::Result<bool, &'static str> {
+    let expanded = expand_glob_braces(pattern)?;
+    for alt in expanded {
+        let mut tokens = Vec::new();
+        compile_glob_expr(&alt, &mut tokens);
+        if match_glob_tokens(&tokens, text) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn split_hierarchical_glob_uri(uri: &str, has_fragment_paths: bool) -> Option<(String, String)> {
+    if has_fragment_paths {
+        let hash = uri.find('#')?;
+        return Some((uri[..=hash].to_string(), uri[hash + 1..].to_string()));
+    }
+    let colon = uri.find(':')?;
+    let after_colon = &uri[colon + 1..];
+    let stripped = after_colon.split(['?', '#']).next().unwrap_or(after_colon);
+    if let Some(after_slashes) = stripped.strip_prefix("//") {
+        let slash = after_slashes.find('/')?;
+        let path_start = colon + 1 + 2 + slash;
+        Some((
+            uri[..path_start].to_string(),
+            stripped[2 + slash..].to_string(),
+        ))
+    } else if stripped.starts_with('/') {
+        Some((uri[..=colon].to_string(), stripped.to_string()))
+    } else {
+        None
+    }
+}
+
+fn parse_normalized_glob_segments(decoded_path: &str) -> Vec<String> {
+    let mut segments: Vec<String> = Vec::new();
+    for raw_seg in decoded_path.split('/') {
+        if raw_seg.is_empty() || raw_seg == "." {
+            continue;
+        }
+        let seg = raw_seg.to_string();
+        if seg == ".." {
+            if let Some(top) = segments.last()
+                && !segment_has_globstar(top)
+                && !has_glob_wildcard(top)
+                && !(segments.len() == 1 && is_windows_drive_segment(top))
+            {
+                segments.pop();
+            } else if !segments.is_empty()
+                && !(segments.len() == 1 && is_windows_drive_segment(&segments[0]))
+            {
+                segments.push(seg);
+            }
+            continue;
+        }
+        segments.push(seg);
+    }
+    segments
+}
+
+fn glob_host_error_to_module_error(err: GlobHostError) -> ModuleHostError {
+    match err {
+        GlobHostError::ReaderNotFound => ModuleHostError::NoLoader,
+        GlobHostError::Failure(inner) => inner,
+    }
+}
+
+fn resolve_analysis_glob_for_napi(
+    host: &NativeHost,
+    glob_info: &PendingGlobInfo,
+    call_cancel: &Arc<AtomicBool>,
+    watchdog: &SafeTimeoutWatchdog,
+    timeout_ms: Option<u64>,
+) -> std::result::Result<std::result::Result<Vec<PklString>, FailureCause>, NativeError> {
+    let check_abort = || -> std::result::Result<(), NativeError> {
+        if watchdog.triggered() {
+            return Err(NativeError::timeout(format_timeout_message(
+                timeout_ms.unwrap_or(0),
+            )));
+        }
+        if call_cancel.load(Ordering::SeqCst) {
+            return Err(NativeError::cancelled(
+                "Import graph analysis was cancelled.",
+            ));
+        }
+        Ok(())
+    };
+    check_abort()?;
+
+    if let Err(err) = host.check_resolve_module(&glob_info.pattern_uri) {
+        return Ok(Err(FailureCause::Host(err)));
+    }
+
+    let select_req = ModuleRequest {
+        id: u64::MAX - 1,
+        kind: ModuleRequestKind::SelectKey {
+            id: ModuleKeyId(u64::MAX - 1),
+            uri: glob_info.pattern_uri.clone(),
+            phase: pkl_runtime::modules::SelectionPhase::RuntimeImport,
+        },
+    };
+    let pattern_key = match host.handle_module_request(&select_req) {
+        ModuleCompletion::KeySelected(Ok(key)) => key,
+        ModuleCompletion::KeySelected(Err(err)) => return Ok(Err(FailureCause::Host(err))),
+        _ => {
+            return Ok(Err(FailureCause::Host(ModuleHostError::NoLoader)));
+        }
+    };
+
+    let globbable_req = GlobRequest {
+        id: 1,
+        kind: GlobRequestKind::IsGlobbable {
+            reader: GlobReader::Module(pattern_key.clone()),
+        },
+    };
+    match host.handle_glob_request(&globbable_req) {
+        GlobCompletion::Globbable(Ok(true)) => {}
+        GlobCompletion::Globbable(Ok(false)) => {
+            return Ok(Err(FailureCause::Host(ModuleHostError::EvalError {
+                message: format!(
+                    "Cannot resolve glob import `{}` because its scheme is not globbable.",
+                    glob_info.pattern_uri.to_java_utf8()
+                )
+                .into(),
+                hint: None,
+            })));
+        }
+        GlobCompletion::Globbable(Err(err)) => {
+            return Ok(Err(FailureCause::Host(glob_host_error_to_module_error(
+                err,
+            ))));
+        }
+        _ => {
+            return Ok(Err(FailureCause::Unsupported(
+                "Failed to query module reader glob capability.".into(),
+            )));
+        }
+    }
+
+    let hier_req = GlobRequest {
+        id: 2,
+        kind: GlobRequestKind::IsHierarchical {
+            reader: GlobReader::Module(pattern_key.clone()),
+        },
+    };
+    let is_hierarchical = match host.handle_glob_request(&hier_req) {
+        GlobCompletion::Hierarchical(Ok(val)) => val,
+        GlobCompletion::Hierarchical(Err(err)) => {
+            return Ok(Err(FailureCause::Host(glob_host_error_to_module_error(
+                err,
+            ))));
+        }
+        _ => false,
+    };
+
+    let caps_req = ModuleRequest {
+        id: u64::MAX - 2,
+        kind: ModuleRequestKind::Capabilities {
+            key: Some(pattern_key.clone()),
+            module: ModuleIdentity {
+                original_uri: pattern_key.uri.clone(),
+                resolved_uri: pattern_key.uri.clone(),
+            },
+        },
+    };
+    let pattern_uri_str = glob_info.pattern_uri.to_java_utf8();
+    let has_fragment_paths = match host.handle_module_request(&caps_req) {
+        ModuleCompletion::Capabilities(Ok(caps)) => caps.fragment_paths,
+        _ => {
+            pattern_uri_str
+                .get(..8)
+                .is_some_and(|p| p.eq_ignore_ascii_case("package:"))
+                || pattern_uri_str
+                    .get(..15)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("projectpackage:"))
+        }
+    };
+
+    let mut matched = BTreeSet::new();
+    let mut next_glob_req_id = 10u64;
+    let mut list_calls = 0usize;
+
+    let mut list_dir = |dir_uri: &PklString| -> std::result::Result<
+        std::result::Result<Vec<pkl_runtime::glob::PathElement>, FailureCause>,
+        NativeError,
+    > {
+        check_abort()?;
+        list_calls += 1;
+        if list_calls > MAX_ANALYSIS_GLOB_LIST_CALLS {
+            return Ok(Err(FailureCause::Host(ModuleHostError::EvalError {
+                message: "Glob import exceeded maximum directory traversal limit.".into(),
+                hint: None,
+            })));
+        }
+        let req_id = next_glob_req_id;
+        next_glob_req_id += 1;
+        let req = GlobRequest {
+            id: req_id,
+            kind: GlobRequestKind::ListElements {
+                reader: GlobReader::Module(pattern_key.clone()),
+                uri: dir_uri.clone(),
+            },
+        };
+        match host.handle_glob_request(&req) {
+            GlobCompletion::Elements(Ok(elements)) => Ok(Ok(elements)),
+            GlobCompletion::Elements(Err(GlobHostError::Failure(ModuleHostError::NotFound))) => {
+                Ok(Ok(Vec::new()))
+            }
+            GlobCompletion::Elements(Err(err)) => Ok(Err(FailureCause::Host(
+                glob_host_error_to_module_error(err),
+            ))),
+            _ => Ok(Err(FailureCause::Unsupported(
+                "Unexpected response while listing glob elements.".into(),
+            ))),
+        }
+    };
+
+    if is_hierarchical {
+        let Some((prefix, path_str)) =
+            split_hierarchical_glob_uri(&pattern_uri_str, has_fragment_paths)
+        else {
+            return Ok(Err(FailureCause::Host(ModuleHostError::UriSyntax {
+                reason: format!("Invalid hierarchical glob URI `{pattern_uri_str}`.").into(),
+            })));
+        };
+        // Percent-decode once and expand `{...}` braces BEFORE splitting on `/` so patterns
+        // such as `{sub/a,top}.pkl` expand cleanly across path boundaries.
+        let decoded_path = percent_decode_segment(&path_str);
+        let expanded_paths = match expand_glob_braces(&decoded_path) {
+            Ok(paths) => paths,
+            Err(msg) => {
+                return Ok(Err(FailureCause::Host(ModuleHostError::EvalError {
+                    message: msg.into(),
+                    hint: None,
+                })));
+            }
+        };
+
+        for (expanded_idx, expanded_path) in expanded_paths.iter().enumerate() {
+            let pattern_segments = parse_normalized_glob_segments(expanded_path);
+            if pattern_segments.is_empty() {
+                continue;
+            }
+
+            let mut stack: Vec<(Vec<String>, usize)> = vec![(Vec::new(), 0)];
+            let mut visited_globstar: HashSet<(PklString, usize, usize)> = HashSet::new();
+
+            while let Some((dir_segments, seg_idx)) = stack.pop() {
+                check_abort()?;
+                if seg_idx >= pattern_segments.len() {
+                    continue;
+                }
+                let seg = &pattern_segments[seg_idx];
+                let is_last = seg_idx + 1 == pattern_segments.len();
+
+                if seg == ".." {
+                    if !is_last {
+                        let mut parent_segments = dir_segments;
+                        if !parent_segments.is_empty()
+                            && !(parent_segments.len() == 1
+                                && is_windows_drive_segment(&parent_segments[0]))
+                        {
+                            parent_segments.pop();
+                        }
+                        stack.push((parent_segments, seg_idx + 1));
+                    }
+                } else if segment_has_globstar(seg) {
+                    // Handle both standalone `**` and embedded globstars (`**.pkl`, `foo**bar.pkl`)
+                    // by compiling the remaining multi-segment tail and walking subdirectories.
+                    let tail_tokens = compile_path_glob(&pattern_segments[seg_idx..]);
+                    let mut subtree_stack: Vec<(Vec<String>, String)> =
+                        vec![(dir_segments, String::new())];
+                    while let Some((cur_segments, rel_prefix)) = subtree_stack.pop() {
+                        check_abort()?;
+                        let cur_uri = join_hierarchical_uri(&prefix, &cur_segments);
+                        if !visited_globstar.insert((cur_uri.clone(), expanded_idx, seg_idx)) {
+                            continue;
+                        }
+                        let elements = match list_dir(&cur_uri)? {
+                            Ok(els) => els,
+                            Err(cause) => return Ok(Err(cause)),
+                        };
+                        for el in elements {
+                            let name = el.name.to_java_utf8();
+                            let rel_path = if rel_prefix.is_empty() {
+                                name.clone()
+                            } else {
+                                format!("{rel_prefix}/{name}")
+                            };
+                            let mut next_segments = cur_segments.clone();
+                            next_segments.push(name);
+                            if el.is_directory {
+                                subtree_stack.push((next_segments, rel_path));
+                            } else if match_glob_tokens(&tail_tokens, &rel_path) {
+                                matched.insert(join_hierarchical_uri(&prefix, &next_segments));
+                            }
+                        }
+                    }
+                } else if !has_glob_wildcard(seg) {
+                    let lit = unescape_glob_literal(seg);
+                    if !is_last {
+                        let mut next_segments = dir_segments;
+                        next_segments.push(lit);
+                        stack.push((next_segments, seg_idx + 1));
+                    } else {
+                        let dir_uri = join_hierarchical_uri(&prefix, &dir_segments);
+                        let elements = match list_dir(&dir_uri)? {
+                            Ok(els) => els,
+                            Err(cause) => return Ok(Err(cause)),
+                        };
+                        for el in elements {
+                            if !el.is_directory && el.name.to_java_utf8() == lit {
+                                let mut next_segments = dir_segments.clone();
+                                next_segments.push(lit.clone());
+                                matched.insert(join_hierarchical_uri(&prefix, &next_segments));
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    let dir_uri = join_hierarchical_uri(&prefix, &dir_segments);
+                    let elements = match list_dir(&dir_uri)? {
+                        Ok(els) => els,
+                        Err(cause) => return Ok(Err(cause)),
+                    };
+                    let mut seg_tokens = Vec::new();
+                    compile_glob_expr(seg, &mut seg_tokens);
+                    for el in elements {
+                        let name = el.name.to_java_utf8();
+                        if !match_glob_tokens(&seg_tokens, &name) {
+                            continue;
+                        }
+                        let mut next_segments = dir_segments.clone();
+                        next_segments.push(name);
+                        if is_last {
+                            if !el.is_directory {
+                                matched.insert(join_hierarchical_uri(&prefix, &next_segments));
+                            }
+                        } else if el.is_directory {
+                            stack.push((next_segments, seg_idx + 1));
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        let Some(colon) = pattern_uri_str.find(':') else {
+            return Ok(Err(FailureCause::Host(ModuleHostError::UriSyntax {
+                reason: format!("Invalid glob URI `{pattern_uri_str}`.").into(),
+            })));
+        };
+        let scheme_prefix = &pattern_uri_str[..=colon];
+        let ssp_pattern = percent_decode_segment(&pattern_uri_str[colon + 1..]);
+        let list_uri = PklString::from(scheme_prefix);
+        let elements = match list_dir(&list_uri)? {
+            Ok(els) => els,
+            Err(cause) => return Ok(Err(cause)),
+        };
+        for el in elements {
+            if el.is_directory {
+                continue;
+            }
+            let name = el.name.to_java_utf8();
+            let is_match = match glob_segment_matches(&ssp_pattern, &name) {
+                Ok(m) => m,
+                Err(msg) => {
+                    return Ok(Err(FailureCause::Host(ModuleHostError::EvalError {
+                        message: msg.into(),
+                        hint: None,
+                    })));
+                }
+            };
+            if is_match {
+                matched.insert(PklString::from(format!("{scheme_prefix}{name}")));
+            }
+        }
+    }
+
+    let matched_uris: Vec<PklString> = matched.into_iter().collect();
+    for uri in &matched_uris {
+        check_abort()?;
+        if let Err(err) = host.check_resolve_module(uri) {
+            return Ok(Err(FailureCause::Host(err)));
+        }
+    }
+    Ok(Ok(matched_uris))
+}
+
 fn analyze_import_graph_with_stdlib(
     host: &NativeHost,
     roots: Vec<PklString>,
@@ -3827,6 +4641,25 @@ fn analyze_import_graph_with_stdlib(
             break Err(NativeError::cancelled(
                 "Import graph analysis was cancelled.",
             ));
+        }
+        if let Some(glob_info) = analysis.take_pending_glob() {
+            match resolve_analysis_glob_for_napi(
+                host,
+                &glob_info,
+                call_cancel,
+                watchdog,
+                timeout_ms,
+            ) {
+                Ok(Ok(matched_uris)) => {
+                    analysis.complete_glob(matched_uris);
+                    continue;
+                }
+                Ok(Err(cause)) => {
+                    analysis.fail_glob(cause);
+                    continue;
+                }
+                Err(abort_err) => break Err(abort_err),
+            }
         }
         match analysis.poll() {
             AnalysisPoll::Ready(Ok(graph)) => {
@@ -4101,3 +4934,83 @@ fn pkl_escape_str(s: &str) -> String {
 
 #[allow(dead_code)]
 fn _keep_test_reporter_import(_: TestReporterKind) {}
+
+#[cfg(test)]
+mod v0_33_0_tests {
+    use super::*;
+
+    #[test]
+    fn stdlib_analysis_source_covers_all_25_pkl_0_33_0_modules() {
+        let all_modules = [
+            "pkl:analyze",
+            "pkl:base",
+            "pkl:Benchmark",
+            "pkl:Command",
+            "pkl:DocPackageInfo",
+            "pkl:DocsiteInfo",
+            "pkl:EvaluatorSettings",
+            "pkl:json",
+            "pkl:jsonnet",
+            "pkl:math",
+            "pkl:net",
+            "pkl:pklbinary",
+            "pkl:platform",
+            "pkl:Project",
+            "pkl:protobuf",
+            "pkl:ref",
+            "pkl:reflect",
+            "pkl:release",
+            "pkl:semver",
+            "pkl:settings",
+            "pkl:shell",
+            "pkl:syntax",
+            "pkl:test",
+            "pkl:xml",
+            "pkl:yaml",
+        ];
+        for uri in all_modules {
+            assert!(
+                stdlib_analysis_source(uri).is_some(),
+                "missing stdlib_analysis_source entry for {uri}"
+            );
+        }
+        assert!(
+            stdlib_analysis_source("pkl:base")
+                .unwrap()
+                .contains("\"pkl:net\"")
+        );
+        assert!(
+            stdlib_analysis_source("pkl:reflect")
+                .unwrap()
+                .contains("\"pkl:syntax\"")
+        );
+        assert!(
+            stdlib_analysis_source("pkl:protobuf")
+                .unwrap()
+                .contains("\"pkl:json\"")
+        );
+    }
+
+    #[test]
+    fn glob_segment_matcher_supports_wildcards_braces_and_char_classes() {
+        assert_eq!(glob_segment_matches("*.pkl", "a.pkl"), Ok(true));
+        assert_eq!(glob_segment_matches("*.pkl", "a.txt"), Ok(false));
+        assert_eq!(glob_segment_matches("{a,b}.pkl", "a.pkl"), Ok(true));
+        assert_eq!(glob_segment_matches("{a,b}.pkl", "b.pkl"), Ok(true));
+        assert_eq!(glob_segment_matches("{a,b}.pkl", "c.pkl"), Ok(false));
+        assert_eq!(glob_segment_matches("item?.pkl", "item1.pkl"), Ok(true));
+        assert_eq!(glob_segment_matches("item[a-c].pkl", "itemb.pkl"), Ok(true));
+        assert_eq!(
+            glob_segment_matches("item[!a-c].pkl", "itemb.pkl"),
+            Ok(false)
+        );
+        assert_eq!(
+            glob_segment_matches("item[!a-c].pkl", "itemz.pkl"),
+            Ok(true)
+        );
+        assert_eq!(
+            parse_normalized_glob_segments("/a/b/../c/*.pkl"),
+            vec!["a", "c", "*.pkl"]
+        );
+    }
+}

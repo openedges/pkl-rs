@@ -477,7 +477,12 @@ impl Vm {
                 }
             }
             Task::Type(mut ty, context) => {
-                while let TypeKind::Constrained { base, .. } = ty.kind {
+                while let TypeKind::Constrained { .. } = ty.kind {
+                    let TypeKind::Constrained { base, .. } =
+                        std::mem::replace(&mut ty.kind, TypeKind::Unknown)
+                    else {
+                        unreachable!()
+                    };
                     ty = *base;
                 }
                 let kind = match &ty.kind {

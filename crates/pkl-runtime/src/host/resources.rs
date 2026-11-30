@@ -21,10 +21,6 @@ pub(crate) fn resolved_uri(request: &ReadRequest) -> Result<PklString, RuntimeEr
     resolve_authored_resource_uri(&request.uri, request.module_uri.as_ref())
 }
 
-pub(crate) fn normalize_lossless_uri(uri: &PklString) -> PklString {
-    ResourceUri::parse(uri).map_or_else(|_| uri.clone(), |parsed| parsed.normalize().text)
-}
-
 pub(crate) fn resolve_authored_resource_uri(
     authored: &PklString,
     module_uri: Option<&PklString>,
@@ -519,9 +515,13 @@ pub(crate) fn module_trust_level(uri: &PklString) -> Result<i32, crate::modules:
             }
             Some("jar") => {
                 let nested = decoded_scheme_specific_part(&text).is_some_and(|part| {
-                    part.as_str()
-                        .and_then(|s| s.get(..7))
-                        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("nested:"))
+                    let mut units = part.encode_utf16();
+                    b"nested:".iter().all(|expected| {
+                        units
+                            .next()
+                            .and_then(|unit| u8::try_from(unit).ok())
+                            .is_some_and(|actual| actual.eq_ignore_ascii_case(expected))
+                    })
                 });
                 text = SourceText::from(text).entire().range(4..).to_pkl_string();
                 if nested {

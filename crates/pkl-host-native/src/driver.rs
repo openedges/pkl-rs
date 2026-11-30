@@ -996,6 +996,17 @@ impl NativeHost {
         timeout_ms: Option<u64>,
         stderr: &mut Vec<u8>,
     ) -> Result<Value, RuntimeError> {
+        self.drive_public_session_inner(session, timeout_ms, timeout_ms, false, stderr)
+    }
+
+    fn drive_public_session_inner(
+        &self,
+        session: &mut SourceSession,
+        timeout_ms: Option<u64>,
+        reported_timeout_ms: Option<u64>,
+        allow_internal_synthetic_repl: bool,
+        stderr: &mut Vec<u8>,
+    ) -> Result<Value, RuntimeError> {
         let (watchdog, _scoped_cancel) = if timeout_ms.is_some() {
             let (wd, guard) = self.start_eval_watchdog(timeout_ms);
             (wd, Some(guard))
@@ -1010,15 +1021,15 @@ impl NativeHost {
                 frozen_clock
             }
         };
-        let result = self.drive_source_session(
-            session,
-            &now_ms,
-            &watchdog,
-            timeout_ms.is_some(),
-            _scoped_cancel.is_none(),
-            stderr,
-        );
+        let opts = DriveOptions {
+            has_timeout: timeout_ms.is_some(),
+            lazy_scoped_cancel: _scoped_cancel.is_none(),
+            allow_internal_synthetic_repl,
+            reported_timeout_ms,
+        };
+        let result = self.drive_source_session_inner(session, &now_ms, &watchdog, opts, stderr);
         let timed_out = watchdog.stop();
+        let display_timeout = reported_timeout_ms.or(timeout_ms).unwrap_or(0);
         match result {
             Ok(value) => Ok(value),
             Err(err) if timed_out && err.kind != ErrorKind::Timeout => {
@@ -1027,7 +1038,7 @@ impl NativeHost {
                 }
                 Err(RuntimeError::new(
                     ErrorKind::Timeout,
-                    format_timeout_message(timeout_ms.unwrap_or(0)),
+                    format_timeout_message(display_timeout),
                 ))
             }
             Err(err) => Err(err),
@@ -1042,6 +1053,47 @@ impl NativeHost {
         source: ModuleSourceSpec,
         expression: &str,
     ) -> Result<Vec<u8>, String> {
+        self.evaluate_expression_pkl_binary_inner(
+            session,
+            source,
+            expression,
+            self.timeout_ms,
+            self.timeout_ms,
+            false,
+        )
+    }
+
+    /// Evaluates an internal synthetic `repl:text` reflection module (used by `pkl run` command
+    /// inspection) without requiring `repl:` in `--allowed-modules`, while still enforcing the
+    /// user's `SecurityPolicy` on every imported module/resource (including user `import("repl:...")`)
+    /// and honoring a caller-supplied remaining timeout budget.
+    pub fn evaluate_internal_expression_pkl_binary_on(
+        &self,
+        session: &mut SourceSession,
+        source: ModuleSourceSpec,
+        expression: &str,
+        timeout_ms: Option<u64>,
+        reported_timeout_ms: Option<u64>,
+    ) -> Result<Vec<u8>, String> {
+        self.evaluate_expression_pkl_binary_inner(
+            session,
+            source,
+            expression,
+            timeout_ms,
+            reported_timeout_ms,
+            true,
+        )
+    }
+
+    fn evaluate_expression_pkl_binary_inner(
+        &self,
+        session: &mut SourceSession,
+        source: ModuleSourceSpec,
+        expression: &str,
+        timeout_ms: Option<u64>,
+        reported_timeout_ms: Option<u64>,
+        allow_internal_synthetic_repl: bool,
+    ) -> Result<Vec<u8>, String> {
         let spec = match self.resolve_module_source_spec(source) {
             Ok(spec) => spec,
             Err(err) => {
@@ -1053,19 +1105,29 @@ impl NativeHost {
         };
         let mut stderr = Vec::new();
         let outcome = (|| -> Result<Vec<u8>, RuntimeError> {
-            let now = if self.timeout_ms.is_some() {
+            let now = if timeout_ms.is_some() {
                 self.clock_ms()
             } else {
                 session.host_session().last_clock()
             };
-            session.start_evaluation_pkl_binary(spec, expression, now, self.timeout_ms)?;
-            let val = self.drive_public_session(session, &mut stderr)?;
+            session.start_evaluation_pkl_binary(spec, expression, now, timeout_ms)?;
+            let val = self.drive_public_session_inner(
+                session,
+                timeout_ms,
+                reported_timeout_ms,
+                allow_internal_synthetic_repl,
+                &mut stderr,
+            )?;
             SourceSession::result_bytes(val).map(|b| b.to_vec())
         })();
+        let display_timeout = reported_timeout_ms
+            .or(timeout_ms)
+            .or(self.timeout_ms)
+            .unwrap_or(0);
         match outcome {
             Ok(bytes) => Ok(bytes),
             Err(err) if err.kind == ErrorKind::Timeout => {
-                Err(format_timeout_message(self.timeout_ms.unwrap_or(0)))
+                Err(format_timeout_message(display_timeout))
             }
             Err(err) => Err(session.format_error(err)),
         }
@@ -2076,6 +2138,30 @@ impl NativeHost {
         lazy_scoped_cancel: bool,
         stderr: &mut Vec<u8>,
     ) -> Result<Value, RuntimeError> {
+        self.drive_source_session_inner(
+            session,
+            now_ms,
+            watchdog,
+            DriveOptions {
+                has_timeout,
+                lazy_scoped_cancel,
+                allow_internal_synthetic_repl: false,
+                reported_timeout_ms: self.timeout_ms,
+            },
+            stderr,
+        )
+    }
+
+    fn drive_source_session_inner(
+        &self,
+        session: &mut SourceSession,
+        now_ms: &dyn Fn() -> u64,
+        watchdog: &TimeoutWatchdog,
+        opts: DriveOptions,
+        stderr: &mut Vec<u8>,
+    ) -> Result<Value, RuntimeError> {
+        let has_timeout = opts.has_timeout;
+        let lazy_scoped_cancel = opts.lazy_scoped_cancel;
         let profiling = self.cpu_profiler.as_ref().is_some_and(|p| p.is_active());
         if profiling {
             session.set_profiling_enabled(true);
@@ -2088,6 +2174,7 @@ impl NativeHost {
         let base_clock = session.host_session().last_clock();
         let current_ms = || if has_timeout { now_ms() } else { base_clock };
         let mut _lazy_cancel: Option<ScopedEvalCancel> = None;
+        let display_timeout = opts.reported_timeout_ms.or(self.timeout_ms).unwrap_or(0);
         let check_abort = |session: &mut SourceSession| -> Option<RuntimeError> {
             if watchdog.triggered() {
                 if session.reusable_timeouts() {
@@ -2097,7 +2184,7 @@ impl NativeHost {
                 }
                 return Some(RuntimeError::new(
                     ErrorKind::Timeout,
-                    format_timeout_message(self.timeout_ms.unwrap_or(0)),
+                    format_timeout_message(display_timeout),
                 ));
             }
             if self.cancel_flag.is_cancelled() {
@@ -2141,7 +2228,8 @@ impl NativeHost {
                     if lazy_scoped_cancel && _lazy_cancel.is_none() {
                         _lazy_cancel = Some(ScopedEvalCancel::push(self.cancel_flag.clone()));
                     }
-                    let completion = self.handle_module_request(&request);
+                    let completion = self
+                        .handle_module_request_inner(&request, opts.allow_internal_synthetic_repl);
                     let t = current_ms();
                     if let Some(err) = check_abort(session) {
                         return Err(err);
@@ -2576,7 +2664,7 @@ impl NativeHost {
                     let file_path = self.resolve_confined_local_project_asset(
                         mgr,
                         &path,
-                        asset_uri.asset_path.as_str().unwrap_or(""),
+                        &asset_uri.asset_path.to_java_utf8(),
                         uri,
                         LocalProjectAssetCheck::Module,
                     )?;
@@ -2637,7 +2725,7 @@ impl NativeHost {
                         .resolve_confined_local_project_asset(
                             mgr,
                             &path,
-                            asset_uri.asset_path.as_str().unwrap_or(""),
+                            &asset_uri.asset_path.to_java_utf8(),
                             resolved_uri,
                             LocalProjectAssetCheck::ResourceRead,
                         )
@@ -2704,7 +2792,7 @@ impl NativeHost {
                     let file_path = self.resolve_confined_local_project_asset(
                         mgr,
                         &path,
-                        asset_uri.asset_path.as_str().unwrap_or(""),
+                        &asset_uri.asset_path.to_java_utf8(),
                         uri,
                         check,
                     )?;
@@ -2742,7 +2830,7 @@ impl NativeHost {
                     let dir_path = self.resolve_confined_local_project_asset(
                         mgr,
                         &path,
-                        asset_uri.asset_path.as_str().unwrap_or(""),
+                        &asset_uri.asset_path.to_java_utf8(),
                         uri,
                         check,
                     )?;
@@ -3280,29 +3368,26 @@ impl NativeHost {
                 }
                 verified_file_path = Some(canon_path);
             } else if scheme.eq_ignore_ascii_case("jar")
-                && let Some(raw_str) = resolved_uri.as_str()
-                && let Some(rest) = raw_str.get(4..)
-                && let Some((archive_uri_str, entry)) = rest.split_once("!/")
+                && let Some((archive_uri, entry)) = split_jar_uri_lossless(&resolved_uri)
+                && has_scheme_ignore_ascii_case(&archive_uri, "file:")
             {
-                let archive_uri = PklString::from(archive_uri_str);
-                if has_scheme_ignore_ascii_case(&archive_uri, "file:") {
-                    let raw_path = file_uri_to_path(&archive_uri).map_err(|msg| {
-                        ReadFailure::SecurityManagerException { message: Some(msg) }
-                    })?;
-                    let canon_path = crate::fs::try_resolve_canonical_or_ancestor(&raw_path)
-                        .map_err(|()| ReadFailure::SecurityManagerException {
+                let raw_path = file_uri_to_path(&archive_uri)
+                    .map_err(|msg| ReadFailure::SecurityManagerException { message: Some(msg) })?;
+                let canon_path =
+                    crate::fs::try_resolve_canonical_or_ancestor(&raw_path).map_err(|()| {
+                        ReadFailure::SecurityManagerException {
                             message: Some(pkl_runtime::host::security::root_dir_denied_message(
                                 &resolved_uri,
                                 true,
                             )),
-                        })?;
-                    let canon_jar = PklString::from(format!(
-                        "jar:{}!/{entry}",
-                        path_to_file_uri(&canon_path).to_java_utf8()
-                    ));
-                    if canon_jar != resolved_uri {
-                        self.check_read_resource(&canon_jar)?;
-                    }
+                        }
+                    })?;
+                let canon_jar = PklString::from("jar:")
+                    .concat(&path_to_file_uri(&canon_path))
+                    .concat(&PklString::from("!/"))
+                    .concat(&entry);
+                if canon_jar != resolved_uri {
+                    self.check_read_resource(&canon_jar)?;
                 }
             }
         }
@@ -3368,6 +3453,14 @@ impl NativeHost {
     /// Handles a typed `ModuleRequest` across custom readers, external readers, `pkl:`,
     /// `package:`, `projectpackage:`, `file:`, `modulepath:`, `jar:file:`, `http:`, `https:`.
     pub fn handle_module_request(&self, request: &ModuleRequest) -> ModuleCompletion {
+        self.handle_module_request_inner(request, false)
+    }
+
+    fn handle_module_request_inner(
+        &self,
+        request: &ModuleRequest,
+        allow_internal_synthetic_repl: bool,
+    ) -> ModuleCompletion {
         // 0. Custom in-process / client module readers FIRST.
         if let Some(completion) = self.try_handle_custom_module_request(request) {
             return completion;
@@ -3491,13 +3584,21 @@ impl NativeHost {
                     return ModuleCompletion::Resolved(Err(err));
                 }
             }
-            ModuleRequestKind::ResolveKey { key, .. }
+            ModuleRequestKind::ResolveKey { key, phase, .. }
                 if matches!(
                     key.kind,
                     ModuleKeyKind::Synthetic | ModuleKeyKind::StandardLibrary
                 ) =>
             {
-                if let Err(err) = self.check_resolve_module(&key.uri) {
+                let skip_internal_repl = allow_internal_synthetic_repl
+                    && key.kind == ModuleKeyKind::Synthetic
+                    && key.uri == "repl:text"
+                    && matches!(
+                        phase,
+                        pkl_runtime::modules::ResolutionPhase::Primary
+                            | pkl_runtime::modules::ResolutionPhase::Query
+                    );
+                if !skip_internal_repl && let Err(err) = self.check_resolve_module(&key.uri) {
                     return ModuleCompletion::KeyResolved(Err(err));
                 }
             }
@@ -4100,14 +4201,46 @@ fn module_err_to_read_failure(err: ModuleHostError) -> ReadFailure {
 }
 
 fn has_scheme_ignore_ascii_case(uri: &PklString, prefix: &str) -> bool {
-    uri.as_str()
-        .and_then(|s| s.get(..prefix.len()))
-        .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    if let Some(s) = uri.as_str() {
+        return s
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix));
+    }
+    // Lossless path for URIs holding unpaired surrogates (`prefix` is ASCII).
+    let mut units = uri.encode_utf16();
+    prefix.bytes().all(|expected| {
+        units
+            .next()
+            .and_then(|unit| u8::try_from(unit).ok())
+            .is_some_and(|actual| actual.eq_ignore_ascii_case(&expected))
+    })
+}
+
+/// Splits `jar:<archive-uri>!/<entry>` without losing unpaired surrogates.
+fn split_jar_uri_lossless(uri: &PklString) -> Option<(PklString, PklString)> {
+    if !has_scheme_ignore_ascii_case(uri, "jar:") {
+        return None;
+    }
+    let units: Vec<u16> = uri.encode_utf16().collect();
+    let bang = (4..units.len().saturating_sub(1))
+        .find(|&i| units[i] == u16::from(b'!') && units[i + 1] == u16::from(b'/'))?;
+    Some((
+        PklString::from_utf16(units[4..bang].to_vec()),
+        PklString::from_utf16(units[bang + 2..].to_vec()),
+    ))
 }
 
 fn has_package_scheme(uri: &PklString) -> bool {
     has_scheme_ignore_ascii_case(uri, "package:")
         || has_scheme_ignore_ascii_case(uri, "projectpackage:")
+}
+
+#[derive(Clone, Copy, Debug)]
+struct DriveOptions {
+    has_timeout: bool,
+    lazy_scoped_cancel: bool,
+    allow_internal_synthetic_repl: bool,
+    reported_timeout_ms: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4291,5 +4424,28 @@ fn infer_name_for_uri(uri: &str) -> PklString {
         PklString::from("module")
     } else {
         PklString::from(stem)
+    }
+}
+
+#[cfg(test)]
+mod security_surrogate_tests {
+    use super::*;
+
+    fn with_lone_surrogate(prefix: &str, suffix: &str) -> PklString {
+        let mut units: Vec<u16> = prefix.encode_utf16().collect();
+        units.push(0xD800);
+        units.extend(suffix.encode_utf16());
+        PklString::from_utf16(units)
+    }
+
+    #[test]
+    fn jar_scheme_and_split_preserve_unpaired_surrogates() {
+        let uri = with_lone_surrogate("JAR:file:///allowed/%2e%2e/evil.jar!/entry.txt#", "tail");
+        assert!(has_scheme_ignore_ascii_case(&uri, "jar:"));
+        assert!(!has_scheme_ignore_ascii_case(&uri, "file:"));
+        let (archive, entry) = split_jar_uri_lossless(&uri).expect("jar URI split");
+        assert_eq!(archive.as_str(), Some("file:///allowed/%2e%2e/evil.jar"));
+        assert!(has_scheme_ignore_ascii_case(&archive, "file:"));
+        assert_eq!(entry, with_lone_surrogate("entry.txt#", "tail"));
     }
 }

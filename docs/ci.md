@@ -12,7 +12,7 @@ GitHub Actions is split into two focused workflows to keep routine CI costs mini
    - `package-linux-portable` (`ubuntu-24.04` `x86_64`, `ubuntu-24.04-arm` `aarch64`): Builds glibc `<= 2.28` (`manylinux_2_28`, checked via [tools/check_linux_glibc.py](../tools/check_linux_glibc.py)) and static `musl` (`alpine:3.21`, verified zero `INTERP`) `pkl`/`pkldoc` binaries and Linux `@openedges/pkl-napi` addons, then smoke-tests across Debian 12, Rocky Linux 9, Ubuntu 22.04, and Alpine 3.21.
    - `package-macos-windows` (`macos-15`, `macos-15-intel`, `windows-latest`): Builds and smoke-tests release `pkl`/`pkldoc` archives and `@openedges/pkl-napi` addons (`darwin-arm64`, `darwin-x64`, `win32-x64`).
    - `package-wasm` (`ubuntu-24.04`): Builds, gzip-checks (`<= 2.50 MiB`), tests, and packs `@openedges/pkl-wasm`.
-   - `package-crates` (`ubuntu-24.04`): Runs full standalone `cargo package --locked` on `pkl-runtime` and `pkl-formatter` and `cargo package --no-verify --locked` on the 6 dependent workspace crates, verifying all 8 `.crate` tarballs stay below crates.io's `10 MiB` limit.
+   - `package-crates` (`ubuntu-24.04`): Runs full standalone `cargo package --locked` on `pkl-formatter` (the only publishable crate with zero internal dependencies; `pkl-runtime` depends on `pkl-formatter`) and multi-crate `cargo package --no-verify --locked` across all 8 publishable crates in topological order (`pkl-formatter`, `pkl-runtime`, `pkl-host-native`, `pkl-lang`, `pkl-repl`, `pkl-server`, `pkl-doc`, `pkl-cli`), verifying all 8 `.crate` tarballs stay below crates.io's `10 MiB` limit.
    - `assemble-and-release` (`ubuntu-24.04`): Collects all CLI archives (each bundling `LICENSE`, `NOTICE`, and `THIRD-PARTY-NOTICES.md`), `@openedges/pkl-wasm` tarball, and all 7 platform `.node` addons into a single multi-platform `@openedges/pkl-napi` tarball, computes `SHA256SUMS.txt`, renders and syntax-checks (`ruby -c`) `Formula/pkl-rs.rb` via [tools/render_homebrew_formula.py](../tools/render_homebrew_formula.py), uploads `release-bundle` (30-day retention), and publishes a GitHub Release on `v*` tags (or manual `publish_github_release=true`).
    - Downstream publish jobs (each isolated with least-privilege permissions and depending on `assemble-and-release`; triggered automatically on `v*` tag pushes or selectively via `workflow_dispatch`): `publish-npm` (`--tag next` on prereleases, `environment: npm`, `id-token: write` OIDC Trusted Publishing + `--provenance`, no static `NPM_TOKEN`), `publish-homebrew` (automatic on stable non-`-` `v*` tags or manual `publish_homebrew=true`, `openedges/homebrew-tap`, `HOMEBREW_TAP_TOKEN`), and `publish-crates` (topological order for all 8 crates via `environment: crates.io`, `id-token: write` + `rust-lang/crates-io-auth-action` OIDC Trusted Publishing, no static `CARGO_REGISTRY_TOKEN`). See [docs/versioning.md](versioning.md) for the release checklist.
 
@@ -32,10 +32,10 @@ Every verification layer omitted from minimal GitHub CI is covered without silen
 | `protobuf-strict` | Opt-in: explicit `#[ignore]` Rust `java04_strict_full_compatibility_gate` with `PKL_PROTOBUF_CAPTURE_DIR` (tracks 18 upstream `REFERENCE-NONPASS` slots; contracted exit `101`) | Rust `1.98.1` |
 | `m0` | Pinned Java oracle smoke, smoke corpus record/check, independent Java replay `compare`/`check`, and selected regressions (`--full-corpus` adds all discovered command cases) | JVM oracle |
 | `m1` | M1 contracts, semantics, retained Graal archive SHA-256 verify + extract + `m1_graal.py --check-report`, frontend (invokes `#[ignore]` `frontend_probe`), runtime, Host, lifecycle, and native/Node/Chromium `m1_platforms.py --verify-contract` | JVM oracle, Playwright Chromium |
-| `m2` | M2 language differential (6 fast adapters or `--full-corpus` all 7 = 4,575 cases + `--verify-full`), class lifecycle record/verify, identifier tables, development contract verify | JVM oracle |
-| `m3` | M3 1,781-item mechanical coverage probe + 3-lane raw-byte differential (`118` cases, `--verify-report` + `--verify-strict`) | JVM oracle |
-| `m4` | M4 offline differential (lanes 1–3 [`86` cases] or `--full-corpus` all 5 Pantry 29-package lanes [`429` cases] + `--verify-coverage`) + `--verify-strict` | JVM oracle |
-| `m5` | M5 5-lane offline differential (`153` cases: Rust API/CLI, REPL, server, formatter, `pkldoc`) + `--verify-report` + `--verify-strict` + `--verify-coverage` | JVM oracle |
+| `m2` | M2 language differential (6 fast adapters or `--full-corpus` all 7 = 4,692 ready cases + `--verify-full`), class lifecycle record/verify, identifier tables, development contract verify | JVM oracle |
+| `m3` | M3 1,921-item mechanical coverage probe + 3-lane raw-byte differential (`118` cases, `--verify-report` + `--verify-strict`) | JVM oracle |
+| `m4` | M4 offline differential (lanes 1–3 [`86` cases] or `--full-corpus` all 5 Pantry 29-package lanes [`432` cases] + `--verify-coverage`) + `--verify-strict` | JVM oracle |
+| `m5` | M5 5-lane offline differential (`154` cases: Rust API/CLI, REPL, server, formatter, `pkldoc`) + `--verify-report` + `--verify-strict` + `--verify-coverage` | JVM oracle |
 | `m6` | M6 5-lane Wasm/N-API differential (`80` executable + `6` `capability-blocked`) + `--verify-report`/`--verify-strict`/`--verify-coverage` + Playwright cross-browser smoke (`--browsers`) | JVM oracle, Playwright |
 | `m7-fuzz` | M7 seeded differential fuzzer (`210` generated across 7 categories + `5` regressions + `--verify-strict`) | JVM oracle |
 | `m7-soak` | M7 memory reclamation soak (native 6-pair or `--all-soak-targets` all 18 Native/N-API/Wasm pairs + `--verify-strict`) | Node `26+` (for all-18) |
@@ -57,7 +57,7 @@ python3 tools/local_verify.py --preset full-strict --dry-run
 # Quick local gate: workspace (378 targets) + manifests (12 checks + 59 active Python tests) + platform-js-tests (41 files / 384 tests) + packages
 python3 tools/local_verify.py --preset quick
 
-# Compatibility differential suites (M0-M6; add --full-corpus for M2 4,575 + M4 Pantry all-5)
+# Compatibility differential suites (M0-M6; add --full-corpus for M2 4,692 + M4 Pantry all-5)
 python3 tools/local_verify.py --preset compat
 
 # M7 fuzz + soak + benchmark (official native-image or both) + JS analysis + release audit

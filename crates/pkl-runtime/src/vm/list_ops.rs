@@ -185,6 +185,11 @@ pub(super) fn blocks(
                 _ => vec![("element: ", None)],
             }
         };
+        let block = blocks.len();
+        let type_parameter_count = usize::from(matches!(
+            kind,
+            Replace | ReplaceOrNull | ReplaceRange | ReplaceRangeOrNull
+        ));
         let mut code = Vec::new();
         let mut spans = Vec::new();
         for (index, (label, ty)) in parameters.iter().enumerate() {
@@ -203,6 +208,37 @@ pub(super) fn blocks(
                 };
                 code.push(Instruction::CheckType(Box::new(ty.clone())));
                 spans.push(Some(Span::new(from, to)));
+                if matches!(kind, ReplaceRange | ReplaceRangeOrNull) && index == 2 {
+                    let arg_span = Span::new(from, to);
+                    code.push(Instruction::CheckTypeIfGenericArgs(Box::new(
+                        TypeCheck::CollectionBase {
+                            arguments: vec![(
+                                TypeCheck::MethodParameter {
+                                    block,
+                                    index: 0,
+                                    name: "Other".into(),
+                                    span: arg_span,
+                                },
+                                arg_span,
+                            )],
+                        },
+                    )));
+                    spans.push(Some(arg_span));
+                }
+            } else if matches!(kind, Replace | ReplaceOrNull) && index == 1 {
+                let from = start
+                    + source.text.entire().range(start..end).find(label).unwrap()
+                    + label.len();
+                let arg_span = Span::new(from, from + "Other".len());
+                code.push(Instruction::CheckTypeIfGenericArgs(Box::new(
+                    TypeCheck::MethodParameter {
+                        block,
+                        index: 0,
+                        name: "Other".into(),
+                        span: arg_span,
+                    },
+                )));
+                spans.push(Some(arg_span));
             }
         }
         code.push(Instruction::Primitive(primitives::Operation::ListOps(
@@ -216,13 +252,13 @@ pub(super) fn blocks(
             Instruction::Return,
         ]);
         spans.extend([None, None, None]);
-        let block = blocks.len();
         blocks.push(code);
         metadata.push(BlockMetadata {
             source: Some(source.clone()),
             member: format!("#List.{name}").into(),
             declaration: Some(Span::new(start, end)),
             spans,
+            type_parameter_count,
             ..Default::default()
         });
         result.insert(("List".into(), name.into()), block);

@@ -1162,13 +1162,20 @@ impl Vm {
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn step_syntax(&mut self) -> Result<(), RuntimeError> {
+        const MAX_SYNTAX_SYNC_STEPS: usize = 64;
         let frame_index = self.frames.len() - 1;
         let mut run = self.frames[frame_index]
             .syntax_run
             .take()
             .ok_or_else(|| invalid("missing syntax run"))?;
+        let mut sync_steps = 0usize;
 
         loop {
+            if sync_steps >= MAX_SYNTAX_SYNC_STEPS {
+                self.frames[frame_index].syntax_run = Some(run);
+                return Ok(());
+            }
+            sync_steps += 1;
             match &mut run.task {
                 SyntaxTask::AwaitDisplayUri => {
                     // Value::String(uri) was pushed onto stack by complete_frame_transform.
@@ -1888,6 +1895,20 @@ impl Vm {
                                     }
                                 }
                                 Some(ReplacePhase::ApplyReplacer { .. }) => {
+                                    let node_class = self.syntax_class("Node")?;
+                                    let node_def = self.heap.class_definition(node_class)?.clone();
+                                    if !classes::accepts_nominal(node_def.id, &val, &self.heap) {
+                                        return Err(type_error(
+                                            &TypeCheck::Class {
+                                                module: node_def.module,
+                                                id: node_def.id,
+                                                name: node_def.name,
+                                            },
+                                            &val,
+                                            &self.program.module_name,
+                                            &self.heap,
+                                        )?);
+                                    }
                                     let replacement_id = val.as_object()?;
                                     if *first_only {
                                         *done = true;

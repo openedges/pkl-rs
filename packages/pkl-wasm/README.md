@@ -48,7 +48,7 @@ try {
   const json = await evaluator.evaluateOutputText(ModuleSource.path('/app/config.pkl'));
   console.log(json);
 } finally {
-  evaluator.close();
+  await evaluator.close();
 }
 
 console.log(format('x=1+2\n'));

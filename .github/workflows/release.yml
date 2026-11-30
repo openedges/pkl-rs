@@ -14,6 +14,10 @@ name: Release
 # - Verified `.crate` packaging for all 8 crates.io workspace crates.
 # - Deterministic Homebrew Formula (`Formula/pkl-rs.rb`) rendered from `SHA256SUMS.txt`.
 # - `SHA256SUMS.txt` covering every release archive and npm tarball.
+#
+# No release job reads the repository-level differential fixtures under
+# /tests/fixtures/ (release builds embed only crate sources; fixture includes are
+# #[cfg(test)]), so full-tree checkouts exclude them alongside /reports/m2/.
 
 on:
   push:
@@ -22,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag label when running manually (e.g. v0.32.0; defaults to dry-run snapshot label)
+        description: Release tag label when running manually (e.g. v0.33.0; defaults to dry-run snapshot label)
         required: false
         default: ''
         type: string
@@ -120,6 +124,7 @@ jobs:
           sparse-checkout: |
             /*
             !/reports/m2/
+            !/tests/fixtures/
           sparse-checkout-cone-mode: false
       - name: Build glibc 2.28 compatible pkl, pkldoc, and @openedges/pkl-napi (manylinux_2_28)
         shell: bash
@@ -295,6 +300,7 @@ jobs:
           sparse-checkout: |
             /*
             !/reports/m2/
+            !/tests/fixtures/
           sparse-checkout-cone-mode: false
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain
@@ -370,6 +376,7 @@ jobs:
           sparse-checkout: |
             /*
             !/reports/m2/
+            !/tests/fixtures/
           sparse-checkout-cone-mode: false
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain
@@ -427,6 +434,7 @@ jobs:
           sparse-checkout: |
             /*
             !/reports/m2/
+            !/tests/fixtures/
           sparse-checkout-cone-mode: false
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain
@@ -484,6 +492,7 @@ jobs:
           sparse-checkout: |
             /*
             !/reports/m2/
+            !/tests/fixtures/
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -639,7 +648,7 @@ jobs:
           elif [ -n "${INPUT_TAG}" ]; then
             TAG="${INPUT_TAG#refs/tags/}"
           else
-            echo "ERROR: manual publish_github_release requires a non-empty 'tag' input (e.g. v0.32.0)" >&2
+            echo "ERROR: manual publish_github_release requires a non-empty 'tag' input (e.g. v0.33.0)" >&2
             exit 1
           fi
           EXTRA_FLAGS=()
@@ -866,6 +875,7 @@ jobs:
           sparse-checkout: |
             /*
             !/reports/m2/
+            !/tests/fixtures/
           sparse-checkout-cone-mode: false
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain

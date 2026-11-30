@@ -9,28 +9,48 @@ use pkl_runtime::{
     data_size::{DataSize, DataSizeUnit},
     duration::{Duration, DurationUnit},
     pkl_binary_decode::{
-        DecodedClassInfo, DecodedIntSeq, DecodedObject, DecodedObjectMember, DecodedReference,
-        DecodedValue, ObjectMemberKind, decode as decode_strict, decode_lossless,
+        DecodeOptions, DecodedClassInfo, DecodedIntSeq, DecodedObject, DecodedObjectMember,
+        DecodedReference, DecodedValue, ObjectMemberKind, decode_with_options,
     },
 };
 use wasm_bindgen::{JsCast, JsValue};
+
+/// Maximum container nesting depth permitted during Wasm `pkl-binary` decoding
+/// and JS descriptor marshaling, matching `MAX_HYDRATE_DEPTH` in `packages/pkl-wasm/src/values.mjs`.
+pub const MAX_DECODE_DEPTH: usize = 256;
 
 /// Decodes raw `pkl-binary` MessagePack bytes into a JS descriptor tree consumed by
 /// `packages/pkl-wasm`'s `hydrateValue` to construct real `PklObject`, `PklDuration`,
 /// `Map`, `Set`, `BigInt`, owned `Uint8Array`, etc.
 pub fn decode_pkl_binary_to_js(bytes: &[u8], strict: bool) -> Result<JsValue, StructuredError> {
-    let decoded = if strict {
-        decode_strict(bytes)
+    let mut options = if strict {
+        DecodeOptions::strict()
     } else {
-        decode_lossless(bytes)
-    }
-    .map_err(|err| StructuredError::decode(err.to_string()))?;
-    decoded_value_to_js(&decoded)
-        .map_err(|_| StructuredError::decode("failed to construct JS value from decoded payload"))
+        DecodeOptions::lossless()
+    };
+    options.max_depth = MAX_DECODE_DEPTH;
+    let decoded = decode_with_options(bytes, options)
+        .map_err(|err| StructuredError::decode(err.to_string()))?;
+    decoded_value_to_js_structured(&decoded, 0)
 }
 
-/// Converts a `DecodedValue` into a lossless JS descriptor tree.
+/// Converts a `DecodedValue` into a lossless JS descriptor tree with bounded recursion depth.
 pub fn decoded_value_to_js(value: &DecodedValue) -> Result<JsValue, JsValue> {
+    decoded_value_to_js_structured(value, 0).map_err(Into::into)
+}
+
+fn decoded_value_to_js_structured(
+    value: &DecodedValue,
+    depth: usize,
+) -> Result<JsValue, StructuredError> {
+    if depth > MAX_DECODE_DEPTH {
+        return Err(StructuredError::decode(
+            "Maximum value nesting depth exceeded",
+        ));
+    }
+    let next_depth = depth + 1;
+    let map_js_err =
+        |_| StructuredError::decode("failed to construct JS value from decoded payload");
     match value {
         DecodedValue::Null => Ok(JsValue::NULL),
         DecodedValue::Bool(b) => Ok(JsValue::from_bool(*b)),
@@ -40,68 +60,84 @@ pub fn decoded_value_to_js(value: &DecodedValue) -> Result<JsValue, JsValue> {
         DecodedValue::Bytes(bytes) => Ok(js_from_bytes(bytes).into()),
         DecodedValue::Duration(d) => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("duration"))?;
-            set_prop(&obj, "value", JsValue::from_f64(d.value()))?;
-            set_prop(&obj, "unit", JsValue::from_str(d.unit().symbol()))?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("duration")).map_err(map_js_err)?;
+            set_prop(&obj, "value", JsValue::from_f64(d.value())).map_err(map_js_err)?;
+            set_prop(&obj, "unit", JsValue::from_str(d.unit().symbol())).map_err(map_js_err)?;
             Ok(obj.into())
         }
         DecodedValue::DataSize(d) => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("dataSize"))?;
-            set_prop(&obj, "value", JsValue::from_f64(d.value()))?;
-            set_prop(&obj, "unit", JsValue::from_str(d.unit().symbol()))?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("dataSize")).map_err(map_js_err)?;
+            set_prop(&obj, "value", JsValue::from_f64(d.value())).map_err(map_js_err)?;
+            set_prop(&obj, "unit", JsValue::from_str(d.unit().symbol())).map_err(map_js_err)?;
             Ok(obj.into())
         }
         DecodedValue::Pair(first, second) => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("pair"))?;
-            set_prop(&obj, "first", decoded_value_to_js(first)?)?;
-            set_prop(&obj, "second", decoded_value_to_js(second)?)?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("pair")).map_err(map_js_err)?;
+            set_prop(
+                &obj,
+                "first",
+                decoded_value_to_js_structured(first, next_depth)?,
+            )
+            .map_err(map_js_err)?;
+            set_prop(
+                &obj,
+                "second",
+                decoded_value_to_js_structured(second, next_depth)?,
+            )
+            .map_err(map_js_err)?;
             Ok(obj.into())
         }
         DecodedValue::Regex(pattern) => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("regex"))?;
-            set_prop(&obj, "pattern", js_string_from_pkl(pattern).into())?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("regex")).map_err(map_js_err)?;
+            set_prop(&obj, "pattern", js_string_from_pkl(pattern).into()).map_err(map_js_err)?;
             Ok(obj.into())
         }
         DecodedValue::List(items) | DecodedValue::Listing(items) => {
             let arr = Array::new_with_length(items.len() as u32);
             for (idx, item) in items.iter().enumerate() {
-                arr.set(idx as u32, decoded_value_to_js(item)?);
+                arr.set(
+                    idx as u32,
+                    decoded_value_to_js_structured(item, next_depth)?,
+                );
             }
             Ok(arr.into())
         }
         DecodedValue::Set(items) => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("set"))?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("set")).map_err(map_js_err)?;
             let arr = Array::new_with_length(items.len() as u32);
             for (idx, item) in items.iter().enumerate() {
-                arr.set(idx as u32, decoded_value_to_js(item)?);
+                arr.set(
+                    idx as u32,
+                    decoded_value_to_js_structured(item, next_depth)?,
+                );
             }
-            set_prop(&obj, "items", arr.into())?;
+            set_prop(&obj, "items", arr.into()).map_err(map_js_err)?;
             Ok(obj.into())
         }
         DecodedValue::Map(entries) | DecodedValue::Mapping(entries) => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("map"))?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("map")).map_err(map_js_err)?;
             let arr = Array::new_with_length(entries.len() as u32);
             for (idx, (k, v)) in entries.iter().enumerate() {
                 let pair = Array::new_with_length(2);
-                pair.set(0, decoded_value_to_js(k)?);
-                pair.set(1, decoded_value_to_js(v)?);
+                pair.set(0, decoded_value_to_js_structured(k, next_depth)?);
+                pair.set(1, decoded_value_to_js_structured(v, next_depth)?);
                 arr.set(idx as u32, pair.into());
             }
-            set_prop(&obj, "entries", arr.into())?;
+            set_prop(&obj, "entries", arr.into()).map_err(map_js_err)?;
             Ok(obj.into())
         }
-        DecodedValue::Object(obj) => decoded_object_to_js(obj),
+        DecodedValue::Object(obj) => decoded_object_to_js_structured(obj, next_depth),
         DecodedValue::IntSeq(seq) => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("intSeq"))?;
-            set_prop(&obj, "start", BigInt::from(seq.start).into())?;
-            set_prop(&obj, "end", BigInt::from(seq.end).into())?;
-            set_prop(&obj, "step", BigInt::from(seq.step).into())?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("intSeq")).map_err(map_js_err)?;
+            set_prop(&obj, "start", BigInt::from(seq.start).into()).map_err(map_js_err)?;
+            set_prop(&obj, "end", BigInt::from(seq.end).into()).map_err(map_js_err)?;
+            set_prop(&obj, "step", BigInt::from(seq.step).into()).map_err(map_js_err)?;
             Ok(obj.into())
         }
         DecodedValue::Class {
@@ -109,9 +145,11 @@ pub fn decoded_value_to_js(value: &DecodedValue) -> Result<JsValue, JsValue> {
             module_uri,
         } => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("class"))?;
-            set_prop(&obj, "name", js_string_from_pkl(qualified_name).into())?;
-            set_prop(&obj, "moduleUri", js_string_from_pkl(module_uri).into())?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("class")).map_err(map_js_err)?;
+            set_prop(&obj, "name", js_string_from_pkl(qualified_name).into())
+                .map_err(map_js_err)?;
+            set_prop(&obj, "moduleUri", js_string_from_pkl(module_uri).into())
+                .map_err(map_js_err)?;
             Ok(obj.into())
         }
         DecodedValue::TypeAlias {
@@ -119,44 +157,76 @@ pub fn decoded_value_to_js(value: &DecodedValue) -> Result<JsValue, JsValue> {
             module_uri,
         } => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("typeAlias"))?;
-            set_prop(&obj, "name", js_string_from_pkl(qualified_name).into())?;
-            set_prop(&obj, "moduleUri", js_string_from_pkl(module_uri).into())?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("typeAlias")).map_err(map_js_err)?;
+            set_prop(&obj, "name", js_string_from_pkl(qualified_name).into())
+                .map_err(map_js_err)?;
+            set_prop(&obj, "moduleUri", js_string_from_pkl(module_uri).into())
+                .map_err(map_js_err)?;
             Ok(obj.into())
         }
         DecodedValue::Function => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("function"))?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("function")).map_err(map_js_err)?;
             Ok(obj.into())
         }
         DecodedValue::Reference(reference) => {
             let obj = Object::new();
-            set_prop(&obj, "__pklTag", JsValue::from_str("reference"))?;
-            set_prop(&obj, "domain", decoded_value_to_js(&reference.domain)?)?;
-            set_prop(&obj, "data", decoded_value_to_js(&reference.data)?)?;
+            set_prop(&obj, "__pklTag", JsValue::from_str("reference")).map_err(map_js_err)?;
+            set_prop(
+                &obj,
+                "domain",
+                decoded_value_to_js_structured(&reference.domain, next_depth)?,
+            )
+            .map_err(map_js_err)?;
+            set_prop(
+                &obj,
+                "data",
+                decoded_value_to_js_structured(&reference.data, next_depth)?,
+            )
+            .map_err(map_js_err)?;
             let path = Array::new_with_length(reference.path.len() as u32);
             for (idx, item) in reference.path.iter().enumerate() {
-                path.set(idx as u32, decoded_value_to_js(item)?);
+                path.set(
+                    idx as u32,
+                    decoded_value_to_js_structured(item, next_depth)?,
+                );
             }
-            set_prop(&obj, "path", path.into())?;
+            set_prop(&obj, "path", path.into()).map_err(map_js_err)?;
             Ok(obj.into())
         }
     }
 }
 
 pub fn decoded_object_to_js(decoded: &DecodedObject) -> Result<JsValue, JsValue> {
+    decoded_object_to_js_structured(decoded, 0).map_err(Into::into)
+}
+
+fn decoded_object_to_js_structured(
+    decoded: &DecodedObject,
+    depth: usize,
+) -> Result<JsValue, StructuredError> {
+    if depth > MAX_DECODE_DEPTH {
+        return Err(StructuredError::decode(
+            "Maximum value nesting depth exceeded",
+        ));
+    }
+    let next_depth = depth + 1;
+    let map_js_err =
+        |_| StructuredError::decode("failed to construct JS value from decoded payload");
     let obj = Object::new();
-    set_prop(&obj, "__pklTag", JsValue::from_str("object"))?;
+    set_prop(&obj, "__pklTag", JsValue::from_str("object")).map_err(map_js_err)?;
     set_prop(
         &obj,
         "className",
         js_string_from_pkl(&decoded.class_name).into(),
-    )?;
+    )
+    .map_err(map_js_err)?;
     set_prop(
         &obj,
         "moduleUri",
         js_string_from_pkl(&decoded.module_uri).into(),
-    )?;
+    )
+    .map_err(map_js_err)?;
 
     let properties = Array::new();
     let entries = Array::new();
@@ -169,23 +239,29 @@ pub fn decoded_object_to_js(decoded: &DecodedObject) -> Result<JsValue, JsValue>
                     0,
                     js_string_from_pkl(&member.key.to_java_key_string()).into(),
                 );
-                pair.set(1, decoded_value_to_js(&member.value)?);
+                pair.set(
+                    1,
+                    decoded_value_to_js_structured(&member.value, next_depth)?,
+                );
                 properties.push(&pair);
             }
             ObjectMemberKind::Entry => {
                 let pair = Array::new_with_length(2);
-                pair.set(0, decoded_value_to_js(&member.key)?);
-                pair.set(1, decoded_value_to_js(&member.value)?);
+                pair.set(0, decoded_value_to_js_structured(&member.key, next_depth)?);
+                pair.set(
+                    1,
+                    decoded_value_to_js_structured(&member.value, next_depth)?,
+                );
                 entries.push(&pair);
             }
             ObjectMemberKind::Element => {
-                elements.push(&decoded_value_to_js(&member.value)?);
+                elements.push(&decoded_value_to_js_structured(&member.value, next_depth)?);
             }
         }
     }
-    set_prop(&obj, "properties", properties.into())?;
-    set_prop(&obj, "entries", entries.into())?;
-    set_prop(&obj, "elements", elements.into())?;
+    set_prop(&obj, "properties", properties.into()).map_err(map_js_err)?;
+    set_prop(&obj, "entries", entries.into()).map_err(map_js_err)?;
+    set_prop(&obj, "elements", elements.into()).map_err(map_js_err)?;
     Ok(obj.into())
 }
 

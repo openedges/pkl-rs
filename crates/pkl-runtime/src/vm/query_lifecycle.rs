@@ -150,7 +150,9 @@ impl Vm {
     pub(super) fn declaration_root_counts(&self) -> (usize, usize, usize, usize, usize, usize) {
         (
             self.code_arenas.len(),
-            self.resolved_declarations.len(),
+            self.resolved_declarations
+                .len()
+                .saturating_add(self.custom_this_declarations.len()),
             self.type_parent_defaults.len(),
             self.executable_roots.len(),
             self.class_singletons.len(),
@@ -161,7 +163,9 @@ impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn declaration_code_roots(&mut self, roots: &mut Vec<Value>) {
         let small = self.code_arenas.len() <= 8;
-        let recipes = if small || self.resolved_declarations.is_empty() {
+        let recipes = if small
+            || (self.resolved_declarations.is_empty() && self.custom_this_declarations.is_empty())
+        {
             ArenaRangeIndex::default()
         } else {
             ArenaRangeIndex::new(self.code_arenas.iter().map(|arena| &arena.recipes))
@@ -198,6 +202,25 @@ impl Vm {
             }
         };
         for ((recipe, owner), value) in &self.resolved_declarations {
+            let index = if small {
+                self.code_arenas
+                    .iter()
+                    .position(|arena| arena.recipes.contains(recipe))
+            } else {
+                recipes.get(*recipe)
+            };
+            retain(index, Value::Object(*owner));
+            match value {
+                type_resolution::DeclarationValue::Value(value) => retain(index, value.clone()),
+                type_resolution::DeclarationValue::ModuleSelf(class_id)
+                | type_resolution::DeclarationValue::ThisSelf {
+                    declared_class: class_id,
+                    ..
+                } => retain(index, Value::Class(*class_id)),
+                type_resolution::DeclarationValue::Builtin(_) => {}
+            }
+        }
+        for ((recipe, owner, _), value) in &self.custom_this_declarations {
             let index = if small {
                 self.code_arenas
                     .iter()
@@ -288,6 +311,8 @@ impl Vm {
             let arena = self.code_arenas.remove(index);
             self.resolved_declarations
                 .retain(|(recipe, _), _| !arena.recipes.contains(recipe));
+            self.custom_this_declarations
+                .retain(|(recipe, _, _), _| !arena.recipes.contains(recipe));
             self.type_parent_defaults
                 .retain(|(block, _), _| !arena.blocks.contains(block));
             if !arena.blocks.is_empty() {

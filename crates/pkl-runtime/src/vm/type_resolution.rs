@@ -50,16 +50,19 @@ pub(super) enum DeclarationValue {
     },
 }
 
+pub(super) type CustomThisSite = (usize, usize, Option<Span>);
+
 #[derive(Clone)]
 pub(super) struct Need {
     recipe: usize,
     owner: ObjectId,
     module_receiver: Option<ObjectId>,
     this_receiver: Option<Value>,
+    custom_this_site: Option<CustomThisSite>,
 }
 
 enum ResolutionFailure {
-    Need(Need),
+    Need(Box<Need>),
     Error(RuntimeError),
 }
 impl From<RuntimeError> for ResolutionFailure {
@@ -298,6 +301,18 @@ impl TypeCheck {
 }
 
 impl Vm {
+    fn custom_this_site(&self) -> Option<CustomThisSite> {
+        self.frames.iter().rev().find_map(|frame| {
+            frame.type_run.as_ref().map(|run| {
+                (
+                    frame.block,
+                    frame.pc.saturating_sub(1),
+                    run.outermost_alias_span(),
+                )
+            })
+        })
+    }
+
     pub(super) fn declaring_module(
         &self,
         environment: &Environment,
@@ -462,14 +477,34 @@ impl Vm {
                             }
                             _ => None,
                         };
-                        let value = self.resolved_declarations.get(&(recipe, owner)).ok_or(
-                            ResolutionFailure::Need(Need {
+                        let is_site_scoped_custom_this = matches!(
+                            definition.kind,
+                            TypeRecipeKind::This {
+                                custom_this: true,
+                                enclosing_class: None,
+                            }
+                        );
+                        let custom_this_site = if is_site_scoped_custom_this {
+                            *final_type = false;
+                            self.custom_this_site()
+                        } else {
+                            None
+                        };
+                        let cached_decl = if is_site_scoped_custom_this {
+                            self.custom_this_declarations
+                                .get(&(recipe, owner, custom_this_site))
+                        } else {
+                            self.resolved_declarations.get(&(recipe, owner))
+                        };
+                        let value = cached_decl.ok_or_else(|| {
+                            ResolutionFailure::Need(Box::new(Need {
                                 recipe,
                                 owner,
                                 module_receiver,
                                 this_receiver,
-                            }),
-                        )?;
+                                custom_this_site,
+                            }))
+                        })?;
                         match value {
                             DeclarationValue::ModuleSelf(declared_class) => {
                                 *final_type = false;
@@ -1008,7 +1043,7 @@ impl Vm {
             Ok(resolved) => Ok(Some(resolved)),
             Err(ResolutionFailure::Error(error)) => Err(error),
             Err(ResolutionFailure::Need(need)) => {
-                self.begin_declared_type(need, retry_instruction)?;
+                self.begin_declared_type(*need, retry_instruction)?;
                 Ok(None)
             }
         }
@@ -1102,7 +1137,7 @@ impl Vm {
             }
             Err(ResolutionFailure::Error(error)) => return Err(error),
             Err(ResolutionFailure::Need(need)) => {
-                self.begin_declared_type(need, true)?;
+                self.begin_declared_type(*need, true)?;
                 return Ok(None);
             }
         }
@@ -1283,8 +1318,13 @@ impl Vm {
                 } else {
                     DeclarationValue::Value(value)
                 };
-                self.resolved_declarations
-                    .insert((need.recipe, need.owner), value);
+                if custom_this {
+                    self.custom_this_declarations
+                        .insert((need.recipe, need.owner, need.custom_this_site), value);
+                } else {
+                    self.resolved_declarations
+                        .insert((need.recipe, need.owner), value);
+                }
                 self.declaration_roots_dirty = true;
                 if retry_instruction {
                     self.frames.last_mut().expect("type frame").pc -= 1;
@@ -1527,6 +1567,7 @@ impl Vm {
                     owner: module_obj,
                     module_receiver: None,
                     this_receiver: None,
+                    custom_this_site: None,
                 },
                 phase: Phase::ClassMaterialize,
                 retry_instruction: true,
@@ -1726,6 +1767,7 @@ impl Vm {
                     owner,
                     module_receiver: None,
                     this_receiver: None,
+                    custom_this_site: None,
                 },
                 true,
             );

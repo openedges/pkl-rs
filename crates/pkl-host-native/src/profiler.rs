@@ -25,7 +25,7 @@ struct CpuProfilerInner {
     samples: BTreeMap<Vec<ProfileFrame>, i64>,
 }
 
-/// Thread-safe cooperative CPU profiler shared between CLI lifecycle guards and [`NativeHost`].
+/// Thread-safe cooperative CPU profiler shared between CLI lifecycle guards and [`crate::NativeHost`].
 pub struct CpuProfiler {
     active: AtomicBool,
     inner: Mutex<CpuProfilerInner>,
@@ -80,7 +80,8 @@ impl CpuProfiler {
         inner.output_path = Some(output_path);
         inner.sample_period_ms = sample_period_ms;
         inner.start_time_nanos = start_time_nanos;
-        inner.next_sample = Some(Instant::now() + Duration::from_millis(sample_period_ms as u64));
+        inner.next_sample =
+            Instant::now().checked_add(Duration::from_millis(sample_period_ms as u64));
         inner.samples.clear();
         self.active.store(true, Ordering::Release);
         Ok(CpuProfilerGuard {
@@ -103,7 +104,9 @@ impl CpuProfiler {
             return;
         }
         let period = Duration::from_millis(inner.sample_period_ms.max(1) as u64);
-        inner.next_sample = Some(now + period);
+        // `Instant + Duration` panics on overflow (e.g. Windows QPC with a huge period);
+        // an unrepresentable next deadline simply means no further samples.
+        inner.next_sample = now.checked_add(period);
         let frames = collect();
         if !frames.is_empty() {
             *inner.samples.entry(frames).or_insert(0) += 1;
@@ -176,5 +179,23 @@ pub struct CpuProfilerGuard {
 impl Drop for CpuProfilerGuard {
     fn drop(&mut self) {
         self.profiler.stop_and_write();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn huge_sample_period_does_not_overflow_instant() {
+        let dir = std::env::temp_dir().join(format!("pkl-profiler-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let profiler = CpuProfiler::new();
+        let guard = profiler
+            .start(dir.join("cpu.pprof"), i64::MAX)
+            .expect("positive period accepted");
+        profiler.maybe_sample(Vec::new);
+        drop(guard);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1033,6 +1033,17 @@ impl Vm {
                 // diagnostics fall through to standard object dispatch.
                 _ => return Ok(false),
             };
+            if !method {
+                let cache_key = CacheKey {
+                    entry: false,
+                    owner: None,
+                    name: name.clone(),
+                    method: false,
+                };
+                self.heap
+                    .get_mut(id)?
+                    .complete_cache(cache_key, value.clone());
+            }
             self.stack.push(value);
             return Ok(true);
         }
@@ -1942,6 +1953,69 @@ pub(crate) fn export_type_name_value(
         ],
         "",
     ))
+}
+
+/// Abstract builtin members on `pkl.ref#AbstractDomain` so concrete subclasses
+/// omitting `renderReference(reference)` are rejected with Apple Pkl 0.33.0's diagnostic.
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+pub(super) fn builtin_members(
+    blocks: &mut Vec<Vec<Instruction>>,
+    metadata: &mut Vec<BlockMetadata>,
+) -> BTreeMap<usize, Vec<Member>> {
+    let source = crate::stdlib_sources::reference();
+    let needle = "abstract function renderReference(reference: Reference<this, Any>): String";
+    let start = source
+        .text
+        .find(needle)
+        .expect("pinned AbstractDomain.renderReference");
+    let decl_span = Span::new(start, start + needle.len());
+    let body_block = blocks.len();
+    blocks.push(vec![Instruction::Return]);
+    metadata.push(BlockMetadata {
+        source: Some(source.clone()),
+        spans: vec![None],
+        member: "#AbstractDomain.renderReference".into(),
+        declaration: Some(decl_span),
+        method_signature: Some(("renderReference(reference)".into(), 1)),
+        type_parameter_count: 0,
+        ..BlockMetadata::default()
+    });
+    let member_block = blocks.len();
+    blocks.push(vec![
+        Instruction::MakeFunction {
+            block: body_block,
+            arity: 1,
+            method: true,
+            capture_custom_this: false,
+        },
+        Instruction::Return,
+    ]);
+    metadata.push(BlockMetadata {
+        source: Some(source),
+        spans: vec![Some(decl_span), None],
+        member: "#AbstractDomain.renderReference".into(),
+        declaration: Some(decl_span),
+        method_signature: Some(("renderReference(reference)".into(), 1)),
+        type_parameter_count: 0,
+        ..BlockMetadata::default()
+    });
+    let mut map = BTreeMap::new();
+    map.insert(
+        DOMAIN_ID,
+        vec![Member {
+            flags: crate::syntax::ModifierKind::Abstract.flag(),
+            entry: false,
+            name: "renderReference".into(),
+            code: member_block,
+            local: false,
+            method: true,
+            ty: None,
+            type_span: None,
+            constant: false,
+            fixed: false,
+        }],
+    );
+    map
 }
 
 /// Pkl 0.33.0 (`RefNodes.Reference`, #1849): compiled generic 2-argument

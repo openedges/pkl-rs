@@ -109,11 +109,27 @@ pub(super) fn blocks(
         } else {
             1
         };
+        let block = blocks.len();
+        let type_parameter_count = usize::from(operation == Operation::Fold);
         let mut code = Vec::new();
         let mut spans = Vec::new();
         if operation == Operation::Fold {
-            code.push(Instruction::LoadLocal(1));
-            spans.push(None);
+            let init_start = start
+                + declaration
+                    .find("initial: Result")
+                    .expect("pinned Mapping.fold initial")
+                + "initial: ".len();
+            let init_span = Span::new(init_start, init_start + "Result".len());
+            code.extend([
+                Instruction::LoadLocal(1),
+                Instruction::CheckTypeIfGenericArgs(Box::new(TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Result".into(),
+                    span: init_span,
+                })),
+            ]);
+            spans.extend([None, Some(init_span)]);
         }
         if operation != Operation::Distinct {
             code.push(Instruction::LoadLocal(0));
@@ -144,15 +160,34 @@ pub(super) fn blocks(
         if operation.callback() {
             code[end - 1] = Instruction::LazyCollectionAccept { next, end };
         }
-        code.extend([Instruction::EndLazyCollection, Instruction::Return]);
+        code.push(Instruction::EndLazyCollection);
         spans.resize(code.len(), None);
-        let block = blocks.len();
+        if operation == Operation::Fold {
+            let ret_start = start
+                + declaration
+                    .rfind("): ")
+                    .expect("pinned Mapping.fold return")
+                + "): ".len();
+            let ret_span = Span::new(ret_start, start + declaration.len());
+            code.push(Instruction::CheckTypeIfGenericArgs(Box::new(
+                TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Result".into(),
+                    span: ret_span,
+                },
+            )));
+            spans.push(Some(ret_span));
+        }
+        code.push(Instruction::Return);
+        spans.push(None);
         blocks.push(code);
         metadata.push(BlockMetadata {
             source: Some(source.clone()),
             member: format!("#{class}.{name}").into(),
             declaration: Some(Span::new(start, start + declaration.len())),
             spans,
+            type_parameter_count,
             ..Default::default()
         });
         result.insert((class.into(), name.into()), block);

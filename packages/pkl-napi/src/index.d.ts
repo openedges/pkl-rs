@@ -287,6 +287,7 @@ export type PType =
   | { kind: "unknown" }
   | { kind: "nothing" }
   | { kind: "module" }
+  | { kind: "this" }
   | { kind: "stringLiteral"; literal: string }
   | { kind: "class"; classInfo: PClassInfo; typeArguments: PType[] }
   | { kind: "nullable"; baseType: PType }

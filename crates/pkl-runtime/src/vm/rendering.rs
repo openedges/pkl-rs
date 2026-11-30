@@ -3753,7 +3753,14 @@ impl Vm {
                         Value::Float((a.get() + b.get() as f64).into())
                     }
                     (Value::Float(a), Value::Float(b)) => Value::Float((a.get() + b.get()).into()),
-                    (Value::String(a), Value::String(b)) => Value::string(a.concat(&b)),
+                    (Value::String(a), Value::String(b)) => {
+                        if a.len_bytes().saturating_add(b.len_bytes())
+                            > super::MAX_STRING_CONCAT_BYTES
+                        {
+                            return None;
+                        }
+                        Value::string(a.concat(&b))
+                    }
                     _ => return None,
                 };
                 stack.push(res);
@@ -3844,6 +3851,7 @@ impl Vm {
         stack: &mut Vec<Value>,
         count: usize,
     ) -> Option<()> {
+        const MAX_RETAINED_SCRATCH_BYTES: usize = 64 * 1024;
         if stack.len() < count {
             return None;
         }
@@ -3853,17 +3861,40 @@ impl Vm {
             match part {
                 Value::String(s) => {
                     let text = s.as_str()?;
+                    if scratch_utf8.len().saturating_add(text.len())
+                        > super::MAX_STRING_CONCAT_BYTES
+                    {
+                        scratch_utf8.clear();
+                        if scratch_utf8.capacity() > MAX_RETAINED_SCRATCH_BYTES {
+                            scratch_utf8.shrink_to(MAX_RETAINED_SCRATCH_BYTES);
+                        }
+                        return None;
+                    }
                     scratch_utf8.push_str(text);
                 }
                 Value::Int(n) => {
                     let mut buf = [0u8; 24];
-                    scratch_utf8.push_str(super::format_i64_buf(n.get(), &mut buf));
+                    let formatted = super::format_i64_buf(n.get(), &mut buf);
+                    if scratch_utf8.len().saturating_add(formatted.len())
+                        > super::MAX_STRING_CONCAT_BYTES
+                    {
+                        scratch_utf8.clear();
+                        if scratch_utf8.capacity() > MAX_RETAINED_SCRATCH_BYTES {
+                            scratch_utf8.shrink_to(MAX_RETAINED_SCRATCH_BYTES);
+                        }
+                        return None;
+                    }
+                    scratch_utf8.push_str(formatted);
                 }
                 _ => return None,
             }
         }
         stack.truncate(start);
         let result = PklString::from(scratch_utf8.as_str());
+        if scratch_utf8.capacity() > MAX_RETAINED_SCRATCH_BYTES {
+            scratch_utf8.clear();
+            scratch_utf8.shrink_to(MAX_RETAINED_SCRATCH_BYTES);
+        }
         stack.push(Value::string(result));
         Some(())
     }

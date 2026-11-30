@@ -422,7 +422,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "b5395be9c55a7138d25630a5572b7be8de75cd90e61811e671e1edbb9d292904",
+          "sha256": "f8bc68774c82613dd4950a52247f094ee2c8db912db238b6c79a482cc5468b59",
           "symbol": "CleanupReport"
         }
       ],
@@ -448,7 +448,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/host/resources.rs",
-          "sha256": "4f94d06fc7c121d5df9239a251a9e9b046627fa18c03bea190a5a2ac09178022",
+          "sha256": "a9630e50d58fe36031f5f49bd221db086b6f6524124d26eb0b28e656e6734879",
           "symbol": "try_configured_scalar_read_with_policy"
         },
         {
@@ -458,7 +458,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "b5395be9c55a7138d25630a5572b7be8de75cd90e61811e671e1edbb9d292904",
+          "sha256": "f8bc68774c82613dd4950a52247f094ee2c8db912db238b6c79a482cc5468b59",
           "symbol": "NativeHost"
         }
       ],
@@ -626,7 +626,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/security.rs",
-          "sha256": "67dfd1d9ca08ccb126f91b0a054ab7e5d90b3d93712b907ae2d3d85af8013c06",
+          "sha256": "235bf2cb30b5279296884c3a580c15024c8f22be34b6323512e2daccbe76be14",
           "symbol": "SecurityPolicy"
         },
         {
@@ -680,12 +680,12 @@
         },
         {
           "path": "crates/pkl-host-native/src/package_host.rs",
-          "sha256": "23dcbb59f041d8b8b61b4e9b00f11c539f63b01a5bc1684412912753f40739f4",
+          "sha256": "e945629b60cb7b52aa9ad3e9af28b6afc497129b48cb5ee240725169e00ded8e",
           "symbol": "NativePackageTransport"
         },
         {
           "path": "crates/pkl-host-native/src/package_host.rs",
-          "sha256": "23dcbb59f041d8b8b61b4e9b00f11c539f63b01a5bc1684412912753f40739f4",
+          "sha256": "e945629b60cb7b52aa9ad3e9af28b6afc497129b48cb5ee240725169e00ded8e",
           "symbol": "DiskPackageCache"
         }
       ],
@@ -709,7 +709,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "b5395be9c55a7138d25630a5572b7be8de75cd90e61811e671e1edbb9d292904",
+          "sha256": "f8bc68774c82613dd4950a52247f094ee2c8db912db238b6c79a482cc5468b59",
           "symbol": "NativeHost"
         },
         {
@@ -748,12 +748,12 @@
         },
         {
           "path": "crates/pkl-host-native/src/package_host.rs",
-          "sha256": "23dcbb59f041d8b8b61b4e9b00f11c539f63b01a5bc1684412912753f40739f4",
+          "sha256": "e945629b60cb7b52aa9ad3e9af28b6afc497129b48cb5ee240725169e00ded8e",
           "symbol": "NativePackageTransport"
         },
         {
           "path": "crates/pkl-host-native/src/package_host.rs",
-          "sha256": "23dcbb59f041d8b8b61b4e9b00f11c539f63b01a5bc1684412912753f40739f4",
+          "sha256": "e945629b60cb7b52aa9ad3e9af28b6afc497129b48cb5ee240725169e00ded8e",
           "symbol": "DiskPackageCache"
         }
       ],
@@ -800,7 +800,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/package_host.rs",
-          "sha256": "23dcbb59f041d8b8b61b4e9b00f11c539f63b01a5bc1684412912753f40739f4",
+          "sha256": "e945629b60cb7b52aa9ad3e9af28b6afc497129b48cb5ee240725169e00ded8e",
           "symbol": "NativePackagerHost"
         }
       ],

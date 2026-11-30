@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-`pkl-rs` tracks the Apple Pkl `0.32.0` baseline. Security fixes are applied to the latest `0.32.x` release line on `main`:
+`pkl-rs` tracks the Apple Pkl `0.33.0` baseline. Security fixes are applied to the latest `0.33.x` release line on `main`. Earlier release lines receive fixes only through an explicit `release/<MAJOR>.<MINOR>` maintenance branch (see [docs/versioning.md](docs/versioning.md)):
 
 | Version | Supported |
 | --- | --- |
-| `0.32.x` (latest) | Yes |
-| `< 0.32.0` | No |
+| `0.33.x` (latest) | Yes |
+| `< 0.33.0` | No |
 
 ## Reporting a Vulnerability
 
@@ -25,10 +25,10 @@ Include as much of the following as possible:
 
 ## Security Model & Trust Boundaries
 
-`pkl-rs` implements the Apple Pkl `0.32.0` security model and enforces memory safety across the workspace:
+`pkl-rs` implements the Apple Pkl `0.33.0` security model and enforces memory safety across the workspace:
 
 - **Memory safety**: The entire Rust workspace enforces `unsafe_code = "deny"` (`Cargo.toml`).
-- **Module and resource confinement**: Access to modules (`--allowed-modules`) and resources (`--allowed-resources`) is governed by `SecurityManager` regex allowlists and optional `--root-dir` confinement, matching Apple Pkl `0.32.0`.
+- **Module and resource confinement**: Access to modules (`--allowed-modules`) and resources (`--allowed-resources`) is governed by `SecurityManager` regex allowlists and optional `--root-dir` confinement, matching Apple Pkl `0.33.0`.
 - **Sandboxed WebAssembly (`@openedges/pkl-wasm`)**: Runs without direct OS filesystem access, raw TCP/TLS sockets, external reader subprocesses, or disk caches. All I/O must be explicitly provided via `VirtualFileSystem` or custom async Host callbacks.
 - **External readers & `pkl run`**: External module/resource readers (`--external-module-reader`, `--external-resource-reader`) and `pkl run` execute configured external programs/commands; only enable them for trusted inputs and configurations.
 - **Package integrity**: `package:` and `projectpackage:` imports verify SHA-256 checksums against declared package metadata/lockfiles before evaluating archive contents.

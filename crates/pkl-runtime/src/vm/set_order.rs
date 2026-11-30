@@ -183,11 +183,33 @@ pub(super) fn blocks(
                 }
                 closing + source.text.entire().range(closing..).find("\n").unwrap()
             };
+            let block = blocks.len();
+            let type_parameter_count = usize::from(kind.fold());
             let mut code = vec![];
             let mut spans = vec![];
             if kind.arity() == 2 {
                 code.push(Instruction::LoadLocal(1));
                 spans.push(None);
+                if kind.fold() {
+                    let init_start = start
+                        + source
+                            .text
+                            .entire()
+                            .range(start..end)
+                            .find("initial: Result")
+                            .expect("pinned fold initial")
+                        + "initial: ".len();
+                    let init_span = Span::new(init_start, init_start + "Result".len());
+                    code.push(Instruction::CheckTypeIfGenericArgs(Box::new(
+                        TypeCheck::MethodParameter {
+                            block,
+                            index: 0,
+                            name: "Result".into(),
+                            span: init_span,
+                        },
+                    )));
+                    spans.push(Some(init_span));
+                }
             }
             if kind.arity() != 0 {
                 let label = if kind.fold() {
@@ -255,16 +277,41 @@ pub(super) fn blocks(
             code.extend([
                 Instruction::Primitive(primitives::Operation::SetOrder(Operation::Step)),
                 Instruction::Jump(step),
-                Instruction::Return,
             ]);
-            spans.extend([None, None, None]);
-            let block = blocks.len();
+            spans.extend([None, None]);
+            if kind.fold() {
+                let ret_start = start
+                    + source
+                        .text
+                        .entire()
+                        .range(start..end)
+                        .rfind("): ")
+                        .expect("pinned fold return")
+                    + "): ".len();
+                let ret_span = Span::new(ret_start, end);
+                let base = TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Result".into(),
+                    span: ret_span,
+                };
+                let ret_ty = if kind.nullable() {
+                    TypeCheck::Nullable(Box::new(base))
+                } else {
+                    base
+                };
+                code.push(Instruction::CheckTypeIfGenericArgs(Box::new(ret_ty)));
+                spans.push(Some(ret_span));
+            }
+            code.push(Instruction::Return);
+            spans.push(None);
             blocks.push(code);
             metadata.push(BlockMetadata {
                 source: Some(source.clone()),
                 member: format!("#{class_name}.{name}").into(),
                 declaration: Some(Span::new(start, end)),
                 spans,
+                type_parameter_count,
                 ..Default::default()
             });
             result.insert((class_name.into(), name.into()), block);
@@ -586,7 +633,8 @@ impl Vm {
                     ));
                 }
                 self.stack.push(Value::Null);
-                let end = self.program.blocks[self.frames.last().unwrap().block].len() - 1;
+                let len = self.program.blocks[self.frames.last().unwrap().block].len();
+                let end = if kind.fold() { len - 2 } else { len - 1 };
                 return self.jump(end);
             }
             let (accumulator, cursor) = if let Some(initial) = initial {
@@ -798,7 +846,8 @@ impl Vm {
         }
         if let Some(value) = done {
             self.stack.push(value);
-            let end = self.program.blocks[self.frames[frame_index].block].len() - 1;
+            let len = self.program.blocks[self.frames[frame_index].block].len();
+            let end = if run.kind.fold() { len - 2 } else { len - 1 };
             self.jump(end)?;
         } else {
             let callback = run.callback;

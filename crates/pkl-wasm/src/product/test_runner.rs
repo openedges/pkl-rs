@@ -1,6 +1,6 @@
 //! Pure-Wasm `pkl:test` helpers wrapping `pkl_runtime::packages::test_runner` so
 //! `evaluateTest` in Wasm shares 100% of fact span extraction, example diffing, and
-//! Spec / Minimal / JUnit rendering with native Pkl 0.32.0.
+//! Spec / Minimal / JUnit rendering with native Pkl 0.33.0.
 
 use super::util::{StructuredError, define_own_prop, get_prop, rust_string_from_js, set_prop};
 use js_sys::{Array, Object};

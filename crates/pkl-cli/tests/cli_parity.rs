@@ -1159,3 +1159,246 @@ fn pkl_0_33_0_cli_cpu_profiler_project_package_flags_and_command_breadcrumb() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn unpaired_surrogate_fragment_cannot_bypass_security_normalization() {
+    let tmp = std::fs::canonicalize(make_temp_dir("surrogate-bypass")).unwrap();
+    let allowed = tmp.join("allowed");
+    std::fs::create_dir_all(&allowed).unwrap();
+    std::fs::write(tmp.join("secret.txt"), "TOP_SECRET_DATA\n").unwrap();
+    std::fs::write(tmp.join("secret.pkl"), "secret = \"TOP_SECRET_MOD\"\n").unwrap();
+    let allowed_uri = format!("file://{}/", allowed.display());
+    let tmp_uri = format!("file://{}", tmp.display());
+    let cases = [
+        (
+            "read-file",
+            format!("a = read(\"{allowed_uri}%2e%2e/secret.txt#\\u{{D800}}\").text\n"),
+            "Refusing to read resource",
+        ),
+        (
+            "read-jar",
+            format!("a = read(\"jar:{allowed_uri}%2e%2e/evil.zip!/a.txt#\\u{{D800}}\").text\n"),
+            "Refusing to read resource",
+        ),
+        (
+            "read-package",
+            "a = read(\"package://example.com/pkg@1.0.0#/allowed/%2e%2e/x.txt?\\u{D800}\").text\n"
+                .to_string(),
+            "Refusing to read resource",
+        ),
+        (
+            "import-file",
+            format!("a = import(\"{allowed_uri}%2e%2e/secret.pkl#\\u{{D800}}\").secret\n"),
+            "Refusing to load module",
+        ),
+    ];
+    for (label, source, expected) in cases {
+        let module = allowed.join(format!("{label}.pkl"));
+        std::fs::write(&module, source).unwrap();
+        let out = run_pkl(&[
+            "eval",
+            "--no-project",
+            "--color=never",
+            "--allowed-modules",
+            &format!("pkl:,{allowed_uri}"),
+            "--allowed-resources",
+            &format!(
+                "prop:,{allowed_uri},jar:{allowed_uri},package://example\\.com/pkg@1\\.0\\.0#/allowed/"
+            ),
+            module.to_str().unwrap(),
+        ]);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let msg_line = stderr.lines().nth(1).unwrap_or("");
+        assert_ne!(out.status.code(), Some(0), "{label}: stdout={stdout}");
+        assert!(!stdout.contains("TOP_SECRET"), "{label}: leaked {stdout}");
+        assert!(
+            msg_line.contains(expected) && !msg_line.contains(&format!("{tmp_uri}/allowed/%2e")),
+            "{label}: unexpected stderr:\n{stderr}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn run_cyclic_command_subcommands_fail_fast_with_stack_overflow() {
+    let tmp = make_temp_dir("cyclic-command");
+    let module = tmp.join("cyclic.pkl");
+    std::fs::write(
+        &module,
+        "amends \"pkl:Command\"\ncommand {\n  name = \"loop\"\n  subcommands { module }\n}\n",
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let out = run_pkl(&[
+        "run",
+        "--no-project",
+        "--color=never",
+        "--timeout",
+        "60",
+        module.to_str().unwrap(),
+    ]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "stderr:\n{stderr}");
+    assert!(
+        stderr.contains("A stack overflow occurred.")
+            && stderr.contains("Error occurred while parsing command definition: [root] > loop"),
+        "unexpected stderr:\n{stderr}"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(60));
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn run_command_reflection_matches_upstream_when_repl_not_in_allowed_modules() {
+    let tmp = make_temp_dir("run-no-repl-allowlist");
+    let ok_cmd = tmp.join("ok_cmd.pkl");
+    std::fs::write(
+        &ok_cmd,
+        "amends \"pkl:Command\"\ncommand {\n  name = \"demo\"\n}\noutput { text = \"hello\\n\" }\n",
+    )
+    .unwrap();
+
+    // 1. `--help` succeeds without `repl:` in `--allowed-modules` (matching Apple Pkl 0.33.0).
+    let help = run_pkl(&[
+        "run",
+        "--no-project",
+        "--color=never",
+        "--allowed-modules",
+        "file:,pkl:",
+        ok_cmd.to_str().unwrap(),
+        "--help",
+    ]);
+    let help_out = String::from_utf8_lossy(&help.stdout);
+    let help_err = String::from_utf8_lossy(&help.stderr);
+    assert_eq!(help.status.code(), Some(0), "stderr:\n{help_err}");
+    assert!(
+        help_out.contains("Usage:") && help_out.contains("shell-completion"),
+        "unexpected help stdout:\n{help_out}"
+    );
+
+    // 2. `shell-completion bash` succeeds without `repl:`.
+    let comp = run_pkl(&[
+        "run",
+        "--no-project",
+        "--color=never",
+        "--allowed-modules",
+        "file:,pkl:",
+        ok_cmd.to_str().unwrap(),
+        "shell-completion",
+        "bash",
+    ]);
+    let comp_out = String::from_utf8_lossy(&comp.stdout);
+    let comp_err = String::from_utf8_lossy(&comp.stderr);
+    assert_eq!(comp.status.code(), Some(0), "stderr:\n{comp_err}");
+    assert!(
+        comp_out.contains("#!/usr/bin/env bash"),
+        "unexpected completion stdout:\n{comp_out}"
+    );
+
+    // 3. Unknown option reports Clikt usage error rather than `repl:text` allowlist failure.
+    let bogus = run_pkl(&[
+        "run",
+        "--no-project",
+        "--color=never",
+        "--allowed-modules",
+        "file:,pkl:",
+        ok_cmd.to_str().unwrap(),
+        "--bogus",
+    ]);
+    let bogus_err = String::from_utf8_lossy(&bogus.stderr);
+    assert_eq!(bogus.status.code(), Some(1));
+    assert!(
+        bogus_err.contains("no such option --bogus"),
+        "unexpected stderr:\n{bogus_err}"
+    );
+
+    // 4. Actual command execution still enforces `repl:text` against `--allowed-modules`
+    // (matching Apple Pkl 0.33.0 `CommandSpecParser.java:1201-1209`, without parse breadcrumb).
+    let exec_denied = run_pkl(&[
+        "run",
+        "--no-project",
+        "--color=never",
+        "--allowed-modules",
+        "file:,pkl:",
+        ok_cmd.to_str().unwrap(),
+    ]);
+    let exec_err = String::from_utf8_lossy(&exec_denied.stderr);
+    assert_eq!(exec_denied.status.code(), Some(1));
+    assert!(
+        exec_err.contains("Refusing to load module `repl:text`")
+            && !exec_err.contains("Error occurred while parsing command definition"),
+        "unexpected stderr:\n{exec_err}"
+    );
+
+    // 5. User-authored `import("repl:text")` inside command metadata is STILL rejected
+    // during reflection (internal reflection never widens user `repl:` access).
+    let evil_cmd = tmp.join("evil_cmd.pkl");
+    std::fs::write(
+        &evil_cmd,
+        "amends \"pkl:Command\"\ncommand {\n  name = import(\"repl:text\").toString()\n}\n",
+    )
+    .unwrap();
+    let evil = run_pkl(&[
+        "run",
+        "--no-project",
+        "--color=never",
+        "--allowed-modules",
+        "file:,pkl:",
+        evil_cmd.to_str().unwrap(),
+        "--help",
+    ]);
+    let evil_err = String::from_utf8_lossy(&evil.stderr);
+    assert_eq!(evil.status.code(), Some(1));
+    assert!(
+        evil_err.contains("Refusing to import module `repl:text`")
+            || evil_err.contains("Refusing to load module `repl:text`"),
+        "user import(\"repl:text\") must remain blocked:\n{evil_err}"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn run_command_inspection_enforces_shared_timeout_across_subcommands() {
+    let tmp = make_temp_dir("run-shared-timeout");
+    let slow_cmd = tmp.join("slow_cmd.pkl");
+    std::fs::write(
+        &slow_cmd,
+        r#"amends "pkl:Command"
+import "pkl:Command"
+local function burn(seed: Int): Int =
+  IntSeq(1, 20000000).fold(seed, (acc, i) -> acc + i)
+command {
+  name = "root"
+  subcommands {
+    new Command { command { name = "a\(burn(1))" } }
+    new Command { command { name = "b\(burn(2))" } }
+  }
+}
+"#,
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let out = run_pkl(&[
+        "run",
+        "--no-project",
+        "--color=never",
+        "--timeout",
+        "1",
+        slow_cmd.to_str().unwrap(),
+        "--help",
+    ]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(1), "stderr:\n{stderr}");
+    assert!(
+        stderr.contains("Evaluation timed out after 1 second."),
+        "expected 1s timeout error, got:\n{stderr}"
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "shared timeout took too long: {:?}",
+        started.elapsed()
+    );
+    let _ = std::fs::remove_dir_all(&tmp);
+}

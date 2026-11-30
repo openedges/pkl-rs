@@ -1712,7 +1712,12 @@ impl<'a> Parser<'a> {
                 }
                 Ok(Some(type_args))
             }
-            Err(err) if self.speculative_token_count > MAX_SPECULATIVE_TOKEN_COUNT => Err(err),
+            Err(err)
+                if self.speculative_token_count > MAX_SPECULATIVE_TOKEN_COUNT
+                    || err.disposition == crate::diagnostic::FailureDisposition::LimitExceeded =>
+            {
+                Err(err)
+            }
             _ => {
                 if let Some(undo) = self.entry_counts_undo.take() {
                     for (key, prev) in undo.into_iter().rev() {

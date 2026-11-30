@@ -859,11 +859,91 @@ pub fn normalize_security_uri(uri: &PklString, has_hierarchical_uris: bool) -> P
         } else {
             PklString::from(normalized)
         }
-    } else if has_hierarchical_uris {
-        crate::host::resources::normalize_lossless_uri(uri)
     } else {
-        uri.clone()
+        normalize_security_uri_with_surrogates(uri, has_hierarchical_uris)
     }
+}
+
+/// Applies [`normalize_uri_str`] to a URI containing unpaired UTF-16 surrogates.
+///
+/// Java `IoUtils.normalizeUri` operates on `java.lang.String` and therefore normalizes
+/// `%2E`/`%2F` dot segments even when an unrelated component (e.g. the fragment) holds an
+/// unpaired surrogate. The normalization only inspects ASCII delimiters, so each distinct
+/// unpaired surrogate is temporarily mapped to a private-use scalar that does not occur in
+/// the input, normalized as UTF-8, and mapped back losslessly.
+fn normalize_security_uri_with_surrogates(
+    uri: &PklString,
+    has_hierarchical_uris: bool,
+) -> PklString {
+    use std::collections::{HashMap, HashSet};
+
+    let units: Vec<u16> = uri.encode_utf16().collect();
+    let mut present_pua: HashSet<u32> = HashSet::new();
+    let mut surrogates: Vec<u16> = Vec::new();
+    let mut seen_surrogates: HashSet<u16> = HashSet::new();
+    for decoded in char::decode_utf16(units.iter().copied()) {
+        match decoded {
+            Ok(ch) => {
+                let cp = u32::from(ch);
+                if (0xE000..=0xF8FF).contains(&cp)
+                    || (0xF_0000..=0xF_FFFD).contains(&cp)
+                    || (0x10_0000..=0x10_FFFD).contains(&cp)
+                {
+                    present_pua.insert(cp);
+                }
+            }
+            Err(err) => {
+                let unit = err.unpaired_surrogate();
+                if seen_surrogates.insert(unit) {
+                    surrogates.push(unit);
+                }
+            }
+        }
+    }
+    // Private-use areas (BMP, planes 15 and 16): placeholders never interpreted by
+    // `normalize_uri_str`, which only splits on ASCII delimiters.
+    let mut candidates = (0xE000u32..=0xF8FF)
+        .chain(0xF_0000..=0xF_FFFD)
+        .chain(0x10_0000..=0x10_FFFD)
+        .filter(|cp| !present_pua.contains(cp));
+    let mut to_placeholder: HashMap<u16, char> = HashMap::with_capacity(surrogates.len());
+    let mut from_placeholder: HashMap<char, u16> = HashMap::with_capacity(surrogates.len());
+    for unit in surrogates {
+        let Some(ch) = candidates.next().and_then(char::from_u32) else {
+            // Unreachable in practice (requires >137k distinct private-use scalars).
+            // Fail closed: a URI that cannot be normalized losslessly is replaced by its
+            // lossy normalization, which can only match the allowlist if the
+            // normalized path does.
+            let lossy = String::from_utf16_lossy(&units);
+            return PklString::from(normalize_uri_str(&lossy, has_hierarchical_uris));
+        };
+        to_placeholder.insert(unit, ch);
+        from_placeholder.insert(ch, unit);
+    }
+    let mut mapped = String::with_capacity(units.len());
+    for decoded in char::decode_utf16(units.iter().copied()) {
+        match decoded {
+            Ok(ch) => mapped.push(ch),
+            Err(err) => {
+                let ch = to_placeholder[&err.unpaired_surrogate()];
+                mapped.push(ch);
+            }
+        }
+    }
+    let normalized = normalize_uri_str(&mapped, has_hierarchical_uris);
+    if normalized == mapped {
+        return uri.clone();
+    }
+    let mut out: Vec<u16> = Vec::with_capacity(normalized.len());
+    let mut buf = [0u16; 2];
+    for ch in normalized.chars() {
+        if let Some(&unit) = from_placeholder.get(&ch) {
+            out.push(unit);
+        } else {
+            out.extend_from_slice(ch.encode_utf16(&mut buf));
+        }
+    }
+    PklString::from_utf16(out)
 }
 
 #[cfg(test)]
@@ -994,6 +1074,80 @@ mod tests {
         ));
         assert!(is_path_under_root("C:/any/file.pkl", r"\\?\C:\"));
         assert!(!is_path_under_root("D:/any/file.pkl", r"\\?\C:\"));
+    }
+
+    #[test]
+    fn normalize_security_uri_handles_unpaired_surrogates_losslessly() {
+        fn with_lone_surrogate(prefix: &str, suffix: &str) -> PklString {
+            let mut units: Vec<u16> = prefix.encode_utf16().collect();
+            units.push(0xD800);
+            units.extend(suffix.encode_utf16());
+            PklString::from_utf16(units)
+        }
+        let policy = SecurityPolicy::new(
+            Some(&["file:///allowed/".into(), "jar:file:///allowed/".into()]),
+            Some(&[
+                "file:///allowed/".into(),
+                "jar:file:///allowed/".into(),
+                "package://example.com/pkg@1.0.0#/allowed/".into(),
+            ]),
+            None,
+        )
+        .unwrap();
+        let cases = [
+            (
+                "file:///allowed/%2e%2e/secret.txt#",
+                "",
+                "file:///secret.txt#",
+            ),
+            (
+                "file:///allowed/%2E%2E%2Fsecret.txt#",
+                "",
+                "file:///secret.txt#",
+            ),
+            (
+                "jar:file:///allowed/%2e%2e/evil.jar!/a.pkl#",
+                "",
+                "jar:file:///evil.jar!/a.pkl#",
+            ),
+            (
+                "package://example.com/pkg@1.0.0#/allowed/%2e%2e/secret",
+                "",
+                "package://example.com/pkg@1.0.0#/secret",
+            ),
+        ];
+        for (prefix, suffix, expected_prefix) in cases {
+            let raw = with_lone_surrogate(prefix, suffix);
+            let normalized = normalize_security_uri(&raw, true);
+            assert_eq!(
+                normalized,
+                with_lone_surrogate(expected_prefix, suffix),
+                "normalization of {prefix:?}"
+            );
+            assert!(
+                policy.check_read_resource(&normalized).is_err(),
+                "{prefix:?}"
+            );
+            assert!(policy.check_read_resource(&raw).is_ok() || prefix.starts_with("package"));
+        }
+        // Surrogate-free URIs and already-normal URIs are untouched.
+        let clean = with_lone_surrogate("file:///allowed/a.txt#", "x");
+        assert_eq!(normalize_security_uri(&clean, true), clean);
+        // Input already containing private-use scalars round-trips.
+        let pua = with_lone_surrogate("file:///allowed/\u{E000}/./b#", "\u{F0000}");
+        assert_eq!(
+            normalize_security_uri(&pua, true),
+            with_lone_surrogate("file:///allowed/\u{E000}/b#", "\u{F0000}")
+        );
+        // `jar:nested:` trust level (20) is preserved even with an unpaired surrogate.
+        let jar_nested = with_lone_surrogate("jar:nested:/a.jar!/b.pkl#", "");
+        assert_eq!(module_trust_level(&jar_nested).unwrap(), 20);
+        // Low-trust remote module (10) cannot import `jar:nested:` (20) even with a surrogate.
+        assert!(
+            SecurityPolicy::default_standard()
+                .check_import_module(&"https://example.com/a.pkl".into(), &jar_nested)
+                .is_err()
+        );
     }
 
     #[test]

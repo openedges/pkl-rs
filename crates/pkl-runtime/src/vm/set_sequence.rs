@@ -131,6 +131,9 @@ pub(super) fn blocks(
                     .unwrap();
             let end = start + source.text.entire().range(start..).find("\n").unwrap();
             let declaration = &source.text.entire().range(start..end);
+            let block = blocks.len();
+            let type_parameter_count =
+                usize::from(matches!(kind, FilterIsInstance | GroupBy | Zip));
             let mut code = vec![];
             let mut spans = vec![];
             if !matches!(kind, FilterNonNull | Flatten) {
@@ -181,6 +184,23 @@ pub(super) fn blocks(
                     Instruction::CheckType(Box::new(ty)),
                 ]);
                 spans.extend([None, Some(Span::new(p, type_end))]);
+                if matches!(kind, Zip) {
+                    let arg_span = Span::new(p, type_end);
+                    code.push(Instruction::CheckTypeIfGenericArgs(Box::new(
+                        TypeCheck::CollectionBase {
+                            arguments: vec![(
+                                TypeCheck::MethodParameter {
+                                    block,
+                                    index: 0,
+                                    name: "Other".into(),
+                                    span: arg_span,
+                                },
+                                arg_span,
+                            )],
+                        },
+                    )));
+                    spans.push(Some(arg_span));
+                }
             }
             code.push(Instruction::Primitive(primitives::Operation::SetSequence(
                 Operation::Start(kind),
@@ -206,13 +226,65 @@ pub(super) fn blocks(
                 Instruction::Jump(step),
             ]);
             spans.resize(code.len(), None);
-            let block = blocks.len();
+            if matches!(kind, FilterIsInstance | GroupBy) {
+                let ret_start = start
+                    + source
+                        .text
+                        .entire()
+                        .range(start..end)
+                        .find("): ")
+                        .expect("pinned set_sequence return")
+                    + "): ".len();
+                let ret_span = Span::new(ret_start, end);
+                let ret_ty = if matches!(kind, FilterIsInstance) {
+                    TypeCheck::ParameterizedCollection {
+                        kind: if class_name == "Set" {
+                            CollectionKind::Set
+                        } else {
+                            CollectionKind::List
+                        },
+                        arguments: vec![(
+                            TypeCheck::MethodParameter {
+                                block,
+                                index: 0,
+                                name: "Type".into(),
+                                span: ret_span,
+                            },
+                            ret_span,
+                        )],
+                    }
+                } else {
+                    TypeCheck::ParameterizedCollection {
+                        kind: CollectionKind::Map,
+                        arguments: vec![
+                            (
+                                TypeCheck::MethodParameter {
+                                    block,
+                                    index: 0,
+                                    name: "Key".into(),
+                                    span: ret_span,
+                                },
+                                ret_span,
+                            ),
+                            (TypeCheck::Any, ret_span),
+                        ],
+                    }
+                };
+                let finish = code.len();
+                code[step + 2] = Instruction::Jump(finish);
+                code.extend([
+                    Instruction::CheckTypeIfGenericArgs(Box::new(ret_ty)),
+                    Instruction::Return,
+                ]);
+                spans.extend([Some(ret_span), None]);
+            }
             blocks.push(code);
             metadata.push(BlockMetadata {
                 source: Some(source.clone()),
                 member: format!("#{class_name}.{name}").into(),
                 declaration: Some(Span::new(start, end)),
                 spans,
+                type_parameter_count,
                 ..Default::default()
             });
             result.insert((class_name.into(), name.into()), block);

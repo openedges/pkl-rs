@@ -307,13 +307,74 @@ fn append_command_parse_path_hint(err_msg: String, path: &[String]) -> CliError 
     CliError::err(format!("{trimmed}\n\n{hint}"))
 }
 
+/// Maximum `command.subcommands` nesting inspected by `pkl run`. Java recurses without a
+/// limit and fails with a stack overflow on cyclic definitions (e.g. `subcommands { module }`);
+/// this bound reports the same `A stack overflow occurred.` error deterministically instead of
+/// exhausting the native stack or memory.
+const MAX_COMMAND_NESTING_DEPTH: usize = 256;
+
+/// Wall-clock budget shared by every reflection evaluation of one `pkl run` invocation, so
+/// `--timeout` bounds the whole command-tree inspection rather than each node separately.
+struct InspectionBudget {
+    timeout_ms: Option<u64>,
+    deadline: Option<std::time::Instant>,
+}
+
+impl InspectionBudget {
+    fn new(timeout_ms: Option<u64>) -> Self {
+        let deadline = timeout_ms.and_then(|ms| {
+            std::time::Instant::now().checked_add(std::time::Duration::from_millis(ms))
+        });
+        Self {
+            timeout_ms,
+            deadline,
+        }
+    }
+
+    fn remaining_ms(&self) -> Result<Option<u64>, CliError> {
+        let Some(total_ms) = self.timeout_ms else {
+            return Ok(None);
+        };
+        let Some(deadline) = self.deadline else {
+            return Ok(Some(total_ms));
+        };
+        let now = std::time::Instant::now();
+        if now >= deadline {
+            return Err(CliError::err(pkl_runtime::host::format_timeout_message(
+                total_ms,
+            )));
+        }
+        let rem = deadline
+            .saturating_duration_since(now)
+            .as_millis()
+            .clamp(1, u128::from(u64::MAX)) as u64;
+        Ok(Some(rem))
+    }
+}
+
+fn map_command_inspect_error(err_msg: String, path: &[String]) -> CliError {
+    if err_msg.starts_with("Evaluation timed out after ") {
+        CliError::err(err_msg)
+    } else {
+        append_command_parse_path_hint(err_msg, path)
+    }
+}
+
 fn inspect_command_tree_with_path(
     host: &NativeHost,
     session: &mut SourceSession,
     module_uri: &str,
     subcommand_path: &[usize],
     path: &mut Vec<String>,
+    budget: &InspectionBudget,
 ) -> Result<DecodedValue, CliError> {
+    if subcommand_path.len() > MAX_COMMAND_NESTING_DEPTH {
+        return Err(append_command_parse_path_hint(
+            "–– Pkl Error ––\nA stack overflow occurred.".to_string(),
+            path,
+        ));
+    }
+    let head_timeout = budget.remaining_ms()?;
     let reflect_module = build_command_node_reflect_module(module_uri, subcommand_path);
     let reflect_src = ModuleSourceSpec {
         uri: PklString::from("repl:text"),
@@ -321,8 +382,14 @@ fn inspect_command_tree_with_path(
     };
 
     let head_bytes = host
-        .evaluate_expression_pkl_binary_on(session, reflect_src.clone(), "head")
-        .map_err(|e| append_command_parse_path_hint(e, path))?;
+        .evaluate_internal_expression_pkl_binary_on(
+            session,
+            reflect_src.clone(),
+            "head",
+            head_timeout,
+            budget.timeout_ms,
+        )
+        .map_err(|e| map_command_inspect_error(e, path))?;
     let head = decode_lossless(&head_bytes)
         .map_err(|e| CliError::err(format!("Failed to decode CommandSpec: {e:?}")))?;
 
@@ -347,9 +414,16 @@ fn inspect_command_tree_with_path(
         *last = name.to_java_utf8();
     }
 
+    let body_timeout = budget.remaining_ms()?;
     let body_bytes = host
-        .evaluate_expression_pkl_binary_on(session, reflect_src, "body")
-        .map_err(|e| append_command_parse_path_hint(e, path))?;
+        .evaluate_internal_expression_pkl_binary_on(
+            session,
+            reflect_src,
+            "body",
+            body_timeout,
+            budget.timeout_ms,
+        )
+        .map_err(|e| map_command_inspect_error(e, path))?;
     let mut body = decode_lossless(&body_bytes)
         .map_err(|e| CliError::err(format!("Failed to decode CommandSpec: {e:?}")))?;
 
@@ -370,8 +444,14 @@ fn inspect_command_tree_with_path(
         let mut child_sub_path = subcommand_path.to_vec();
         child_sub_path.push(idx);
         path.push(format!("subcommands[{idx}]"));
-        let child =
-            inspect_command_tree_with_path(host, session, module_uri, &child_sub_path, path)?;
+        let child = inspect_command_tree_with_path(
+            host,
+            session,
+            module_uri,
+            &child_sub_path,
+            path,
+            budget,
+        )?;
         path.pop();
         sub_nodes.push(child);
     }
@@ -400,8 +480,9 @@ fn run_command_inner(
     };
 
     let mut parse_path = vec!["[root]".to_string()];
+    let budget = InspectionBudget::new(host.timeout_ms());
     let spec_decoded =
-        inspect_command_tree_with_path(host, session, module_uri, &[], &mut parse_path)?;
+        inspect_command_tree_with_path(host, session, module_uri, &[], &mut parse_path, &budget)?;
 
     let source_text = if module_uri.starts_with("file:") {
         let uri_pkl = PklString::from(module_uri);

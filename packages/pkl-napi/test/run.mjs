@@ -5,7 +5,7 @@ import http from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import * as esmPkg from "../dist/index.mjs";
 import {
@@ -1284,6 +1284,162 @@ await test("Round 3 regressions: API unification, non-closing timeout/cancel, BO
     () => new PklReference("d", 1n, null),
     (e) => e instanceof PklError && e.kind === "invalid-argument",
   );
+});
+
+await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glob import* parity, PType this", async () => {
+  // 1. P1: analyzeImportGraph supports all 25 Pkl 0.33.0 stdlib modules and updated edges.
+  const netGraph = await analyzeImportGraph(["pkl:net"]);
+  assert.deepEqual(netGraph.imports["pkl:net"], []);
+  const syntaxGraph = await analyzeImportGraph(["pkl:syntax"]);
+  assert.deepEqual(syntaxGraph.imports["pkl:syntax"], []);
+  const baseGraph = await analyzeImportGraph(["pkl:base"]);
+  assert.ok(baseGraph.imports["pkl:base"].includes("pkl:net"));
+  const reflectGraph = await analyzeImportGraph(["pkl:reflect"]);
+  assert.ok(reflectGraph.imports["pkl:reflect"].includes("pkl:syntax"));
+  const protoGraph = await analyzeImportGraph(["pkl:protobuf"]);
+  assert.ok(protoGraph.imports["pkl:protobuf"].includes("pkl:json"));
+
+  // 2. P1: 0.33.0 `this` self type schema emission and TypeScript PType union parity.
+  const ev = await createEvaluator();
+  try {
+    const schema = await ev.evaluateSchema(
+      ModuleSource.text("class SelfBox { function self(): this = this }\n", "file:///self_box.pkl"),
+    );
+    assert.deepEqual(schema.classes.SelfBox.methods.self.returnType, { kind: "this" });
+  } finally {
+    await ev.close();
+  }
+  const dtsText = readFileSync(
+    resolve(fileURLToPath(new URL("..", import.meta.url)), "dist", "index.d.ts"),
+    "utf8",
+  );
+  assert.ok(dtsText.includes('{ kind: "this" }'), 'dist/index.d.ts must include PType { kind: "this" }');
+
+  // 3. P2: analyzeImportGraph resolves `import*` globs on filesystem, rootDir security, and custom readers.
+  const dir = mkdtempSync(join(tmpdir(), "pkl-napi-glob-graph-"));
+  try {
+    mkdirSync(join(dir, "sandbox", "sub", "deep"), { recursive: true });
+    writeFileSync(join(dir, "secret.pkl"), "secret = 1\n");
+    writeFileSync(join(dir, "sandbox", "sub", "a.pkl"), 'import "pkl:net"\nx = 1\n');
+    writeFileSync(join(dir, "sandbox", "sub", "b.pkl"), 'import "pkl:syntax"\ny = 2\n');
+    writeFileSync(join(dir, "sandbox", "sub", "deep", "c.pkl"), "z = 3\n");
+    writeFileSync(join(dir, "sandbox", "shallow.pkl"), 'import* "./sub/*.pkl" as subs\n');
+    writeFileSync(join(dir, "sandbox", "recursive.pkl"), 'import* "./sub/**/*.pkl" as allSubs\n');
+    writeFileSync(join(dir, "sandbox", "braces.pkl"), 'import* "./sub/{a,b}.pkl" as pair\n');
+    writeFileSync(join(dir, "sandbox", "escape.pkl"), 'import* "../*.pkl" as esc\n');
+    writeFileSync(join(dir, "sandbox", "top.pkl"), "top = 0\n");
+    writeFileSync(
+      join(dir, "sandbox", "slash_braces.pkl"),
+      'import* "{sub/a,top}.pkl" as picked\n',
+    );
+    writeFileSync(
+      join(dir, "sandbox", "brace_escape.pkl"),
+      'import* "{../secret,top}.pkl" as bad\n',
+    );
+
+    const shallowUri = pathToFileURL(join(dir, "sandbox", "shallow.pkl")).href;
+    const aUri = pathToFileURL(join(dir, "sandbox", "sub", "a.pkl")).href;
+    const bUri = pathToFileURL(join(dir, "sandbox", "sub", "b.pkl")).href;
+    const cUri = pathToFileURL(join(dir, "sandbox", "sub", "deep", "c.pkl")).href;
+    const topUri = pathToFileURL(join(dir, "sandbox", "top.pkl")).href;
+
+    const shallowGraph = await analyzeImportGraph([shallowUri], {
+      rootDir: join(dir, "sandbox"),
+    });
+    assert.deepEqual(shallowGraph.imports[shallowUri], [aUri, bUri]);
+    assert.deepEqual(shallowGraph.imports[aUri], ["pkl:net"]);
+    assert.deepEqual(shallowGraph.imports[bUri], ["pkl:syntax"]);
+
+    const recUri = pathToFileURL(join(dir, "sandbox", "recursive.pkl")).href;
+    const recGraph = await analyzeImportGraph([recUri], {
+      rootDir: join(dir, "sandbox"),
+    });
+    assert.deepEqual(recGraph.imports[recUri], [aUri, bUri, cUri]);
+
+    const braceUri = pathToFileURL(join(dir, "sandbox", "braces.pkl")).href;
+    const braceGraph = await analyzeImportGraph([braceUri], {
+      rootDir: join(dir, "sandbox"),
+    });
+    assert.deepEqual(braceGraph.imports[braceUri], [aUri, bUri]);
+
+    // Round-2 review (#30): embedded globstar (`**.pkl` & `foo**bar.pkl`) recurses into nested subdirs
+    const globstarDir = join(dir, "globstar_case");
+    mkdirSync(join(globstarDir, "sub", "deep"), { recursive: true });
+    mkdirSync(join(globstarDir, "foo_dir", "inner"), { recursive: true });
+    writeFileSync(join(globstarDir, "main.pkl"), 'import* "**.pkl" as all\n');
+    writeFileSync(join(globstarDir, "top.pkl"), "t = 1\n");
+    writeFileSync(join(globstarDir, "sub", "mid.pkl"), "m = 2\n");
+    writeFileSync(join(globstarDir, "sub", "deep", "leaf.pkl"), "l = 3\n");
+    writeFileSync(join(globstarDir, "sub", "deep", "ignore.txt"), "nope\n");
+    writeFileSync(join(globstarDir, "foo_dir", "inner", "xbar.pkl"), "fb = 4\n");
+    writeFileSync(join(globstarDir, "embedded.pkl"), 'import* "foo**bar.pkl" as fb\n');
+    const gsMainUri = pathToFileURL(join(globstarDir, "main.pkl")).href;
+    const gsEmbeddedUri = pathToFileURL(join(globstarDir, "embedded.pkl")).href;
+    const gsTopUri = pathToFileURL(join(globstarDir, "top.pkl")).href;
+    const gsMidUri = pathToFileURL(join(globstarDir, "sub", "mid.pkl")).href;
+    const gsLeafUri = pathToFileURL(join(globstarDir, "sub", "deep", "leaf.pkl")).href;
+    const gsFooBarUri = pathToFileURL(join(globstarDir, "foo_dir", "inner", "xbar.pkl")).href;
+    const gsGraph = await analyzeImportGraph([gsMainUri], { rootDir: globstarDir });
+    assert.deepEqual(
+      gsGraph.imports[gsMainUri],
+      [gsEmbeddedUri, gsFooBarUri, gsLeafUri, gsMainUri, gsMidUri, gsTopUri].sort(),
+    );
+    const embGraph = await analyzeImportGraph([gsEmbeddedUri], { rootDir: globstarDir });
+    assert.deepEqual(embGraph.imports[gsEmbeddedUri], [gsFooBarUri]);
+
+    // Round-2 review (#30): brace patterns spanning `/` (`{sub/a,top}.pkl`) + rootDir confinement
+    const slashBraceUri = pathToFileURL(join(dir, "sandbox", "slash_braces.pkl")).href;
+    const slashBraceGraph = await analyzeImportGraph([slashBraceUri], {
+      rootDir: join(dir, "sandbox"),
+    });
+    assert.deepEqual(slashBraceGraph.imports[slashBraceUri], [aUri, topUri]);
+
+    const braceEscapeUri = pathToFileURL(join(dir, "sandbox", "brace_escape.pkl")).href;
+    await assert.rejects(
+      () => analyzeImportGraph([braceEscapeUri], { rootDir: join(dir, "sandbox") }),
+      (e) => e instanceof PklError && e.kind === "security",
+    );
+
+    const escapeUri = pathToFileURL(join(dir, "sandbox", "escape.pkl")).href;
+    await assert.rejects(
+      () => analyzeImportGraph([escapeUri], { rootDir: join(dir, "sandbox") }),
+      (e) => e instanceof PklError && e.kind === "security",
+    );
+
+    // Custom globbable module reader parity
+    const memGraph = await analyzeImportGraph(["mem:/root.pkl"], {
+      moduleReaders: [
+        {
+          scheme: "mem",
+          isLocal: true,
+          isGlobbable: true,
+          hasHierarchicalUris: true,
+          read(uri) {
+            if (uri === "mem:/root.pkl") return 'import* "./items/*.pkl"\n';
+            if (uri === "mem:/items/one.pkl") return "v = 1\n";
+            if (uri === "mem:/items/two.pkl") return "v = 2\n";
+            return null;
+          },
+          listElements(uri) {
+            if (uri === "mem:/items") {
+              return [
+                { name: "one.pkl", isDirectory: false },
+                { name: "two.pkl", isDirectory: false },
+                { name: "ignored.txt", isDirectory: false },
+              ];
+            }
+            return [];
+          },
+        },
+      ],
+    });
+    assert.deepEqual(memGraph.imports["mem:/root.pkl"], [
+      "mem:/items/one.pkl",
+      "mem:/items/two.pkl",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
 });
 
 console.log(JSON.stringify({ passed: results.length, results }, null, 2));

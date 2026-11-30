@@ -218,7 +218,33 @@ pub(super) fn blocks(
         } else {
             1
         };
-        let mut code = vec![
+        let block = blocks.len();
+        let ret_span = Span::new(closing + 3, declaration_end);
+        let mut code = Vec::new();
+        let mut spans = Vec::new();
+        if matches!(operation, Fold) {
+            let init_start = start
+                + source
+                    .text
+                    .entire()
+                    .range(start..declaration_end)
+                    .find("initial: Result")
+                    .expect("pinned fold initial")
+                + "initial: ".len();
+            let init_span = Span::new(init_start, init_start + "Result".len());
+            code.extend([
+                Instruction::LoadLocal(1),
+                Instruction::CheckTypeIfGenericArgs(Box::new(TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Result".into(),
+                    span: init_span,
+                })),
+                Instruction::Pop,
+            ]);
+            spans.extend([None, Some(init_span), None]);
+        }
+        code.extend([
             Instruction::LoadLocal(0),
             Instruction::CheckType(Box::new(TypeCheck::Function {
                 parameters: Some(vec![TypeCheck::Any; arity]),
@@ -227,27 +253,35 @@ pub(super) fn blocks(
                 parameterized: true,
             })),
             Instruction::BeginCollectionTransform(operation),
+        ]);
+        spans.extend([None, Some(Span::new(parameter, type_end)), None]);
+        let next_pc = code.len();
+        code.extend([
             Instruction::CollectionTransformNext { end: 0 },
             Instruction::Call {
                 arity,
                 method: false,
             },
-            Instruction::CollectionTransformProject { next: 3 },
-        ];
+            Instruction::CollectionTransformProject { next: next_pc },
+        ]);
+        let flat_pc = code.len();
         match operation {
             // A successful find leaves the original element on the stack and
-            // releases its cursor. A false predicate jumps back to instruction 3.
+            // releases its cursor. A false predicate jumps back to `next_pc`.
             Find | FindOrNull | FindLast | FindLastOrNull | Any => code.push(Instruction::Return),
-            Count | Fold => code.push(Instruction::Jump(3)),
+            Count | Fold => code.push(Instruction::Jump(next_pc)),
             DistinctBy | IsDistinctBy => {
-                code.push(Instruction::CollectionDistinctStep { next: 3, end: 0 });
+                code.push(Instruction::CollectionDistinctStep {
+                    next: next_pc,
+                    end: 0,
+                });
                 if matches!(operation, DistinctBy) {
                     code.push(Instruction::AppendStrictElement);
                 }
-                code.push(Instruction::Jump(3));
+                code.push(Instruction::Jump(next_pc));
             }
             FlatMap | FlatMapIndexed => {
-                code.push(Instruction::CollectionFlatMapNext { end: 3 });
+                code.push(Instruction::CollectionFlatMapNext { end: next_pc });
                 if class == "Set" {
                     code.extend([Instruction::PrepareSetElement, Instruction::AddSetElement]);
                 } else if class == "Map" {
@@ -255,7 +289,7 @@ pub(super) fn blocks(
                 } else {
                     code.push(Instruction::AppendStrictElement);
                 }
-                code.push(Instruction::Jump(6));
+                code.push(Instruction::Jump(flat_pc));
             }
             _ => {
                 match class {
@@ -266,11 +300,9 @@ pub(super) fn blocks(
                     "Map" => code.extend([Instruction::PrepareMapEntry, Instruction::AddMapEntry]),
                     _ => unreachable!(),
                 }
-                code.push(Instruction::Jump(3));
+                code.push(Instruction::Jump(next_pc));
             }
         }
-        let block = blocks.len();
-        let ret_span = Span::new(closing + 3, declaration_end);
         let (type_parameter_count, generic_ret_ty) = match (class, operation) {
             ("List", Map | Indexed | NonNull | NonNullIndexed | FlatMap | FlatMapIndexed) => {
                 let param = TypeCheck::MethodParameter {
@@ -365,13 +397,12 @@ pub(super) fn blocks(
             _ => (0, None),
         };
         let end = code.len();
-        code[3] = Instruction::CollectionTransformNext { end };
+        code[next_pc] = Instruction::CollectionTransformNext { end };
         if selector {
-            code[6] = Instruction::CollectionDistinctStep { next: 3, end };
+            code[flat_pc] = Instruction::CollectionDistinctStep { next: next_pc, end };
         }
         code.push(Instruction::EndCollectionTransform);
-        let mut spans = vec![None; code.len()];
-        spans[1] = Some(Span::new(parameter, type_end));
+        spans.resize(code.len(), None);
         if let Some(ret_ty) = generic_ret_ty {
             code.push(Instruction::CheckTypeIfGenericArgs(Box::new(ret_ty)));
             spans.push(Some(ret_span));
@@ -439,6 +470,34 @@ pub(super) fn projection_blocks(
                 .find(&signature)
                 .expect("collection projection");
         let end = start + source.text.entire().range(start..).find("\n").unwrap();
+        let block = blocks.len();
+        let mut pre_code = Vec::new();
+        let mut pre_spans = Vec::new();
+        let type_parameter_count = if matches!(operation, Some(Projection::Add)) {
+            let elem_start = start
+                + source
+                    .text
+                    .entire()
+                    .range(start..end)
+                    .find("element: Other")
+                    .expect("pinned add element")
+                + "element: ".len();
+            let elem_span = Span::new(elem_start, elem_start + "Other".len());
+            pre_code.extend([
+                Instruction::LoadLocal(0),
+                Instruction::CheckTypeIfGenericArgs(Box::new(TypeCheck::MethodParameter {
+                    block,
+                    index: 0,
+                    name: "Other".into(),
+                    span: elem_span,
+                })),
+                Instruction::Pop,
+            ]);
+            pre_spans.extend([None, Some(elem_span), None]);
+            1
+        } else {
+            0
+        };
         let mut code = match operation {
             None => vec![Instruction::LoadThis, Instruction::Return],
             Some(Projection::KeysHash) => vec![
@@ -471,10 +530,10 @@ pub(super) fn projection_blocks(
                 Instruction::Jump(1),
             ],
             Some(operation) => {
-                let mut code = vec![
-                    Instruction::BeginCollectionProjection(operation),
-                    Instruction::CollectionTransformNext { end: 0 },
-                ];
+                let mut code = pre_code;
+                code.push(Instruction::BeginCollectionProjection(operation));
+                let next_pc = code.len();
+                code.push(Instruction::CollectionTransformNext { end: 0 });
                 if matches!(operation, Projection::ToSet) {
                     code.extend([Instruction::PrepareSetElement, Instruction::AddSetElement]);
                 } else {
@@ -483,8 +542,8 @@ pub(super) fn projection_blocks(
                     }
                     code.push(Instruction::AppendStrictElement);
                 }
-                code.push(Instruction::Jump(1));
-                code[1] = Instruction::CollectionTransformNext { end: code.len() };
+                code.push(Instruction::Jump(next_pc));
+                code[next_pc] = Instruction::CollectionTransformNext { end: code.len() };
                 code
             }
         };
@@ -494,14 +553,15 @@ pub(super) fn projection_blocks(
         if operation.is_some() {
             code.extend([Instruction::EndCollectionTransform, Instruction::Return]);
         }
-        let spans = vec![None; code.len()];
-        let block = blocks.len();
+        let mut spans = pre_spans;
+        spans.resize(code.len(), None);
         blocks.push(code);
         metadata.push(BlockMetadata {
             source: Some(source.clone()),
             member: format!("#{class}.{name}").into(),
             declaration: Some(Span::new(start, end)),
             spans,
+            type_parameter_count,
             ..Default::default()
         });
         block

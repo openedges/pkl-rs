@@ -253,7 +253,7 @@
       "description": "Whole-language 4,586-case (4,575 ready) and 475-requirement differential inventory",
       "manifest": "compatibility/m2-language.json",
       "milestone": "M2",
-      "sha256": "ca88b9accf52044aea44aa6df69d7817ccf627904edb118a882690172dffc880"
+      "sha256": "807903fbb869c2f5d77a5c79cab6342cc314f187e10a05817bb594f65d9a22b9"
     },
     {
       "bytes": 112062,
@@ -279,7 +279,7 @@
       "description": "1,781 stdlib/builtin/renderer mechanical census + 118 3-lane output/binary differential cases",
       "manifest": "compatibility/m3-stdlib-output.json",
       "milestone": "M3",
-      "sha256": "71ff6279512db7d66b36d68d1584929d3245695b869cd2bc79897b5179619638"
+      "sha256": "ef3d42f590f3db843c0ae8ca94a05ca9413a4f9b37f6fa5b1f40d8f7068a93f3"
     },
     {
       "bytes": 41870,
@@ -332,7 +332,7 @@
       "description": "16 requirement groups, 429 5-lane offline Host I/O, packages, and all 29 Pantry packages",
       "manifest": "compatibility/m4-io-packages.json",
       "milestone": "M4",
-      "sha256": "71876c27d089328053e9f05fff6fe8151615c264294e8fd5057796daeb0b9697"
+      "sha256": "9f21720fb24653800f13c0cf6e08fad478955381744017c5bcaf3c2b07f6500d"
     },
     {
       "bytes": 65219,
@@ -401,7 +401,7 @@
       "description": "16 requirement groups, 142 5-lane Rust API, CLI, REPL, server, formatter, and pkldoc cases",
       "manifest": "compatibility/m5-product-tools.json",
       "milestone": "M5",
-      "sha256": "d48501f59975e50fa489bfeaa2c731466cd049dbc12bfae582ac33ee25bac980"
+      "sha256": "075550ef4f558fca2b8fac77b1ff405ec7e1b8f9d79be04ad14b52a344876d52"
     },
     {
       "bytes": 37159,
@@ -437,7 +437,7 @@
       "description": "14 requirement groups, 80 executable + 6 capability-blocked Wasm/N-API & packaging cases",
       "manifest": "compatibility/m6-wasm-napi.json",
       "milestone": "M6",
-      "sha256": "3cac6476d0d1a7fb6eb8225b693f934665c627eb5034912fc1b859027984712c"
+      "sha256": "2f849b0b082d37a60baef90282e4dc535b6720bf1e9e657e7dc93e38d1ed6cae"
     }
   ],
   "requirements": {
@@ -517,7 +517,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/base_snapshot.rs",
-          "sha256": "c04c77a0bcef3f6b911949086df6e1d1a8a2e1623dea9de6e492b37af98cf3cf",
+          "sha256": "1038129d8efcbc8639c91e0fc2851dccf5d779930beaddbb93e02fa2f29d58ad",
           "symbol": "BaseSnapshot"
         }
       ],
@@ -713,12 +713,12 @@
         },
         {
           "path": ".github/workflows/ci.yml",
-          "sha256": "8506dccc7d8eaff33ec61ef4952dd0d1a0106240120a771d894e27cc109be649",
+          "sha256": "000efe76d5de94a8b4fccf0f0702c27e17057aec3de7fb3fd883f1a84fb26d6a",
           "symbol": "package-smoke"
         },
         {
           "path": ".github/workflows/release.yml",
-          "sha256": "893d8edd9f223aa50cfa7e5fd264be848b13068bc4ffd56ae62eeb520e8b7eec",
+          "sha256": "afc899dd1f147adadfb235e0a415d7edb300c64f6e7aeb941062567390bc3aa5",
           "symbol": "assemble-and-release"
         },
         {
@@ -750,7 +750,7 @@
         },
         {
           "path": "packages/pkl-wasm/src/index.mjs",
-          "sha256": "1634c9ed6388c50559107cc5d78d73d6e45312dcc858050ebd53c1bb4228c0d1",
+          "sha256": "9c9fcc2e56af0e764cb5fb468fffb9150d41ef7bdda1b74cbd2a0576bbd7dc8c",
           "symbol": "_disposeWasmIfClosed"
         }
       ],
@@ -807,11 +807,11 @@
   "sources": {
     "benchmarks/m7_workloads.json": "4c2ffcc53451abc9fa414d6940994c4ca3ca49e3f6a18aadf981aef2278a635b",
     "compatibility/inventory.json": "7cd0976825da90a1f6e1647432c3f4e20ceb4410793b7fbbc529c9bcae2b78f9",
-    "compatibility/m2-language.json": "ca88b9accf52044aea44aa6df69d7817ccf627904edb118a882690172dffc880",
-    "compatibility/m3-stdlib-output.json": "71ff6279512db7d66b36d68d1584929d3245695b869cd2bc79897b5179619638",
-    "compatibility/m4-io-packages.json": "71876c27d089328053e9f05fff6fe8151615c264294e8fd5057796daeb0b9697",
-    "compatibility/m5-product-tools.json": "d48501f59975e50fa489bfeaa2c731466cd049dbc12bfae582ac33ee25bac980",
-    "compatibility/m6-wasm-napi.json": "3cac6476d0d1a7fb6eb8225b693f934665c627eb5034912fc1b859027984712c",
+    "compatibility/m2-language.json": "807903fbb869c2f5d77a5c79cab6342cc314f187e10a05817bb594f65d9a22b9",
+    "compatibility/m3-stdlib-output.json": "ef3d42f590f3db843c0ae8ca94a05ca9413a4f9b37f6fa5b1f40d8f7068a93f3",
+    "compatibility/m4-io-packages.json": "9f21720fb24653800f13c0cf6e08fad478955381744017c5bcaf3c2b07f6500d",
+    "compatibility/m5-product-tools.json": "075550ef4f558fca2b8fac77b1ff405ec7e1b8f9d79be04ad14b52a344876d52",
+    "compatibility/m6-wasm-napi.json": "2f849b0b082d37a60baef90282e4dc535b6720bf1e9e657e7dc93e38d1ed6cae",
     "compatibility/m7-mappings.json": "0eb3d6837850531ac874c47c26123be624a3d603f9839931baeae8ecb054226f",
     "oracle.lock.json": "8cfefb788c4aff851ef8434237f4424657a5f04002021d84155d2eadaa305f39",
     "references.lock": "49fc3138b34bfaaa988fc9eb1a6ffe31003bc30afa6b903c2a86620c542a1a9d",

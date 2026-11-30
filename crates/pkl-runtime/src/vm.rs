@@ -1422,6 +1422,7 @@ impl Program {
         builtin_members.extend(regex::builtin_members(&mut blocks, &mut metadata));
         builtin_members.extend(reflection::builtin_members(&mut blocks, &mut metadata));
         builtin_members.extend(syntax_stdlib::builtin_members(&mut blocks, &mut metadata));
+        builtin_members.extend(reference::builtin_members(&mut blocks, &mut metadata));
         let reference_constructor_block = reference::constructor_block(&mut blocks, &mut metadata);
         let string_repeat_block = strings::repeat_block(&mut blocks, &mut metadata);
         let collection_join_blocks = collections::join_blocks(&mut blocks, &mut metadata);
@@ -2432,6 +2433,11 @@ impl FastIntCache {
 }
 
 /// Static call targets own code state, never captured receivers/environments.
+type CustomThisDeclMap = crate::heap::FastMap<
+    (usize, ObjectId, Option<type_resolution::CustomThisSite>),
+    type_resolution::DeclarationValue,
+>;
+
 pub struct Vm {
     program: Arc<Program>,
     context: EvaluationContext,
@@ -2465,9 +2471,13 @@ pub struct Vm {
     resources: BTreeMap<crate::host::resources::CacheKey, Option<Value>>,
     glob_list_threshold: u32,
     class_singletons: BTreeMap<usize, ObjectId>,
-    class_init_depth: usize,
-    pending_classes:
-        std::collections::VecDeque<(ObjectId, Span, Option<Arc<crate::value::RuntimeSource>>)>,
+    class_init_frames: Vec<usize>,
+    pending_classes: std::collections::VecDeque<(
+        ObjectId,
+        Span,
+        Option<Arc<crate::value::RuntimeSource>>,
+        usize,
+    )>,
     builtin_classes: BTreeMap<classes::BuiltinClass, ObjectId>,
     builtin_fast_classes: FastBuiltinClasses,
     alias_singletons: BTreeMap<usize, ObjectId>,
@@ -2477,6 +2487,10 @@ pub struct Vm {
     empty_objects: [Option<ObjectId>; 3],
     resolved_declarations:
         crate::heap::FastMap<(usize, ObjectId), type_resolution::DeclarationValue>,
+    /// Site-scoped `this` type resolutions for `custom_this` constraints (`Any(this is this)`),
+    /// keyed by `(recipe, owner, site)` so distinct `typealias` use sites do not share a
+    /// closed `DeclarationValue::Value` while repeated checks at the same use site do.
+    custom_this_declarations: CustomThisDeclMap,
     resolved_instruction_types: crate::heap::FastMap<(usize, usize, ObjectId, bool), TypeCheck>,
     resolved_property_types: crate::heap::FastMap<(usize, ObjectId), TypeCheck>,
     type_parent_defaults: crate::heap::FastMap<(usize, usize), Value>,
@@ -2581,7 +2595,7 @@ impl Vm {
             resources: BTreeMap::new(),
             glob_list_threshold: 16384,
             class_singletons: BTreeMap::new(),
-            class_init_depth: 0,
+            class_init_frames: Vec::new(),
             pending_classes: std::collections::VecDeque::new(),
             builtin_classes: BTreeMap::new(),
             builtin_fast_classes: FastBuiltinClasses::default(),
@@ -2589,6 +2603,7 @@ impl Vm {
             empty_collections: [None; 3],
             empty_objects: [None; 3],
             resolved_declarations: crate::heap::FastMap::default(),
+            custom_this_declarations: crate::heap::FastMap::default(),
             resolved_instruction_types: crate::heap::FastMap::default(),
             resolved_property_types: crate::heap::FastMap::default(),
             type_parent_defaults: crate::heap::FastMap::default(),
@@ -2643,7 +2658,11 @@ impl Vm {
             };
             let (filename, line) = if let Some(ref source) = meta.source {
                 let uri = source.uri.to_java_utf8();
-                let filename = if uri.len() >= 5 && uri[..5].eq_ignore_ascii_case("file:") {
+                let filename = if uri
+                    .as_bytes()
+                    .get(..5)
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"file:"))
+                {
                     let raw = uri[5..].strip_prefix("//").unwrap_or(&uri[5..]);
                     let path_part = raw.split(['?', '#']).next().unwrap_or(raw);
                     Some(crate::packages::zip::percent_decode(path_part))
@@ -4557,7 +4576,7 @@ impl Vm {
         self.modules_resolved.clear();
         self.resources.clear();
         self.class_singletons.clear();
-        self.class_init_depth = 0;
+        self.class_init_frames.clear();
         self.pending_classes.clear();
         self.builtin_classes.clear();
         self.builtin_fast_classes = FastBuiltinClasses::default();
@@ -4565,6 +4584,7 @@ impl Vm {
         self.empty_collections = [None; 3];
         self.empty_objects = [None; 3];
         self.resolved_declarations.clear();
+        self.custom_this_declarations.clear();
         self.resolved_instruction_types.clear();
         self.resolved_property_types.clear();
         self.type_parent_defaults.clear();
@@ -4766,7 +4786,7 @@ impl Vm {
         roots.extend(
             self.pending_classes
                 .iter()
-                .map(|(id, _, _)| Value::Class(*id)),
+                .map(|(id, _, _, _)| Value::Class(*id)),
         );
         if self.declaration_roots_dirty
             || self.declaration_root_counts() != self.declaration_roots_lens
@@ -5225,7 +5245,7 @@ impl Vm {
             }
         }
         self.reset_force_marks(cleanup_start);
-        self.clear_class_init_state();
+        self.unwind_class_init_state(cleanup_start);
         // Inferred properties read their class prototype without type checks.
         // An undefined prototype value is caught by the inference node, whose
         // authored new expression becomes the error origin. Keep all frames for
@@ -8046,6 +8066,9 @@ impl Vm {
             }
             Some("toDynamic") => Some(("pkl.base#Typed.toDynamic", 0)),
             Some("toMap") => Some(("pkl.base#Typed.toMap", 0)),
+            Some("hasProperty") => Some(("pkl.base#Typed.hasProperty", 0)),
+            Some("getProperty") => Some(("pkl.base#Typed.getProperty", 0)),
+            Some("getPropertyOrNull") => Some(("pkl.base#Typed.getPropertyOrNull", 0)),
             Some("ifNonNull") => Some(("pkl.base#Any.ifNonNull", 1)),
             Some("toString") => Some(("pkl.base#Any.toString", 0)),
             Some("getClass") => Some(("pkl.base#Any.getClass", 0)),
@@ -11690,22 +11713,24 @@ impl Vm {
         header_span: Span,
         source: Option<Arc<crate::value::RuntimeSource>>,
     ) {
-        self.class_init_depth += 1;
+        let frame_index = self.frames.len().saturating_sub(1);
+        self.class_init_frames.push(frame_index);
         self.pending_classes
-            .push_back((class_id, header_span, source));
+            .push_back((class_id, header_span, source, frame_index));
     }
 
-    fn clear_class_init_state(&mut self) {
-        self.class_init_depth = 0;
-        self.pending_classes.clear();
+    fn unwind_class_init_state(&mut self, cleanup_start: usize) {
+        self.class_init_frames.retain(|&idx| idx < cleanup_start);
+        self.pending_classes
+            .retain(|(_, _, _, idx)| *idx < cleanup_start);
     }
 
     fn end_class_init(&mut self) -> Result<(), RuntimeError> {
-        self.class_init_depth = self.class_init_depth.saturating_sub(1);
-        if self.class_init_depth > 0 {
+        self.class_init_frames.pop();
+        if !self.class_init_frames.is_empty() {
             return Ok(());
         }
-        while let Some((class_id, header_span, source)) = self.pending_classes.pop_front() {
+        while let Some((class_id, header_span, source, _)) = self.pending_classes.pop_front() {
             self.check_abstract_methods(class_id, header_span, source)?;
             self.check_method_overrides(class_id)?;
         }

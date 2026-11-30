@@ -348,7 +348,7 @@ impl ModifierKind {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Type {
     /// Parenthesized constants are not the AST string-literal union optimization.
     pub parenthesized: bool,
@@ -358,7 +358,7 @@ pub struct Type {
     pub span: Span,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum TypeKind {
     Named {
         path: Vec<PklString>,
@@ -1376,30 +1376,176 @@ fn clone_object_members(
     out
 }
 
+fn detach_type_kind(kind: TypeKind, types: &mut Vec<Type>, expressions: &mut Vec<Expr>) {
+    match kind {
+        TypeKind::Named { arguments, .. } => types.extend(arguments),
+        TypeKind::Nullable(inner) => types.push(*inner),
+        TypeKind::Union { types: items, .. } => types.extend(items),
+        TypeKind::Function {
+            parameters,
+            return_type,
+        } => {
+            types.extend(parameters);
+            types.push(*return_type);
+        }
+        TypeKind::Constrained { base, constraints } => {
+            types.push(*base);
+            expressions.extend(constraints);
+        }
+        TypeKind::Unknown
+        | TypeKind::Nothing
+        | TypeKind::Module
+        | TypeKind::This
+        | TypeKind::String(_) => {}
+    }
+}
+
 fn detach_type(ty: Type, expressions: &mut Vec<Expr>) {
     let mut types = vec![ty];
-    while let Some(ty) = types.pop() {
-        match ty.kind {
-            TypeKind::Named { arguments, .. } => types.extend(arguments),
-            TypeKind::Nullable(inner) => types.push(*inner),
-            TypeKind::Union { types: items, .. } => types.extend(items),
-            TypeKind::Function {
+    while let Some(mut ty) = types.pop() {
+        let kind = std::mem::replace(&mut ty.kind, TypeKind::Unknown);
+        detach_type_kind(kind, &mut types, expressions);
+    }
+}
+
+impl Clone for Type {
+    fn clone(&self) -> Self {
+        enum Work<'a> {
+            Visit(&'a Type),
+            Finish(&'a Type, usize),
+        }
+        let mut work = vec![Work::Visit(self)];
+        let mut values: Vec<Type> = Vec::new();
+        while let Some(task) = work.pop() {
+            match task {
+                Work::Visit(ty) => {
+                    work.push(Work::Finish(ty, values.len()));
+                    match &ty.kind {
+                        TypeKind::Named { arguments, .. } => {
+                            work.extend(arguments.iter().rev().map(Work::Visit));
+                        }
+                        TypeKind::Nullable(inner) => work.push(Work::Visit(inner)),
+                        TypeKind::Union { types, .. } => {
+                            work.extend(types.iter().rev().map(Work::Visit));
+                        }
+                        TypeKind::Function {
+                            parameters,
+                            return_type,
+                        } => {
+                            work.push(Work::Visit(return_type));
+                            work.extend(parameters.iter().rev().map(Work::Visit));
+                        }
+                        TypeKind::Constrained { base, .. } => work.push(Work::Visit(base)),
+                        TypeKind::Unknown
+                        | TypeKind::Nothing
+                        | TypeKind::Module
+                        | TypeKind::This
+                        | TypeKind::String(_) => {}
+                    }
+                }
+                Work::Finish(ty, start) => {
+                    let mut children = values.split_off(start).into_iter();
+                    let mut next = || children.next().expect("syntax type clone child");
+                    let kind = match &ty.kind {
+                        TypeKind::Named {
+                            path,
+                            name_spans,
+                            arguments,
+                        } => TypeKind::Named {
+                            path: path.clone(),
+                            name_spans: name_spans.clone(),
+                            arguments: (0..arguments.len()).map(|_| next()).collect(),
+                        },
+                        TypeKind::Unknown => TypeKind::Unknown,
+                        TypeKind::Nothing => TypeKind::Nothing,
+                        TypeKind::Module => TypeKind::Module,
+                        TypeKind::This => TypeKind::This,
+                        TypeKind::Nullable(_) => TypeKind::Nullable(Box::new(next())),
+                        TypeKind::Union { types, default } => TypeKind::Union {
+                            types: (0..types.len()).map(|_| next()).collect(),
+                            default: *default,
+                        },
+                        TypeKind::Function { parameters, .. } => TypeKind::Function {
+                            parameters: (0..parameters.len()).map(|_| next()).collect(),
+                            return_type: Box::new(next()),
+                        },
+                        TypeKind::String(value) => TypeKind::String(value.clone()),
+                        TypeKind::Constrained { constraints, .. } => TypeKind::Constrained {
+                            base: Box::new(next()),
+                            constraints: constraints.clone(),
+                        },
+                    };
+                    values.push(Self {
+                        parenthesized: ty.parenthesized,
+                        unparenthesized_span: ty.unparenthesized_span,
+                        kind,
+                        span: ty.span,
+                    });
+                }
+            }
+        }
+        values.pop().expect("syntax type clone root")
+    }
+}
+
+impl Clone for TypeKind {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Named {
+                path,
+                name_spans,
+                arguments,
+            } => Self::Named {
+                path: path.clone(),
+                name_spans: name_spans.clone(),
+                arguments: arguments.clone(),
+            },
+            Self::Unknown => Self::Unknown,
+            Self::Nothing => Self::Nothing,
+            Self::Module => Self::Module,
+            Self::This => Self::This,
+            Self::Nullable(inner) => Self::Nullable(Box::new((**inner).clone())),
+            Self::Union { types, default } => Self::Union {
+                types: types.clone(),
+                default: *default,
+            },
+            Self::Function {
                 parameters,
                 return_type,
-            } => {
-                types.extend(parameters);
-                types.push(*return_type);
-            }
-            TypeKind::Constrained { base, constraints } => {
-                types.push(*base);
-                expressions.extend(constraints);
-            }
-            TypeKind::Unknown
-            | TypeKind::Nothing
-            | TypeKind::Module
-            | TypeKind::This
-            | TypeKind::String(_) => {}
+            } => Self::Function {
+                parameters: parameters.clone(),
+                return_type: Box::new((**return_type).clone()),
+            },
+            Self::String(value) => Self::String(value.clone()),
+            Self::Constrained { base, constraints } => Self::Constrained {
+                base: Box::new((**base).clone()),
+                constraints: constraints.clone(),
+            },
         }
+    }
+}
+
+impl Drop for Type {
+    fn drop(&mut self) {
+        let kind = std::mem::replace(&mut self.kind, TypeKind::Unknown);
+        if matches!(
+            kind,
+            TypeKind::Unknown
+                | TypeKind::Nothing
+                | TypeKind::Module
+                | TypeKind::This
+                | TypeKind::String(_)
+        ) {
+            return;
+        }
+        let mut types = Vec::new();
+        let mut expressions = Vec::new();
+        detach_type_kind(kind, &mut types, &mut expressions);
+        while let Some(mut ty) = types.pop() {
+            let kind = std::mem::replace(&mut ty.kind, TypeKind::Unknown);
+            detach_type_kind(kind, &mut types, &mut expressions);
+        }
+        drop(expressions);
     }
 }
 

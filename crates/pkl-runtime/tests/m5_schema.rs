@@ -379,3 +379,65 @@ fn exports_pkl_base_stdlib_schema_fast_without_reflect() {
     assert!(any_cls.method("toString").is_some());
     assert!(any_cls.method("ifNonNull").is_some());
 }
+
+#[test]
+fn exports_pkl_ref_stdlib_schema_and_user_ref_reference_type() {
+    let files = BTreeMap::new();
+    let ref_schema = eval_schema_mem("pkl:ref", &files);
+    assert_eq!(ref_schema.module_name, "pkl.ref");
+    assert!(ref_schema.class_by_name("Reference").is_some());
+    assert!(ref_schema.class_by_name("AbstractDomain").is_some());
+    assert!(ref_schema.class_by_name("Access").is_some());
+    assert!(ref_schema.module_class().method("Reference").is_some());
+    let domain_cls = ref_schema.class_by_name("AbstractDomain").unwrap();
+    let render_ref = domain_cls.method("renderReference").unwrap();
+    match &render_ref.parameters[0].1 {
+        PType::Class {
+            class_info,
+            type_arguments,
+            ..
+        } => {
+            assert_eq!(class_info.module_name, "pkl.ref");
+            assert_eq!(class_info.simple_name, "Reference");
+            assert_eq!(type_arguments.len(), 2);
+            assert!(matches!(type_arguments[0], PType::This));
+        }
+        other => panic!("expected pkl.ref#Reference param type, got {other:?}"),
+    }
+
+    let mut user_files = BTreeMap::new();
+    user_files.insert(
+        "file:///ref_user.pkl".to_string(),
+        r#"import "pkl:ref"
+
+class MyDomain extends ref.AbstractDomain {
+  function renderReference(reference: ref.Reference<MyDomain, Any>): String = "x"
+}
+
+myRef: ref.Reference<MyDomain, String>
+"#
+        .to_string(),
+    );
+    let user_schema = eval_schema_mem("file:///ref_user.pkl", &user_files);
+    let my_ref = user_schema.module_class().property("myRef").unwrap();
+    match &my_ref.ty {
+        PType::Class {
+            class_info,
+            type_arguments,
+            ..
+        } => {
+            assert_eq!(class_info.module_name, "pkl.ref");
+            assert_eq!(class_info.simple_name, "Reference");
+            assert_eq!(type_arguments.len(), 2);
+            assert!(matches!(
+                &type_arguments[0],
+                PType::Class { class_info, .. } if class_info.simple_name == "MyDomain"
+            ));
+            assert!(matches!(
+                &type_arguments[1],
+                PType::Class { class_info, .. } if class_info.simple_name == "String"
+            ));
+        }
+        other => panic!("expected ref.Reference<MyDomain, String>, got {other:?}"),
+    }
+}

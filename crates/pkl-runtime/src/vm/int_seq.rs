@@ -131,6 +131,11 @@ pub(super) fn blocks(
         } else {
             class + source.text.entire().range(class..).find(signature).unwrap()
         };
+        let block = blocks.len();
+        let type_parameter_count = usize::from(matches!(
+            operation,
+            Operation::Map | Operation::Fold | Operation::FoldIndexed
+        ));
         let mut code = Vec::new();
         let mut spans = Vec::new();
         if operation == Operation::Step {
@@ -151,8 +156,22 @@ pub(super) fn blocks(
             Operation::Map | Operation::Fold | Operation::FoldIndexed
         ) {
             if matches!(operation, Operation::Fold | Operation::FoldIndexed) {
-                code.push(Instruction::LoadLocal(1));
-                spans.push(None);
+                let init_start = start
+                    + signature
+                        .find("initial: Result")
+                        .expect("pinned fold initial")
+                    + "initial: ".len();
+                let init_span = Span::new(init_start, init_start + "Result".len());
+                code.extend([
+                    Instruction::LoadLocal(1),
+                    Instruction::CheckTypeIfGenericArgs(Box::new(TypeCheck::MethodParameter {
+                        block,
+                        index: 0,
+                        name: "Result".into(),
+                        span: init_span,
+                    })),
+                ]);
+                spans.extend([None, Some(init_span)]);
             }
             let function_type = if operation == Operation::Map {
                 "(Int) -> Result"
@@ -219,15 +238,39 @@ pub(super) fn blocks(
                 operation,
             )));
         }
-        code.push(Instruction::Return);
         spans.resize(code.len(), None);
-        let block = blocks.len();
+        if matches!(
+            operation,
+            Operation::Map | Operation::Fold | Operation::FoldIndexed
+        ) {
+            let ret_start = start + signature.rfind("): ").expect("pinned return") + "): ".len();
+            let ret_span = Span::new(ret_start, start + signature.len());
+            let param = TypeCheck::MethodParameter {
+                block,
+                index: 0,
+                name: "Result".into(),
+                span: ret_span,
+            };
+            let ret_ty = if operation == Operation::Map {
+                TypeCheck::ParameterizedCollection {
+                    kind: crate::heap::CollectionKind::List,
+                    arguments: vec![(param, ret_span)],
+                }
+            } else {
+                param
+            };
+            code.push(Instruction::CheckTypeIfGenericArgs(Box::new(ret_ty)));
+            spans.push(Some(ret_span));
+        }
+        code.push(Instruction::Return);
+        spans.push(None);
         blocks.push(code);
         metadata.push(BlockMetadata {
             source: Some(source.clone()),
             member: format!("#{}.{name}", if inherited { "Any" } else { class_name }).into(),
             declaration: Some(Span::new(start, start + signature.len())),
             spans,
+            type_parameter_count,
             ..Default::default()
         });
         result.insert((class_name.into(), name.into()), block);
