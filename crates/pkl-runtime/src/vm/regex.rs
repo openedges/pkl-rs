@@ -255,7 +255,10 @@ impl Vm {
         Value::Object(self.heap.allocate(Object {
             parent: Some(parent),
             instance_class: Some(class),
-            regex_match: Some(Arc::new(matched)),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                regex_match: Some(Arc::new(matched)),
+                ..crate::heap::ObjectCold::default()
+            })),
             members: self.program.builtin_members[&MATCH_FACTORY].clone().into(),
             ..Default::default()
         }))
@@ -272,8 +275,8 @@ impl Vm {
         let data = self
             .heap
             .get(owner)?
-            .regex_match
-            .clone()
+            .regex_match()
+            .cloned()
             .ok_or_else(|| invalid("RegexMatch factory payload missing"))?;
         let value = match property {
             Property::Value => Value::String(data.value()),

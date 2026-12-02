@@ -122,7 +122,7 @@ function buildStoredZip(files) {
 }
 
 test('metadata, capabilities, and idempotent init', async () => {
-  assert.equal(PKL_VERSION, '0.33.0');
+  assert.equal(PKL_VERSION, '0.33.1');
   const caps = capabilities();
   assert.equal(caps.vfs, true);
   assert.equal(caps.asyncModuleLoader, true);
@@ -162,6 +162,35 @@ test('metadata, capabilities, and idempotent init', async () => {
   // Idempotent init
   await init();
   await init();
+
+  // Cold init(callerUint8Array) in an isolated process must NEVER detach caller-supplied buffer.
+  const initProbeOut = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const pkgDir = process.argv[1];
+const { init, format } = await import(pathToFileURL(join(pkgDir, 'dist', 'index.mjs')).href);
+const raw = readFileSync(join(pkgDir, 'dist', 'wasm', 'pkl_wasm_bg.wasm'));
+const callerBytes = new Uint8Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+const expectedLen = callerBytes.byteLength;
+await init(callerBytes);
+assert.equal(callerBytes.buffer.detached, false, 'init(input) must not detach caller buffer');
+assert.equal(callerBytes.byteLength, expectedLen);
+assert.deepEqual(Array.from(callerBytes.subarray(0, 4)), [0x00, 0x61, 0x73, 0x6d]);
+assert.equal(format('x=1+2\\n'), 'x = 1 + 2\\n');
+console.log('CALLER_BUFFER_INTACT');
+`,
+      PKG_DIR,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.ok(initProbeOut.includes('CALLER_BUFFER_INTACT'));
 });
 
 test('all 9 output renderers and stdlib modules', async () => {
@@ -580,7 +609,7 @@ facts {
     ev.close();
   }
 
-  // Stateful REPL (matches Pkl 0.32.0 ReplServer: definitions are silent unless evalDefinitions: true)
+  // Stateful REPL (matches Pkl 0.33.1 ReplServer: definitions are silent unless evalDefinitions: true)
   const repl = await createRepl({ vfs, workingDir: '/tests' });
   try {
     const r1 = await repl.eval('a = 20');
@@ -1276,7 +1305,7 @@ test('Round 3 regressions: API unification, non-closing timeout/cancel, BOM, sec
   );
 });
 
-test('v0.33.0 regressions: Wasm stack/decode depth safety (no poisoning), deep format, PType this, concurrent init', async () => {
+test('v0.33.1 regressions: Wasm stack/decode depth safety (no poisoning), deep format, PType this, concurrent init', async () => {
   // 1. P0: Deep pkl-binary payload (depth 650) rejects cleanly as PklError(decode) without
   // overflowing the Wasm shadow stack or poisoning subsequent calls.
   const depth = 650;
@@ -1360,7 +1389,7 @@ test('v0.33.0 regressions: Wasm stack/decode depth safety (no poisoning), deep f
     }
     assert.equal(format('after=1+2\n'), 'after = 1 + 2\n');
 
-    // 3. P1: Pkl 0.33.0 `this` self type schema emission and TypeScript PType union parity.
+    // 3. P1: Pkl 0.33.1 `this` self type schema emission and TypeScript PType union parity.
     const schema = await ev.evaluateSchema(
       ModuleSource.text('class SelfBox { function self(): this = this }\n', 'file:///self_box.pkl'),
     );
@@ -1373,6 +1402,392 @@ test('v0.33.0 regressions: Wasm stack/decode depth safety (no poisoning), deep f
 
   // 4. P3: Concurrent init(input) calls are idempotent and deduplicated.
   await Promise.all([init(new Uint8Array()), init(new Uint8Array())]);
+
+  // 5. Pkl 0.33.1 (#1990 YAML leading-newline indent & #1993 raw collection Ref subscripts)
+  const ev0331 = await createEvaluator();
+  try {
+    const yamlOut = await ev0331.evaluateOutputText(
+      ModuleSource.text(
+        'output { renderer = new YamlRenderer {} }\nj4 = "\\n one"\nl1 = "\\n   "\nl4 = "\\n   \\n"\n',
+      ),
+    );
+    assert.equal(yamlOut, 'j4: |2-\n\n   one\nl1: |2-\n\n     \nl4: |2\n\n     \n');
+
+    const refOut = await ev0331.evaluateOutputText(
+      ModuleSource.text(
+        'import "pkl:ref"\n' +
+          'class D extends ref.AbstractDomain { function renderReference(r) = "${\\(r.getData())\\(r.getPath().map((it) -> if (it.isProperty) ".\\(it.property)" else "[\\(it.key)]").join(""))}" }\n' +
+          'local function Ref<T>(data: Any): ref.Reference<D, T> = ref.Reference<D, T>(new D {}, data)\n' +
+          'a = Ref<Listing>(null)[0].foo\n' +
+          'b = Ref<Mapping>(null)["bar"].foo\n' +
+          'output { renderer { converters { [ref.Reference] = (it) -> it.toString() } } }\n',
+      ),
+    );
+    assert.equal(refOut, 'a = "${null[0].foo}"\nb = "${null[bar].foo}"\n');
+  } finally {
+    await ev0331.close();
+  }
+});
+
+test('v0.33.1 audit & perf regressions: Wasm analyzeImportGraph capability honesty, custom glob readers, brace rejection, warm fast paths, batch facts', async () => {
+  // 1. #46 P2 #1: projectpackage: and modulepath:/jar: globs report exact capability-unavailable errors
+  const capVfs = new VirtualFileSystem({
+    '/app/proj_glob.pkl': 'import* "projectpackage://example.com/a@1.0.0#/mods/*.pkl"\n',
+    '/app/mp_glob.pkl': 'import* "modulepath:/mods/*.pkl"\n',
+    '/app/jar_glob.pkl': 'import* "jar:file:///fake.jar!/mods/*.pkl"\n',
+    '/app/top.pkl': 'top = 1\n',
+    '/secret.pkl': 'secret = 42\n',
+    '/app/brace_escape.pkl': 'import* "{../secret,top}.pkl"\n',
+    '/app/slash_brace.pkl': 'import* "{sub/a,top}.pkl"\n',
+    '/app/sub/a.pkl': 'a = 1\n',
+    '/app/sub/b.pkl': 'b = 2\n',
+    '/app/good_brace.pkl': 'import* "./sub/{a,b}.pkl"\n',
+  });
+
+  await assert.rejects(
+    analyzeImportGraph(['file:///app/proj_glob.pkl'], { vfs: capVfs }),
+    (e) =>
+      e instanceof PklError &&
+      e.kind === 'capability-unavailable' &&
+      e.capability === 'projectResolution',
+  );
+  await assert.rejects(
+    analyzeImportGraph(['file:///app/mp_glob.pkl'], { vfs: capVfs }),
+    (e) =>
+      e instanceof PklError &&
+      e.kind === 'capability-unavailable' &&
+      e.capability === 'modulePathJar',
+  );
+  await assert.rejects(
+    analyzeImportGraph(['file:///app/jar_glob.pkl'], { vfs: capVfs }),
+    (e) =>
+      e instanceof PklError &&
+      e.kind === 'capability-unavailable' &&
+      e.capability === 'modulePathJar',
+  );
+
+  // 2. #46 P2 #2: cross-`/` braces reject cleanly in analyzeImportGraph & vfs.glob (never silently dropped)
+  await assert.rejects(
+    analyzeImportGraph(['file:///app/brace_escape.pkl'], { vfs: capVfs, rootDir: '/app' }),
+    (e) => e instanceof PklError && (e.kind === 'evaluation' || e.kind === 'security'),
+  );
+  await assert.rejects(
+    analyzeImportGraph(['file:///app/slash_brace.pkl'], { vfs: capVfs, rootDir: '/app' }),
+    (e) => e instanceof PklError && e.kind === 'evaluation',
+  );
+  assert.throws(
+    () => capVfs.glob('/app/{../secret,top}.pkl'),
+    (e) => e instanceof PklError && e.kind === 'evaluation',
+  );
+  const goodBraceGraph = await analyzeImportGraph(['file:///app/good_brace.pkl'], {
+    vfs: capVfs,
+    rootDir: '/app',
+  });
+  assert.deepEqual(goodBraceGraph.imports['file:///app/good_brace.pkl'], [
+    'file:///app/sub/a.pkl',
+    'file:///app/sub/b.pkl',
+  ]);
+
+  // 3. #46 P2 #1: custom globbable moduleReaders parity in analyzeImportGraph
+  const listUrisSeen = [];
+  const customGraph = await analyzeImportGraph(['mem:/root.pkl'], {
+    moduleReaders: [
+      {
+        scheme: 'mem',
+        isLocal: true,
+        isGlobbable: true,
+        hasHierarchicalUris: true,
+        async read(uri) {
+          if (uri === 'mem:/root.pkl') {
+            return 'import* "./items/*.pkl"\nimport* "./sub/{a,b}.pkl"\nimport* "./sub/**/*.pkl"\n';
+          }
+          if (uri === 'mem:/items/one.pkl') return 'v = 1\n';
+          if (uri === 'mem:/items/two.pkl') return 'v = 2\n';
+          if (uri === 'mem:/sub/a.pkl') return 'a = 1\n';
+          if (uri === 'mem:/sub/b.pkl') return 'b = 2\n';
+          if (uri === 'mem:/sub/deep/c.pkl') return 'c = 3\n';
+          return null;
+        },
+        async listElements(uri) {
+          listUrisSeen.push(uri);
+          if (uri === 'mem:/items/') {
+            return [
+              { name: 'one.pkl', isDirectory: false },
+              { name: 'two.pkl', isDirectory: false },
+              { name: 'ignore.txt', isDirectory: false },
+            ];
+          }
+          if (uri === 'mem:/sub/') {
+            return [
+              { name: 'a.pkl', isDirectory: false },
+              { name: 'b.pkl', isDirectory: false },
+              { name: 'deep', isDirectory: true },
+            ];
+          }
+          if (uri === 'mem:/sub/deep/') {
+            return [{ name: 'c.pkl', isDirectory: false }];
+          }
+          return [];
+        },
+      },
+    ],
+  });
+  assert.deepEqual(customGraph.imports['mem:/root.pkl'], [
+    'mem:/items/one.pkl',
+    'mem:/items/two.pkl',
+    'mem:/sub/a.pkl',
+    'mem:/sub/b.pkl',
+    'mem:/sub/deep/c.pkl',
+  ]);
+  assert.ok(listUrisSeen.includes('mem:/items/'));
+
+  // 4. Warm Wasm fast paths (evaluateOutputText, evaluateExpression, columnar rootUnpacker + owned bytes)
+  const ev = await createEvaluator({ powerAssertions: true });
+  try {
+    const mod = ModuleSource.text(
+      `class Item { id: Int; name: String; ok: Boolean; payload: Bytes }\n` +
+        `items = List(new Item { id = 1; name = "x"; ok = true; payload = Bytes(1, 2, 3, 4) }, new Item { id = 2; name = "y"; ok = false; payload = Bytes(5, 6, 7, 8) })\n` +
+        `sum = 40 + 2\n`,
+      'file:///wasm_warm_fast.pkl',
+    );
+    const out1 = await ev.evaluateOutputText(mod);
+    const out2 = await ev.evaluateOutputText(mod);
+    assert.equal(out2, out1);
+    assert.equal(await ev.evaluateExpression(mod, 'sum'), '42');
+    assert.equal(await ev.evaluateExpression(mod, 'sum'), '42');
+    await assert.rejects(
+      ev.evaluateExpression(mod, 'throw("wasm-fast-err")'),
+      (e) => e instanceof PklError && e.kind === 'evaluation' && e.message.includes('wasm-fast-err'),
+    );
+
+    const v1 = await ev.evaluateExpressionValue(mod, 'module');
+    const v2 = await ev.evaluateExpressionValue(mod, 'module');
+    const v3 = await ev.evaluateExpressionValue(mod, 'module');
+    for (const v of [v1, v2, v3]) {
+      const p0 = v.properties.items[0].properties.payload;
+      const p1 = v.properties.items[1].properties.payload;
+      assert.ok(p0 instanceof Uint8Array && p0.byteOffset === 0 && p0.buffer.byteLength === 4);
+      assert.ok(p1 instanceof Uint8Array && p1.byteOffset === 0 && p1.buffer.byteLength === 4);
+      assert.notEqual(p0.buffer, p1.buffer);
+      assert.deepEqual(Array.from(p0), [1, 2, 3, 4]);
+      assert.deepEqual(Array.from(p1), [5, 6, 7, 8]);
+    }
+    v2.properties.items[0].properties.payload[0] = 0x99;
+    const v4 = await ev.evaluateExpressionValue(mod, 'module');
+    assert.deepEqual(Array.from(v4.properties.items[0].properties.payload), [1, 2, 3, 4]);
+
+    // 5. Per-fact test evaluation in evaluateTest
+    const testSrc = ModuleSource.text(
+      `amends "pkl:test"\n` +
+        `facts {\n` +
+        `  ["batch pass"] {\n` +
+        `    1 + 1 == 2\n` +
+        `    "hi".length == 2\n` +
+        `  }\n` +
+        `  ["batch fail"] {\n` +
+        `    true\n` +
+        `    2 * 3 == 7\n` +
+        `  }\n` +
+        `  ["batch throw"] {\n` +
+        `    true\n` +
+        `    throw("wasm-fact-boom")\n` +
+        `    false\n` +
+        `  }\n` +
+        `}\n`,
+      'file:///wasm_batch_facts_test.pkl',
+    );
+    const tr = await ev.evaluateTest(testSrc);
+    assert.equal(tr.failed, true);
+    const byName = Object.fromEntries(tr.facts.results.map((r) => [r.name, r]));
+    assert.equal(byName['batch pass'].failed, false);
+    assert.equal(byName['batch pass'].totalAsserts, 2);
+    assert.equal(byName['batch fail'].failed, true);
+    assert.ok(byName['batch fail'].failures[0].message.includes('2 * 3 == 7'));
+    assert.equal(byName['batch throw'].failed, true);
+    assert.equal(byName['batch throw'].errors.length, 1);
+    assert.ok(byName['batch throw'].errors[0].message.includes('wasm-fact-boom'));
+    assert.equal(byName['batch throw'].failures.length, 1);
+  } finally {
+    await ev.close();
+  }
+
+  // 6. Per-scheme pure_standard_host keeps allowedModules security enforcement intact with custom reader
+  const secEv = await createEvaluator({
+    allowedModules: ['pkl:', 'memory:'],
+    moduleReaders: [
+      {
+        scheme: 'memory',
+        isLocal: true,
+        hasHierarchicalUris: true,
+        isCached: true,
+        read: (uri) =>
+          uri === 'memory:/ok.pkl'
+            ? 'import "pkl:json"\nres = new json.Parser {}.parse("42")\n'
+            : 'import "file:///forbidden.pkl"\nx = forbidden\n',
+      },
+    ],
+  });
+  try {
+    assert.equal(
+      await secEv.evaluateOutputText(ModuleSource.uri('memory:/ok.pkl')),
+      'res = 42\n',
+    );
+    // Upstream Apple Pkl `VmUtils.evaluateExpression` resolves synthetic `repl:text` through
+    // SecurityManager for arbitrary expressions, so omitting `repl:` from allowedModules rejects it.
+    await assert.rejects(
+      secEv.evaluateExpression(ModuleSource.uri('memory:/ok.pkl'), 'res'),
+      (e) => e instanceof PklError && e.kind === 'security' && e.message.includes('repl:text'),
+    );
+    await assert.rejects(
+      secEv.evaluateOutputText(ModuleSource.uri('memory:/bad.pkl')),
+      (e) => e instanceof PklError && e.kind === 'security',
+    );
+  } finally {
+    await secEv.close();
+  }
+});
+
+test('Wave 2B regressions: evaluateTest single-exec facts, VFS glob parity, custom glob escape & abort', async () => {
+  // 1. Throwing fact executes strictly once (zero duplicate trace), and powerAssertion probe runs in order.
+  const traced = [];
+  const ev = await createEvaluator({
+    powerAssertions: true,
+    logger: {
+      trace(message) {
+        traced.push(message);
+      },
+      warn() {},
+    },
+  });
+  try {
+    const src = ModuleSource.text(
+      `amends "pkl:test"\n` +
+        `facts {\n` +
+        `  ["single-exec"] {\n` +
+        `    trace("ok0") == "ok0"\n` +
+        `    trace("boom1") == "boom1" && throw("err")\n` +
+        `    trace("after2") == "after2"\n` +
+        `  }\n` +
+        `  ["pa-order"] {\n` +
+        `    trace("fail0") == "nope"\n` +
+        `    trace("pass1") == "pass1"\n` +
+        `  }\n` +
+        `}\n`,
+      'file:///wasm_wave2b_facts.pkl',
+    );
+    const tr = await ev.evaluateTest(src);
+    assert.equal(tr.failed, true);
+    const boomMatches = (tr.logs.match(/"boom1" = "boom1"/g) || []).length;
+    assert.equal(boomMatches, 1, `expected trace("boom1") once in logs, got:\n${tr.logs}`);
+    assert.equal(
+      traced.filter((m) => m.includes('boom1')).length,
+      1,
+      `expected trace("boom1") once in logger, got: ${JSON.stringify(traced)}`,
+    );
+    const firstFailIdx = traced.findIndex((m) => m.includes('fail0'));
+    const lastFailIdx = traced.findLastIndex((m) => m.includes('fail0'));
+    const passIdx = traced.findIndex((m) => m.includes('pass1'));
+    assert.ok(
+      firstFailIdx >= 0 && passIdx > lastFailIdx,
+      `expected powerAssertion probe for fail0 before pass1, got: ${JSON.stringify(traced)}`,
+    );
+  } finally {
+    await ev.close();
+  }
+
+  // 2. VFS compileGlob parity with Apple Pkl GlobResolver.java (`**/` >= 1 subdir, `foo**bar`, `\*`, `\**`)
+  const globVfs = new VirtualFileSystem({
+    '/sandbox/sub/a.pkl': 'x = 1',
+    '/sandbox/sub/b.pkl': 'x = 2',
+    '/sandbox/sub/deep/c.pkl': 'x = 3',
+    '/gs/fooxbar.pkl': 'x = 4',
+    '/gs/foo_dir/inner/xbar.pkl': 'x = 5',
+    '/gs/foo_dir/inner/fooxbar.pkl': 'x = 6',
+    '/esc/a*b.pkl': 'x = 7',
+    '/esc/axb.pkl': 'x = 8',
+    '/esc/*top.pkl': 'x = 9',
+    '/esc/sub/*nested.pkl': 'x = 10',
+  });
+  assert.deepEqual(globVfs.glob('/sandbox/sub/**/*.pkl'), ['/sandbox/sub/deep/c.pkl']);
+  assert.deepEqual(globVfs.glob('/sandbox/sub/**.pkl'), [
+    '/sandbox/sub/a.pkl',
+    '/sandbox/sub/b.pkl',
+    '/sandbox/sub/deep/c.pkl',
+  ]);
+  assert.deepEqual(globVfs.glob('/gs/foo**bar.pkl'), [
+    '/gs/foo_dir/inner/fooxbar.pkl',
+    '/gs/fooxbar.pkl',
+  ]);
+  assert.deepEqual(globVfs.glob('/esc/a\\*b.pkl'), ['/esc/a*b.pkl']);
+  assert.deepEqual(globVfs.glob('/esc/\\**.pkl'), ['/esc/*top.pkl']);
+
+  // 3. analyzeImportGraph custom reader glob: escaped `\**` does not recurse, and AbortSignal stops traversal
+  let listCalls = 0;
+  const ac = new AbortController();
+  const customReader = {
+    scheme: 'mem',
+    isLocal: true,
+    hasHierarchicalUris: true,
+    isGlobbable: true,
+    isCached: false,
+    read(uri) {
+      if (uri === 'mem:/esc/main.pkl') return 'import* "\\\\**.pkl" as m\n';
+      if (uri === 'mem:/esc/abs.pkl') return 'import* "mem:/esc/%5C**.pkl" as m\n';
+      if (uri === 'mem:/abort/main.pkl') return 'import* "mem:/abort/**/*.pkl" as m\n';
+      return 'v = 1\n';
+    },
+    async listElements(uri) {
+      listCalls += 1;
+      if (uri === 'mem:/esc/') {
+        return [
+          { name: '*top.pkl', isDirectory: false },
+          { name: 'plain.pkl', isDirectory: false },
+          { name: 'sub', isDirectory: true },
+        ];
+      }
+      if (uri === 'mem:/esc/sub/') {
+        return [{ name: '*nested.pkl', isDirectory: false }];
+      }
+      if (uri.startsWith('mem:/abort/')) {
+        await new Promise((r) => setTimeout(r, 15));
+        if (listCalls >= 3) {
+          ac.abort();
+        }
+        return [
+          { name: `d${listCalls}`, isDirectory: true },
+          { name: `f${listCalls}.pkl`, isDirectory: false },
+        ];
+      }
+      return [];
+    },
+  };
+  const gRel = await analyzeImportGraph([ModuleSource.uri('mem:/esc/main.pkl')], {
+    allowedModules: ['pkl:', 'mem:'],
+    moduleReaders: [customReader],
+  });
+  assert.deepEqual(gRel.imports['mem:/esc/main.pkl'], ['mem:/esc/*top.pkl']);
+
+  const gAbs = await analyzeImportGraph([ModuleSource.uri('mem:/esc/abs.pkl')], {
+    allowedModules: ['pkl:', 'mem:'],
+    moduleReaders: [customReader],
+  });
+  assert.deepEqual(gAbs.imports['mem:/esc/abs.pkl'], ['mem:/esc/*top.pkl']);
+
+  listCalls = 0;
+  await assert.rejects(
+    analyzeImportGraph([ModuleSource.uri('mem:/abort/main.pkl')], {
+      allowedModules: ['pkl:', 'mem:'],
+      moduleReaders: [customReader],
+      signal: ac.signal,
+    }),
+    (e) => e instanceof PklError && e.kind === 'cancelled',
+  );
+  const callsAtAbort = listCalls;
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(
+    listCalls <= callsAtAbort + 1,
+    `expected custom glob traversal to stop after abort (atAbort=${callsAtAbort}, after=${listCalls})`,
+  );
 });
 
 test('npm pack tarball installs cleanly in isolated temp directory and executes in Node', () => {
@@ -1424,7 +1839,7 @@ import assert from 'node:assert/strict';
 import * as pklWasm from '@openedges/pkl-wasm';
 import { PKL_VERSION, capabilities, createEvaluator, format, ModuleSource, VirtualFileSystem } from '@openedges/pkl-wasm';
 import { roundtripInteger } from '@openedges/pkl-wasm/testing';
-assert.equal(PKL_VERSION, '0.33.0');
+assert.equal(PKL_VERSION, '0.33.1');
 assert.equal('roundtripInteger' in pklWasm, false);
 assert.equal(roundtripInteger(42n), 42n);
 assert.equal(capabilities().runtime, 'wasm-node');

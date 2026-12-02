@@ -1,0 +1,84 @@
+/// Reflection-driven coercion and schema inspection helpers using `pkl:reflect`.
+module synthcore.Coerce
+
+import "pkl:reflect"
+import "types.pkl"
+
+local typesMod = reflect.Module(types)
+
+function reflectedClassCount(): Int = typesMod.classes.length
+
+function reflectedTotalProperties(): Int =
+  typesMod.classes.values.map((cls) -> cls.allProperties.length).fold(0, (a, b) -> a + b)
+
+function classPropertyNames(cls: Class): List<String> =
+  reflect.Class(cls).allProperties.keys.toList()
+
+function hasAllRequiredFields(raw: Dynamic, required: List<String>): Boolean =
+  let (props = raw.toMap())
+    required.every((k) -> props.containsKey(k))
+
+local endpointRequired: List<String> = List("id", "namespace", "tier", "host", "port", "protocol")
+local ruleRequired: List<String> = List("code", "priority", "action", "weight")
+
+function coerceEndpoint(raw: Dynamic, seed: Int): types.EndpointSpec =
+  let (m = raw.toMap())
+    let (_checked = if (hasAllRequiredFields(raw, endpointRequired)) true else throw("missing endpoint field"))
+      new types.EndpointSpec {
+        id = m["id"] as String
+        namespace = m["namespace"] as String
+        tier = m["tier"] as ("core" | "edge" | "batch" | "storage")
+        revision = ((m.getOrNull("revision") ?? 1) as Int) + (seed % 3)
+        host = m["host"] as String
+        port = m["port"] as Int
+        protocol = m["protocol"] as ("http" | "grpc" | "tcp")
+        timeoutMs = (m.getOrNull("timeoutMs") ?? 4500) as Int
+        retries = (m.getOrNull("retries") ?? 2) as Int
+        tags = (m.getOrNull("tags") ?? List()) as List<String>
+      }
+
+function coerceRule(raw: Dynamic): types.PolicyRule =
+  let (m = raw.toMap())
+    let (_checked = if (hasAllRequiredFields(raw, ruleRequired)) true else throw("missing rule field"))
+      new types.PolicyRule {
+        code = m["code"] as String
+        priority = m["priority"] as Int
+        action = m["action"] as ("allow" | "limit" | "audit" | "route")
+        weight = m["weight"] as Int
+        labels = (m.getOrNull("labels") ?? Map()) as Map<String, String>
+      }
+
+function coerceQuota(raw: Dynamic): types.ResourceQuota =
+  let (m = raw.toMap())
+    new types.ResourceQuota {
+      cpuMillis = m["cpuMillis"] as Int
+      memoryMiB = m["memoryMiB"] as Int
+      maxConnections = m["maxConnections"] as Int
+      burstFactor = (m.getOrNull("burstFactor") ?? 1.5) as Float
+    }
+
+function coerceNode(raw: Dynamic, extraRules: List<types.PolicyRule>, seed: Int): types.CompiledNode =
+  let (m = raw.toMap())
+    let (eps = (m["endpoints"] as List<Dynamic>).map((e) -> coerceEndpoint(e, seed)))
+      let (localRules = (m["rules"] as List<Dynamic>).map((r) -> coerceRule(r)))
+        let (allRules = localRules + extraRules)
+          let (q = coerceQuota(m["quota"] as Dynamic))
+            let (metaRaw = (m.getOrNull("metadata") ?? Map()) as Map<String, String>)
+              let (propCount = classPropertyNames(types.CompiledNode).length)
+                let (chk = (eps.length * 31 + allRules.length * 17 + q.cpuMillis + q.memoryMiB + propCount + seed) % 999983)
+                  new types.CompiledNode {
+                    id = m["id"] as String
+                    namespace = m["namespace"] as String
+                    tier = m["tier"] as ("core" | "edge" | "batch" | "storage")
+                    revision = (m.getOrNull("revision") ?? 1) as Int
+                    stageName = m["stageName"] as String
+                    domainName = m["domainName"] as String
+                    endpoints = eps
+                    rules = allRules
+                    quota = q
+                    metadata = metaRaw
+                      .put("reflected_props", propCount.toString())
+                      .put("endpoint_count", eps.length.toString())
+                      .put("rule_count", allRules.length.toString())
+                    checksum = chk
+                  }

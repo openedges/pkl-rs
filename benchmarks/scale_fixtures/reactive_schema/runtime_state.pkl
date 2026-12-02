@@ -1,0 +1,15 @@
+/// Property-driven reactive state inputs (`bench.mode`, `bench.patch`).
+module synth.reactive.RuntimeState
+
+import "pkl:json"
+
+const mode: String = read?("prop:bench.mode") ?? "initial"
+const patchJson: String = read?("prop:bench.patch") ?? "{}"
+
+local const jsonParser = new json.Parser {}
+
+const parsedPatch: Map<String, Any> =
+  let (raw = jsonParser.parse(patchJson))
+    if (raw is Mapping) raw.toMap()
+    else if (raw is Dynamic) raw.toMap()
+    else Map()

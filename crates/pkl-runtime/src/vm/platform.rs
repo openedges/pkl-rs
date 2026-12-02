@@ -154,8 +154,11 @@ impl Vm {
             .or_else(|| Some(self.current_module_name().into()));
         let id = self.heap.allocate(Object {
             class_definition: Some(class),
-            class_initializing: true,
-            declaration_code: Some(member.code),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                class_initializing: true,
+                declaration_code: Some(member.code),
+                ..crate::heap::ObjectCold::default()
+            })),
             environment,
             ..Object::default()
         });
@@ -165,8 +168,10 @@ impl Vm {
         if let Some(members) = self.program.objects.get(template) {
             self.heap.get_mut(id)?.members = members.clone().into();
         }
-        self.heap.get_mut(id)?.class_initializing = false;
-        self.class_singletons.insert(template, class_id);
+        if let Some(cold) = self.heap.get_mut(id)?.cold_opt_mut() {
+            cold.class_initializing = false;
+        }
+        Arc::make_mut(&mut self.class_singletons).insert(template, class_id);
         self.declaration_roots_dirty = true;
         Ok(class_id)
     }
@@ -235,14 +240,14 @@ impl Vm {
 
         let lang_class = self.get_or_create_module_class(module_id, "Language")?;
         let lang =
-            self.instantiate_typed(lang_class, vec![("version", Value::string("0.33.0"))])?;
+            self.instantiate_typed(lang_class, vec![("version", Value::string("0.33.1"))])?;
 
         let rt_class = self.get_or_create_module_class(module_id, "Runtime")?;
         let rt = self.instantiate_typed(
             rt_class,
             vec![
                 ("name", Value::string("pkl-rust")),
-                ("version", Value::string("0.33.0")),
+                ("version", Value::string("0.33.1")),
             ],
         )?;
 
@@ -251,7 +256,7 @@ impl Vm {
             vm_class,
             vec![
                 ("name", Value::string("pkl-runtime")),
-                ("version", Value::string("0.33.0")),
+                ("version", Value::string("0.33.1")),
             ],
         )?;
 
@@ -465,7 +470,7 @@ impl Vm {
         let saved_orig = self.benchmark_get(state_id, "saved_orig")?;
         let saved_res = self.benchmark_get(state_id, "saved_res")?;
         self.last_warm_module = None;
-        restore(&mut self.modules_stdlib, &std_uri, saved_std);
+        restore(Arc::make_mut(&mut self.modules_stdlib), &std_uri, saved_std);
         restore(
             &mut self.modules_original,
             &identity.original_uri,
@@ -490,7 +495,11 @@ impl Vm {
                 cache.remove(uri.clone());
             }
         };
-        restore(&mut self.modules_stdlib, &saved.std_key, saved.saved_std);
+        restore(
+            Arc::make_mut(&mut self.modules_stdlib),
+            &saved.std_key,
+            saved.saved_std,
+        );
         restore(
             &mut self.modules_original,
             &saved.original_uri,

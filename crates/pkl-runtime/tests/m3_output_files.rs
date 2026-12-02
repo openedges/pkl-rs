@@ -1474,7 +1474,7 @@ relVersion = "\(release.current.version.major).\(release.current.version.minor).
     );
     assert_eq!(res.exit_code, 0, "{}", String::from_utf8_lossy(&res.stderr));
     let out = String::from_utf8(res.stdout).unwrap();
-    assert!(out.contains("\"relVersion\": \"0.33.0\""), "{out}");
+    assert!(out.contains("\"relVersion\": \"0.33.1\""), "{out}");
     assert!(
         out.contains(&format!("\"arch\": \"{}\"", std::env::consts::ARCH)),
         "{out}"

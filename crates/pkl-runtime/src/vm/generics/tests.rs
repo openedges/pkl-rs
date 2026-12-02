@@ -202,7 +202,7 @@ fn default_descent_and_unwind_yield_trace_unpublished_objects_and_cancel() {
                 DefaultTask::Collection(id) => Some(*id),
                 _ => None,
             }));
-            assert!(vm.heap.get(target).unwrap().collection_default.is_none());
+            assert!(vm.heap.get(target).unwrap().collection_default().is_none());
         }
         let run = vm.frames.last().unwrap().generic_default.as_ref().unwrap();
         if stop <= DEPTH {

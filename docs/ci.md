@@ -32,7 +32,7 @@ Every verification layer omitted from minimal GitHub CI is covered without silen
 | `protobuf-strict` | Opt-in: explicit `#[ignore]` Rust `java04_strict_full_compatibility_gate` with `PKL_PROTOBUF_CAPTURE_DIR` (tracks 18 upstream `REFERENCE-NONPASS` slots; contracted exit `101`) | Rust `1.98.1` |
 | `m0` | Pinned Java oracle smoke, smoke corpus record/check, independent Java replay `compare`/`check`, and selected regressions (`--full-corpus` adds all discovered command cases) | JVM oracle |
 | `m1` | M1 contracts, semantics, retained Graal archive SHA-256 verify + extract + `m1_graal.py --check-report`, frontend (invokes `#[ignore]` `frontend_probe`), runtime, Host, lifecycle, and native/Node/Chromium `m1_platforms.py --verify-contract` | JVM oracle, Playwright Chromium |
-| `m2` | M2 language differential (6 fast adapters or `--full-corpus` all 7 = 4,692 ready cases + `--verify-full`), class lifecycle record/verify, identifier tables, development contract verify | JVM oracle |
+| `m2` | M2 language differential (6 fast adapters or `--full-corpus` all 7 = 4,695 ready cases + `--verify-full`), class lifecycle record/verify, identifier tables, development contract verify | JVM oracle |
 | `m3` | M3 1,921-item mechanical coverage probe + 3-lane raw-byte differential (`118` cases, `--verify-report` + `--verify-strict`) | JVM oracle |
 | `m4` | M4 offline differential (lanes 1–3 [`86` cases] or `--full-corpus` all 5 Pantry 29-package lanes [`432` cases] + `--verify-coverage`) + `--verify-strict` | JVM oracle |
 | `m5` | M5 5-lane offline differential (`154` cases: Rust API/CLI, REPL, server, formatter, `pkldoc`) + `--verify-report` + `--verify-strict` + `--verify-coverage` | JVM oracle |
@@ -54,10 +54,10 @@ python3 tools/local_verify.py --list
 # Preview commands without executing
 python3 tools/local_verify.py --preset full-strict --dry-run
 
-# Quick local gate: workspace (378 targets) + manifests (12 checks + 59 active Python tests) + platform-js-tests (41 files / 384 tests) + packages
+# Quick local gate: workspace (379 targets) + manifests (12 checks + 59 active Python tests) + platform-js-tests (41 files / 384 tests) + packages
 python3 tools/local_verify.py --preset quick
 
-# Compatibility differential suites (M0-M6; add --full-corpus for M2 4,692 + M4 Pantry all-5)
+# Compatibility differential suites (M0-M6; add --full-corpus for M2 4,695 + M4 Pantry all-5)
 python3 tools/local_verify.py --preset compat
 
 # M7 fuzz + soak + benchmark (official native-image or both) + JS analysis + release audit

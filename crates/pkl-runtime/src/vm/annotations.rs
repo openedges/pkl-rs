@@ -274,11 +274,16 @@ impl Vm {
             .last()
             .ok_or_else(|| invalid("missing module version owner"))?
             .as_object()?;
-        let annotation = self.heap.get(module)?.annotations.iter().find_map(|value| {
-            let id = value.as_object().ok()?;
-            let class = collections::typed_class(&self.heap, id).ok()??;
-            (Some(class.id) == builtin_id("ModuleInfo")).then_some(id)
-        });
+        let annotation = self
+            .heap
+            .get(module)?
+            .annotations()
+            .iter()
+            .find_map(|value| {
+                let id = value.as_object().ok()?;
+                let class = collections::typed_class(&self.heap, id).ok()??;
+                (Some(class.id) == builtin_id("ModuleInfo")).then_some(id)
+            });
         if let Some(annotation) = annotation {
             self.force(
                 annotation,
@@ -318,7 +323,7 @@ impl Vm {
                 "The Java ModuleInfo version parser fails internally for this Unicode version.",
             ));
         };
-        if parts.as_slice() > [0, 33, 0].as_slice() {
+        if parts.as_slice() > [0, 33, 1].as_slice() {
             let module = self
                 .stack
                 .last()
@@ -332,7 +337,7 @@ impl Vm {
             let mut error = RuntimeError::new(
                 ErrorKind::Type,
                 format!(
-                    "Module `{}` requires Pkl version {}.{}.{} or higher, but your Pkl version is 0.33.0.",
+                    "Module `{}` requires Pkl version {}.{}.{} or higher, but your Pkl version is 0.33.1.",
                     self.program.units[unit.0 as usize].name, parts[0], parts[1], parts[2]
                 ),
             );
@@ -376,7 +381,11 @@ impl Vm {
                 .last()
                 .ok_or_else(|| invalid("missing annotation owner"))?,
         )?;
-        self.heap.get_mut(owner)?.annotations.push(annotation);
+        self.heap
+            .get_mut(owner)?
+            .cold_mut()
+            .annotations
+            .push(annotation);
         Ok(())
     }
 
@@ -387,13 +396,18 @@ impl Vm {
             .last()
             .ok_or_else(|| invalid("missing annotation list"))?
             .as_object()?;
-        let annotation = self.heap.get(owner)?.annotations.iter().find_map(|value| {
-            let id = value.as_object().ok()?;
-            let class = collections::typed_class(&self.heap, id).ok()??;
-            (class.id == DEPRECATED_ID).then_some(id)
-        });
+        let annotation = self
+            .heap
+            .get(owner)?
+            .annotations()
+            .iter()
+            .find_map(|value| {
+                let id = value.as_object().ok()?;
+                let class = collections::typed_class(&self.heap, id).ok()??;
+                (class.id == DEPRECATED_ID).then_some(id)
+            });
         if let Some(id) = annotation {
-            self.heap.get_mut(owner)?.deprecation = Some(Box::new(PklString::default()));
+            self.heap.get_mut(owner)?.cold_mut().deprecation = Some(Box::new(PklString::default()));
             let caller = self.frames.len() - 1;
             self.force(id, id, "message".into(), false, true, false)?;
             if self.frames.len() > caller + 1 {
@@ -425,7 +439,7 @@ impl Vm {
             .ok_or_else(|| invalid("missing annotation list"))?
             .as_object()?;
         if let Value::String(message) = message {
-            self.heap.get_mut(owner)?.deprecation = Some(Box::new(message));
+            self.heap.get_mut(owner)?.cold_mut().deprecation = Some(Box::new(message));
         }
         Ok(())
     }
@@ -436,12 +450,13 @@ impl Vm {
         annotations: ObjectId,
         code: usize,
     ) -> Result<(), RuntimeError> {
-        let values = self.heap.get(annotations)?.annotations.to_vec();
-        let deprecation = self.heap.get(annotations)?.deprecation.as_deref().cloned();
+        let values = self.heap.get(annotations)?.annotations().to_vec();
+        let deprecation = self.heap.get(annotations)?.deprecation().cloned();
         let owner = self.heap.get_mut(owner)?;
-        owner.member_annotations.insert(code, values);
+        let cold = owner.cold_mut();
+        cold.member_annotations.insert(code, values);
         if let Some(message) = deprecation {
-            owner.member_deprecations.insert(code, message);
+            cold.member_deprecations.insert(code, message);
         }
         Ok(())
     }

@@ -369,8 +369,12 @@ pub fn prepare_module_text_colored(
                 use_color,
             )
         })?;
+    #[cfg(not(target_arch = "wasm32"))]
+    const MAX_PREPARED_MODULES: usize = 128;
+    #[cfg(target_arch = "wasm32")]
+    const MAX_PREPARED_MODULES: usize = 64;
     if cacheable && let Ok(mut cache) = prepared_module_cache().lock() {
-        if cache.len() >= 32 {
+        if cache.len() >= MAX_PREPARED_MODULES {
             cache.remove(0);
         }
         cache.push(CachedPreparedModule {

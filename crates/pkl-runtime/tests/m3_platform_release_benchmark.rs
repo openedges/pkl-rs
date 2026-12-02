@@ -165,12 +165,12 @@ noPkgInfo = !c.standardLibrary.modules.contains("pkl:doc-package-info")
         Some(meta),
     );
     // Single-step budget + GC on first query that triggers cooperative `pkl:semver` load.
-    assert_str(eval_path(&mut session, 0, 1, true).unwrap(), "0.33.0");
+    assert_str(eval_path(&mut session, 0, 1, true).unwrap(), "0.33.1");
     assert_str(eval_path(&mut session, 1, 256, true).unwrap(), "true");
-    assert_str(eval_path(&mut session, 2, 256, true).unwrap(), "5ee1f29");
+    assert_str(eval_path(&mut session, 2, 256, true).unwrap(), "98b6f96");
     assert_str(
         eval_path(&mut session, 3, 256, true).unwrap(),
-        "Pkl 0.33.0 (macOS 27.2, Java 21.0.13.1)",
+        "Pkl 0.33.1 (macOS 27.2, Java 21.0.13.1)",
     );
     assert_str(
         eval_path(&mut session, 4, 256, true).unwrap(),
@@ -178,7 +178,7 @@ noPkgInfo = !c.standardLibrary.modules.contains("pkl:doc-package-info")
     );
     assert_str(
         eval_path(&mut session, 5, 256, true).unwrap(),
-        "https://pkl-lang.org/main/0.33.0/",
+        "https://pkl-lang.org/main/0.33.1/",
     );
     assert_str(eval_path(&mut session, 6, 256, true).unwrap(), "25");
     assert_str(eval_path(&mut session, 7, 256, true).unwrap(), "true");
@@ -203,7 +203,7 @@ noPkgInfo = !c.standardLibrary.modules.contains("pkl:doc-package-info")
     );
     assert_str(
         eval_path(&mut native_session, 0, 256, true).unwrap(),
-        "Pkl 0.33.0 (Linux 6.8, native)",
+        "Pkl 0.33.1 (Linux 6.8, native)",
     );
     native_session.close();
     assert_eq!(native_session.collect(&[]).slots, 0);
@@ -245,7 +245,7 @@ resolvedRoot = p.resolvedEvaluatorSettings.rootDir
         ],
         Some(windows_meta),
     );
-    assert_str(eval_path(&mut session, 0, 256, true).unwrap(), "0.33.0");
+    assert_str(eval_path(&mut session, 0, 256, true).unwrap(), "0.33.1");
     assert_str(eval_path(&mut session, 1, 256, true).unwrap(), "Windows");
     assert_str(eval_path(&mut session, 2, 256, true).unwrap(), "11");
     assert_str(eval_path(&mut session, 3, 256, true).unwrap(), "x86_64");

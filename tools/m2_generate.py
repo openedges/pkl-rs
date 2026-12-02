@@ -53,7 +53,9 @@ def generated_cases():
             sources = [f'result = if (true) {a} else missing\n', f'result = {a}\n']
             domain = 'Unselected conditional branch must remain unforced'
         relation = dict(kind='equal-stdout', case_ids=ids, domain=domain)
-        for identifier, source in zip(ids, sources, strict=True):
+        if len(ids) != len(sources):
+            raise ValueError('generated metamorphic case count mismatch')
+        for identifier, source in zip(ids, sources):
             add(identifier, source, feature, 'metamorphic', relation)
 
     # Seeded mutation of grammar delimiters/required operands. Each generated
@@ -98,7 +100,9 @@ def generated_cases():
     for family, feature, sources, domain in relations:
         ids = [f'generated-{family}-{side}' for side in ('left', 'right')]
         relation = dict(kind='equal-stdout', case_ids=ids, domain=domain)
-        for identifier, source in zip(ids, sources, strict=True):
+        if len(ids) != len(sources):
+            raise ValueError('generated metamorphic case count mismatch')
+        for identifier, source in zip(ids, sources):
             add(identifier, source, feature, 'metamorphic', relation)
     return cases
 

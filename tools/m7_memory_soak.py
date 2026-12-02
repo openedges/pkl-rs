@@ -306,6 +306,8 @@ def wait4_ru_maxrss_bytes(rusage) -> int:
 
 def ols_linear_regression(xs: list[float], ys: list[float]) -> tuple[float, float]:
     """Return (slope_per_unit_x, r_squared) for Ordinary Least Squares linear regression."""
+    if len(xs) != len(ys):
+        raise ValueError("ols_linear_regression requires equal-length xs and ys")
     n = len(xs)
     if n < 2:
         return 0.0, 0.0
@@ -315,7 +317,7 @@ def ols_linear_regression(xs: list[float], ys: list[float]) -> tuple[float, floa
     syy = sum((y - my) ** 2 for y in ys)
     if sxx <= 0.0:
         return 0.0, 0.0
-    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True))
+    sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
     slope = sxy / sxx
     if syy <= 0.0:
         return slope, 0.0
@@ -622,8 +624,13 @@ def generate_pkg_pool(pool_dir: Path, count: int = 8) -> Path:
 
 def build_native_probe(root: Path, output: Path, cargo_target_dir: Path | None) -> tuple[Path, dict]:
     """Build and seal `crates/pkl/examples/m7_memory_soak_probe.rs` in release mode."""
-    cmd = ["cargo", "build", "--release", "-p", "pkl-lang", "--example", NATIVE_PROBE_EXAMPLE, "--locked"]
-    env = dict(os.environ)
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    if not cargo_bin:
+        raise RuntimeError(
+            "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+        )
+    cmd = [cargo_bin, "build", "--release", "-p", "pkl-lang", "--example", NATIVE_PROBE_EXAMPLE, "--locked"]
+    env = oracle.cargo_subprocess_env(cargo_bin)
     if cargo_target_dir is not None:
         env["CARGO_TARGET_DIR"] = str(cargo_target_dir)
     tdir = cargo_target_dir if cargo_target_dir is not None else (root / "target")
@@ -831,12 +838,21 @@ def execute(
         native_bin, native_meta = build_native_probe(root, output, cargo_target_dir)
         candidates["native_probe"] = native_meta
 
-    node_bin = shutil.which("node")
+    node_bin = oracle.resolve_node_binary()
     node_version = None
     if any(t in targets for t in ("napi-node", "wasm-node")):
         if not node_bin:
-            raise RuntimeError("node executable not found on PATH")
-        nv = subprocess.run([node_bin, "--version"], capture_output=True, text=True, check=True, timeout=15)
+            raise RuntimeError(
+                "working node executable not found (checked PKL_NODE_BIN, PATH, mise, nvm, and standard paths)"
+            )
+        nv = subprocess.run(
+            [node_bin, "--version"],
+            env=oracle.node_subprocess_env(node_bin),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+        )
         node_version = nv.stdout.strip()
 
     if "napi-node" in targets:
@@ -874,14 +890,17 @@ def execute(
     work_root = output / ".work"
     pkg_pool_dir = generate_pkg_pool(work_root / "pkg_pool", count=8)
 
-    base_env = {
-        "PATH": os.environ.get("PATH", os.defpath),
-        "LC_ALL": "C",
-        "LANG": "C",
-        "TZ": "UTC",
-        "NO_COLOR": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
+    base_env = oracle.node_subprocess_env(
+        node_bin,
+        {
+            "PATH": os.environ.get("PATH", os.defpath),
+            "LC_ALL": "C",
+            "LANG": "C",
+            "TZ": "UTC",
+            "NO_COLOR": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+        },
+    )
 
     results: list[dict] = []
     runs_dir = output / "runs"
@@ -992,7 +1011,7 @@ def execute(
         "schema_version": 1,
         "source": {"git_head": git_head} if git_head else {},
         "suite": "m7-memory-reclamation-soak",
-        "baseline": "0.33.0",
+        "baseline": "0.33.1",
         "profile": profile,
         "host": {
             "platform": platform.platform(),

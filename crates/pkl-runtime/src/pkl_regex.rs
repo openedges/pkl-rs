@@ -7,7 +7,22 @@ use crate::java_regex::{
 use crate::pkl_string::PklString;
 use crate::value_identity::Token;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+
+const MAX_CACHED_REGEX_ENTRIES: usize = 256;
+const MAX_CACHED_REGEX_PATTERN_BYTES: usize = 4096;
+
+type CompiledRegexCache = Mutex<Vec<(PklString, Arc<Utf16Regex>)>>;
+
+fn compiled_regex_cache() -> &'static CompiledRegexCache {
+    static CACHE: OnceLock<CompiledRegexCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn valid_pattern_cache() -> &'static Mutex<Vec<(PklString, bool)>> {
+    static CACHE: OnceLock<Mutex<Vec<(PklString, bool)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
 
 #[derive(Clone, Debug)]
 pub(crate) enum RegexError {
@@ -34,32 +49,87 @@ struct Compiled {
 pub struct PklRegex(Arc<Compiled>);
 impl PklRegex {
     pub(crate) fn compile(pattern: PklString) -> Result<Self, RegexError> {
+        let cacheable = pattern
+            .as_str()
+            .is_some_and(|s| s.len() <= MAX_CACHED_REGEX_PATTERN_BYTES);
+        if cacheable
+            && let Ok(mut cache) = compiled_regex_cache().lock()
+            && let Some(pos) = cache.iter().rposition(|(k, _)| *k == pattern)
+        {
+            let last = cache.len() - 1;
+            if pos != last {
+                let entry = cache.remove(pos);
+                cache.push(entry);
+            }
+            let regex = Arc::clone(&cache[last].1);
+            return Ok(Self(Arc::new(Compiled {
+                pattern,
+                regex,
+                ends_with: std::sync::OnceLock::new(),
+                reference: Token::fresh(),
+            })));
+        }
         let units = pattern.encode_utf16().collect::<Vec<_>>();
         let regex =
-            crate::regex::compile_utf16(&units, "Uu").map_err(|error| match error.kind {
-                CompileErrorKind::Syntax => RegexError::Syntax(error.message),
-                CompileErrorKind::Unsupported | CompileErrorKind::NestingBudgetExceeded => {
-                    RegexError::Unsupported(error.message)
-                }
-            })?;
+            Arc::new(crate::regex::compile_utf16(&units, "Uu").map_err(
+                |error| match error.kind {
+                    CompileErrorKind::Syntax => RegexError::Syntax(error.message),
+                    CompileErrorKind::Unsupported | CompileErrorKind::NestingBudgetExceeded => {
+                        RegexError::Unsupported(error.message)
+                    }
+                },
+            )?);
+        if cacheable
+            && let Ok(mut cache) = compiled_regex_cache().lock()
+            && !cache.iter().any(|(k, _)| *k == pattern)
+        {
+            if cache.len() >= MAX_CACHED_REGEX_ENTRIES {
+                cache.remove(0);
+            }
+            cache.push((pattern.clone(), Arc::clone(&regex)));
+        }
         Ok(Self(Arc::new(Compiled {
             pattern,
-            regex: Arc::new(regex),
+            regex,
             ends_with: std::sync::OnceLock::new(),
             reference: Token::fresh(),
         })))
     }
     pub(crate) fn is_valid_pattern(pattern: &PklString) -> Result<bool, RegexError> {
+        let cacheable = pattern
+            .as_str()
+            .is_some_and(|s| s.len() <= MAX_CACHED_REGEX_PATTERN_BYTES);
+        if cacheable
+            && let Ok(mut cache) = valid_pattern_cache().lock()
+            && let Some(pos) = cache.iter().rposition(|(k, _)| k == pattern)
+        {
+            let last = cache.len() - 1;
+            if pos != last {
+                let entry = cache.remove(pos);
+                cache.push(entry);
+            }
+            return Ok(cache[last].1);
+        }
         let units = pattern.encode_utf16().collect::<Vec<_>>();
-        match crate::regex::compile_utf16(&units, "u") {
-            Ok(_) => Ok(true),
+        let valid = match crate::regex::compile_utf16(&units, "u") {
+            Ok(_) => true,
             Err(error) => match error.kind {
-                CompileErrorKind::Syntax => Ok(false),
+                CompileErrorKind::Syntax => false,
                 CompileErrorKind::Unsupported | CompileErrorKind::NestingBudgetExceeded => {
-                    Err(RegexError::Unsupported(error.message))
+                    return Err(RegexError::Unsupported(error.message));
                 }
             },
+        };
+        if cacheable
+            && let Ok(mut cache) = valid_pattern_cache().lock()
+            && !cache.iter().any(|(k, _)| k == pattern)
+        {
+            if cache.len() >= MAX_CACHED_REGEX_ENTRIES {
+                cache.remove(0);
+            }
+            cache.push((pattern.clone(), valid));
         }
+        Ok(valid)
     }
     pub(crate) fn literal(pattern: PklString, unicode_case: bool) -> Self {
         let units = pattern.encode_utf16().collect::<Vec<_>>();

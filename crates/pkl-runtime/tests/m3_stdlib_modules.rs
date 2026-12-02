@@ -361,7 +361,7 @@ lowerLoc = reflect.Module(p1).location.displayUri
     );
     assert_str(
         eval_path(&mut session, 7, 256, true).unwrap(),
-        "https://github.com/apple/pkl/blob/0.33.0/stdlib/Project.pkl#L68",
+        "https://github.com/apple/pkl/blob/0.33.1/stdlib/Project.pkl#L68",
     );
     session.close();
     assert_eq!(session.collect(&[]).slots, 0);

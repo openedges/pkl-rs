@@ -42,8 +42,7 @@ fn captured_module_keeps_exactly_one_real_parent_until_terminal_release() {
     assert_eq!(builtin.class_definition.as_ref().unwrap().id, MODULE);
     assert!(
         builtin
-            .builtin_type
-            .as_ref()
+            .builtin_type()
             .unwrap()
             .equivalent(&builtins::ty(MODULE))
     );

@@ -50,19 +50,19 @@ use pkl_runtime::packages::project::{
     DEFAULT_EDITOR_URL_SCHEME, ProjectDepEntry, ProjectDependenciesManager,
 };
 use pkl_runtime::packages::resolver::{
-    PackageResolver, file_uri_from_path, percent_encode_fragment, resolve_relative_path,
+    PackageResolver, file_uri_from_path, percent_encode_fragment,
 };
 use pkl_runtime::packages::{PackageAssetUri, PackageUriError, PackageUriFailure};
 use pkl_runtime::resources::{ReadResult, Resource};
 use pkl_runtime::source::SourceText;
 use pkl_runtime::value::{ErrorKind, PklString, RuntimeError, Value};
 use pkl_runtime::vm::ReadRequest;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BinaryHeap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread::{self, JoinHandle};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
 /// Configuration for constructing a [`NativeHost`].
@@ -181,6 +181,19 @@ pub trait CustomModuleReader: Send + Sync {
         Err(ModuleHostError::Unsupported(
             "Module reader does not support listElements.".into(),
         ))
+    }
+    /// Returns the exclusive bare RFC 3986 non-built-in URI scheme claimed by this reader
+    /// (e.g. `"memory"`, without a trailing `:`), if this reader matches ONLY URIs of that single
+    /// scheme, is hierarchical (`is_hierarchical() == true`), and does NOT store module paths in
+    /// URI fragments (`has_fragment_paths() == false`).
+    ///
+    /// Returning `Some(scheme)` (where `scheme` is a valid RFC 3986 scheme name and not a
+    /// built-in scheme such as `file` or `pkl`) allows [`NativeHost`] to keep built-in
+    /// standard-scheme fast paths enabled alongside this reader. Defaults to `None`
+    /// (conservative: an arbitrary `matches_uri` predicate could intercept specific `file:///`
+    /// or `pkl:` URIs).
+    fn exclusive_hierarchical_custom_scheme(&self) -> Option<&str> {
+        None
     }
     /// Optional cleanup hook invoked by [`NativeHost::close`].
     fn close(&self) {}
@@ -355,12 +368,264 @@ pub enum NativeStreamingOutputFilesOutcome<E> {
     ConsumerError { error: E, stderr: Vec<u8> },
 }
 
-/// Cancellable wall-clock watchdog that aborts blocking HTTP / external-reader I/O
-/// when `--timeout` elapses and joins immediately when evaluation completes early.
-struct ActiveWatchdog {
-    state: Arc<(Mutex<bool>, Condvar)>,
+struct WatchdogGateState {
+    stopped: bool,
+    firing: bool,
+    cancel_done: bool,
+}
+
+struct WatchdogGate {
+    state: Mutex<WatchdogGateState>,
+    cvar: Condvar,
+}
+
+impl WatchdogGate {
+    fn new() -> Self {
+        Self {
+            state: Mutex::new(WatchdogGateState {
+                stopped: false,
+                firing: false,
+                cancel_done: false,
+            }),
+            cvar: Condvar::new(),
+        }
+    }
+
+    fn mark_cancel_done(&self) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.cancel_done = true;
+        self.cvar.notify_all();
+    }
+
+    fn stop_and_wait(&self) {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        st.stopped = true;
+        while st.firing && !st.cancel_done {
+            st = self.cvar.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
+
+struct CancelDoneGuard(Arc<WatchdogGate>);
+
+impl Drop for CancelDoneGuard {
+    fn drop(&mut self) {
+        self.0.mark_cancel_done();
+    }
+}
+
+struct WatchdogEntry {
+    deadline: Instant,
+    token: u64,
     timed_out: Arc<AtomicBool>,
-    handle: Option<JoinHandle<()>>,
+    cancel_flag: Arc<CancelFlag>,
+    external_readers: Arc<ExternalReaderRegistry>,
+    gate: Arc<WatchdogGate>,
+}
+
+impl PartialEq for WatchdogEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.deadline == other.deadline && self.token == other.token
+    }
+}
+
+impl Eq for WatchdogEntry {}
+
+impl PartialOrd for WatchdogEntry {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for WatchdogEntry {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // Min-heap: earliest deadline is popped first.
+        other
+            .deadline
+            .cmp(&self.deadline)
+            .then_with(|| other.token.cmp(&self.token))
+    }
+}
+
+struct TimerWheelState {
+    next_token: u64,
+    heap: BinaryHeap<WatchdogEntry>,
+    active_tokens: HashSet<u64>,
+}
+
+struct SharedTimerWheel {
+    lock: Mutex<TimerWheelState>,
+    cvar: Condvar,
+}
+
+impl SharedTimerWheel {
+    fn global() -> &'static Arc<Self> {
+        static WHEEL: OnceLock<Arc<SharedTimerWheel>> = OnceLock::new();
+        WHEEL.get_or_init(Self::spawn_new)
+    }
+
+    fn spawn_new() -> Arc<Self> {
+        let wheel = Arc::new(Self {
+            lock: Mutex::new(TimerWheelState {
+                next_token: 1,
+                heap: BinaryHeap::new(),
+                active_tokens: HashSet::new(),
+            }),
+            cvar: Condvar::new(),
+        });
+        let bg = Arc::clone(&wheel);
+        let _ = thread::Builder::new()
+            .name("pkl-timeout-wheel".into())
+            .spawn(move || Self::run_loop(bg));
+        wheel
+    }
+
+    fn run_loop(wheel: Arc<Self>) {
+        loop {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                Self::run_step(&wheel);
+            }));
+        }
+    }
+
+    fn run_step(wheel: &Arc<Self>) {
+        let mut guard = wheel.lock.lock().unwrap_or_else(|e| e.into_inner());
+        while let Some(top) = guard.heap.peek() {
+            if !guard.active_tokens.contains(&top.token) {
+                guard.heap.pop();
+            } else {
+                break;
+            }
+        }
+        let Some(top) = guard.heap.peek() else {
+            guard = wheel.cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+            drop(guard);
+            return;
+        };
+        let now = Instant::now();
+        if top.deadline <= now {
+            let expired = guard.heap.pop().expect("peeked watchdog entry");
+            let still_active = guard.active_tokens.remove(&expired.token);
+            drop(guard);
+            if still_active {
+                Self::fire_expired(expired);
+            }
+            return;
+        }
+        let wait = top.deadline.saturating_duration_since(now);
+        let (next, _) = wheel
+            .cvar
+            .wait_timeout(guard, wait)
+            .unwrap_or_else(|e| e.into_inner());
+        drop(next);
+    }
+
+    fn fire_expired(expired: WatchdogEntry) {
+        // Synchronize with `TimeoutWatchdog::stop()` via the per-entry gate so:
+        // 1. If `stop()` won the race after `wheel.lock` release, we never touch `timed_out`,
+        //    `cancel_flag`, or the shared `ExternalReaderRegistry` of a subsequent evaluation.
+        // 2. If we win the race and external readers are registered, we offload blocking
+        //    `cancel_all()` (which may `child.wait()`) onto a short-lived reaper thread so this
+        //    process-wide wheel thread never stalls other evaluators' timeouts, while `stop()`
+        //    waits on `gate` until `cancel_all()` finishes.
+        let needs_external_cancel = {
+            let mut st = expired.gate.state.lock().unwrap_or_else(|e| e.into_inner());
+            if st.stopped {
+                return;
+            }
+            st.firing = true;
+            expired.timed_out.store(true, Ordering::SeqCst);
+            expired.cancel_flag.cancel();
+            if expired.external_readers.is_empty() {
+                st.cancel_done = true;
+                expired.gate.cvar.notify_all();
+                false
+            } else {
+                true
+            }
+        };
+
+        if !needs_external_cancel {
+            return;
+        }
+
+        let readers_for_thread = Arc::clone(&expired.external_readers);
+        let gate_for_thread = Arc::clone(&expired.gate);
+        let spawn_res = thread::Builder::new()
+            .name("pkl-timeout-reaper".into())
+            .spawn(move || {
+                let _done = CancelDoneGuard(gate_for_thread);
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    readers_for_thread.cancel_all();
+                }));
+            });
+        if spawn_res.is_err() {
+            let _done = CancelDoneGuard(expired.gate);
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                expired.external_readers.cancel_all();
+            }));
+        }
+    }
+
+    fn register(
+        &self,
+        deadline: Instant,
+        timed_out: Arc<AtomicBool>,
+        cancel_flag: Arc<CancelFlag>,
+        external_readers: Arc<ExternalReaderRegistry>,
+        gate: Arc<WatchdogGate>,
+    ) -> u64 {
+        let mut guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut token = guard.next_token;
+        guard.next_token = guard.next_token.wrapping_add(1).max(1);
+        while guard.active_tokens.contains(&token) {
+            token = guard.next_token;
+            guard.next_token = guard.next_token.wrapping_add(1).max(1);
+        }
+        let prev_earliest = guard.heap.peek().map(|e| e.deadline);
+        guard.active_tokens.insert(token);
+        guard.heap.push(WatchdogEntry {
+            deadline,
+            token,
+            timed_out,
+            cancel_flag,
+            external_readers,
+            gate,
+        });
+        if prev_earliest.is_none_or(|prev| deadline < prev) {
+            self.cvar.notify_one();
+        }
+        token
+    }
+
+    fn cancel(&self, token: u64) {
+        let mut guard = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        guard.active_tokens.remove(&token);
+        while let Some(top) = guard.heap.peek() {
+            if !guard.active_tokens.contains(&top.token) {
+                guard.heap.pop();
+            } else {
+                break;
+            }
+        }
+        let compact_limit = guard.active_tokens.len().saturating_mul(2).max(64);
+        if guard.heap.len() > compact_limit {
+            let state = &mut *guard;
+            state
+                .heap
+                .retain(|entry| state.active_tokens.contains(&entry.token));
+        }
+    }
+}
+
+/// Cancellable wall-clock watchdog backed by a lazy process-wide timer wheel.
+/// Aborts blocking HTTP / external-reader I/O when `--timeout` elapses without
+/// spawning or joining an OS thread per evaluation call.
+struct ActiveWatchdog {
+    wheel: Option<Arc<SharedTimerWheel>>,
+    token: Option<u64>,
+    timed_out: Arc<AtomicBool>,
+    gate: Option<Arc<WatchdogGate>>,
 }
 
 struct TimeoutWatchdog {
@@ -377,54 +642,62 @@ impl TimeoutWatchdog {
         cancel_flag: Arc<CancelFlag>,
         external_readers: Arc<ExternalReaderRegistry>,
     ) -> Self {
+        Self::start_on(
+            Arc::clone(SharedTimerWheel::global()),
+            timeout_ms,
+            cancel_flag,
+            external_readers,
+        )
+    }
+
+    fn start_on(
+        wheel: Arc<SharedTimerWheel>,
+        timeout_ms: Option<u64>,
+        cancel_flag: Arc<CancelFlag>,
+        external_readers: Arc<ExternalReaderRegistry>,
+    ) -> Self {
         let Some(ms) = timeout_ms else {
             return Self { active: None };
         };
-        let state = Arc::new((Mutex::new(false), Condvar::new()));
         let timed_out = Arc::new(AtomicBool::new(false));
-        let state_bg = Arc::clone(&state);
-        let timed_out_bg = Arc::clone(&timed_out);
-        let handle = thread::Builder::new()
-            .name("pkl-timeout-watchdog".into())
-            .spawn(move || {
-                let (lock, cvar) = &*state_bg;
-                let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-                let Some(deadline) = Instant::now().checked_add(Duration::from_millis(ms)) else {
-                    // Far-future timeout (> Instant max): wait until evaluation finishes.
-                    let mut g = guard;
-                    while !*g {
-                        g = cvar.wait(g).unwrap_or_else(|e| e.into_inner());
-                    }
-                    return;
-                };
-                let mut g = guard;
-                while !*g {
-                    let now = Instant::now();
-                    if now >= deadline {
-                        timed_out_bg.store(true, Ordering::SeqCst);
-                        cancel_flag.cancel();
-                        external_readers.cancel_all();
-                        return;
-                    }
-                    let wait = deadline.saturating_duration_since(now);
-                    let (next, res) = cvar
-                        .wait_timeout(g, wait)
-                        .unwrap_or_else(|e| e.into_inner());
-                    g = next;
-                    if res.timed_out() && !*g {
-                        timed_out_bg.store(true, Ordering::SeqCst);
-                        cancel_flag.cancel();
-                        external_readers.cancel_all();
-                        return;
-                    }
-                }
-            })
-            .ok();
+        if ms == 0 {
+            timed_out.store(true, Ordering::SeqCst);
+            cancel_flag.cancel();
+            external_readers.cancel_all();
+            return Self {
+                active: Some(ActiveWatchdog {
+                    wheel: None,
+                    token: None,
+                    timed_out,
+                    gate: None,
+                }),
+            };
+        }
+        let Some(deadline) = Instant::now().checked_add(Duration::from_millis(ms)) else {
+            // Far-future timeout (> Instant max): can never expire during this evaluation.
+            return Self {
+                active: Some(ActiveWatchdog {
+                    wheel: None,
+                    token: None,
+                    timed_out,
+                    gate: None,
+                }),
+            };
+        };
+        let gate = Arc::new(WatchdogGate::new());
+        let token = wheel.register(
+            deadline,
+            Arc::clone(&timed_out),
+            cancel_flag,
+            external_readers,
+            Arc::clone(&gate),
+        );
         Self {
             active: Some(ActiveWatchdog {
-                state,
+                wheel: Some(wheel),
+                token: Some(token),
                 timed_out,
-                handle,
+                gate: Some(gate),
             }),
         }
     }
@@ -444,14 +717,11 @@ impl TimeoutWatchdog {
         let Some(active) = &mut self.active else {
             return;
         };
-        let (lock, cvar) = &*active.state;
-        {
-            let mut done = lock.lock().unwrap_or_else(|e| e.into_inner());
-            *done = true;
+        if let (Some(wheel), Some(token)) = (active.wheel.take(), active.token.take()) {
+            wheel.cancel(token);
         }
-        cvar.notify_all();
-        if let Some(handle) = active.handle.take() {
-            let _ = handle.join();
+        if let Some(gate) = active.gate.take() {
+            gate.stop_and_wait();
         }
     }
 }
@@ -910,12 +1180,51 @@ impl NativeHost {
         }
     }
 
+    /// Returns `true` when built-in standard module schemes (`file:///`, `pkl:`) are not
+    /// overridden by custom security checks, external module readers, or custom module readers
+    /// claiming built-in, malformed, non-hierarchical, or fragment-path schemes.
+    pub(crate) fn can_use_pure_standard_host(&self) -> bool {
+        if self.custom_security.is_some() {
+            return false;
+        }
+        if !self.external_readers.module_schemes().is_empty() {
+            return false;
+        }
+        const BUILTIN_SCHEMES: &[&str] = &[
+            "file",
+            "pkl",
+            "repl",
+            "http",
+            "https",
+            "modulepath",
+            "package",
+            "projectpackage",
+            "jar",
+        ];
+        self.custom_module_readers.iter().all(|reader| {
+            reader
+                .exclusive_hierarchical_custom_scheme()
+                .is_some_and(|scheme| {
+                    if !is_valid_rfc3986_scheme(scheme)
+                        || BUILTIN_SCHEMES
+                            .iter()
+                            .any(|builtin| scheme.eq_ignore_ascii_case(builtin))
+                    {
+                        return false;
+                    }
+                    let path_probe = PklString::from(format!("{scheme}:/probe.pkl"));
+                    let fragment_probe =
+                        PklString::from(format!("{scheme}://probe/probe.pkl#/probe.pkl"));
+                    !reader.has_fragment_paths(&path_probe)
+                        && !reader.has_fragment_paths(&fragment_probe)
+                })
+        })
+    }
+
     /// Creates a reusable public `SourceSession` (shared module cache across calls)
     /// configured with this host's evaluation, tracing, color, and frame-transformer settings.
     pub fn new_public_session(&self, diagnostic_profile: DiagnosticProfile) -> SourceSession {
-        let pure_standard = self.custom_security.is_none()
-            && self.custom_module_readers.is_empty()
-            && self.external_readers.is_empty();
+        let pure_standard = self.can_use_pure_standard_host();
         let mut session = SourceSession::module_evaluator(self.session_options(diagnostic_profile))
             .with_color(self.use_color)
             .with_pure_standard_host(pure_standard)
@@ -1053,6 +1362,7 @@ impl NativeHost {
         source: ModuleSourceSpec,
         expression: &str,
     ) -> Result<Vec<u8>, String> {
+        let mut ignored_stderr = Vec::new();
         self.evaluate_expression_pkl_binary_inner(
             session,
             source,
@@ -1060,6 +1370,27 @@ impl NativeHost {
             self.timeout_ms,
             self.timeout_ms,
             false,
+            &mut ignored_stderr,
+        )
+    }
+
+    /// Evaluates `expression` against `source` into `pkl-binary` bytes on an existing
+    /// `SourceSession`, appending any formatted `trace()` / `warn()` log output into `logs`.
+    pub fn evaluate_expression_pkl_binary_on_with_logs(
+        &self,
+        session: &mut SourceSession,
+        source: ModuleSourceSpec,
+        expression: &str,
+        logs: &mut Vec<u8>,
+    ) -> Result<Vec<u8>, String> {
+        self.evaluate_expression_pkl_binary_inner(
+            session,
+            source,
+            expression,
+            self.timeout_ms,
+            self.timeout_ms,
+            false,
+            logs,
         )
     }
 
@@ -1075,6 +1406,7 @@ impl NativeHost {
         timeout_ms: Option<u64>,
         reported_timeout_ms: Option<u64>,
     ) -> Result<Vec<u8>, String> {
+        let mut ignored_stderr = Vec::new();
         self.evaluate_expression_pkl_binary_inner(
             session,
             source,
@@ -1082,9 +1414,11 @@ impl NativeHost {
             timeout_ms,
             reported_timeout_ms,
             true,
+            &mut ignored_stderr,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn evaluate_expression_pkl_binary_inner(
         &self,
         session: &mut SourceSession,
@@ -1093,6 +1427,7 @@ impl NativeHost {
         timeout_ms: Option<u64>,
         reported_timeout_ms: Option<u64>,
         allow_internal_synthetic_repl: bool,
+        stderr: &mut Vec<u8>,
     ) -> Result<Vec<u8>, String> {
         let spec = match self.resolve_module_source_spec(source) {
             Ok(spec) => spec,
@@ -1103,7 +1438,6 @@ impl NativeHost {
                     .to_string());
             }
         };
-        let mut stderr = Vec::new();
         let outcome = (|| -> Result<Vec<u8>, RuntimeError> {
             let now = if timeout_ms.is_some() {
                 self.clock_ms()
@@ -1116,7 +1450,7 @@ impl NativeHost {
                 timeout_ms,
                 reported_timeout_ms,
                 allow_internal_synthetic_repl,
-                &mut stderr,
+                stderr,
             )?;
             SourceSession::result_bytes(val).map(|b| b.to_vec())
         })();
@@ -1495,9 +1829,7 @@ impl NativeHost {
             inferred_name: primary.inferred_name,
         };
 
-        let pure_standard = self.custom_security.is_none()
-            && self.custom_module_readers.is_empty()
-            && self.external_readers.is_empty();
+        let pure_standard = self.can_use_pure_standard_host();
         let mut session = match SourceSession::compile_output_colored(
             input,
             &[],
@@ -1656,7 +1988,8 @@ impl NativeHost {
             self.session_options(DiagnosticProfile::CliBundledSettings),
         )
         .map_err(|e| e.to_java_utf8())?
-        .with_color(self.use_color);
+        .with_color(self.use_color)
+        .with_pure_standard_host(self.can_use_pure_standard_host());
         session.set_platform_metadata(Some(crate::fs::detect_native_platform_metadata()));
 
         let mut logs = Vec::new();
@@ -1735,7 +2068,8 @@ impl NativeHost {
             self.session_options(DiagnosticProfile::CliBundledSettings),
         )
         .map_err(|e| e.to_java_utf8())?
-        .with_color(self.use_color);
+        .with_color(self.use_color)
+        .with_pure_standard_host(self.can_use_pure_standard_host());
         session.set_platform_metadata(Some(crate::fs::detect_native_platform_metadata()));
 
         let mut logs = Vec::new();
@@ -2040,6 +2374,7 @@ impl NativeHost {
                 Err(error) => return (error.into(), Vec::new(), Vec::new(), Vec::new()),
             },
         };
+        session.set_pure_standard_host(self.can_use_pure_standard_host());
         session.set_platform_metadata(Some(crate::fs::detect_native_platform_metadata()));
 
         let remaining_ms = self.remaining_timeout_ms(start);
@@ -2296,6 +2631,45 @@ impl NativeHost {
                     traversal_order_qualified: true,
                 }));
             }
+            if let Some(glob_info) = analysis.take_pending_glob() {
+                let mut check_abort = || -> Result<(), Box<AnalysisFailure>> {
+                    if watchdog.triggered() {
+                        return Err(Box::new(AnalysisFailure {
+                            phase: "timeout",
+                            module_uri: PklString::default(),
+                            site: None,
+                            cause: pkl_runtime::modules::analyze::FailureCause::Unsupported(
+                                format_timeout_message(self.timeout_ms.unwrap_or(0)).into(),
+                            ),
+                            traversal_order_qualified: true,
+                        }));
+                    }
+                    if self.cancel_flag.is_cancelled() {
+                        return Err(Box::new(AnalysisFailure {
+                            phase: "cancelled",
+                            module_uri: PklString::default(),
+                            site: None,
+                            cause: pkl_runtime::modules::analyze::FailureCause::Unsupported(
+                                "Evaluation was cancelled.".into(),
+                            ),
+                            traversal_order_qualified: true,
+                        }));
+                    }
+                    Ok(())
+                };
+                match crate::analyze_glob::resolve_analysis_glob(self, &glob_info, &mut check_abort)
+                {
+                    Ok(Ok(matched_uris)) => {
+                        analysis.complete_glob(matched_uris);
+                        continue;
+                    }
+                    Ok(Err(cause)) => {
+                        analysis.fail_glob(cause);
+                        continue;
+                    }
+                    Err(abort_err) => break Err(abort_err),
+                }
+            }
             match analysis.poll() {
                 AnalysisPoll::Ready(res) => break res,
                 AnalysisPoll::Closed => {
@@ -2520,13 +2894,11 @@ impl NativeHost {
         if (base_str.starts_with("package:") || base_str.starts_with("projectpackage:"))
             && !has_uri_scheme(authored_str)
         {
-            let asset_uri =
-                PackageAssetUri::parse(base_uri.clone()).map_err(map_package_uri_error)?;
-            let base_fragment = asset_uri.asset_path.as_str().unwrap_or("/");
-            let new_fragment = resolve_relative_path(base_fragment, authored_str);
-            let encoded_fragment = percent_encode_fragment(&new_fragment);
-            let pkg_uri = asset_uri.package.uri.as_str().unwrap_or("");
-            return Ok(format!("{pkg_uri}#{encoded_fragment}").into());
+            return pkl_runtime::host::resolve_module_key_uri(authored_uri, base_uri)
+                .map(|resolved| {
+                    pkl_runtime::host::security::normalize_security_uri(&resolved, true)
+                })
+                .map_err(|err| ModuleHostError::Unsupported(err.message));
         }
 
         pkl_runtime::host::resolve_module_key_uri(authored_uri, base_uri)
@@ -2669,14 +3041,10 @@ impl NativeHost {
                         LocalProjectAssetCheck::Module,
                     )?;
                     let bytes = read_local_module_bytes(&file_path)?;
-                    // Mirror Java `LocalDependency.resolveAssetUri` (`Dependency.java:64`):
-                    // `projectBaseUri.resolve(relativeUri)` produces single-slash `file:/abs/path`.
-                    let full_uri = file_uri_from_path(&file_path)?;
-                    let single_slash = full_uri
-                        .strip_prefix("file:///")
-                        .map(|rest| format!("file:/{rest}"))
-                        .unwrap_or(full_uri);
-                    let resolved_uri = PklString::from(single_slash);
+                    // Mirror Java `ModuleKeys.ProjectPackage.resolve` (`ModuleKeys.java:738-740`)
+                    // delegating to `ModuleKeys.File.resolve` (`ModuleKeys.java:357`):
+                    // `realPath.toUri()` produces canonical `file:///abs/path`.
+                    let resolved_uri = PklString::from(file_uri_from_path(&file_path)?);
                     self.stage_source(&resolved_uri, bytes.clone());
                     self.stage_source(uri, bytes);
                     return Ok(ResolvedModule {
@@ -2941,6 +3309,17 @@ impl NativeHost {
                 Some(ModuleCompletion::CachePolicy(
                     Ok(reader.is_cached(&key.uri)),
                 ))
+            }
+            ModuleRequestKind::QueryFragmentPaths { key } => {
+                let reader = self
+                    .custom_module_reader_by_handle(&key.handle)
+                    .or_else(|| {
+                        self.find_custom_module_reader_by_uri(&key.uri)
+                            .map(|(_, r)| r)
+                    })?;
+                Some(ModuleCompletion::FragmentPaths(Ok(
+                    reader.has_fragment_paths(&key.uri)
+                )))
             }
             ModuleRequestKind::Resolve { key, .. } => {
                 let reader = self.custom_module_reader_by_handle(&key.handle)?;
@@ -4200,6 +4579,15 @@ fn module_err_to_read_failure(err: ModuleHostError) -> ReadFailure {
     }
 }
 
+fn is_valid_rfc3986_scheme(scheme: &str) -> bool {
+    let mut bytes = scheme.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    first.is_ascii_alphabetic()
+        && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
 fn has_scheme_ignore_ascii_case(uri: &PklString, prefix: &str) -> bool {
     if let Some(s) = uri.as_str() {
         return s
@@ -4447,5 +4835,370 @@ mod security_surrogate_tests {
         assert_eq!(archive.as_str(), Some("file:///allowed/%2e%2e/evil.jar"));
         assert!(has_scheme_ignore_ascii_case(&archive, "file:"));
         assert_eq!(entry, with_lone_surrogate("entry.txt#", "tail"));
+    }
+
+    #[test]
+    fn shared_timer_wheel_watchdog_fires_and_cancels_without_spawning_per_call() {
+        let ext = Arc::new(ExternalReaderRegistry::default());
+
+        // 1. Rapid register+cancel loop completes fast without firing.
+        let started = Instant::now();
+        for _ in 0..500 {
+            let cancel = CancelFlag::new();
+            let wd = TimeoutWatchdog::start(Some(60_000), cancel.clone(), Arc::clone(&ext));
+            assert!(!wd.triggered());
+            assert!(!wd.stop());
+            assert!(!cancel.is_cancelled());
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "500 watchdog cycles took too long: {:?}",
+            started.elapsed()
+        );
+
+        // 2. Short deadline fires and cancels the CancelFlag.
+        let cancel = CancelFlag::new();
+        let wd = TimeoutWatchdog::start(Some(25), cancel.clone(), Arc::clone(&ext));
+        std::thread::sleep(Duration::from_millis(80));
+        assert!(wd.triggered(), "watchdog should have triggered");
+        assert!(cancel.is_cancelled(), "cancel flag should be set");
+        assert!(wd.stop());
+
+        // 3. Zero timeout triggers synchronously; None & u64::MAX never fire.
+        let cancel_zero = CancelFlag::new();
+        let wd_zero = TimeoutWatchdog::start(Some(0), cancel_zero.clone(), Arc::clone(&ext));
+        assert!(wd_zero.triggered());
+        assert!(cancel_zero.is_cancelled());
+        assert!(wd_zero.stop());
+
+        let wd_far = TimeoutWatchdog::start(Some(u64::MAX), CancelFlag::new(), Arc::clone(&ext));
+        assert!(!wd_far.stop());
+        assert!(!TimeoutWatchdog::none().stop());
+    }
+
+    #[test]
+    fn shared_timer_wheel_offloads_blocking_cancel_synchronizes_stop_and_recovers_from_panic() {
+        use pkl_runtime::external_reader::{
+            ExternalReaderError, ExternalReaderMessage, ExternalReaderTransport,
+        };
+        use std::sync::mpsc;
+
+        struct BlockingCancelTransport {
+            started_tx: Mutex<Option<mpsc::Sender<()>>>,
+            release_rx: Mutex<Option<mpsc::Receiver<()>>>,
+            cancel_finished: Arc<AtomicBool>,
+            closed: AtomicBool,
+            panic_on_cancel: bool,
+        }
+
+        impl ExternalReaderTransport for BlockingCancelTransport {
+            fn request(
+                &self,
+                _message: ExternalReaderMessage,
+            ) -> Result<ExternalReaderMessage, ExternalReaderError> {
+                Err(ExternalReaderError::Closed)
+            }
+            fn send_one_way(
+                &self,
+                _message: ExternalReaderMessage,
+            ) -> Result<(), ExternalReaderError> {
+                Ok(())
+            }
+            fn close(&self) {
+                self.closed.store(true, Ordering::SeqCst);
+            }
+            fn is_closed(&self) -> bool {
+                self.closed.load(Ordering::SeqCst)
+            }
+            fn cancel(&self) {
+                if self.panic_on_cancel {
+                    self.closed.store(true, Ordering::SeqCst);
+                    panic!("simulated external reader cancel panic");
+                }
+                if let Some(tx) = self.started_tx.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+                if let Some(rx) = self.release_rx.lock().unwrap().take() {
+                    let _ = rx.recv_timeout(Duration::from_secs(5));
+                }
+                self.closed.store(true, Ordering::SeqCst);
+                self.cancel_finished.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let wheel = SharedTimerWheel::spawn_new();
+
+        // 1. Eval #1 has a blocking external reader `cancel_all()`. When it expires:
+        //    - Eval #2 on the SAME timer wheel MUST still time out immediately (wheel is not blocked).
+        //    - `wd1.stop()` MUST wait until `cancel_all()` finishes so Eval #2's shared registry
+        //      cannot be touched after `stop()` returns.
+        let (started_tx, started_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let cancel_finished = Arc::new(AtomicBool::new(false));
+        let transport = Arc::new(BlockingCancelTransport {
+            started_tx: Mutex::new(Some(started_tx)),
+            release_rx: Mutex::new(Some(release_rx)),
+            cancel_finished: Arc::clone(&cancel_finished),
+            closed: AtomicBool::new(false),
+            panic_on_cancel: false,
+        });
+        let mut reg1 = ExternalReaderRegistry::new(1);
+        reg1.register_module_reader_with(
+            "slowext",
+            ExternalReaderConfig::new("slowext", Vec::new(), None),
+            |_| transport.clone(),
+        );
+        let ext1 = Arc::new(reg1);
+        let cancel1 = CancelFlag::new();
+        let wd1 = TimeoutWatchdog::start_on(Arc::clone(&wheel), Some(15), cancel1.clone(), ext1);
+
+        // Wait until the reaper thread enters `cancel()`.
+        started_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("reaper thread should enter external reader cancel()");
+        assert!(wd1.triggered());
+        assert!(cancel1.is_cancelled());
+        assert!(!cancel_finished.load(Ordering::SeqCst));
+
+        // While Eval #1's reaper is STILL blocked in `cancel()`, Eval #2 on the same wheel fires!
+        let ext_empty = Arc::new(ExternalReaderRegistry::default());
+        let cancel2 = CancelFlag::new();
+        let wd2 = TimeoutWatchdog::start_on(
+            Arc::clone(&wheel),
+            Some(20),
+            cancel2.clone(),
+            Arc::clone(&ext_empty),
+        );
+        let wait_start = Instant::now();
+        while !wd2.triggered() && wait_start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            wd2.triggered() && cancel2.is_cancelled(),
+            "second watchdog on same wheel must not be stalled by first watchdog's blocking cancel_all()"
+        );
+        assert!(wd2.stop());
+
+        // Calling `wd1.stop()` MUST block until `cancel_all()` finishes.
+        let (stop_done_tx, stop_done_rx) = mpsc::channel();
+        let stop_handle = std::thread::spawn(move || {
+            let triggered = wd1.stop();
+            let _ = stop_done_tx.send(triggered);
+        });
+        assert!(
+            stop_done_rx
+                .recv_timeout(Duration::from_millis(40))
+                .is_err(),
+            "wd1.stop() must wait while external_readers.cancel_all() is still in flight"
+        );
+        assert!(!cancel_finished.load(Ordering::SeqCst));
+        release_tx.send(()).unwrap();
+        let wd1_triggered = stop_done_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("wd1.stop() should complete once cancel_all() finishes");
+        assert!(wd1_triggered);
+        assert!(cancel_finished.load(Ordering::SeqCst));
+        stop_handle.join().unwrap();
+
+        // 2. A panicking external reader `cancel()` does not deadlock `stop()` or kill the wheel.
+        let panic_transport = Arc::new(BlockingCancelTransport {
+            started_tx: Mutex::new(None),
+            release_rx: Mutex::new(None),
+            cancel_finished: Arc::new(AtomicBool::new(false)),
+            closed: AtomicBool::new(false),
+            panic_on_cancel: true,
+        });
+        let mut reg_panic = ExternalReaderRegistry::new(2);
+        reg_panic.register_module_reader_with(
+            "panicext",
+            ExternalReaderConfig::new("panicext", Vec::new(), None),
+            |_| panic_transport.clone(),
+        );
+        let cancel_p = CancelFlag::new();
+        let wd_p = TimeoutWatchdog::start_on(
+            Arc::clone(&wheel),
+            Some(15),
+            cancel_p.clone(),
+            Arc::new(reg_panic),
+        );
+        let wait_p = Instant::now();
+        while !wd_p.triggered() && wait_p.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(wd_p.stop(), "stop() must not deadlock after cancel() panic");
+
+        // Subsequent watchdog on the same wheel still fires cleanly.
+        let cancel_after = CancelFlag::new();
+        let wd_after = TimeoutWatchdog::start_on(
+            Arc::clone(&wheel),
+            Some(15),
+            cancel_after.clone(),
+            ext_empty,
+        );
+        let wait_after = Instant::now();
+        while !wd_after.triggered() && wait_after.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(wd_after.triggered() && cancel_after.is_cancelled());
+        assert!(wd_after.stop());
+
+        // 3. Deterministic post-stop race check: if `stop()` wins after `wheel.lock` releases
+        //    but before `fire_expired()` runs, `fire_expired()` must NOT touch `timed_out`,
+        //    `cancel_flag`, or `external_readers.cancel_all()` (protecting Eval #2 on reuse).
+        let post_stop_cancelled = Arc::new(AtomicBool::new(false));
+        let post_stop_transport = Arc::new(BlockingCancelTransport {
+            started_tx: Mutex::new(None),
+            release_rx: Mutex::new(None),
+            cancel_finished: Arc::clone(&post_stop_cancelled),
+            closed: AtomicBool::new(false),
+            panic_on_cancel: false,
+        });
+        let mut reg_race = ExternalReaderRegistry::new(3);
+        reg_race.register_module_reader_with(
+            "raceext",
+            ExternalReaderConfig::new("raceext", Vec::new(), None),
+            |_| post_stop_transport.clone(),
+        );
+        let ext_race = Arc::new(reg_race);
+        let gate_race = Arc::new(WatchdogGate::new());
+        let timed_out_race = Arc::new(AtomicBool::new(false));
+        let cancel_race = CancelFlag::new();
+        gate_race.stop_and_wait();
+        SharedTimerWheel::fire_expired(WatchdogEntry {
+            deadline: Instant::now(),
+            token: 999,
+            timed_out: Arc::clone(&timed_out_race),
+            cancel_flag: cancel_race.clone(),
+            external_readers: Arc::clone(&ext_race),
+            gate: Arc::clone(&gate_race),
+        });
+        assert!(!timed_out_race.load(Ordering::SeqCst));
+        assert!(!cancel_race.is_cancelled());
+        assert!(!post_stop_cancelled.load(Ordering::SeqCst));
+        assert!(!post_stop_transport.is_closed());
+        drop(ext_race);
+    }
+
+    #[test]
+    fn per_scheme_pure_standard_host_respects_custom_readers() {
+        struct SchemeReader {
+            scheme: &'static str,
+            hierarchical: bool,
+            fragment_paths: bool,
+        }
+        impl SchemeReader {
+            fn new(scheme: &'static str, hierarchical: bool, fragment_paths: bool) -> Self {
+                Self {
+                    scheme,
+                    hierarchical,
+                    fragment_paths,
+                }
+            }
+        }
+        impl CustomModuleReader for SchemeReader {
+            fn matches_uri(&self, uri: &PklString) -> bool {
+                uri.starts_with(&format!("{}:", self.scheme))
+            }
+            fn is_hierarchical(&self, _uri: &PklString) -> bool {
+                self.hierarchical
+            }
+            fn has_fragment_paths(&self, _uri: &PklString) -> bool {
+                self.fragment_paths
+            }
+            fn exclusive_hierarchical_custom_scheme(&self) -> Option<&str> {
+                self.hierarchical.then_some(self.scheme)
+            }
+            fn resolve_module(
+                &self,
+                uri: &PklString,
+            ) -> Result<(ResolvedModule, ModuleSource), ModuleHostError> {
+                Ok((
+                    ResolvedModule {
+                        original_uri: uri.clone(),
+                        resolved_uri: uri.clone(),
+                        source_uri: uri.clone(),
+                    },
+                    ModuleSource {
+                        text: SourceText::from("x = 1\n"),
+                        inferred_name: PklString::default(),
+                    },
+                ))
+            }
+        }
+        struct OpaquePredicateReader;
+        impl CustomModuleReader for OpaquePredicateReader {
+            fn matches_uri(&self, _uri: &PklString) -> bool {
+                false
+            }
+            fn is_hierarchical(&self, _uri: &PklString) -> bool {
+                true
+            }
+            fn resolve_module(
+                &self,
+                _uri: &PklString,
+            ) -> Result<(ResolvedModule, ModuleSource), ModuleHostError> {
+                Err(ModuleHostError::NoLoader)
+            }
+        }
+
+        // Default host -> pure standard enabled
+        let host_default = NativeHost::new(NativeHostConfig::default()).unwrap();
+        assert!(host_default.can_use_pure_standard_host());
+
+        // Custom hierarchical `memory:` reader (no fragment paths) -> pure standard STILL enabled
+        let host_mem = NativeHost::with_extensions(
+            NativeHostConfig::default(),
+            NativeHostExtensions::default()
+                .with_custom_module_reader(Arc::new(SchemeReader::new("memory", true, false))),
+        )
+        .unwrap();
+        assert!(host_mem.can_use_pure_standard_host());
+
+        // Custom reader claiming built-in or malformed RFC 3986 schemes -> MUST be disabled
+        for rejected_scheme in [
+            "file",
+            "FILE",
+            "file:",
+            "pkl",
+            "pkl:",
+            "pkl: ",
+            "package",
+            "",
+            "1bad",
+            "bad scheme",
+            "bad/scheme",
+        ] {
+            let host_rejected = NativeHost::with_extensions(
+                NativeHostConfig::default(),
+                NativeHostExtensions::default().with_custom_module_reader(Arc::new(
+                    SchemeReader::new(rejected_scheme, true, false),
+                )),
+            )
+            .unwrap();
+            assert!(
+                !host_rejected.can_use_pure_standard_host(),
+                "expected scheme `{rejected_scheme:?}` to disable pure_standard_host"
+            );
+        }
+
+        // Custom hierarchical reader with `has_fragment_paths() == true` -> MUST be disabled
+        let host_frag =
+            NativeHost::with_extensions(
+                NativeHostConfig::default(),
+                NativeHostExtensions::default().with_custom_module_reader(Arc::new(
+                    SchemeReader::new("custompkg", true, true),
+                )),
+            )
+            .unwrap();
+        assert!(!host_frag.can_use_pure_standard_host());
+
+        // Arbitrary predicate reader returning `None` (could intercept virtual `file://` URIs) -> disabled
+        let host_arb = NativeHost::with_extensions(
+            NativeHostConfig::default(),
+            NativeHostExtensions::default()
+                .with_custom_module_reader(Arc::new(OpaquePredicateReader)),
+        )
+        .unwrap();
+        assert!(!host_arb.can_use_pure_standard_host());
     }
 }

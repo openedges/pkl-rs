@@ -9,8 +9,8 @@ use super::{
     schema::module_schema_to_js,
     util::{
         StructuredError, bytes_from_js, js_from_bytes, js_string_from_pkl, log_frame_from_js,
-        parse_opt_u64_js, parse_u64_js, pkl_string_from_js, rust_string_from_js, set_prop,
-        source_text_from_js,
+        parse_opt_u64_js, parse_u64_from_f64, parse_u64_js, pkl_string_from_js,
+        rust_string_from_js, set_prop, source_text_from_js,
     },
 };
 use js_sys::{Array, Object};
@@ -52,6 +52,7 @@ pub struct WasmEvaluator {
     session: SourceSession,
     columnar_buf: pkl_runtime::vm::columnar_value::ColumnarValueBuffer,
     fast_uris: Vec<PklString>,
+    fast_exprs: Vec<String>,
     active: Option<ActiveOperation>,
     active_timeout_ms: Option<u64>,
     active_deadline_ms: Option<u64>,
@@ -81,18 +82,26 @@ impl WasmEvaluator {
         };
         let use_color = config.use_color;
         let platform_metadata = config.platform_metadata.clone();
-        let pure_standard_host = config.allowed_modules.is_none()
-            && config.allowed_resources.is_none()
-            && config.root_dir.is_none()
-            && !config.test_mode
-            && !config.has_custom_logger
-            && !config.has_custom_frame_transformer
-            && !config.has_custom_security_check_import
-            && !config.has_custom_security_check_read
+        let custom_readers_allow_standard_fast_path =
+            config.custom_module_readers.iter().all(|r| {
+                r.has_hierarchical_uris
+                    && !r.has_fragment_paths
+                    && !matches!(
+                        r.scheme.to_ascii_lowercase().as_str(),
+                        "file"
+                            | "pkl"
+                            | "http"
+                            | "https"
+                            | "repl"
+                            | "package"
+                            | "projectpackage"
+                            | "modulepath"
+                            | "jar"
+                    )
+            });
+        let pure_standard_host = !config.has_custom_security_check_import
             && !config.has_custom_security_check_resolve
-            && !config.has_custom_security_check_resolve_resource
-            && config.custom_module_readers.is_empty()
-            && config.custom_resource_readers.is_empty();
+            && custom_readers_allow_standard_fast_path;
         let core = WasmHostCore::new(config)?;
         let mut session = SourceSession::module_evaluator(session_opts)
             .with_color(use_color)
@@ -106,6 +115,7 @@ impl WasmEvaluator {
             session,
             columnar_buf: pkl_runtime::vm::columnar_value::ColumnarValueBuffer::new(),
             fast_uris: Vec::new(),
+            fast_exprs: Vec::new(),
             active: None,
             active_timeout_ms: None,
             active_deadline_ms: None,
@@ -663,6 +673,7 @@ impl WasmEvaluator {
             self.core.close();
             self.columnar_buf.clear_and_release();
             self.fast_uris.clear();
+            self.fast_exprs.clear();
             self.pending_suspend = None;
             self.pending_capability_error = None;
             self.active = None;
@@ -673,12 +684,43 @@ impl WasmEvaluator {
 
     #[wasm_bindgen(js_name = registerFastUri)]
     pub fn register_fast_uri(&mut self, uri: &str) -> u32 {
-        if self.fast_uris.len() >= 64 {
+        if self.closed || self.fast_uris.len() >= 64 || uri == "repl:text" {
             return u32::MAX;
         }
         let id = self.fast_uris.len() as u32;
         self.fast_uris.push(PklString::from(uri));
         id
+    }
+
+    #[wasm_bindgen(js_name = registerFastExpr)]
+    pub fn register_fast_expr(&mut self, expr: &str) -> u32 {
+        if self.closed || self.fast_exprs.len() >= 64 {
+            return u32::MAX;
+        }
+        let id = self.fast_exprs.len() as u32;
+        self.fast_exprs.push(expr.to_string());
+        id
+    }
+
+    #[wasm_bindgen(js_name = tryEvaluateOutputTextFastById)]
+    pub fn try_evaluate_output_text_fast_by_id(
+        &mut self,
+        uri_id: u32,
+        has_contents: bool,
+        now_f64: f64,
+    ) -> Result<JsValue, JsValue> {
+        self.try_eval_warm_text_by_id(uri_id, has_contents, None, now_f64)
+    }
+
+    #[wasm_bindgen(js_name = tryEvaluateExpressionFastById)]
+    pub fn try_evaluate_expression_fast_by_id(
+        &mut self,
+        uri_id: u32,
+        has_contents: bool,
+        expr_id: u32,
+        now_f64: f64,
+    ) -> Result<JsValue, JsValue> {
+        self.try_eval_warm_text_by_id(uri_id, has_contents, Some(expr_id), now_f64)
     }
 
     #[wasm_bindgen(js_name = tryEvaluateExpressionColumnarFastById)]
@@ -687,7 +729,8 @@ impl WasmEvaluator {
         uri_id: u32,
         has_contents: bool,
         expr_tag: u8,
-    ) -> u32 {
+        expr_id: u32,
+    ) -> usize {
         if self.closed
             || self.active.is_some()
             || self.pending_suspend.is_some()
@@ -705,6 +748,10 @@ impl WasmEvaluator {
         let expression = match expr_tag {
             0 => "module",
             1 => "output.value",
+            2 => match self.fast_exprs.get(expr_id as usize) {
+                Some(s) => s.as_str(),
+                None => return 0,
+            },
             _ => return 0,
         };
         if self.session.try_pack_warm_expression_columnar(
@@ -712,7 +759,7 @@ impl WasmEvaluator {
             expression,
             &mut self.columnar_buf,
         ) {
-            1
+            self.columnar_buf.byte_len()
         } else {
             0
         }
@@ -788,6 +835,236 @@ impl WasmEvaluator {
 }
 
 impl WasmEvaluator {
+    /// Zero-overhead warm evaluation fast path for cached `output.text` / expression queries.
+    /// Returns:
+    /// - JS `string` directly on immediate synchronous completion (`HostPoll::Ready(Ok)`),
+    /// - `undefined` on cold/uncached miss so JS falls back to the full async path,
+    /// - `false` if evaluation started and yielded or suspended on async Host I/O (with
+    ///   `self.active` and optional `self.pending_suspend` armed for `driveWasmSession`),
+    /// - `{ kind: "error", ... }` on immediate runtime/security/capability error.
+    fn try_eval_warm_text_by_id(
+        &mut self,
+        uri_id: u32,
+        has_contents: bool,
+        expr_id: Option<u32>,
+        now_f64: f64,
+    ) -> Result<JsValue, JsValue> {
+        if self.closed
+            || self.active.is_some()
+            || self.pending_suspend.is_some()
+            || self.pending_capability_error.is_some()
+            || self.force_suspend_logs
+        {
+            return Ok(JsValue::UNDEFINED);
+        }
+        let Ok(now_ms) = parse_u64_from_f64(now_f64) else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        let Some(uri_str) = self
+            .fast_uris
+            .get(uri_id as usize)
+            .and_then(PklString::as_str)
+        else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        if has_contents && uri_str == "repl:text" {
+            return Ok(JsValue::UNDEFINED);
+        }
+        let expr_str = match expr_id {
+            None => "output.text",
+            Some(id) => match self.fast_exprs.get(id as usize) {
+                Some(s) => s.as_str(),
+                None => return Ok(JsValue::UNDEFINED),
+            },
+        };
+        self.core.reset_call_flags();
+        self.core.staged_sources.clear();
+        self.active_timeout_ms = None;
+        self.active_deadline_ms = None;
+        match self
+            .session
+            .try_start_warm_evaluation_str(uri_str, expr_str, now_ms, None)
+        {
+            Ok(false) => return Ok(JsValue::UNDEFINED),
+            Err(err) => return make_error_event(&self.map_runtime_error(err)),
+            Ok(true) => {}
+        }
+
+        let is_output_text = expr_id.is_none();
+        let res = self.drive_warm_text_fast_loop(now_ms, is_output_text);
+        if res.is_err() {
+            // Never leave an active SourceSession operation stranded when an internal error
+            // interrupts the synchronous fast-poll loop (prevents persistent ErrorKind::Busy).
+            self.active = None;
+            self.pending_suspend = None;
+            self.pending_capability_error = None;
+            self.core.cancel_pending();
+            self.session.abort_active_operation();
+        }
+        res
+    }
+
+    fn drive_warm_text_fast_loop(
+        &mut self,
+        now_ms: u64,
+        is_output_text: bool,
+    ) -> Result<JsValue, JsValue> {
+        let make_op = || {
+            if is_output_text {
+                ActiveOperation::OutputText
+            } else {
+                ActiveOperation::Expression
+            }
+        };
+        const MAX_LOCAL_STEPS: usize = 256;
+        const FAST_STEP_BUDGET: usize = 65_536;
+        for _ in 0..MAX_LOCAL_STEPS {
+            match self.session.poll(now_ms, FAST_STEP_BUDGET) {
+                HostPoll::Ready(result) => {
+                    if let Some((cap, msg)) = self.pending_capability_error.take() {
+                        self.core.cancel_pending();
+                        self.session.abort_active_operation();
+                        return make_error_event(&StructuredError::capability_unavailable(
+                            cap, msg,
+                        ));
+                    }
+                    return match result {
+                        Ok(val) => match SourceSession::result_string(val) {
+                            Ok(text) => Ok(js_string_from_pkl(&text).into()),
+                            Err(err) => make_error_event(&self.map_runtime_error(err)),
+                        },
+                        Err(err) => make_error_event(&self.map_runtime_error(err)),
+                    };
+                }
+                HostPoll::Yielded => {
+                    self.active = Some(make_op());
+                    return Ok(JsValue::from_bool(false));
+                }
+                HostPoll::Module { token, request } => {
+                    let outcome = self.core.handle_module(token.clone(), request);
+                    if let Some(ev) =
+                        self.apply_fast_outcome(&token, outcome, now_ms, is_output_text)?
+                    {
+                        return Ok(ev);
+                    }
+                }
+                HostPoll::Read { token, .. } => {
+                    let req = self
+                        .session
+                        .read_request(&token)
+                        .map_err(|err| self.map_runtime_error(err))?;
+                    let outcome = self.core.handle_read(token.clone(), &req);
+                    if let Some(ev) =
+                        self.apply_fast_outcome(&token, outcome, now_ms, is_output_text)?
+                    {
+                        return Ok(ev);
+                    }
+                }
+                HostPoll::Glob { token, request } => {
+                    let outcome = self.core.handle_glob(token.clone(), request);
+                    if let Some(ev) =
+                        self.apply_fast_outcome(&token, outcome, now_ms, is_output_text)?
+                    {
+                        return Ok(ev);
+                    }
+                }
+                HostPoll::Log { token, event } => {
+                    let outcome = self.core.handle_log(
+                        token.clone(),
+                        event.level,
+                        event.message.clone(),
+                        event.frame.clone(),
+                        self.force_suspend_logs,
+                    );
+                    if let Some(ev) =
+                        self.apply_fast_outcome(&token, outcome, now_ms, is_output_text)?
+                    {
+                        return Ok(ev);
+                    }
+                }
+                HostPoll::TransformFrame { token, frame } => {
+                    let outcome = self
+                        .core
+                        .handle_transform_frame(token.clone(), (*frame).clone());
+                    if let Some(ev) =
+                        self.apply_fast_outcome(&token, outcome, now_ms, is_output_text)?
+                    {
+                        return Ok(ev);
+                    }
+                }
+            }
+        }
+
+        self.active = Some(make_op());
+        Ok(JsValue::from_bool(false))
+    }
+
+    fn apply_fast_outcome(
+        &mut self,
+        token: &str,
+        outcome: WasmHostOutcome,
+        now_ms: u64,
+        is_output_text: bool,
+    ) -> Result<Option<JsValue>, JsValue> {
+        match outcome {
+            WasmHostOutcome::CompleteModule(comp) => {
+                self.session
+                    .complete_module(token, comp, now_ms)
+                    .map_err(|err| self.map_runtime_error(err))?;
+                Ok(None)
+            }
+            WasmHostOutcome::CompleteRead(res) => {
+                self.session
+                    .complete_read(token, res, now_ms)
+                    .map_err(|err| self.map_runtime_error(err))?;
+                Ok(None)
+            }
+            WasmHostOutcome::CompleteGlob(comp) => {
+                self.session
+                    .complete_glob(token, comp, now_ms)
+                    .map_err(|err| self.map_runtime_error(err))?;
+                Ok(None)
+            }
+            WasmHostOutcome::AckLog => {
+                self.session
+                    .acknowledge_log(token, Ok(()), now_ms)
+                    .map_err(|err| self.map_runtime_error(err))?;
+                Ok(None)
+            }
+            WasmHostOutcome::CompleteFrame(frame) => {
+                self.session
+                    .complete_frame_transform(token, Ok(frame), now_ms)
+                    .map_err(|err| self.map_runtime_error(err))?;
+                Ok(None)
+            }
+            WasmHostOutcome::Suspend(req) => {
+                self.active = Some(if is_output_text {
+                    ActiveOperation::OutputText
+                } else {
+                    ActiveOperation::Expression
+                });
+                self.pending_suspend = Some(req);
+                Ok(Some(JsValue::from_bool(false)))
+            }
+            WasmHostOutcome::CapabilityUnavailable {
+                capability,
+                message,
+            } => {
+                self.inject_capability_unwind(token, capability, message, now_ms);
+                self.active = None;
+                self.core.cancel_pending();
+                self.session.abort_active_operation();
+                let (cap, msg) = self
+                    .pending_capability_error
+                    .take()
+                    .expect("pending capability error");
+                Ok(Some(make_error_event(
+                    &StructuredError::capability_unavailable(cap, msg),
+                )?))
+            }
+        }
+    }
+
     fn begin_call(
         &mut self,
         now: JsValue,

@@ -5,6 +5,11 @@
 //! UTF-8 writer is an explicit boundary operation, never a value conversion.
 use std::{cmp::Ordering, fmt, sync::Arc};
 
+#[cfg(target_pointer_width = "64")]
+const INLINE_CAP: usize = 22;
+#[cfg(not(target_pointer_width = "64"))]
+const INLINE_CAP: usize = 10;
+
 #[derive(Clone)]
 pub struct PklString(Repr, crate::value_identity::Token);
 
@@ -12,7 +17,14 @@ impl PartialEq for PklString {
     #[inline(always)]
     fn eq(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
+            (Repr::Inline { len: al, bytes: ab }, Repr::Inline { len: bl, bytes: bb }) => {
+                al == bl && ab[..usize::from(*al)] == bb[..usize::from(*bl)]
+            }
             (Repr::Utf8(a), Repr::Utf8(b)) => Arc::ptr_eq(a, b) || a.as_bytes() == b.as_bytes(),
+            (Repr::Inline { len, bytes }, Repr::Utf8(b))
+            | (Repr::Utf8(b), Repr::Inline { len, bytes }) => {
+                bytes[..usize::from(*len)] == *b.as_bytes()
+            }
             (Repr::Utf16(a), Repr::Utf16(b)) => Arc::ptr_eq(a, b) || a.as_ref() == b.as_ref(),
             _ => false,
         }
@@ -24,6 +36,10 @@ impl std::hash::Hash for PklString {
     #[inline]
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         match &self.0 {
+            Repr::Inline { len, bytes } => {
+                0u8.hash(state);
+                bytes[..usize::from(*len)].hash(state);
+            }
             Repr::Utf8(s) => {
                 0u8.hash(state);
                 s.as_bytes().hash(state);
@@ -36,10 +52,59 @@ impl std::hash::Hash for PklString {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 enum Repr {
+    Inline { len: u8, bytes: [u8; INLINE_CAP] },
     Utf8(Arc<str>),
     Utf16(Arc<[u16]>),
+}
+
+// Inline SSO must not grow `PklString` or `Value` on either 64-bit native or 32-bit wasm32.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<Repr>() == 24);
+#[cfg(target_pointer_width = "32")]
+const _: () = assert!(std::mem::size_of::<Repr>() == 12);
+
+impl Repr {
+    #[inline]
+    const fn empty_inline() -> Self {
+        Self::Inline {
+            len: 0,
+            bytes: [0u8; INLINE_CAP],
+        }
+    }
+
+    #[inline]
+    fn from_str(text: &str) -> Self {
+        if text.len() <= INLINE_CAP {
+            let mut bytes = [0u8; INLINE_CAP];
+            bytes[..text.len()].copy_from_slice(text.as_bytes());
+            Self::Inline {
+                len: text.len() as u8,
+                bytes,
+            }
+        } else {
+            Self::Utf8(text.into())
+        }
+    }
+
+    #[inline]
+    fn as_utf8_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Inline { len, bytes } => Some(&bytes[..usize::from(*len)]),
+            Self::Utf8(text) => Some(text.as_bytes()),
+            Self::Utf16(_) => None,
+        }
+    }
+
+    #[inline]
+    fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::Inline { len, bytes } => std::str::from_utf8(&bytes[..usize::from(*len)]).ok(),
+            Self::Utf8(text) => Some(text),
+            Self::Utf16(_) => None,
+        }
+    }
 }
 
 impl PklString {
@@ -48,7 +113,7 @@ impl PklString {
     pub(crate) fn source_literal(&self) -> Self {
         if self.is_empty() {
             Self(
-                Repr::Utf8("".into()),
+                Repr::empty_inline(),
                 crate::value_identity::Token::empty_string(),
             )
         } else {
@@ -80,16 +145,25 @@ impl PklString {
         }
     }
 
+    #[inline]
     pub fn as_str(&self) -> Option<&str> {
-        match &self.0 {
-            Repr::Utf8(text) => Some(text),
-            Repr::Utf16(_) => None,
-        }
+        self.0.as_str()
+    }
+
+    #[inline]
+    pub(crate) fn is_utf8(&self) -> bool {
+        !matches!(self.0, Repr::Utf16(_))
+    }
+
+    #[inline]
+    pub(crate) fn as_utf8_bytes(&self) -> Option<&[u8]> {
+        self.0.as_utf8_bytes()
     }
 
     #[inline]
     pub(crate) fn len_bytes(&self) -> usize {
         match &self.0 {
+            Repr::Inline { len, .. } => usize::from(*len),
             Repr::Utf8(text) => text.len(),
             Repr::Utf16(units) => units.len().saturating_mul(2),
         }
@@ -97,14 +171,18 @@ impl PklString {
 
     pub fn encode_utf16(&self) -> impl Iterator<Item = u16> + Clone + '_ {
         match &self.0 {
-            Repr::Utf8(text) => Units::Utf8(text.encode_utf16()),
+            Repr::Inline { .. } | Repr::Utf8(_) => {
+                Units::Utf8(self.0.as_str().expect("valid UTF-8").encode_utf16())
+            }
             Repr::Utf16(units) => Units::Utf16(units.iter().copied()),
         }
     }
 
     pub fn code_point_len(&self) -> usize {
         match &self.0 {
-            Repr::Utf8(text) => text.chars().count(),
+            Repr::Inline { .. } | Repr::Utf8(_) => {
+                self.0.as_str().expect("valid UTF-8").chars().count()
+            }
             Repr::Utf16(units) => char::decode_utf16(units.iter().copied()).count(),
         }
     }
@@ -112,15 +190,18 @@ impl PklString {
     /// Select one Java code point, retaining an unmatched surrogate as a unit.
     pub(crate) fn code_point_at(&self, index: usize) -> Option<Self> {
         match &self.0 {
-            Repr::Utf8(text) => text
+            Repr::Inline { .. } | Repr::Utf8(_) => self
+                .0
+                .as_str()
+                .expect("valid UTF-8")
                 .chars()
                 .nth(index)
-                .map(|point| point.to_string().into()),
+                .map(|point| Self::from(&*point.encode_utf8(&mut [0u8; 4]))),
             Repr::Utf16(units) => {
                 char::decode_utf16(units.iter().copied())
                     .nth(index)
                     .map(|point| match point {
-                        Ok(point) => point.to_string().into(),
+                        Ok(point) => Self::from(&*point.encode_utf8(&mut [0u8; 4])),
                         Err(point) => Self::from_utf16(vec![point.unpaired_surrogate()]),
                     })
             }
@@ -167,7 +248,7 @@ impl PklString {
         }
         if count == 0 {
             return Ok(Self(
-                Repr::Utf8("".into()),
+                Repr::empty_inline(),
                 crate::value_identity::Token::empty_string(),
             ));
         }
@@ -194,7 +275,7 @@ impl PklString {
         }
         if end == 0 {
             return Self(
-                Repr::Utf8("".into()),
+                Repr::empty_inline(),
                 crate::value_identity::Token::empty_string(),
             );
         }
@@ -202,8 +283,10 @@ impl PklString {
         Self::from_utf16(units)
     }
 
+    #[inline]
     pub fn is_empty(&self) -> bool {
         match &self.0 {
+            Repr::Inline { len, .. } => *len == 0,
             Repr::Utf8(text) => text.is_empty(),
             Repr::Utf16(units) => units.is_empty(),
         }
@@ -256,30 +339,36 @@ impl PklString {
     }
 
     pub fn concat(&self, other: &Self) -> Self {
-        if let (Repr::Utf8(a), Repr::Utf8(b)) = (&self.0, &other.0) {
+        if let (Some(a), Some(b)) = (self.0.as_utf8_bytes(), other.0.as_utf8_bytes()) {
             if a.is_empty() {
-                return Self(
-                    Repr::Utf8(Arc::clone(b)),
-                    crate::value_identity::Token::fresh(),
-                );
+                return Self(other.0.clone(), crate::value_identity::Token::fresh());
             }
             if b.is_empty() {
+                return Self(self.0.clone(), crate::value_identity::Token::fresh());
+            }
+            let total = a.len() + b.len();
+            if total <= INLINE_CAP {
+                let mut bytes = [0u8; INLINE_CAP];
+                bytes[..a.len()].copy_from_slice(a);
+                bytes[a.len()..total].copy_from_slice(b);
                 return Self(
-                    Repr::Utf8(Arc::clone(a)),
+                    Repr::Inline {
+                        len: total as u8,
+                        bytes,
+                    },
                     crate::value_identity::Token::fresh(),
                 );
             }
-            let total = a.len() + b.len();
             if total <= 256 {
                 let mut buf = [0u8; 256];
-                buf[..a.len()].copy_from_slice(a.as_bytes());
-                buf[a.len()..total].copy_from_slice(b.as_bytes());
+                buf[..a.len()].copy_from_slice(a);
+                buf[a.len()..total].copy_from_slice(b);
                 let s = std::str::from_utf8(&buf[..total]).expect("valid UTF-8 concat");
                 return Self::from(s);
             }
             let mut out = String::with_capacity(total);
-            out.push_str(a);
-            out.push_str(b);
+            out.push_str(self.0.as_str().expect("valid UTF-8"));
+            out.push_str(other.0.as_str().expect("valid UTF-8"));
             return Self::from(out);
         }
         let mut builder = PklStringBuilder::default();
@@ -314,7 +403,7 @@ impl PklString {
     /// ASCII `?`. Call only when leaving the lossless language-value boundary.
     pub fn to_java_utf8(&self) -> String {
         match &self.0 {
-            Repr::Utf8(text) => (**text).to_owned(),
+            Repr::Inline { .. } | Repr::Utf8(_) => self.0.as_str().expect("valid UTF-8").to_owned(),
             Repr::Utf16(units) => char::decode_utf16(units.iter().copied())
                 .map(|unit| unit.unwrap_or('?'))
                 .collect(),
@@ -323,8 +412,9 @@ impl PklString {
 }
 
 impl Default for PklString {
+    #[inline]
     fn default() -> Self {
-        "".into()
+        Self(Repr::empty_inline(), crate::value_identity::Token::fresh())
     }
 }
 
@@ -347,35 +437,41 @@ impl From<&Arc<str>> for PklString {
 }
 
 impl From<&str> for PklString {
+    #[inline]
     fn from(text: &str) -> Self {
-        Self(
-            Repr::Utf8(text.into()),
-            crate::value_identity::Token::fresh(),
-        )
+        Self(Repr::from_str(text), crate::value_identity::Token::fresh())
     }
 }
 
 impl From<String> for PklString {
+    #[inline]
     fn from(text: String) -> Self {
-        Self(
-            Repr::Utf8(text.into()),
-            crate::value_identity::Token::fresh(),
-        )
+        if text.len() <= INLINE_CAP {
+            Self(Repr::from_str(&text), crate::value_identity::Token::fresh())
+        } else {
+            Self(
+                Repr::Utf8(text.into()),
+                crate::value_identity::Token::fresh(),
+            )
+        }
     }
 }
 
 impl From<Arc<str>> for PklString {
+    #[inline]
     fn from(text: Arc<str>) -> Self {
-        Self(Repr::Utf8(text), crate::value_identity::Token::fresh())
+        if text.len() <= INLINE_CAP {
+            Self(Repr::from_str(&text), crate::value_identity::Token::fresh())
+        } else {
+            Self(Repr::Utf8(text), crate::value_identity::Token::fresh())
+        }
     }
 }
 
 impl Ord for PklString {
     #[inline]
     fn cmp(&self, other: &Self) -> Ordering {
-        if let (Repr::Utf8(a), Repr::Utf8(b)) = (&self.0, &other.0) {
-            let ab = a.as_bytes();
-            let bb = b.as_bytes();
+        if let (Some(ab), Some(bb)) = (self.0.as_utf8_bytes(), other.0.as_utf8_bytes()) {
             if std::ptr::eq(ab.as_ptr(), bb.as_ptr()) && ab.len() == bb.len() {
                 return Ordering::Equal;
             }
@@ -396,6 +492,8 @@ impl Ord for PklString {
             while i > 0 && (ab[i] & 0xc0) == 0x80 {
                 i -= 1;
             }
+            let a = self.0.as_str().expect("valid UTF-8");
+            let b = other.0.as_str().expect("valid UTF-8");
             return a[i..].encode_utf16().cmp(b[i..].encode_utf16());
         }
         self.encode_utf16().cmp(other.encode_utf16())
@@ -469,6 +567,11 @@ impl PklStringBuilder {
             .map_or(self.text.len(), |units| units.len().saturating_mul(2))
     }
 
+    #[inline]
+    pub(crate) fn utf8_mut(&mut self) -> Option<&mut String> {
+        self.units.is_none().then_some(&mut self.text)
+    }
+
     pub(crate) fn push_str(&mut self, text: &str) {
         match &mut self.units {
             Some(units) => units.extend(text.encode_utf16()),
@@ -526,6 +629,7 @@ impl PartialEq<str> for PklString {
         // Canonical invariant: `Repr::Utf16` always contains at least one
         // unmatched surrogate, whereas a valid Rust `&str` never does.
         match &self.0 {
+            Repr::Inline { len, bytes } => bytes[..usize::from(*len)] == *other.as_bytes(),
             Repr::Utf8(text) => text.as_bytes() == other.as_bytes(),
             Repr::Utf16(_) => false,
         }
@@ -546,16 +650,16 @@ impl PartialEq<String> for PklString {
 impl PklString {
     #[inline]
     pub fn starts_with(&self, prefix: &str) -> bool {
-        if let Repr::Utf8(text) = &self.0 {
-            return text.starts_with(prefix);
+        if let Some(bytes) = self.0.as_utf8_bytes() {
+            return bytes.starts_with(prefix.as_bytes());
         }
         let mut units = self.encode_utf16();
         prefix.encode_utf16().all(|unit| units.next() == Some(unit))
     }
     #[inline]
     pub fn ends_with(&self, suffix: &str) -> bool {
-        if let Repr::Utf8(text) = &self.0 {
-            return text.ends_with(suffix);
+        if let Some(bytes) = self.0.as_utf8_bytes() {
+            return bytes.ends_with(suffix.as_bytes());
         }
         self.encode_utf16()
             .collect::<Vec<_>>()
@@ -563,7 +667,7 @@ impl PklString {
     }
     #[inline]
     pub fn contains(&self, needle: &str) -> bool {
-        if let Repr::Utf8(text) = &self.0 {
+        if let Some(text) = self.0.as_str() {
             return text.contains(needle);
         }
         let needle: Vec<_> = needle.encode_utf16().collect();

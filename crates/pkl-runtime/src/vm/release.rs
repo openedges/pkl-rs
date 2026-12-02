@@ -59,7 +59,7 @@ impl Vm {
             vec![
                 ("major", Value::Int(0.into())),
                 ("minor", Value::Int(33.into())),
-                ("patch", Value::Int(0.into())),
+                ("patch", Value::Int(1.into())),
                 ("preRelease", Value::Null),
                 ("build", Value::Null),
             ],
@@ -78,7 +78,7 @@ impl Vm {
             doc_class,
             vec![(
                 "homepage",
-                Value::string("https://pkl-lang.org/main/0.33.0/"),
+                Value::string("https://pkl-lang.org/main/0.33.1/"),
             )],
         )?;
 
@@ -116,7 +116,7 @@ impl Vm {
         } else {
             format!("Java {java_version}")
         };
-        let version_info = format!("Pkl 0.33.0 ({os_part}, {flavor})");
+        let version_info = format!("Pkl 0.33.1 ({os_part}, {flavor})");
 
         // 5. Release
         let rel_class = self.get_or_create_module_class(module_id, "Release")?;
@@ -125,7 +125,7 @@ impl Vm {
             vec![
                 ("version", Value::Object(version_obj)),
                 ("versionInfo", Value::string(version_info)),
-                ("commitId", Value::string("5ee1f29")),
+                ("commitId", Value::string("98b6f96")),
                 ("sourceCode", Value::Object(sc)),
                 ("documentation", Value::Object(doc)),
                 ("standardLibrary", Value::Object(stdlib)),

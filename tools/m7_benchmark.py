@@ -67,6 +67,8 @@ import oracle
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKLOADS_PATH = Path("benchmarks/m7_workloads.json")
+SCALE_WORKLOADS_PATH = Path("benchmarks/scale_workloads.json")
+VALID_SUITES = ("m7", "scale")
 M0_GRAALVM_REF_PATH = Path("reports/m0/benchmarks.json")
 BENCHMARK_JAVA = Path("tools/java/Benchmark.java")
 JAVA_TYPED_BENCH = Path("benchmarks/m7_fixtures/JavaTypedBench.java")
@@ -75,6 +77,9 @@ M4_HOST_IO_DIR = Path("tests/fixtures/m4/host_io")
 
 DEFAULT_CACHED_TEMURIN = Path(
     ".cache/oracle/temurin-21.0.13.1+2-LTS/jdk-21.0.13.1+2/Contents/Home/bin/java"
+)
+FALLBACK_CACHED_TEMURIN = Path(
+    ".cache/oracle/temurin-21.0.13.1/jdk-21.0.13.1+2/Contents/Home/bin/java"
 )
 
 ALL_FAMILIES = (
@@ -89,6 +94,14 @@ ALL_FAMILIES = (
     "napi",
     "wasm-node",
     "wasm-browser",
+)
+
+ALL_SCALE_FAMILIES = (
+    "dag-generator",
+    "reactive-schema",
+    "yaml-translate",
+    "test-suite",
+    "formatter-scale",
 )
 
 NATIVE_IMAGE_ELIGIBLE_MODES = ("cold-cli", "steady-server")
@@ -106,11 +119,11 @@ NATIVE_IMAGE_ELIGIBLE_FAMILIES = frozenset(
 )
 VALID_BASELINES = ("both", "native-image", "jvm")
 NATIVE_IMAGE_API_NA_REASON = (
-    "Official Apple Pkl 0.33.0 native-image only ships CLI executables (pkl, pkldoc) "
+    "Official Apple Pkl 0.33.1 native-image only ships CLI executables (pkl, pkldoc) "
     "and has no embeddable Java/JS/Wasm API."
 )
 REPL_JLINE_STDERR_NOTE = (
-    'Official Apple Pkl 0.33.0 native-image pkl repl reads System.getProperty("user.home")/.pkl/repl-history '
+    'Official Apple Pkl 0.33.1 native-image pkl repl reads System.getProperty("user.home")/.pkl/repl-history '
     "via JLine and may emit benign JLine history log lines to stderr; Rust pkl repl remains strictly "
     'verified for stderr == b"" and 100% raw-byte stdout parity.'
 )
@@ -135,6 +148,12 @@ SOURCE_SNAPSHOT_GLOBS = (
     "benchmarks/m7_fixtures/**/*",
     "tools/m7_benchmark.py",
     "tools/java/Benchmark.java",
+)
+
+SCALE_SOURCE_SNAPSHOT_GLOBS = SOURCE_SNAPSHOT_GLOBS + (
+    "benchmarks/scale_workloads.json",
+    "benchmarks/scale_fixtures/**/*",
+    "tools/m7_js_analysis.py",
 )
 
 
@@ -212,7 +231,7 @@ def validate_native_image_lock(root: Path = ROOT) -> dict[str, Any]:
     if not lock_path.is_file():
         raise ValueError(f"missing oracle.lock.json at {lock_path}")
     lock = json.loads(lock_path.read_bytes())
-    if lock.get("schema") != 1 or lock.get("version") != "0.33.0":
+    if lock.get("schema") != 1 or lock.get("version") != "0.33.1":
         raise ValueError("oracle.lock.json schema/version mismatch")
     native_cfg = lock.get("native_image")
     if not isinstance(native_cfg, dict):
@@ -250,7 +269,7 @@ def validate_native_image_lock(root: Path = ROOT) -> dict[str, Any]:
 def is_benign_jline_repl_stderr(stderr_bytes: bytes) -> bool:
     """Return True iff `stderr_bytes` is empty or contains solely benign JLine history log lines.
 
-    Official Apple Pkl 0.33.0 native-image `pkl repl` resolves `System.getProperty("user.home")`
+    Official Apple Pkl 0.33.1 native-image `pkl repl` resolves `System.getProperty("user.home")`
     from the OS user record rather than `$HOME`, so JLine may log benign history messages
     (`INFO: History file ...` or `WARNING: Failed to load/save history` with `repl-history`
     `DefaultHistory` stack traces). Any Pkl diagnostic or non-JLine error is rejected.
@@ -301,7 +320,7 @@ def is_benign_jline_repl_stderr(stderr_bytes: bytes) -> bool:
 def load_contract(root: Path = ROOT) -> dict[str, Any]:
     path = root / WORKLOADS_PATH
     contract = json.loads(path.read_bytes())
-    if contract.get("schema_version") != 1 or contract.get("baseline") != "0.33.0":
+    if contract.get("schema_version") != 1 or contract.get("baseline") != "0.33.1":
         raise ValueError("unknown M7 benchmark contract schema_version or baseline")
     targets = contract.get("target_ratios", {})
     t_max = targets.get("execution_time_max")
@@ -463,10 +482,12 @@ def ensure_pinned_oracle(root: Path) -> dict[str, Any]:
     injected = False
     try:
         if not prev_java:
-            cached = root / DEFAULT_CACHED_TEMURIN
-            if cached.is_file():
-                os.environ["PKL_ORACLE_JAVA"] = str(cached)
-                injected = True
+            for rel_candidate in (DEFAULT_CACHED_TEMURIN, FALLBACK_CACHED_TEMURIN):
+                cached = root / rel_candidate
+                if cached.is_file():
+                    os.environ["PKL_ORACLE_JAVA"] = str(cached)
+                    injected = True
+                    break
         meta = oracle.ensure_oracle(root, fetch=False, profile="reference")
     finally:
         if injected:
@@ -958,7 +979,7 @@ def build_rust_artifacts(
     need_probe = full_catalog or (use_jvm and bool(fams & {"core-6", "reflection-stdlib"}))
     need_napi = use_jvm and "napi" in fams
     need_wasm = use_jvm and bool(fams & {"wasm-node", "wasm-browser"})
-    node_bin = shutil.which("node")
+    node_bin = oracle.resolve_node_binary()
 
     build_record: dict[str, Any] = {
         "source_binding": "preexisting-binary" if skip_build else "recorded-build",
@@ -971,8 +992,14 @@ def build_rust_artifacts(
     wasm_binding = "preexisting-binary"
 
     if not skip_build:
+        cargo_bin = oracle.resolve_cargo_binary(root)
+        if not cargo_bin:
+            raise RuntimeError(
+                "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+            )
+        cargo_env = oracle.cargo_subprocess_env(cargo_bin)
         cmd = [
-            "cargo",
+            cargo_bin,
             "build",
             "--release",
             "--locked",
@@ -985,7 +1012,7 @@ def build_rust_artifacts(
             cmd.extend(["-p", "pkl-doc", "--bin", "pkldoc"])
         if need_probe:
             cmd.extend(["-p", "pkl-lang", "--example", "m7_bench_probe"])
-        build_cap = capture_wait4(cmd, root, dict(os.environ), destination / "build/rust-release", timeout=600)
+        build_cap = capture_wait4(cmd, root, cargo_env, destination / "build/rust-release", timeout=600)
         if build_cap["status"] != "executed" or build_cap["exit_code"] != 0:
             err = raw_channel(build_cap, "stderr").decode("utf-8", errors="replace")
             raise RuntimeError(f"Rust release build failed (rc={build_cap['exit_code']}): {err[-1000:]}")
@@ -1000,7 +1027,14 @@ def build_rust_artifacts(
             if not node_bin:
                 raise RuntimeError("node executable required to rebuild @openedges/pkl-napi")
             napi_cmd = [node_bin, str(root / "packages/pkl-napi/scripts/build.mjs")]
-            napi_cap = capture_wait4(napi_cmd, root, dict(os.environ), destination / "build/napi-build", timeout=600)
+            napi_env = oracle.cargo_subprocess_env(cargo_bin, oracle.node_subprocess_env(node_bin))
+            napi_cap = capture_wait4(
+                napi_cmd,
+                root,
+                napi_env,
+                destination / "build/napi-build",
+                timeout=600,
+            )
             if napi_cap["status"] != "executed" or napi_cap["exit_code"] != 0:
                 err = raw_channel(napi_cap, "stderr").decode("utf-8", errors="replace")
                 raise RuntimeError(f"@openedges/pkl-napi build failed (rc={napi_cap['exit_code']}): {err[-1000:]}")
@@ -1010,7 +1044,7 @@ def build_rust_artifacts(
         if need_wasm:
             if not node_bin:
                 raise RuntimeError("node executable required to rebuild @openedges/pkl-wasm")
-            wasm_env = dict(os.environ)
+            wasm_env = oracle.cargo_subprocess_env(cargo_bin, oracle.node_subprocess_env(node_bin))
             m1_tools_bin = root / ".cache/m1-tools/bin"
             if m1_tools_bin.is_dir():
                 wasm_env["PATH"] = f"{m1_tools_bin}{os.pathsep}{wasm_env.get('PATH', '')}"
@@ -1363,7 +1397,7 @@ def _run_cold_cli_pair(
             "elapsed_ns": n_time,
             "peak_rss_bytes": n_rss,
             "samples": native_samples,
-            "memory_boundary": "Whole Official Apple Pkl 0.33.0 native-image cold CLI process via os.wait4 ru_maxrss",
+            "memory_boundary": "Whole Official Apple Pkl 0.33.1 native-image cold CLI process via os.wait4 ru_maxrss",
         }
         if allow_native_jline_stderr and ni_pf_err is not None:
             native_block["stderr_policy"] = "jline-history-log-recorded"
@@ -1719,7 +1753,7 @@ def _run_output_files_workload(
             "elapsed_ns": n_time,
             "peak_rss_bytes": n_rss,
             "samples": native_samples,
-            "memory_boundary": "Whole Official Apple Pkl 0.33.0 native-image cold CLI process via os.wait4 ru_maxrss",
+            "memory_boundary": "Whole Official Apple Pkl 0.33.1 native-image cold CLI process via os.wait4 ru_maxrss",
         }
         vs_native = evaluate_ratio_verdict(
             r_time["median"],
@@ -1883,7 +1917,7 @@ def _run_pkldoc_workload(
             "elapsed_ns": n_time,
             "peak_rss_bytes": n_rss,
             "samples": native_samples,
-            "memory_boundary": "Whole Official Apple Pkl 0.33.0 native-image pkldoc process via os.wait4 ru_maxrss",
+            "memory_boundary": "Whole Official Apple Pkl 0.33.1 native-image pkldoc process via os.wait4 ru_maxrss",
         }
         vs_native = evaluate_ratio_verdict(
             r_time["median"],
@@ -2211,7 +2245,7 @@ def _run_server_workload(
             "fork_median_operation_ns": n_op,
             "fork_peak_rss_bytes": n_rss,
             "runs": native_runs,
-            "memory_boundary": "Whole Official Apple Pkl 0.33.0 native-image pkl server process via os.wait4 ru_maxrss",
+            "memory_boundary": "Whole Official Apple Pkl 0.33.1 native-image pkl server process via os.wait4 ru_maxrss",
         }
         vs_native = evaluate_ratio_verdict(
             r_op["median"],
@@ -2359,9 +2393,9 @@ def _run_js_binding_workload(
     target = workload["target"]  # "napi" | "wasm-node" | "wasm-browser"
     op_mode = workload["op_mode"]
     module = (root / workload["module"]).resolve()
-    node_bin = shutil.which("node")
+    node_bin = oracle.resolve_node_binary()
     if not node_bin:
-        raise RuntimeError("node executable not found on PATH")
+        raise RuntimeError("working node executable not found (checked PKL_NODE_BIN, PATH, mise, nvm, and standard paths)")
 
     # Preflight Java exact raw text (and pkl-binary when typed-conversion) BEFORE running JS!
     pf_state = folder / "state/java-preflight-text"
@@ -2430,7 +2464,7 @@ def _run_js_binding_workload(
     }
     write_json(plan_path, plan)
 
-    run_env = dict(os.environ)
+    run_env = oracle.node_subprocess_env(node_bin)
     run_env.update({"LC_ALL": "C", "LANG": "C", "TZ": "UTC", "NO_COLOR": "1"})
     cap = capture_wait4(
         [node_bin, str(driver), str(plan_path), str(result_path)],
@@ -3111,7 +3145,7 @@ def run_suite(
             "recursive_optimization": m0_ref.get("recursive_optimization"),
             "provenance_note": (
                 "Archived optimizing GraalVM CE 25.0.1 baseline from M0 (reports/m0/benchmarks.json), "
-                "strictly separated from live Official Apple Pkl 0.33.0 native-image and "
+                "strictly separated from live Official Apple Pkl 0.33.1 native-image and "
                 "Eclipse Adoptium Temurin 21.0.13.1+2-LTS head-to-head runs."
             ),
         },
@@ -3144,6 +3178,1262 @@ def run_suite(
     return report
 
 
+# ---------------------------------------------------------------------------
+# Additive `--suite scale` support (100% separate from strict M7 contract)
+# ---------------------------------------------------------------------------
+
+
+def load_scale_contract(root: Path = ROOT) -> dict[str, Any]:
+    path = root / SCALE_WORKLOADS_PATH
+    if not path.is_file():
+        raise ValueError(f"missing scale benchmark contract: {path}")
+    contract = json.loads(path.read_bytes())
+    if contract.get("schema_version") != 1 or contract.get("suite") != "scale" or contract.get("baseline") != "0.33.1":
+        raise ValueError("unknown scale benchmark contract schema_version, suite, or baseline")
+    targets = contract.get("target_ratios", {})
+    if (
+        isinstance(targets.get("execution_time_max"), bool)
+        or isinstance(targets.get("peak_rss_max"), bool)
+        or targets.get("execution_time_max") != 1.0
+        or targets.get("peak_rss_max") != 1.0
+    ):
+        raise ValueError("scale target_ratios must enforce execution_time_max == 1.0 and peak_rss_max == 1.0")
+    validate_native_image_lock(root)
+    fams = contract.get("families")
+    if not isinstance(fams, list) or set(fams) != set(ALL_SCALE_FAMILIES):
+        raise ValueError(f"scale contract families must match {list(ALL_SCALE_FAMILIES)}")
+    for profile_name in ("full", "quick"):
+        if profile_name not in contract.get("profiles", {}):
+            raise ValueError(f"missing scale profile: {profile_name}")
+        if profile_name not in contract.get("js_sampling", {}):
+            raise ValueError(f"missing scale js_sampling: {profile_name}")
+    if contract["profiles"]["quick"].get("strict_eligible"):
+        raise ValueError("scale quick profile must never be strict_eligible")
+
+    seen_ids: set[str] = set()
+    for w in contract.get("workloads", []):
+        wid = w["id"]
+        if wid in seen_ids:
+            raise ValueError(f"duplicate scale workload id: {wid}")
+        seen_ids.add(wid)
+        if w.get("family") not in ALL_SCALE_FAMILIES:
+            raise ValueError(f"unknown scale family for {wid}: {w.get('family')}")
+        for key in ("module", "api_module", "input_file"):
+            if key in w:
+                p = (root / w[key]).resolve()
+                if not p.is_relative_to(root.resolve()) or not p.is_file():
+                    raise ValueError(f"missing scale fixture file for {wid}: {w[key]}")
+        for key in ("project_dir", "test_dir"):
+            if key in w:
+                p = (root / w[key]).resolve()
+                if not p.is_relative_to(root.resolve()) or not p.is_dir():
+                    raise ValueError(f"missing scale fixture dir for {wid}: {w[key]}")
+        if w.get("kind") == "cli_test_suite":
+            tfiles = sorted((root / w["test_dir"]).glob(w.get("test_glob", "*_test.pkl")))
+            if not tfiles:
+                raise ValueError(f"scale test suite {wid} matched zero test files")
+
+    for jw in contract.get("js_workloads", []):
+        wid = jw["id"]
+        if wid in seen_ids:
+            raise ValueError(f"duplicate scale js_workload id: {wid}")
+        seen_ids.add(wid)
+        if jw.get("family") not in ALL_SCALE_FAMILIES:
+            raise ValueError(f"unknown scale family for {wid}: {jw.get('family')}")
+        cmod = (root / jw["cli_module"]).resolve()
+        if not cmod.is_relative_to(root.resolve()) or not cmod.is_file():
+            raise ValueError(f"missing scale js_workload cli_module for {wid}: {jw['cli_module']}")
+        for uri, rel in jw.get("memory_modules", {}).items():
+            mp = (root / rel).resolve()
+            if not mp.is_relative_to(root.resolve()) or not mp.is_file():
+                raise ValueError(f"missing scale memory module for {wid} ({uri}): {rel}")
+        for pk, rel in jw.get("property_files", {}).items():
+            pp = (root / rel).resolve()
+            if not pp.is_relative_to(root.resolve()) or not pp.is_file():
+                raise ValueError(f"missing scale property_file for {wid} ({pk}): {rel}")
+        if not jw.get("scenarios"):
+            raise ValueError(f"scale js_workload {wid} must declare at least one scenario")
+
+    for drv in ("bench_scale_napi.mjs", "bench_scale_wasm_node.mjs", "bench_scale_wasm_browser.mjs"):
+        p = root / "benchmarks/scale_fixtures" / drv
+        if not p.is_file():
+            raise ValueError(f"missing scale JS benchmark driver: {p}")
+
+    return contract
+
+
+def expected_scale_workload_sets(contract: dict[str, Any]) -> tuple[set[str], set[str]]:
+    """Return `(all_scale_workload_mode_ids, native_image_eligible_ids)`."""
+    all_ids: set[str] = set()
+    native_ids: set[str] = set()
+    for w in contract.get("workloads", []):
+        modes = w.get("modes", ["cold-cli"])
+        for mode in modes:
+            rid = f"{w['id']}:{mode}"
+            all_ids.add(rid)
+            if mode in NATIVE_IMAGE_ELIGIBLE_MODES:
+                native_ids.add(rid)
+    for jw in contract.get("js_workloads", []):
+        for target in jw.get("targets", []):
+            all_ids.add(f"{jw['id']}:{target}")
+    return all_ids, native_ids
+
+
+def scale_source_snapshot(root: Path) -> tuple[dict[str, str], str]:
+    files: dict[str, str] = {}
+    for pattern in SCALE_SOURCE_SNAPSHOT_GLOBS:
+        for p in sorted(root.glob(pattern)):
+            if p.is_file() and not p.is_symlink():
+                rel = p.relative_to(root).as_posix()
+                files[rel] = file_digest(p)
+    encoded = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return files, digest(encoded)
+
+
+def build_scale_artifacts(
+    root: Path,
+    destination: Path,
+    *,
+    skip_build: bool,
+    selected_families: set[str],
+    baseline: str,
+    contract: dict[str, Any],
+) -> dict[str, Any]:
+    pkl_bin = root / "target/release/pkl"
+    probe_bin = root / "target/release/examples/m7_bench_probe"
+    napi_node = root / "packages/pkl-napi/native"
+    wasm_bg = root / "packages/pkl-wasm/dist/wasm/pkl_wasm_bg.wasm"
+
+    use_jvm = baseline in ("both", "jvm")
+    need_probe = use_jvm and any(
+        w.get("family") in selected_families and w.get("kind") == "cli_and_api" for w in contract.get("workloads", [])
+    )
+    js_selected = [jw for jw in contract.get("js_workloads", []) if jw.get("family") in selected_families]
+    need_napi = any("napi" in jw.get("targets", []) for jw in js_selected)
+    need_wasm = any(bool(set(jw.get("targets", [])) & {"wasm-node", "wasm-browser"}) for jw in js_selected)
+    node_bin = oracle.resolve_node_binary()
+
+    build_record: dict[str, Any] = {
+        "source_binding": "preexisting-binary" if skip_build else "recorded-build",
+        "commands": [],
+    }
+    pkl_binding = "preexisting-binary"
+    probe_binding = "preexisting-binary"
+    napi_binding = "preexisting-binary"
+    wasm_binding = "preexisting-binary"
+
+    if not skip_build:
+        cargo_bin = oracle.resolve_cargo_binary(root)
+        if not cargo_bin:
+            raise RuntimeError(
+                "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+            )
+        cargo_env = oracle.cargo_subprocess_env(cargo_bin)
+        cmd = [cargo_bin, "build", "--release", "--locked", "-p", "pkl-cli", "--bin", "pkl"]
+        if need_probe:
+            cmd.extend(["-p", "pkl-lang", "--example", "m7_bench_probe"])
+        build_cap = capture_wait4(cmd, root, cargo_env, destination / "build/rust-release", timeout=600)
+        if build_cap["status"] != "executed" or build_cap["exit_code"] != 0:
+            err = raw_channel(build_cap, "stderr").decode("utf-8", errors="replace")
+            raise RuntimeError(f"Rust release build failed (rc={build_cap['exit_code']}): {err[-1000:]}")
+        build_record["commands"].append({"cmd": cmd, "capture": "build/rust-release/result.json"})
+        pkl_binding = "recorded-build"
+        if need_probe:
+            probe_binding = "recorded-build"
+
+        if need_napi:
+            if not node_bin:
+                raise RuntimeError("node executable required to rebuild @openedges/pkl-napi")
+            napi_cmd = [node_bin, str(root / "packages/pkl-napi/scripts/build.mjs")]
+            napi_env = oracle.cargo_subprocess_env(cargo_bin, oracle.node_subprocess_env(node_bin))
+            napi_cap = capture_wait4(
+                napi_cmd,
+                root,
+                napi_env,
+                destination / "build/napi-build",
+                timeout=600,
+            )
+            if napi_cap["status"] != "executed" or napi_cap["exit_code"] != 0:
+                err = raw_channel(napi_cap, "stderr").decode("utf-8", errors="replace")
+                raise RuntimeError(f"@openedges/pkl-napi build failed (rc={napi_cap['exit_code']}): {err[-1000:]}")
+            build_record["commands"].append({"cmd": napi_cmd, "capture": "build/napi-build/result.json"})
+            napi_binding = "recorded-build"
+
+        if need_wasm:
+            if not node_bin:
+                raise RuntimeError("node executable required to rebuild @openedges/pkl-wasm")
+            wasm_env = oracle.cargo_subprocess_env(cargo_bin, oracle.node_subprocess_env(node_bin))
+            m1_tools_bin = root / ".cache/m1-tools/bin"
+            if m1_tools_bin.is_dir():
+                wasm_env["PATH"] = f"{m1_tools_bin}{os.pathsep}{wasm_env.get('PATH', '')}"
+            wasm_cmd = [node_bin, str(root / "packages/pkl-wasm/scripts/build.mjs")]
+            wasm_cap = capture_wait4(wasm_cmd, root, wasm_env, destination / "build/wasm-build", timeout=600)
+            if wasm_cap["status"] != "executed" or wasm_cap["exit_code"] != 0:
+                err = raw_channel(wasm_cap, "stderr").decode("utf-8", errors="replace")
+                raise RuntimeError(f"@openedges/pkl-wasm build failed (rc={wasm_cap['exit_code']}): {err[-1000:]}")
+            build_record["commands"].append({"cmd": wasm_cmd, "capture": "build/wasm-build/result.json"})
+            wasm_binding = "recorded-build"
+
+    artifacts: dict[str, Any] = {}
+    for label, path, is_required, binding in (
+        ("pkl", pkl_bin, True, pkl_binding),
+        ("m7_bench_probe", probe_bin, need_probe, probe_binding),
+        ("wasm_bg", wasm_bg, need_wasm, wasm_binding),
+    ):
+        if not path.is_file():
+            if is_required:
+                raise ValueError(f"missing required candidate artifact ({label}): {path}")
+            continue
+        artifacts[label] = {
+            "path": str(path),
+            "rel_path": path.relative_to(root).as_posix(),
+            "sha256": file_digest(path),
+            "bytes": path.stat().st_size,
+            "source_binding": binding,
+        }
+    napi_addons = sorted(napi_node.glob("*.node")) if napi_node.is_dir() else []
+    if not napi_addons:
+        if need_napi:
+            raise ValueError(f"missing compiled @openedges/pkl-napi .node addon under {napi_node}")
+    else:
+        artifacts["napi_addon"] = {
+            "path": str(napi_addons[0]),
+            "rel_path": napi_addons[0].relative_to(root).as_posix(),
+            "sha256": file_digest(napi_addons[0]),
+            "bytes": napi_addons[0].stat().st_size,
+            "source_binding": napi_binding,
+        }
+    build_record["artifacts"] = artifacts
+    return build_record
+
+
+def _scale_eval_props_args(module: Path, props: dict[str, str], project_dir: Path | None = None) -> list[str]:
+    args = ["eval", "--no-cache"]
+    if project_dir is not None:
+        args.extend(["--project-dir", str(project_dir)])
+    else:
+        args.append("--no-project")
+    args.extend(["--settings", "pkl:settings", "--color=never"])
+    for k, v in props.items():
+        args.extend(["-p", f"{k}={v}"])
+    args.append(str(module))
+    return args
+
+
+def _preflight_scale_js_scenarios(
+    js_workload: dict[str, Any],
+    preflight_dir: Path,
+    oracle_meta: dict[str, Any] | None,
+    native_oracle_meta: dict[str, Any] | None,
+    root: Path,
+) -> dict[str, Path]:
+    """Capture 100% raw-byte expected outputs from pinned Pkl 0.33.1 for every JS scenario."""
+    if oracle_meta is None and native_oracle_meta is None:
+        raise ValueError("scale JS preflight requires at least one pinned oracle")
+    cli_mod = (root / js_workload["cli_module"]).resolve()
+    base_env = (oracle_meta or native_oracle_meta)["environment"]  # type: ignore[index]
+    expected_paths: dict[str, Path] = {}
+    for sc in js_workload["scenarios"]:
+        sc_name = sc["name"]
+        props = dict(sc.get("properties") or {})
+        args = _scale_eval_props_args(cli_mod, props)
+        st = preflight_dir / f"state-{sc_name}"
+        if oracle_meta is not None:
+            cmd = [*java_prefix_for_state(oracle_meta["command"], st), *args]
+        else:
+            assert native_oracle_meta is not None
+            cmd = [*native_oracle_meta["command"], *args]
+        cap = capture_wait4(cmd, root, build_isolated_env(base_env, st), preflight_dir / f"oracle-{sc_name}")
+        out_bytes, _ = verify_capture_raw(cap, expected_exit=0, expected_stderr=b"")
+        out_path = preflight_dir / f"expected-{sc_name}.bin"
+        out_path.write_bytes(out_bytes)
+        expected_paths[sc_name] = out_path
+    return expected_paths
+
+
+def _run_scale_js_workload(
+    js_workload: dict[str, Any],
+    target: str,
+    folder: Path,
+    destination: Path,
+    expected_by_scenario: dict[str, Path],
+    root: Path,
+    js_sampling: dict[str, Any],
+    contract: dict[str, Any],
+    cli_ref_row: dict[str, Any] | None,
+    napi_ref_row: dict[str, Any] | None,
+    *,
+    browser_engine: str = "chromium",
+    launch_args: list[str] | None = None,
+) -> dict[str, Any]:
+    wid = js_workload["id"]
+    node_bin = oracle.resolve_node_binary()
+    if not node_bin:
+        raise RuntimeError("working node executable not found (checked PKL_NODE_BIN, PATH, mise, nvm, and standard paths)")
+    driver_map = {
+        "napi": root / "benchmarks/scale_fixtures/bench_scale_napi.mjs",
+        "wasm-node": root / "benchmarks/scale_fixtures/bench_scale_wasm_node.mjs",
+        "wasm-browser": root / "benchmarks/scale_fixtures/bench_scale_wasm_browser.mjs",
+    }
+    driver = driver_map[target]
+    plan_path = folder / "plan.json"
+    result_path = folder / "js-result.json"
+    plan: dict[str, Any] = {
+        "repo_root": str(root),
+        "napi_pkg_dir": str(root / "packages/pkl-napi"),
+        "wasm_pkg_dir": str(root / "packages/pkl-wasm"),
+        "workload_id": wid,
+        "entry_uri": js_workload["entry_uri"],
+        "memory_modules": {uri: str((root / rel).resolve()) for uri, rel in js_workload["memory_modules"].items()},
+        "property_files": {
+            pk: str((root / rel).resolve()) for pk, rel in (js_workload.get("property_files") or {}).items()
+        },
+        "primary_scenario": js_workload["primary_scenario"],
+        "scenarios": [
+            {
+                "name": sc["name"],
+                "properties": sc.get("properties") or {},
+                "expected_text_path": str(expected_by_scenario[sc["name"]]),
+            }
+            for sc in js_workload["scenarios"]
+        ],
+        "sampling": js_sampling,
+    }
+    if target == "wasm-browser":
+        plan["browser_engine"] = browser_engine
+        plan["launch_args"] = launch_args or []
+    write_json(plan_path, plan)
+
+    run_env = oracle.node_subprocess_env(node_bin)
+    run_env.update({"LC_ALL": "C", "LANG": "C", "TZ": "UTC", "NO_COLOR": "1"})
+    cap = capture_wait4(
+        [node_bin, str(driver), str(plan_path), str(result_path)],
+        root,
+        run_env,
+        folder / "js-driver",
+        timeout=300.0,
+    )
+    verify_capture_raw(cap, expected_exit=0)
+    js_doc = json.loads(result_path.read_bytes())
+    if not js_doc.get("preflight_raw_byte_verified"):
+        raise ValueError(f"{wid}:{target}: scale JS driver did not confirm preflight_raw_byte_verified")
+    if target == "wasm-browser" and js_doc.get("browserErrors"):
+        raise ValueError(f"{wid}:{target}: browser reported browserErrors: {js_doc['browserErrors']}")
+
+    op_dist = distribution([r["ns_per_op"] for r in js_doc["measurements"]])
+    scenario_dists = {
+        name: distribution(vals) for name, vals in (js_doc.get("scenario_timings_ns") or {}).items() if vals
+    }
+    close_dists = {
+        name: distribution(vals) for name, vals in (js_doc.get("scenario_close_ns") or {}).items() if vals
+    }
+    edit_cycle_dist = (
+        distribution(js_doc["edit_cycle_total_ns"]) if js_doc.get("edit_cycle_total_ns") else None
+    )
+
+    if target == "wasm-browser":
+        rust_rss_bytes = float(js_doc["peak_tree_rss_bytes"])
+        mem_boundary = js_doc["memory_boundary"]
+    else:
+        rust_rss_bytes = float(cap["peak_rss_bytes"])
+        mem_boundary = f"Whole Node.js host process running {target} scale fresh-evaluator suite via os.wait4 ru_maxrss"
+
+    comparisons: dict[str, Any] = {}
+    vs_temurin = None
+    if cli_ref_row is not None:
+        r_cli_t = float(cli_ref_row["rust"]["elapsed_ns"]["median"])
+        r_cli_r = float(cli_ref_row["rust"]["peak_rss_bytes"]["median"])
+        comparisons["vs_native_rust_cli"] = {
+            "time_ratio": op_dist["median"] / r_cli_t,
+            "rss_ratio": rust_rss_bytes / r_cli_r,
+            "native_rust_cli_time_ns": r_cli_t,
+            "native_rust_cli_peak_rss_bytes": r_cli_r,
+        }
+        if cli_ref_row.get("native_image") is not None:
+            ni_t = float(cli_ref_row["native_image"]["elapsed_ns"]["median"])
+            ni_r = float(cli_ref_row["native_image"]["peak_rss_bytes"]["median"])
+            comparisons["vs_official_native_image_cli"] = {
+                "time_ratio": op_dist["median"] / ni_t,
+                "rss_ratio": rust_rss_bytes / ni_r,
+                "native_image_cli_time_ns": ni_t,
+                "native_image_cli_peak_rss_bytes": ni_r,
+            }
+        if cli_ref_row.get("java") is not None:
+            j_t = float(cli_ref_row["java"]["elapsed_ns"]["median"])
+            j_r = float(cli_ref_row["java"]["peak_rss_bytes"]["median"])
+            comparisons["vs_live_temurin_21_cli"] = {
+                "time_ratio": op_dist["median"] / j_t,
+                "rss_ratio": rust_rss_bytes / j_r,
+                "java_cli_time_ns": j_t,
+                "java_cli_peak_rss_bytes": j_r,
+            }
+            if target == "wasm-browser":
+                wasm_lin_mem = float(js_doc.get("wasm_linear_memory_bytes_peak") or 1.0)
+                js_heap_raw = (js_doc.get("js_heap_after_eval") or {}).get("usedJSHeapSize")
+                vs_temurin = evaluate_browser_wasm_verdict(
+                    op_dist["median"],
+                    j_t,
+                    rust_rss_bytes,
+                    j_r,
+                    wasm_linear_memory_bytes=wasm_lin_mem,
+                    js_heap_used_bytes=float(js_heap_raw) if js_heap_raw is not None else None,
+                    wasm_binary_gzip_bytes=int(js_doc.get("wasm_binary_gzip_bytes") or 1),
+                    correctness_verified=True,
+                    converged=True,
+                    browser_targets=contract["browser_wasm_targets"],
+                    browser_engine=browser_engine,
+                    workload_key=wid,
+                )
+            else:
+                vs_temurin = evaluate_ratio_verdict(
+                    op_dist["median"],
+                    j_t,
+                    rust_rss_bytes,
+                    j_r,
+                    correctness_verified=True,
+                    converged=True,
+                )
+
+    if napi_ref_row is not None and target != "napi":
+        napi_t = float(napi_ref_row["rust"]["operation_ns"]["median"])
+        napi_r = float(napi_ref_row["rust"]["peak_rss_bytes"])
+        comparisons["vs_napi_node"] = {
+            "time_ratio": op_dist["median"] / napi_t,
+            "rss_ratio": rust_rss_bytes / napi_r,
+            "napi_time_ns": napi_t,
+            "napi_peak_rss_bytes": napi_r,
+        }
+
+    return {
+        "id": f"{wid}:{target}",
+        "workload_id": wid,
+        "family": js_workload["family"],
+        "mode": target,
+        "primary_scenario": js_workload["primary_scenario"],
+        "description": js_workload.get("description", ""),
+        "expected_error": False,
+        "correctness_verified": True,
+        "cli_reference_id": js_workload.get("cli_reference_id"),
+        "java": cli_ref_row.get("java") if cli_ref_row is not None else None,
+        "native_image": None,
+        "native_image_not_applicable_reason": NATIVE_IMAGE_API_NA_REASON,
+        "rust": {
+            "runtime": target,
+            "warmup": "converged",
+            "initialize_ns": js_doc["initialize_ns"],
+            "wasm_init_only_ns": js_doc.get("wasm_init_only_ns"),
+            "first_request_ns": js_doc["first_request_ns"],
+            "cold_initial_ns": js_doc["cold_initial_ns"],
+            "operation_ns": op_dist,
+            "scenario_distributions_ns": scenario_dists,
+            "scenario_close_distributions_ns": close_dists,
+            "edit_cycle_total_ns": edit_cycle_dist,
+            "memory_stress_iters": js_doc.get("memory_stress_iters"),
+            "peak_rss_bytes": rust_rss_bytes,
+            "node_driver_wait4_peak_rss_bytes": cap["peak_rss_bytes"],
+            "node_memory_usage": js_doc.get("node_memory_usage"),
+            "chromium_peak_tree_rss_bytes": js_doc.get("chromium_peak_tree_rss_bytes"),
+            "peak_renderer_rss_bytes": js_doc.get("peak_renderer_rss_bytes"),
+            "peak_role_rss_bytes": js_doc.get("peak_role_rss_bytes"),
+            "wasm_linear_memory_bytes_after_init": js_doc.get("wasm_linear_memory_bytes_after_init"),
+            "wasm_linear_memory_bytes_after_first": js_doc.get("wasm_linear_memory_bytes_after_first"),
+            "wasm_linear_memory_bytes_after_eval": js_doc.get("wasm_linear_memory_bytes_after_eval"),
+            "wasm_linear_memory_bytes_peak": js_doc.get("wasm_linear_memory_bytes_peak"),
+            "wasm_linear_memory_pages_peak": js_doc.get("wasm_linear_memory_pages_peak"),
+            "js_heap_after_eval": js_doc.get("js_heap_after_eval"),
+            "wasm_binary_bytes": js_doc.get("wasm_binary_bytes"),
+            "wasm_binary_gzip_bytes": js_doc.get("wasm_binary_gzip_bytes"),
+            "browser_engine": js_doc.get("browser_engine"),
+            "browser": js_doc.get("browser"),
+            "playwright": js_doc.get("playwright"),
+            "browserErrors": js_doc.get("browserErrors"),
+            "cross_origin_isolated": js_doc.get("cross_origin_isolated"),
+            "memory_boundary": mem_boundary,
+            "js_result_rel_path": result_path.relative_to(destination).as_posix(),
+            "driver_capture": cap,
+        },
+        "comparisons": comparisons,
+        "vs_official_native_image": None,
+        "vs_live_temurin_21": vs_temurin,
+        "vs_m0_graalvm_25_0_1": None,
+    }
+
+
+def run_scale_suite(
+    root: Path = ROOT,
+    output: Path | None = None,
+    *,
+    profile: str = "quick",
+    families: set[str] | None = None,
+    skip_build: bool = False,
+    baseline: str = "both",
+) -> dict[str, Any]:
+    root = root.resolve()
+    contract = load_scale_contract(root)
+    if profile not in contract["profiles"]:
+        raise ValueError(f"unknown scale profile: {profile}")
+    if baseline not in VALID_BASELINES:
+        raise ValueError(f"unknown baseline: {baseline!r} (expected one of {VALID_BASELINES})")
+    profile_cfg = contract["profiles"][profile]
+    js_sampling = contract["js_sampling"][profile]
+    selected_families = set(families) if families else set(ALL_SCALE_FAMILIES)
+    unknown = selected_families - set(ALL_SCALE_FAMILIES)
+    if unknown:
+        raise ValueError(f"unknown scale benchmark families: {sorted(unknown)}")
+    use_jvm = baseline in ("both", "jvm")
+    use_native = baseline in ("both", "native-image")
+    complete_catalog = selected_families == set(ALL_SCALE_FAMILIES) and baseline == "both"
+
+    destination = (output or (root / f"target/m7/scale-bench-{profile}")).resolve()
+    if destination.exists():
+        raise ValueError(f"refusing to overwrite existing benchmark output directory: {destination}")
+    destination.mkdir(parents=True, exist_ok=False)
+
+    oracle_meta = ensure_pinned_oracle(root) if use_jvm else None
+    native_oracle_meta = ensure_pinned_native_image_oracle(root) if use_native else None
+
+    started_machine = m0_benchmark.machine()
+    build_info = build_scale_artifacts(
+        root,
+        destination,
+        skip_build=skip_build,
+        selected_families=selected_families,
+        baseline=baseline,
+        contract=contract,
+    )
+    before_sources, before_sources_sha = scale_source_snapshot(root)
+    pkl_bin = Path(build_info["artifacts"]["pkl"]["path"])
+    probe_bin = (
+        Path(build_info["artifacts"]["m7_bench_probe"]["path"])
+        if "m7_bench_probe" in build_info["artifacts"]
+        else None
+    )
+
+    classes_dir = None
+    java_compile_info = None
+    if oracle_meta is not None and probe_bin is not None:
+        classes_dir, java_compile_info = compile_benchmark_java(oracle_meta, destination, root)
+
+    results: list[dict[str, Any]] = []
+    cli_rows_by_id: dict[str, dict[str, Any]] = {}
+
+    for w in contract["workloads"]:
+        if w["family"] not in selected_families:
+            continue
+        wid = w["id"]
+        kind = w["kind"]
+        w_folder = destination / "scale" / wid
+        w_folder.mkdir(parents=True, exist_ok=True)
+
+        if kind == "cli_and_api":
+            module = (root / w["module"]).resolve()
+            proj_dir = (root / w["project_dir"]).resolve() if w.get("project_dir") else None
+            eval_args = _scale_eval_props_args(module, {}, proj_dir)
+            cold_row = _run_cold_cli_pair(
+                wid,
+                w["family"],
+                w_folder / "cold-cli",
+                (lambda st, ea=eval_args: [*java_prefix_for_state(oracle_meta["command"], st), *ea])  # type: ignore[index]
+                if oracle_meta is not None
+                else None,
+                lambda st, ea=eval_args: [str(pkl_bin), *ea],
+                oracle_meta,
+                root,
+                profile_cfg["cold_samples"],
+                native_oracle_meta=native_oracle_meta,
+                native_cmd_fn=(lambda st, ea=eval_args: [*native_oracle_meta["command"], *ea])  # type: ignore[index]
+                if native_oracle_meta is not None
+                else None,
+                expected_error=bool(w.get("expected_error", False)),
+                description=w.get("description", ""),
+            )
+            results.append(cold_row)
+            cli_rows_by_id[wid] = cold_row
+            print(_format_live_progress(cold_row), flush=True)
+
+            if oracle_meta is not None and classes_dir is not None and probe_bin is not None:
+                api_mod = (root / w["api_module"]).resolve()
+                for api_mode in ("persistent", "fresh-evaluator"):
+                    if api_mode not in w.get("modes", []):
+                        continue
+                    api_row = _run_api_probe_pair(
+                        wid,
+                        w["family"],
+                        api_mode,
+                        api_mod,
+                        w_folder,
+                        oracle_meta,
+                        classes_dir,
+                        probe_bin,
+                        root,
+                        profile_cfg,
+                        expected_error=bool(w.get("expected_error", False)),
+                        description=f"{w.get('description', '')} ({api_mode})",
+                    )
+                    results.append(api_row)
+                    print(_format_live_progress(api_row), flush=True)
+
+        elif kind == "cli_eval_props":
+            module = (root / w["module"]).resolve()
+            props = dict(w.get("properties") or {})
+            eval_args = _scale_eval_props_args(module, props)
+            row = _run_cold_cli_pair(
+                wid,
+                w["family"],
+                w_folder / "cold-cli",
+                (lambda st, ea=eval_args: [*java_prefix_for_state(oracle_meta["command"], st), *ea])  # type: ignore[index]
+                if oracle_meta is not None
+                else None,
+                lambda st, ea=eval_args: [str(pkl_bin), *ea],
+                oracle_meta,
+                root,
+                profile_cfg["cold_samples"],
+                native_oracle_meta=native_oracle_meta,
+                native_cmd_fn=(lambda st, ea=eval_args: [*native_oracle_meta["command"], *ea])  # type: ignore[index]
+                if native_oracle_meta is not None
+                else None,
+                expected_error=bool(w.get("expected_error", False)),
+                description=w.get("description", ""),
+            )
+            results.append(row)
+            cli_rows_by_id[wid] = row
+            print(_format_live_progress(row), flush=True)
+
+        elif kind == "cli_test_suite":
+            tdir = (root / w["test_dir"]).resolve()
+            tfiles = sorted(str(p) for p in tdir.glob(w.get("test_glob", "*_test.pkl")))
+            test_args = ["test", "--no-cache", "--no-project", "--settings", "pkl:settings", "--color=never", *tfiles]
+            row = _run_cold_cli_pair(
+                wid,
+                w["family"],
+                w_folder / "cold-cli",
+                (lambda st, ta=test_args: [*java_prefix_for_state(oracle_meta["command"], st), *ta])  # type: ignore[index]
+                if oracle_meta is not None
+                else None,
+                lambda st, ta=test_args: [str(pkl_bin), *ta],
+                oracle_meta,
+                root,
+                profile_cfg["cold_samples"],
+                native_oracle_meta=native_oracle_meta,
+                native_cmd_fn=(lambda st, ta=test_args: [*native_oracle_meta["command"], *ta])  # type: ignore[index]
+                if native_oracle_meta is not None
+                else None,
+                expected_error=bool(w.get("expected_error", False)),
+                description=w.get("description", ""),
+            )
+            results.append(row)
+            cli_rows_by_id[wid] = row
+            print(_format_live_progress(row), flush=True)
+
+        elif kind == "formatter_stdin":
+            inp = (root / w["input_file"]).resolve()
+            row = _run_cold_cli_pair(
+                wid,
+                w["family"],
+                w_folder / "cold-cli",
+                (lambda st: [*java_prefix_for_state(oracle_meta["command"], st), "format", "-"])  # type: ignore[index]
+                if oracle_meta is not None
+                else None,
+                lambda st: [str(pkl_bin), "format", "-"],
+                oracle_meta,
+                root,
+                profile_cfg["cold_samples"],
+                native_oracle_meta=native_oracle_meta,
+                native_cmd_fn=(lambda st: [*native_oracle_meta["command"], "format", "-"])  # type: ignore[index]
+                if native_oracle_meta is not None
+                else None,
+                expected_exit_override=int(w.get("expected_exit", 11)),
+                stdin_file=inp,
+                description=w.get("description", ""),
+            )
+            results.append(row)
+            cli_rows_by_id[wid] = row
+            print(_format_live_progress(row), flush=True)
+
+        else:
+            raise ValueError(f"unknown scale workload kind: {kind}")
+
+    # Scale JS/Wasm fresh-evaluator workloads
+    for jw in contract.get("js_workloads", []):
+        if jw["family"] not in selected_families:
+            continue
+        jw_dir = destination / "scale-js" / jw["id"]
+        pf_dir = jw_dir / "preflight"
+        pf_dir.mkdir(parents=True, exist_ok=True)
+        expected_by_sc = _preflight_scale_js_scenarios(jw, pf_dir, oracle_meta, native_oracle_meta, root)
+        cli_ref = cli_rows_by_id.get(jw.get("cli_reference_id", ""))
+        napi_row: dict[str, Any] | None = None
+        for target in jw.get("targets", []):
+            t_dir = jw_dir / target
+            t_dir.mkdir(parents=True, exist_ok=True)
+            row = _run_scale_js_workload(
+                jw,
+                target,
+                t_dir,
+                destination,
+                expected_by_sc,
+                root,
+                js_sampling,
+                contract,
+                cli_ref,
+                napi_row,
+            )
+            if target == "napi":
+                napi_row = row
+            results.append(row)
+            extra_parts = []
+            cmp_map = row.get("comparisons") or {}
+            if "vs_napi_node" in cmp_map:
+                extra_parts.append(f"vs-NAPI={cmp_map['vs_napi_node']['time_ratio']:.2f}x")
+            if "vs_native_rust_cli" in cmp_map:
+                extra_parts.append(f"vs-RustCLI={cmp_map['vs_native_rust_cli']['time_ratio']:.2f}x")
+            lin_b = row["rust"].get("wasm_linear_memory_bytes_peak")
+            if lin_b:
+                extra_parts.append(f"wasmMem={lin_b / (1024 * 1024):.1f}MiB")
+            print(_format_live_progress(row, extra=" ".join(extra_parts)), flush=True)
+
+    after_sources, after_sources_sha = scale_source_snapshot(root)
+    source_stability = before_sources == after_sources
+    write_json(
+        destination / "sources.snapshot.json",
+        {
+            "before_sha256": before_sources_sha,
+            "after_sha256": after_sources_sha,
+            "source_stability": source_stability,
+            "before": before_sources,
+            "after": after_sources,
+        },
+    )
+
+    temurin_rows = [r for r in results if r.get("vs_live_temurin_21") is not None]
+    verdict_counts = dict(sorted(Counter(r["vs_live_temurin_21"]["verdict"] for r in temurin_rows).items()))
+    native_rows = [r for r in results if r.get("vs_official_native_image") is not None]
+    native_verdict_counts = dict(sorted(Counter(r["vs_official_native_image"]["verdict"] for r in native_rows).items()))
+
+    git_head: str | None = None
+    try:
+        head_proc = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+        )
+        cand = head_proc.stdout.strip()
+        if head_proc.returncode == 0 and len(cand) == 40:
+            git_head = cand
+    except OSError:
+        git_head = None
+
+    report: dict[str, Any] = {
+        "schema_version": 1,
+        "suite": "scale",
+        "source": {"git_head": git_head} if git_head else {},
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "baseline": contract["baseline"],
+        "baseline_mode": baseline,
+        "profile": profile,
+        "strict_eligible": bool(profile_cfg["strict_eligible"]) and baseline == "both",
+        "complete_catalog": complete_catalog,
+        "selected_families": sorted(selected_families),
+        "target_ratios": contract["target_ratios"],
+        "native_image_targets": contract["native_image_targets"],
+        "browser_wasm_targets": contract["browser_wasm_targets"],
+        "sampling": profile_cfg,
+        "js_sampling": js_sampling,
+        "contract_sha256": file_digest(root / SCALE_WORKLOADS_PATH),
+        "oracle": oracle_meta,
+        "native_image_oracle": native_oracle_meta,
+        "machine_start": started_machine,
+        "machine_end": m0_benchmark.machine(),
+        "build": build_info,
+        "java_harness": java_compile_info,
+        "sources_snapshot_sha256": before_sources_sha,
+        "sources_after_sha256": after_sources_sha,
+        "source_file_count": len(before_sources),
+        "source_stability": source_stability,
+        "counts": {
+            "total_workload_modes": len(results),
+            "correctness_verified": sum(1 for r in results if r.get("correctness_verified")),
+            "vs_official_native_image_compared": len(native_rows),
+            "vs_official_native_image_verdicts": native_verdict_counts,
+            "vs_live_temurin_21_compared": len(temurin_rows),
+            "vs_live_temurin_21_verdicts": verdict_counts,
+        },
+        "non_passing_official_native_image": [
+            {"id": r["id"], "reason": r["vs_official_native_image"]["reason"]}
+            for r in native_rows
+            if r["vs_official_native_image"]["verdict"] != "pass"
+        ],
+        "non_passing_live_temurin_21": [
+            {"id": r["id"], "reason": r["vs_live_temurin_21"]["reason"]}
+            for r in temurin_rows
+            if r["vs_live_temurin_21"]["verdict"] != "pass"
+        ],
+        "results": results,
+    }
+    report["evidence_files"] = seal_evidence_files(destination)
+    write_json(destination / "report.json", report)
+    verify_scale_report(destination, root=root, strict=False)
+    return report
+
+
+def verify_scale_report(
+    directory: Path,
+    *,
+    root: Path = ROOT,
+    strict: bool = False,
+) -> dict[str, Any]:
+    directory = directory.resolve()
+    report_path = directory / "report.json"
+    if not report_path.is_file():
+        raise ValueError(f"missing report.json in {directory}")
+    report = json.loads(report_path.read_bytes())
+    if report.get("schema_version") != 1 or report.get("suite") != "scale" or report.get("baseline") != "0.33.1":
+        raise ValueError("unknown scale benchmark report schema_version, suite, or baseline")
+
+    # 1. Verify sealed evidence integrity
+    expected_files = report.get("evidence_files")
+    if not isinstance(expected_files, list) or not expected_files:
+        raise ValueError("missing or empty evidence_files manifest")
+    actual_files = seal_evidence_files(directory)
+    if actual_files != expected_files:
+        exp_map = {e["path"]: e["sha256"] for e in expected_files}
+        act_map = {e["path"]: e["sha256"] for e in actual_files}
+        missing_f = sorted(set(exp_map) - set(act_map))
+        extra_f = sorted(set(act_map) - set(exp_map))
+        changed_f = sorted(p for p in set(exp_map) & set(act_map) if exp_map[p] != act_map[p])
+        raise ValueError(
+            f"scale report evidence_files integrity mismatch: missing={missing_f[:3]} extra={extra_f[:3]} changed={changed_f[:3]}"
+        )
+
+    # 2. Verify contract digest, oracle provenance (JVM & Official Native Image), snapshot, and sampling
+    contract = load_scale_contract(root)
+    native_lock = validate_native_image_lock(root)
+
+    expected_contract_sha = file_digest(root / SCALE_WORKLOADS_PATH)
+    if report.get("contract_sha256") != expected_contract_sha:
+        raise ValueError("scale report contract_sha256 missing or disagrees with benchmarks/scale_workloads.json")
+
+    baseline_mode = report.get("baseline_mode")
+    if baseline_mode not in VALID_BASELINES:
+        raise ValueError(f"unknown scale report baseline_mode: {baseline_mode!r}")
+    expect_jvm = baseline_mode in ("both", "jvm")
+    expect_native = baseline_mode in ("both", "native-image")
+
+    if expect_jvm or report.get("oracle") is not None:
+        oracle_meta = report.get("oracle")
+        if not isinstance(oracle_meta, dict) or oracle_meta.get("exact_jdk_lock_match") is not True:
+            raise ValueError("scale report oracle does not have exact_jdk_lock_match == true")
+        if oracle_meta.get("version") != "0.33.1":
+            raise ValueError("scale report oracle version != 0.33.1")
+
+    if expect_native or report.get("native_image_oracle") is not None:
+        ni_oracle = report.get("native_image_oracle")
+        if not isinstance(ni_oracle, dict) or ni_oracle.get("exact_native_image_lock_match") is not True:
+            raise ValueError("scale report native_image_oracle does not have exact_native_image_lock_match == true")
+        if ni_oracle.get("version") != "0.33.1":
+            raise ValueError("scale report native_image_oracle version != 0.33.1")
+        ni_target = ni_oracle.get("target")
+        dists = native_lock["distributions"]
+        if ni_target not in dists:
+            raise ValueError(f"scale report native_image_oracle target {ni_target!r} is not pinned in oracle.lock.json")
+        locked_dist = dists[ni_target]
+        for bin_label in ("pkl", "pkldoc"):
+            rec = ni_oracle.get(bin_label)
+            locked_spec = locked_dist[bin_label]
+            if (
+                not isinstance(rec, dict)
+                or rec.get("sha256") != locked_spec["sha256"]
+                or rec.get("bytes") != locked_spec["bytes"]
+            ):
+                raise ValueError(
+                    f"scale report native_image_oracle.{bin_label} SHA-256/bytes disagrees with pinned oracle.lock.json"
+                )
+
+    targets = report.get("target_ratios", {})
+    if (
+        isinstance(targets.get("execution_time_max"), bool)
+        or isinstance(targets.get("peak_rss_max"), bool)
+        or targets.get("execution_time_max") != 1.0
+        or targets.get("peak_rss_max") != 1.0
+    ):
+        raise ValueError("scale report target_ratios weakened or missing (must be <= 1.0)")
+
+    report_ni_targets = report.get("native_image_targets")
+    if expect_native or report_ni_targets is not None:
+        if report_ni_targets != contract["native_image_targets"]:
+            raise ValueError("scale report native_image_targets weakened, missing, or differs from contract")
+
+    report_browser_targets = report.get("browser_wasm_targets")
+    if report_browser_targets is not None and report_browser_targets != contract["browser_wasm_targets"]:
+        raise ValueError("scale report browser_wasm_targets weakened or differs from contract")
+
+    prof = report.get("profile")
+    if prof not in contract["profiles"]:
+        raise ValueError(f"unknown scale report profile: {prof!r}")
+    sampling = report.get("sampling")
+    if sampling != contract["profiles"][prof]:
+        raise ValueError(f"scale report sampling missing or differs from contract profile {prof}")
+    js_sampling = report.get("js_sampling")
+    if js_sampling != contract["js_sampling"][prof]:
+        raise ValueError(f"scale report js_sampling missing or differs from contract js_sampling {prof}")
+
+    sealed_map = {e["path"]: e["sha256"] for e in expected_files}
+    snap_path = directory / "sources.snapshot.json"
+    if not snap_path.is_file() or "sources.snapshot.json" not in sealed_map:
+        raise ValueError("missing sealed sources.snapshot.json")
+    snap_doc = json.loads(snap_path.read_bytes())
+    before_map = snap_doc.get("before")
+    after_map = snap_doc.get("after")
+    if not isinstance(before_map, dict) or not isinstance(after_map, dict):
+        raise ValueError("scale sources.snapshot.json missing before/after maps")
+    recomp_before_sha = digest(json.dumps(before_map, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    recomp_after_sha = digest(json.dumps(after_map, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+    if (
+        snap_doc.get("before_sha256") != recomp_before_sha
+        or report.get("sources_snapshot_sha256") != recomp_before_sha
+    ):
+        raise ValueError("scale report sources_snapshot_sha256 disagrees with sources.snapshot.json before map")
+    if (
+        snap_doc.get("after_sha256") != recomp_after_sha
+        or report.get("sources_after_sha256") != recomp_after_sha
+    ):
+        raise ValueError("scale report sources_after_sha256 disagrees with sources.snapshot.json after map")
+    if (before_map == after_map) != report.get("source_stability"):
+        raise ValueError("scale report recomputed source_stability disagrees with sources.snapshot.json")
+
+    build_artifacts = (report.get("build") or {}).get("artifacts") or {}
+    for art_key in ("napi_addon", "wasm_bg"):
+        art = build_artifacts.get(art_key)
+        if isinstance(art, dict) and art.get("rel_path") in after_map:
+            if after_map[art["rel_path"]] != art.get("sha256"):
+                raise ValueError(f"scale build artifact {art_key} sha256 disagrees with sources.snapshot.json")
+
+    # 3. Revalidate every workload row's distributions, sealed JS results, and ratio math
+    results = report.get("results", [])
+    if not results:
+        raise ValueError("scale report has no workload results")
+    seen_ids: set[str] = set()
+    temurin_rows: list[dict[str, Any]] = []
+    native_rows: list[dict[str, Any]] = []
+    for row in results:
+        rid = row["id"]
+        if rid in seen_ids:
+            raise ValueError(f"duplicate scale result id: {rid}")
+        seen_ids.add(rid)
+        if row.get("correctness_verified") is not True:
+            raise ValueError(f"{rid}: correctness_verified is not true")
+        mode = row.get("mode")
+        vs_t = row.get("vs_live_temurin_21")
+        vs_ni = row.get("vs_official_native_image")
+
+        if expect_jvm and not isinstance(vs_t, dict):
+            raise ValueError(f"{rid}: missing vs_live_temurin_21")
+        if expect_native and mode in NATIVE_IMAGE_ELIGIBLE_MODES and not isinstance(vs_ni, dict):
+            raise ValueError(f"{rid}: missing required vs_official_native_image for {mode}")
+        if mode not in NATIVE_IMAGE_ELIGIBLE_MODES and vs_ni is not None:
+            raise ValueError(f"{rid}: non-CLI mode {mode!r} must not carry vs_official_native_image")
+
+        if mode == "cold-cli":
+            sides = ["rust"]
+            if vs_t is not None:
+                sides.append("java")
+            if vs_ni is not None:
+                sides.append("native_image")
+            for side in sides:
+                samps = (row.get(side) or {}).get("samples")
+                if not isinstance(samps, list) or len(samps) != sampling["cold_samples"]:
+                    raise ValueError(f"{rid}: {side} cold-cli sample count != {sampling['cold_samples']}")
+                if distribution([s["elapsed_ns"] for s in samps]) != row[side]["elapsed_ns"]:
+                    raise ValueError(f"{rid}: {side} cold-cli elapsed_ns disagrees with raw samples")
+                if distribution([s["peak_rss_bytes"] for s in samps]) != row[side]["peak_rss_bytes"]:
+                    raise ValueError(f"{rid}: {side} cold-cli peak_rss_bytes disagrees with raw samples")
+            rust_med_time = float(row["rust"]["elapsed_ns"]["median"])
+            rust_med_rss = float(row["rust"]["peak_rss_bytes"]["median"])
+            if vs_t is not None:
+                if (
+                    not math.isclose(vs_t["rust_time_ns"], rust_med_time, rel_tol=1e-9)
+                    or not math.isclose(vs_t["java_time_ns"], row["java"]["elapsed_ns"]["median"], rel_tol=1e-9)
+                    or not math.isclose(vs_t["rust_peak_rss_bytes"], rust_med_rss, rel_tol=1e-9)
+                    or not math.isclose(vs_t["java_peak_rss_bytes"], row["java"]["peak_rss_bytes"]["median"], rel_tol=1e-9)
+                ):
+                    raise ValueError(f"{rid}: vs_live_temurin_21 medians disagree with raw distributions")
+            if vs_ni is not None:
+                if (
+                    not math.isclose(vs_ni["rust_time_ns"], rust_med_time, rel_tol=1e-9)
+                    or not math.isclose(
+                        vs_ni["native_image_time_ns"], row["native_image"]["elapsed_ns"]["median"], rel_tol=1e-9
+                    )
+                    or not math.isclose(vs_ni["rust_peak_rss_bytes"], rust_med_rss, rel_tol=1e-9)
+                    or not math.isclose(
+                        vs_ni["native_image_peak_rss_bytes"],
+                        row["native_image"]["peak_rss_bytes"]["median"],
+                        rel_tol=1e-9,
+                    )
+                ):
+                    raise ValueError(f"{rid}: vs_official_native_image medians disagree with raw distributions")
+        elif mode in ("persistent", "fresh-evaluator"):
+            for side in ("java", "rust"):
+                forks = (row.get(side) or {}).get("forks")
+                if not isinstance(forks, list) or len(forks) != sampling["independent_api_forks"]:
+                    raise ValueError(f"{rid}: {side} {mode} fork count != {sampling['independent_api_forks']}")
+                if distribution([f["operation_ns"]["median"] for f in forks]) != row[side]["fork_median_operation_ns"]:
+                    raise ValueError(f"{rid}: {side} {mode} fork_median_operation_ns disagrees with raw forks")
+                if distribution([f["peak_rss_bytes"] for f in forks]) != row[side]["fork_peak_rss_bytes"]:
+                    raise ValueError(f"{rid}: {side} {mode} fork_peak_rss_bytes disagrees with raw forks")
+                exp_w = "converged" if all(f["warmup"] == "converged" for f in forks) else "inconclusive"
+                if row[side].get("warmup") != exp_w:
+                    raise ValueError(f"{rid}: {side} {mode} warmup disagrees with forks")
+            rust_med_time = float(row["rust"]["fork_median_operation_ns"]["median"])
+            rust_med_rss = float(row["rust"]["fork_peak_rss_bytes"]["median"])
+            if (
+                vs_t is None
+                or not math.isclose(vs_t["rust_time_ns"], rust_med_time, rel_tol=1e-9)
+                or not math.isclose(vs_t["java_time_ns"], row["java"]["fork_median_operation_ns"]["median"], rel_tol=1e-9)
+                or not math.isclose(vs_t["rust_peak_rss_bytes"], rust_med_rss, rel_tol=1e-9)
+                or not math.isclose(vs_t["java_peak_rss_bytes"], row["java"]["fork_peak_rss_bytes"]["median"], rel_tol=1e-9)
+            ):
+                raise ValueError(f"{rid}: vs_live_temurin_21 medians disagree with raw fork distributions")
+        elif mode in ("napi", "wasm-node", "wasm-browser"):
+            r_side = row.get("rust") or {}
+            js_rel = r_side.get("js_result_rel_path")
+            if not js_rel or js_rel not in sealed_map:
+                raise ValueError(f"{rid}: missing sealed js_result_rel_path")
+            js_doc = json.loads((directory / js_rel).read_bytes())
+            if js_doc.get("preflight_raw_byte_verified") is not True:
+                raise ValueError(f"{rid}: sealed js-result.json lacks preflight_raw_byte_verified=true")
+            meas = js_doc.get("measurements") or []
+            if len(meas) != js_sampling["samples"]:
+                raise ValueError(f"{rid}: JS measurement count {len(meas)} != {js_sampling['samples']}")
+            if distribution([m["ns_per_op"] for m in meas]) != r_side.get("operation_ns"):
+                raise ValueError(f"{rid}: rust.operation_ns disagrees with sealed js-result.json")
+            dcap = r_side.get("driver_capture") or {}
+            if dcap.get("status") != "executed" or dcap.get("exit_code") != 0 or (dcap.get("peak_rss_bytes") or 0) <= 0:
+                raise ValueError(f"{rid}: invalid JS driver_capture")
+            if mode == "wasm-browser":
+                if js_doc.get("browserErrors") or r_side.get("browserErrors"):
+                    raise ValueError(f"{rid}: non-empty browserErrors")
+                exp_rss = float(js_doc.get("peak_tree_rss_bytes") or js_doc.get("chromium_peak_tree_rss_bytes") or 0)
+                if exp_rss <= 0 or not math.isclose(float(r_side.get("peak_rss_bytes") or 0), exp_rss, rel_tol=1e-9):
+                    raise ValueError(f"{rid}: rust.peak_rss_bytes disagrees with sealed peak_tree_rss_bytes")
+            else:
+                exp_rss = float(dcap["peak_rss_bytes"])
+                if not math.isclose(float(r_side.get("peak_rss_bytes") or 0), exp_rss, rel_tol=1e-9):
+                    raise ValueError(f"{rid}: rust.peak_rss_bytes disagrees with driver_capture.peak_rss_bytes")
+            rust_med_time = float(r_side["operation_ns"]["median"])
+            rust_med_rss = exp_rss
+            if vs_t is not None:
+                j_side = row.get("java") or {}
+                if (
+                    not math.isclose(vs_t["rust_time_ns"], rust_med_time, rel_tol=1e-9)
+                    or not math.isclose(vs_t["rust_peak_rss_bytes"], rust_med_rss, rel_tol=1e-9)
+                    or not math.isclose(vs_t["java_time_ns"], j_side["elapsed_ns"]["median"], rel_tol=1e-9)
+                    or not math.isclose(vs_t["java_peak_rss_bytes"], j_side["peak_rss_bytes"]["median"], rel_tol=1e-9)
+                ):
+                    raise ValueError(f"{rid}: JS vs_live_temurin_21 medians disagree with sealed captures")
+        else:
+            raise ValueError(f"{rid}: unknown scale mode {mode!r}")
+
+        if vs_t is not None:
+            temurin_rows.append(row)
+            if mode == "wasm-browser" and report_browser_targets is not None:
+                js_doc_b = json.loads((directory / row["rust"]["js_result_rel_path"]).read_bytes())
+                exp_lin = float(js_doc_b.get("wasm_linear_memory_bytes_peak") or 1.0)
+                exp_gzip = int(js_doc_b.get("wasm_binary_gzip_bytes") or 1)
+                js_heap_raw = (js_doc_b.get("js_heap_after_eval") or {}).get("usedJSHeapSize")
+                exp_js_heap = float(js_heap_raw) if js_heap_raw is not None else None
+                recomputed = evaluate_browser_wasm_verdict(
+                    vs_t["rust_time_ns"],
+                    vs_t["java_time_ns"],
+                    vs_t["rust_peak_rss_bytes"],
+                    vs_t["java_peak_rss_bytes"],
+                    wasm_linear_memory_bytes=exp_lin,
+                    js_heap_used_bytes=exp_js_heap,
+                    wasm_binary_gzip_bytes=exp_gzip,
+                    correctness_verified=True,
+                    converged=bool(vs_t.get("converged")),
+                    browser_targets=report_browser_targets,
+                    browser_engine=str(js_doc_b.get("browser_engine") or "chromium"),
+                    workload_key=row.get("workload_id"),
+                )
+                if (
+                    not math.isclose(recomputed["time_ratio"], vs_t["time_ratio"], rel_tol=1e-9)
+                    or not math.isclose(recomputed["rss_ratio"], vs_t["rss_ratio"], rel_tol=1e-9)
+                    or not math.isclose(
+                        recomputed["wasm_linear_memory_ratio"], vs_t["wasm_linear_memory_ratio"], rel_tol=1e-9
+                    )
+                    or recomputed["verdict"] != vs_t["verdict"]
+                ):
+                    raise ValueError(f"{rid}: tampered ratio or verdict in vs_live_temurin_21")
+            else:
+                recomputed = evaluate_ratio_verdict(
+                    vs_t["rust_time_ns"],
+                    vs_t["java_time_ns"],
+                    vs_t["rust_peak_rss_bytes"],
+                    vs_t["java_peak_rss_bytes"],
+                    correctness_verified=True,
+                    converged=bool(vs_t.get("converged")),
+                )
+                if (
+                    not math.isclose(recomputed["time_ratio"], vs_t["time_ratio"], rel_tol=1e-9)
+                    or not math.isclose(recomputed["rss_ratio"], vs_t["rss_ratio"], rel_tol=1e-9)
+                    or recomputed["verdict"] != vs_t["verdict"]
+                ):
+                    raise ValueError(f"{rid}: tampered ratio or verdict in vs_live_temurin_21")
+
+        if vs_ni is not None:
+            native_rows.append(row)
+            re_ni = evaluate_ratio_verdict(
+                vs_ni["rust_time_ns"],
+                vs_ni["native_image_time_ns"],
+                vs_ni["rust_peak_rss_bytes"],
+                vs_ni["native_image_peak_rss_bytes"],
+                correctness_verified=True,
+                converged=bool(vs_ni.get("converged")),
+                baseline_key_prefix="native_image",
+            )
+            if (
+                not math.isclose(re_ni["time_ratio"], vs_ni["time_ratio"], rel_tol=1e-9)
+                or not math.isclose(re_ni["rss_ratio"], vs_ni["rss_ratio"], rel_tol=1e-9)
+                or re_ni["verdict"] != vs_ni["verdict"]
+            ):
+                raise ValueError(f"{rid}: tampered ratio or verdict in vs_official_native_image")
+
+    counts = report.get("counts", {})
+    if counts.get("total_workload_modes") != len(results):
+        raise ValueError("scale report counts.total_workload_modes disagrees with results")
+    recounted_t = dict(sorted(Counter(r["vs_live_temurin_21"]["verdict"] for r in temurin_rows).items()))
+    if len(temurin_rows) != counts.get("vs_live_temurin_21_compared") or recounted_t != counts.get("vs_live_temurin_21_verdicts"):
+        raise ValueError("scale report counts.vs_live_temurin_21_* disagrees with results")
+    recounted_ni = dict(sorted(Counter(r["vs_official_native_image"]["verdict"] for r in native_rows).items()))
+    if (
+        len(native_rows) != counts.get("vs_official_native_image_compared")
+        or recounted_ni != counts.get("vs_official_native_image_verdicts")
+    ):
+        raise ValueError("scale report counts.vs_official_native_image_* disagrees with results")
+
+    if strict:
+        failures: list[str] = []
+        if baseline_mode != "both":
+            failures.append(f"baseline_mode={baseline_mode!r} != 'both' (strict gate requires both native-image and JVM)")
+        if report.get("strict_eligible") is not True or prof != "full":
+            failures.append(f"profile={prof!r} is not strict_eligible")
+        if report.get("complete_catalog") is not True:
+            failures.append(f"incomplete scale family catalog: {report.get('selected_families')}")
+        if not isinstance(report.get("oracle"), dict) or report["oracle"].get("exact_jdk_lock_match") is not True:
+            failures.append("missing pinned JVM oracle with exact_jdk_lock_match == true")
+        if (
+            not isinstance(report.get("native_image_oracle"), dict)
+            or report["native_image_oracle"].get("exact_native_image_lock_match") is not True
+        ):
+            failures.append("missing pinned native_image_oracle with exact_native_image_lock_match == true")
+        if report.get("build", {}).get("source_binding") != "recorded-build":
+            failures.append(f"source_binding={report.get('build', {}).get('source_binding')!r} != 'recorded-build'")
+        for art_name in ("pkl", "m7_bench_probe", "napi_addon", "wasm_bg"):
+            art = build_artifacts.get(art_name)
+            if not isinstance(art, dict) or art.get("source_binding") != "recorded-build":
+                failures.append(f"artifact {art_name} source_binding != 'recorded-build'")
+        if report.get("source_stability") is not True:
+            failures.append("source_stability is false")
+        all_ids, native_ids = expected_scale_workload_sets(contract)
+        missing = sorted(all_ids - seen_ids)
+        if missing:
+            failures.append(f"missing scale workloads: {missing}")
+        for r in results:
+            if r["id"] in native_ids:
+                vni = r.get("vs_official_native_image")
+                if not isinstance(vni, dict):
+                    failures.append(f"{r['id']}: missing required Official Apple Pkl 0.33.1 native-image comparison")
+                elif vni.get("verdict") != "pass":
+                    failures.append(
+                        f"{r['id']}: vs_official_native_image={vni.get('verdict')} "
+                        f"(time={vni['time_ratio']:.3f}x, rss={vni['rss_ratio']:.3f}x; {vni.get('reason')})"
+                    )
+            vt = r.get("vs_live_temurin_21")
+            if not isinstance(vt, dict):
+                failures.append(f"{r['id']}: missing required vs_live_temurin_21 comparison")
+            elif vt.get("verdict") != "pass":
+                failures.append(
+                    f"{r['id']}: vs_live_temurin_21={vt.get('verdict')} "
+                    f"(time={vt['time_ratio']:.3f}x, rss={vt['rss_ratio']:.3f}x; {vt.get('reason')})"
+                )
+        if failures:
+            raise ValueError("strict scale benchmark gate failed:\n  - " + "\n  - ".join(failures))
+    return report
+
+
+def format_scale_markdown_summary(report: dict[str, Any]) -> str:
+    def fmt_ns(ns: float | None) -> str:
+        if ns is None:
+            return "—"
+        if ns >= 1e9:
+            return f"{ns / 1e9:.3f} s"
+        if ns >= 1e6:
+            return f"{ns / 1e6:.2f} ms"
+        if ns >= 1e3:
+            return f"{ns / 1e3:.2f} us"
+        return f"{ns:.0f} ns"
+
+    def fmt_mb(b: float | None) -> str:
+        if b is None:
+            return "—"
+        return f"{b / (1024 * 1024):.1f} MiB"
+
+    oracle_meta = report.get("oracle") or {}
+    ni_meta = report.get("native_image_oracle") or {}
+    lines = [
+        f"### Scale Benchmark Summary (`suite=scale`, `profile={report['profile']}`, `baseline={report.get('baseline_mode', 'both')}`, "
+        f"`exact_native_image_lock_match={ni_meta.get('exact_native_image_lock_match')}`, "
+        f"`exact_jdk_lock_match={oracle_meta.get('exact_jdk_lock_match')}`)",
+        "",
+        "| Workload | Rust / Binding (Time / RSS) | Official Native Image | vs Native Image | Temurin 21 JVM | vs Temurin 21 | Extra (vs N-API / Wasm Mem / Edit / Submit) |",
+        "| --- | ---: | ---: | :---: | ---: | :---: | --- |",
+    ]
+    for r in report["results"]:
+        vni = r.get("vs_official_native_image")
+        vt = r.get("vs_live_temurin_21")
+        mode = r.get("mode")
+        if mode in ("napi", "wasm-node", "wasm-browser"):
+            r_t = r["rust"]["operation_ns"]["median"]
+            r_r = r["rust"]["peak_rss_bytes"]
+        elif mode in ("persistent", "fresh-evaluator"):
+            r_t = r["rust"]["fork_median_operation_ns"]["median"]
+            r_r = r["rust"]["fork_peak_rss_bytes"]["median"]
+        else:
+            r_t = r["rust"]["elapsed_ns"]["median"]
+            r_r = r["rust"]["peak_rss_bytes"]["median"]
+        rust_cell = f"{fmt_ns(r_t)} / {fmt_mb(r_r)}"
+        if vni is not None:
+            ni_raw = f"{fmt_ns(vni['native_image_time_ns'])} / {fmt_mb(vni['native_image_peak_rss_bytes'])}"
+            ni_ratio = f"**{vni['time_ratio']:.3f}x / {vni['rss_ratio']:.3f}x** (`{vni['verdict']}`)"
+        else:
+            ni_raw = "— (CLI-only)"
+            ni_ratio = "—"
+        if vt is not None:
+            j_raw = f"{fmt_ns(vt['java_time_ns'])} / {fmt_mb(vt['java_peak_rss_bytes'])}"
+            j_ratio = f"**{vt['time_ratio']:.3f}x / {vt['rss_ratio']:.3f}x** (`{vt['verdict']}`)"
+        else:
+            j_raw = "—"
+            j_ratio = "—"
+        extras: list[str] = []
+        cmp_map = r.get("comparisons") or {}
+        if "vs_napi_node" in cmp_map:
+            extras.append(f"vs-NAPI={cmp_map['vs_napi_node']['time_ratio']:.2f}x")
+        if "vs_native_rust_cli" in cmp_map:
+            extras.append(f"vs-RustCLI={cmp_map['vs_native_rust_cli']['time_ratio']:.2f}x")
+        if mode in ("napi", "wasm-node", "wasm-browser"):
+            lin = r["rust"].get("wasm_linear_memory_bytes_peak")
+            if lin:
+                extras.append(f"wasmMem={fmt_mb(lin)}")
+            ec = r["rust"].get("edit_cycle_total_ns")
+            if ec:
+                extras.append(f"edit={fmt_ns(ec['median'])}")
+            sub = (r["rust"].get("scenario_distributions_ns") or {}).get("submit")
+            if sub:
+                extras.append(f"submit={fmt_ns(sub['median'])}")
+        lines.append(
+            f"| `{r['id']}` | {rust_cell} | {ni_raw} | {ni_ratio} | {j_raw} | {j_ratio} | {'; '.join(extras) or '—'} |"
+        )
+    return "\n".join(lines)
+
+
 def verify_report(
     directory: Path,
     *,
@@ -3155,7 +4445,12 @@ def verify_report(
     if not report_path.is_file():
         raise ValueError(f"missing report.json in {directory}")
     report = json.loads(report_path.read_bytes())
-    if report.get("schema_version") != 1 or report.get("baseline") != "0.33.0":
+    suite = report.get("suite")
+    if suite is not None and suite != "m7":
+        raise ValueError(
+            f"M7 verify_report refuses non-M7 benchmark suite {suite!r} (use --suite {suite} / verify_scale_report)"
+        )
+    if report.get("schema_version") != 1 or report.get("baseline") != "0.33.1":
         raise ValueError("unknown M7 benchmark report schema_version or baseline")
 
     # 1. Verify sealed evidence integrity
@@ -3189,15 +4484,15 @@ def verify_report(
         oracle_meta = report.get("oracle")
         if not isinstance(oracle_meta, dict) or not oracle_meta.get("exact_jdk_lock_match", False):
             raise ValueError("report oracle does not have exact_jdk_lock_match == true")
-        if oracle_meta.get("version") != "0.33.0":
-            raise ValueError("report oracle version != 0.33.0")
+        if oracle_meta.get("version") != "0.33.1":
+            raise ValueError("report oracle version != 0.33.1")
 
     if expect_native or report.get("native_image_oracle") is not None:
         ni_oracle = report.get("native_image_oracle")
         if not isinstance(ni_oracle, dict) or not ni_oracle.get("exact_native_image_lock_match", False):
             raise ValueError("report native_image_oracle does not have exact_native_image_lock_match == true")
-        if ni_oracle.get("version") != "0.33.0":
-            raise ValueError("report native_image_oracle version != 0.33.0")
+        if ni_oracle.get("version") != "0.33.1":
+            raise ValueError("report native_image_oracle version != 0.33.1")
         ni_target = ni_oracle.get("target")
         dists = native_lock["distributions"]
         if ni_target not in dists:
@@ -3610,7 +4905,7 @@ def verify_report(
             if r["id"] in expected_native_ids:
                 vni = r.get("vs_official_native_image")
                 if not isinstance(vni, dict):
-                    failures.append(f"{r['id']}: missing required Official Apple Pkl 0.33.0 native-image comparison")
+                    failures.append(f"{r['id']}: missing required Official Apple Pkl 0.33.1 native-image comparison")
                 elif vni["verdict"] != "pass":
                     failures.append(
                         f"{r['id']}: vs_official_native_image={vni['verdict']} "
@@ -3633,6 +4928,8 @@ def verify_report(
 
 
 def format_markdown_summary(report: dict[str, Any]) -> str:
+    if report.get("suite") == "scale":
+        return format_scale_markdown_summary(report)
     def fmt_ns(ns: float) -> str:
         if ns >= 1e9:
             return f"{ns / 1e9:.3f} s"
@@ -3689,7 +4986,7 @@ def format_markdown_summary(report: dict[str, Any]) -> str:
     counts = report.get("counts", {})
     if counts.get("vs_official_native_image_compared"):
         lines.append(
-            f"- Official Apple Pkl 0.33.0 native-image verdicts ({counts['vs_official_native_image_compared']} CLI/server/pkldoc): "
+            f"- Official Apple Pkl 0.33.1 native-image verdicts ({counts['vs_official_native_image_compared']} CLI/server/pkldoc): "
             f"`{json.dumps(counts['vs_official_native_image_verdicts'], sort_keys=True)}`"
         )
     if counts.get("vs_live_temurin_21_verdicts"):
@@ -3707,6 +5004,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--output", type=Path, default=None)
+    parser.add_argument(
+        "--suite",
+        choices=VALID_SUITES,
+        default="m7",
+        help="benchmark suite: m7 (default strict M7 release suite) or scale (anonymized scale suite)",
+    )
     parser.add_argument("--profile", choices=("full", "quick"), default="full")
     parser.add_argument(
         "--baseline",
@@ -3724,6 +5027,26 @@ def main() -> int:
     root = args.root.resolve()
     try:
         if args.check_contract:
+            if args.suite == "scale":
+                c = load_scale_contract(root)
+                ni_lock = validate_native_image_lock(root)
+                all_ids, native_ids = expected_scale_workload_sets(c)
+                print(
+                    json.dumps(
+                        {
+                            "suite": "scale",
+                            "baseline": c["baseline"],
+                            "workloads": len(c["workloads"]),
+                            "js_workloads": len(c["js_workloads"]),
+                            "total_workload_modes": len(all_ids),
+                            "native_image_eligible_workloads": len(native_ids),
+                            "native_image_pinned_platforms": sorted(ni_lock["distributions"].keys()),
+                            "families": list(ALL_SCALE_FAMILIES),
+                        },
+                        sort_keys=True,
+                    )
+                )
+                return 0
             c = load_contract(root)
             ni_lock = validate_native_image_lock(root)
             all_ids, _, native_ids = expected_workload_sets(c)
@@ -3742,28 +5065,39 @@ def main() -> int:
                 )
             )
             return 0
+        verifier = verify_scale_report if args.suite == "scale" else verify_report
         if args.verify_report:
-            rep = verify_report(args.verify_report, root=root, strict=False)
+            rep = verifier(args.verify_report, root=root, strict=False)
             print(json.dumps(rep["counts"], sort_keys=True))
             return 0
         if args.verify_strict:
-            rep = verify_report(args.verify_strict, root=root, strict=True)
+            rep = verifier(args.verify_strict, root=root, strict=True)
             print(json.dumps(rep["counts"], sort_keys=True))
             return 0
         if args.summary:
-            rep = verify_report(args.summary, root=root, strict=False)
+            rep = verifier(args.summary, root=root, strict=False)
             print(format_markdown_summary(rep))
             return 0
 
         fam_set = {f.strip() for f in args.families.split(",") if f.strip()} if args.families else None
-        rep = run_suite(
-            root=root,
-            output=args.output,
-            profile=args.profile,
-            families=fam_set,
-            skip_build=args.skip_build,
-            baseline=args.baseline,
-        )
+        if args.suite == "scale":
+            rep = run_scale_suite(
+                root=root,
+                output=args.output,
+                profile=args.profile,
+                families=fam_set,
+                skip_build=args.skip_build,
+                baseline=args.baseline,
+            )
+        else:
+            rep = run_suite(
+                root=root,
+                output=args.output,
+                profile=args.profile,
+                families=fam_set,
+                skip_build=args.skip_build,
+                baseline=args.baseline,
+            )
         print(format_markdown_summary(rep))
         return 0
     except (OSError, ValueError, KeyError, RuntimeError, TimeoutError, subprocess.SubprocessError, oracle.OracleError) as err:

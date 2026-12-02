@@ -10,7 +10,17 @@ impl Text {
     pub fn from_units(units: impl Into<Arc<[u16]>>) -> Self {
         Self(units.into())
     }
+    #[inline]
     pub fn is_ascii(&self, text: &str) -> bool {
+        if text.is_ascii() {
+            let units = &*self.0;
+            let bytes = text.as_bytes();
+            return units.len() == bytes.len()
+                && units
+                    .iter()
+                    .zip(bytes.iter())
+                    .all(|(&u, &b)| u == u16::from(b));
+        }
         self.0.iter().copied().eq(text.encode_utf16())
     }
     pub(crate) fn from_points(points: &[u32]) -> Self {
@@ -108,5 +118,25 @@ impl Document {
     }
 }
 pub(crate) fn tag(name: &str) -> Text {
-    Text::from(format!("tag:yaml.org,2002:{name}"))
+    use std::sync::OnceLock;
+    macro_rules! cached_tag {
+        ($s:literal) => {{
+            static TAG: OnceLock<Text> = OnceLock::new();
+            TAG.get_or_init(|| Text::from(concat!("tag:yaml.org,2002:", $s)))
+                .clone()
+        }};
+    }
+    match name {
+        "str" => cached_tag!("str"),
+        "map" => cached_tag!("map"),
+        "seq" => cached_tag!("seq"),
+        "int" => cached_tag!("int"),
+        "float" => cached_tag!("float"),
+        "bool" => cached_tag!("bool"),
+        "null" => cached_tag!("null"),
+        "timestamp" => cached_tag!("timestamp"),
+        "set" => cached_tag!("set"),
+        "binary" => cached_tag!("binary"),
+        _ => Text::from(format!("tag:yaml.org,2002:{name}")),
+    }
 }

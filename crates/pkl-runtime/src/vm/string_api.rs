@@ -352,6 +352,15 @@ fn pkl_whitespace(point: u32) -> bool {
     matches!(point, 0x09..=0x0d | 0x20 | 0x85 | 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000)
 }
 fn trimmed(text: &PklString, start: bool, end: bool, jdk: bool) -> PklString {
+    if let Some(bytes) = text.as_utf8_bytes()
+        && !bytes.is_empty()
+    {
+        let start_ok = !start || (0x21..=0x7e).contains(&bytes[0]);
+        let end_ok = !end || (0x21..=0x7e).contains(&bytes[bytes.len() - 1]);
+        if start_ok && end_ok {
+            return text.clone();
+        }
+    }
     let points = char::decode_utf16(text.encode_utf16())
         .map(|point| point.map_or_else(|unit| u32::from(unit.unpaired_surrogate()), u32::from))
         .collect::<Vec<_>>();

@@ -56,7 +56,7 @@ def parse_samples(data, expected_results):
     if len(payload)!=len(expected):
         raise ValueError('incomplete sample inventory')
     parsed = {operation: [] for operation in OPERATIONS}
-    for line, (operation,phase,sample) in zip(payload,expected,strict=True):
+    for line, (operation,phase,sample) in zip(payload,expected):
         fields=line.split(b'\t')
         if len(fields)!=6 or fields[:4]!=[b'sample',operation.encode(),phase.encode(),str(sample).encode()]:
             raise ValueError('unexpected sample order, identity, or phase')

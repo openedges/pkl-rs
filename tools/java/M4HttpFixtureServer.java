@@ -127,7 +127,7 @@ public final class M4HttpFixtureServer {
     } else {
       boolean isDefaultPklUa =
           customUa != null
-              && (customUa.startsWith("Pkl/0.33.0 (") || customUa.startsWith("pkl-rs/0.33.0 ("));
+              && (customUa.startsWith("Pkl/0.33.1 (") || customUa.startsWith("pkl-rs/0.33.1 ("));
       sb.append("hasDefaultPklUserAgent = ").append(isDefaultPklUa ? "true" : "false").append('\n');
     }
     return sb.toString().getBytes(StandardCharsets.UTF_8);

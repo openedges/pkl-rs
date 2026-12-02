@@ -84,9 +84,6 @@ impl Vm {
     ) -> Result<usize, RuntimeError> {
         let uri = uri.into();
         let uri = &uri;
-        if uri.as_str() == Some("pkl:reflect") {
-            self.ensure_base_full_metadata()?;
-        }
         let source = self.stdlib_source(uri)?;
         let power_assertions = self.power_assertions;
         let program = Arc::make_mut(&mut self.program);
@@ -107,9 +104,6 @@ impl Vm {
     ) -> Result<bool, RuntimeError> {
         let uri = uri.into();
         let uri = &uri;
-        if uri.as_str() == Some("pkl:reflect") {
-            self.ensure_base_full_metadata()?;
-        }
         let cache = if matches!(
             crate::modules::stdlib_kind(uri),
             Some(crate::modules::StdlibKind::Singleton(_))
@@ -237,32 +231,23 @@ impl Vm {
     }
 }
 
-fn cached_base_top_level(source: &crate::value::RuntimeSource) -> Arc<crate::syntax::Module> {
-    static CELL: std::sync::OnceLock<Arc<crate::syntax::Module>> = std::sync::OnceLock::new();
-    CELL.get_or_init(|| {
-        Arc::new(
-            crate::parser::parse_base_top_level(&source.text)
-                .expect("bundled pkl:base top-level parses cleanly"),
-        )
-    })
-    .clone()
+fn parse_base_top_level_module(source: &crate::value::RuntimeSource) -> Arc<crate::syntax::Module> {
+    Arc::new(
+        crate::parser::parse_base_top_level(&source.text)
+            .expect("bundled pkl:base top-level parses cleanly"),
+    )
 }
 
-fn cached_base_top_level_resolved(
+fn resolve_base_top_level_module(
     parsed: &crate::syntax::Module,
 ) -> Arc<crate::resolver::ResolvedModule> {
-    static CELL: std::sync::OnceLock<Arc<crate::resolver::ResolvedModule>> =
-        std::sync::OnceLock::new();
-    CELL.get_or_init(|| {
-        Arc::new(
-            crate::resolver::resolve_stdlib_module(parsed)
-                .expect("bundled pkl:base top-level resolves cleanly"),
-        )
-    })
-    .clone()
+    Arc::new(
+        crate::resolver::resolve_stdlib_module(parsed)
+            .expect("bundled pkl:base top-level resolves cleanly"),
+    )
 }
 
-fn cached_parsed_stdlib(
+pub(super) fn cached_parsed_stdlib(
     uri: &str,
     source: &crate::value::RuntimeSource,
 ) -> Result<Arc<crate::syntax::Module>, RuntimeError> {
@@ -368,37 +353,32 @@ fn cached_resolved_stdlib(
     }
 }
 
-fn cached_base_header_resolved(
+fn resolve_base_header_module(
     parsed: &crate::syntax::Module,
 ) -> Arc<crate::resolver::ResolvedModule> {
-    static CELL: std::sync::OnceLock<Arc<crate::resolver::ResolvedModule>> =
-        std::sync::OnceLock::new();
-    CELL.get_or_init(|| {
-        let mut header = parsed.clone();
-        header.members.retain(|member| {
-            matches!(member.expr.kind, ExprKind::Import { .. })
-                || matches!(
-                    member
-                        .name
-                        .as_str()
-                        .expect("pinned bundled declaration name"),
-                    "DataSizeUnit"
-                        | "DurationUnit"
-                        | "Charset"
-                        | "Comparable"
-                        | "Char"
-                        | "Uri"
-                        | "Mixin"
-                        | "TODO"
-                        | "Undefined"
-                )
-        });
-        Arc::new(
-            crate::resolver::resolve_stdlib_module(&header)
-                .expect("bundled pkl:base header resolves cleanly"),
-        )
-    })
-    .clone()
+    let mut header = parsed.clone();
+    header.members.retain(|member| {
+        matches!(member.expr.kind, ExprKind::Import { .. })
+            || matches!(
+                member
+                    .name
+                    .as_str()
+                    .expect("pinned bundled declaration name"),
+                "DataSizeUnit"
+                    | "DurationUnit"
+                    | "Charset"
+                    | "Comparable"
+                    | "Char"
+                    | "Uri"
+                    | "Mixin"
+                    | "TODO"
+                    | "Undefined"
+            )
+    });
+    Arc::new(
+        crate::resolver::resolve_stdlib_module(&header)
+            .expect("bundled pkl:base header resolves cleanly"),
+    )
 }
 
 fn append_definition(
@@ -424,7 +404,7 @@ fn append_definition(
     }
     let fast_base = uri == "pkl:base" && !program.require_base_full_metadata;
     let parsed = if fast_base {
-        cached_base_top_level(&source)
+        parse_base_top_level_module(&source)
     } else {
         cached_parsed_stdlib(uri, &source)?
     };
@@ -447,6 +427,7 @@ fn append_members(
     parsed: &Arc<crate::syntax::Module>,
     power_assertions: bool,
 ) -> Result<UnitId, RuntimeError> {
+    let fully_lazy_bootstrap = uri == "pkl:syntax";
     let lazy_class_bootstrap = matches!(
         uri,
         "pkl:EvaluatorSettings"
@@ -457,7 +438,8 @@ fn append_members(
             | "pkl:Benchmark"
             | "pkl:reflect"
     );
-    if lazy_class_bootstrap
+    if fully_lazy_bootstrap
+        || lazy_class_bootstrap
         || matches!(
             uri,
             "pkl:analyze"
@@ -471,7 +453,6 @@ fn append_members(
                 | "pkl:yaml"
                 | "pkl:shell"
                 | "pkl:net"
-                | "pkl:syntax"
                 | "pkl:pklbinary"
                 | "pkl:Command"
                 | "pkl:settings"
@@ -500,7 +481,12 @@ fn append_members(
         // properties lazy: Project.resolvedEvaluatorSettings and Benchmark.report
         // must not require platform.current merely because the module is imported,
         // and DocPackageInfo/DocsiteInfo retain undefined template properties.
-        if !lazy_class_bootstrap {
+        // `pkl:syntax` keeps all classes lazy so `import "pkl:reflect"` (which
+        // references `syntax.SourceLocation`) does not eagerly initialize
+        // `Node`/`NodeType`/`SExpressionRenderer`.
+        if fully_lazy_bootstrap {
+            // All classes initialize on first reference (`Parser` -> `Node` -> `Span` -> `SourceLocation`).
+        } else if !lazy_class_bootstrap {
             append_bootstrap(program, unit, uri);
         } else {
             append_class_bootstrap(program, unit, parsed);
@@ -513,7 +499,7 @@ fn append_members(
     // Compile the real authored annotation/initialization path. External member
     // bodies are bound below; they are not rewritten into Pkl source strings.
     let resolved = if uri == "pkl:base" {
-        cached_base_header_resolved(parsed)
+        resolve_base_header_module(parsed)
     } else {
         let mut header = (**parsed).clone();
         header.members.clear();
@@ -1022,7 +1008,7 @@ fn compile_base_synthetic_annotations_only(
     if synthetic_annotated.is_empty() {
         return Ok(());
     }
-    let resolved = cached_base_top_level_resolved(parsed);
+    let resolved = resolve_base_top_level_module(parsed);
     let declaration_base = program.next_declaration;
     program.next_declaration = declaration_base
         .checked_add(source.text.len_bytes() + 2)
@@ -1072,6 +1058,8 @@ fn compile_base_synthetic_annotations_only(
         replaying_prefix_error: false,
         type_compile_depth: 0,
         type_compile_nodes: 0,
+        zero_arg_alias_cache: crate::heap::FastMap::default(),
+        precompiled_fallback_args: Vec::new(),
     };
     let mut publish = Code::default();
     for &(index, code, method) in synthetic_annotated {
@@ -1160,6 +1148,8 @@ fn compile_reflection_annotations(
         replaying_prefix_error: false,
         type_compile_depth: 0,
         type_compile_nodes: 0,
+        zero_arg_alias_cache: crate::heap::FastMap::default(),
+        precompiled_fallback_args: Vec::new(),
     };
     if !synthetic_annotated.is_empty() {
         let mut publish = Code::default();
@@ -1310,7 +1300,7 @@ userLocation = reflect.Class(User).location.displayUri
         assert!(
             uri.as_str()
                 .unwrap()
-                .starts_with("https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L")
+                .starts_with("https://github.com/apple/pkl/blob/0.33.1/stdlib/base.pkl#L")
         );
         // UnknownType has only the inherited external nullable property. Two
         // distinct instances compare/hash without requesting a nullable cache.
@@ -1373,7 +1363,7 @@ userLocation = reflect.Class(User).location.displayUri
         for name in ["base", "testing"] {
             vm.start_member(module, name).unwrap();
             let standard = ready(&mut vm).unwrap().as_object().unwrap();
-            let annotations = vm.heap.get(standard).unwrap().annotations.clone();
+            let annotations = vm.heap.get(standard).unwrap().annotations();
             assert_eq!(annotations.len(), 1);
             let annotation = annotations[0].as_object().unwrap();
             let class = collections::typed_class(&vm.heap, annotation)
@@ -1382,7 +1372,7 @@ userLocation = reflect.Class(User).location.displayUri
             assert_eq!(class.id, annotations::builtin_id("ModuleInfo").unwrap());
             assert_eq!(
                 vm.member_state(annotation, "minPklVersion").unwrap(),
-                LazyState::Completed(Value::String("0.33.0".into()))
+                LazyState::Completed(Value::String("0.33.1".into()))
             );
             if name == "base" {
                 let LazyState::Completed(Value::Object(output)) =
@@ -1407,10 +1397,10 @@ userLocation = reflect.Class(User).location.displayUri
                     panic!("Char was not a type alias")
                 };
                 assert_eq!(
-                    vm.heap.get(char_alias).unwrap().type_alias,
-                    Some("pkl.base#Char".into())
+                    vm.heap.get(char_alias).unwrap().type_alias(),
+                    Some(&PklString::from("pkl.base#Char"))
                 );
-                assert!(vm.heap.get(char_alias).unwrap().type_alias_initialized);
+                assert!(vm.heap.get(char_alias).unwrap().type_alias_initialized());
                 vm.collect(&[]);
                 vm.start_member(standard, "Char").unwrap();
                 assert_eq!(ready(&mut vm).unwrap(), Value::TypeAlias(char_alias));

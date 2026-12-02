@@ -466,8 +466,7 @@ impl<'a> PackCtx<'a> {
                 return false;
             }
             if pobj
-                .builtin_type
-                .as_deref()
+                .builtin_type()
                 .and_then(classes::BuiltinClass::from_type)
                 == Some(classes::BuiltinClass::Dynamic)
             {
@@ -487,12 +486,12 @@ impl<'a> PackCtx<'a> {
     fn is_plain_dynamic(&mut self, obj: &Object) -> bool {
         if obj.is_module
             || obj.collection_kind != CollectionKind::Dynamic
-            || obj.pair.is_some()
-            || obj.reference.is_some()
-            || obj.foreign_map_entry.is_some()
+            || obj.pair().is_some()
+            || obj.reference().is_some()
+            || obj.foreign_map_entry().is_some()
             || obj.function.is_some()
-            || obj.native_function.is_some()
-            || !obj.member_annotations.is_empty()
+            || obj.native_function().is_some()
+            || !obj.member_annotations_is_empty()
         {
             return false;
         }
@@ -505,7 +504,7 @@ impl<'a> PackCtx<'a> {
                     .get_class(cls)
                     .ok()
                     .and_then(|c| self.vm.heap.get_fast(c.prototype))
-                    .and_then(|p| p.builtin_type.as_deref())
+                    .and_then(|p| p.builtin_type())
                     .and_then(classes::BuiltinClass::from_type)
                     == Some(classes::BuiltinClass::Dynamic)
             }
@@ -592,7 +591,7 @@ impl<'a> PackCtx<'a> {
             }
         }
         let count = props.len() - base;
-        if let Some(expected) = obj.dynamic_regular_member_count
+        if let Some(expected) = obj.dynamic_regular_member_count()
             && expected != count
         {
             props.truncate(base);
@@ -760,7 +759,7 @@ impl<'a> PackCtx<'a> {
                 && obj.collection_members.len() == k
                 && obj.cache_slots.len() == k
                 && obj
-                    .dynamic_regular_member_count
+                    .dynamic_regular_member_count()
                     .is_none_or(|expected| expected == k);
 
             if perm_fast {
@@ -920,17 +919,17 @@ impl<'a> PackCtx<'a> {
                 let Some(obj) = self.vm.heap.get_fast(*id) else {
                     return false;
                 };
-                if let Some(pair) = obj.pair.as_ref() {
+                if let Some(pair) = obj.pair() {
                     out.ops.push(OP_PAIR);
                     self.active.push(*id);
                     let ok = self.pack_value(&pair[0], out) && self.pack_value(&pair[1], out);
                     self.active.pop();
                     return ok;
                 }
-                if obj.reference.is_some()
-                    || obj.foreign_map_entry.is_some()
+                if obj.reference().is_some()
+                    || obj.foreign_map_entry().is_some()
                     || obj.function.is_some()
-                    || obj.native_function.is_some()
+                    || obj.native_function().is_some()
                 {
                     return false;
                 }
@@ -958,7 +957,7 @@ impl<'a> PackCtx<'a> {
                     return true;
                 }
                 if obj.collection_kind != CollectionKind::Dynamic
-                    || !obj.member_annotations.is_empty()
+                    || !obj.member_annotations_is_empty()
                     || obj
                         .collection_members
                         .iter()
@@ -999,8 +998,7 @@ impl<'a> PackCtx<'a> {
                     let parent_is_none_or_base = match obj.parent {
                         None => true,
                         Some(p) => self.vm.heap.get_fast(p).is_some_and(|pobj| {
-                            pobj.builtin_type
-                                .as_deref()
+                            pobj.builtin_type()
                                 .and_then(classes::BuiltinClass::from_type)
                                 == Some(classes::BuiltinClass::Ordinary(output::MODULE))
                                 || pobj

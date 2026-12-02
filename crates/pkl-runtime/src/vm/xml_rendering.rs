@@ -179,8 +179,8 @@ impl Vm {
             // canonical built-in class. Nominal class presence does not imply
             // Java VmTyped storage; use the shared representation classifier.
             && !classes::typed_instance(&self.heap, *id)?
-            && self.heap.get(*id)?.pair.is_none()
-            && self.heap.get(*id)?.reference.is_none()
+            && self.heap.get(*id)?.pair().is_none()
+            && self.heap.get(*id)?.reference().is_none()
         {
             return Ok(Some(*id));
         }
@@ -332,6 +332,7 @@ impl Vm {
             strict: false,
             array: false,
             stream: false,
+            has_class_annotations: false,
             path,
         })));
         Ok(())
@@ -541,12 +542,12 @@ impl Vm {
                             };
                             return self.xml_read(run, task, id, "text", true);
                         }
-                        if self.heap.get(id)?.pair.is_some()
-                            || self.heap.get(id)?.reference.is_some()
+                        if self.heap.get(id)?.pair().is_some()
+                            || self.heap.get(id)?.reference().is_some()
                         {
                             return self.pcf_unrenderable(run, &Value::Object(id));
                         }
-                        if self.heap.get(id)?.foreign_map_entry.is_some() {
+                        if self.heap.get(id)?.foreign_map_entry().is_some() {
                             return Err(RuntimeError::foreign(
                                 crate::java_exception::provenance::ForeignOperation::KeyValueHolderTypeVisitor { is_set: false },
                                 "Unknown VM value type: java.util.KeyValueHolder",

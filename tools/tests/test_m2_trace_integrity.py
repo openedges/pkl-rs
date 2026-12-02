@@ -213,7 +213,7 @@ class TraceEvidenceIntegrityTests(unittest.TestCase):
             m2_trace.verify_report(self.output)
 
     def test_altered_oracle_identity_is_rejected(self):
-        self.report['oracle']['version'] = '0.33.0'
+        self.report['oracle']['version'] = '0.33.1'
         self.save()
         with self.assertRaises(ValueError):
             m2_trace.verify_report(self.output)

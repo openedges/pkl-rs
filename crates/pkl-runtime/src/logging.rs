@@ -29,12 +29,15 @@ pub struct PlatformMetadata {
 
 impl Default for PlatformMetadata {
     fn default() -> Self {
-        Self {
-            os_name: "macOS".into(),
-            os_version: "27.2".into(),
-            cpu_architecture: "aarch64".into(),
-            java_version: "21.0.13".into(),
-        }
+        static DEFAULT: std::sync::OnceLock<PlatformMetadata> = std::sync::OnceLock::new();
+        DEFAULT
+            .get_or_init(|| Self {
+                os_name: "macOS".into(),
+                os_version: "27.2".into(),
+                cpu_architecture: "aarch64".into(),
+                java_version: "21.0.13".into(),
+            })
+            .clone()
     }
 }
 
@@ -110,7 +113,7 @@ impl FrameTransformer {
         if self == Self::Default {
             let units: Vec<_> = frame.module_uri.encode_utf16().collect();
             if let Some(module) = units.strip_prefix(&[112, 107, 108, 58]) {
-                let mut uri: Vec<_> = "https://github.com/apple/pkl/blob/0.33.0/stdlib/"
+                let mut uri: Vec<_> = "https://github.com/apple/pkl/blob/0.33.1/stdlib/"
                     .encode_utf16()
                     .collect();
                 uri.extend_from_slice(module);

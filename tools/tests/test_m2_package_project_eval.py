@@ -21,8 +21,8 @@ class PackageProjectRegistryTests(unittest.TestCase):
         self.assertEqual(reg['schema_version'], 1)
         self.assertEqual(reg['adapter'], ppe.ADAPTER)
         self.assertEqual(reg['profile'], ppe.PROFILE)
-        self.assertEqual(reg['baseline'], '0.33.0')
-        self.assertEqual(len(reg['cases']), 68)
+        self.assertEqual(reg['baseline'], '0.33.1')
+        self.assertEqual(len(reg['cases']), 71)
         self.assertEqual(reg['cases'], expected['cases'])
         for case in reg['cases']:
             self.assertIn(case['id'], ppe.CASE_ID_SET)
@@ -30,7 +30,7 @@ class PackageProjectRegistryTests(unittest.TestCase):
     def test_registry_cases(self):
         root = manifest.ROOT
         cases = ppe.registry_cases(root)
-        self.assertEqual(len(cases), 68)
+        self.assertEqual(len(cases), 71)
         # Verify tampering detection
         tampered = ppe.load_registry(root)
         tampered['cases'][0]['input_sha256'] = '0' * 64
@@ -40,7 +40,7 @@ class PackageProjectRegistryTests(unittest.TestCase):
     def test_profile_cases(self):
         root = manifest.ROOT
         profiles = ppe.profile_cases(root)
-        self.assertEqual(len(profiles), 68)
+        self.assertEqual(len(profiles), 71)
         for p in profiles:
             self.assertEqual(p['adapter'], ppe.ADAPTER)
             self.assertEqual(p['profile'], ppe.REGISTRY.as_posix())
@@ -120,11 +120,11 @@ class ManifestAndSelectionTests(unittest.TestCase):
         except ValueError:
             curr = manifest.load(manifest.MANIFEST)
         cases = [c for c in curr['cases'] if c.get('adapter') == ppe.ADAPTER]
-        self.assertEqual(len(cases), 68)
+        self.assertEqual(len(cases), 71)
         selected = language.selected_cases(curr)
         self.assertEqual(len(selected), curr['counts']['cases_by_execution']['ready'])
         selected_ppe = language.selected_cases(curr, [ppe.ADAPTER])
-        self.assertEqual(len(selected_ppe), 68)
+        self.assertEqual(len(selected_ppe), 71)
 
 
 class VerificationTests(unittest.TestCase):

@@ -1416,11 +1416,11 @@ fn adjust_test_mode_stderr(stderr: &[u8]) -> Vec<u8> {
                         let uri = &inside[..comma];
                         modified_line = format!("{}({})", &modified_line[..open], uri);
                     }
-                } else if inside.starts_with("https://github.com/apple/pkl/blob/0.33.0/stdlib/")
+                } else if inside.starts_with("https://github.com/apple/pkl/blob/0.33.1/stdlib/")
                     && let Some(pkl_end) = inside.find(".pkl#L")
                 {
                     let mod_name =
-                        &inside["https://github.com/apple/pkl/blob/0.33.0/stdlib/".len()..pkl_end];
+                        &inside["https://github.com/apple/pkl/blob/0.33.1/stdlib/".len()..pkl_end];
                     modified_line = format!("{}(pkl:{})", &modified_line[..open], mod_name);
                 }
             }

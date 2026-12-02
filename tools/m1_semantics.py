@@ -126,7 +126,9 @@ def run(output, candidate):
     expected = decode_capture((output / 'java.stdout.bin').read_bytes(), len(cases))
     actual = decode_capture((output / 'rust.stdout.bin').read_bytes(), len(cases))
     comparisons = []
-    for case, a, b in zip(cases, expected, actual, strict=True):
+    if not (len(cases) == len(expected) == len(actual)):
+        raise ValueError('semantics case/capture length mismatch')
+    for case, a, b in zip(cases, expected, actual):
         comparison = dict(id=case['id'], family=case['family'], operation=case['input'].split('\t')[0],
                           status='pass' if a == b else 'mismatch',
                           java_sha256=hashlib.sha256(a).hexdigest(), rust_sha256=hashlib.sha256(b).hexdigest())

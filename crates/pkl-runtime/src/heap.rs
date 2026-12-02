@@ -26,7 +26,7 @@ impl Hasher for FxHasher {
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
-    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[cfg_attr(target_arch = "wasm32", inline)]
     fn write(&mut self, mut bytes: &[u8]) {
         while bytes.len() >= 8 {
             let chunk = u64::from_ne_bytes([
@@ -1220,8 +1220,12 @@ impl<'a> IntoIterator for &'a MemberList {
     }
 }
 
+/// Outlined cold storage for rare/specialized object payloads and declaration
+/// metadata so ordinary `Dynamic`, `Typed`, `List`, `Map`, `Set`, `Listing`,
+/// `Mapping`, and `Function` instances pay only one pointer (`Option<Box<ObjectCold>>`)
+/// and skip ~40 cold checks during allocation, GC tracing, and drop.
 #[derive(Clone, Debug, Default)]
-pub struct Object {
+pub struct ObjectCold {
     /// Lazy mirror factory payload. Edges are traced independently of the
     /// class prototype, including the declaration's executable owner.
     pub mirror: Option<Box<crate::vm::reflection::Payload>>,
@@ -1235,16 +1239,9 @@ pub struct Object {
     pub(crate) parsed_url: Option<Arc<crate::vm::net::ParsedUrl>>,
     /// Lazy syntax CST/span/location payload for `pkl:syntax` instances (#1835).
     pub(crate) syntax_data: Option<Box<crate::vm::syntax_stdlib::SyntaxObjectData>>,
-    /// Recursive force publishes this mark before traversing children.
-    pub forced: bool,
     /// VmDynamic caches its first regular-member count, including a reentrant
     /// force prefix. Later cache publication does not invalidate that count.
     pub dynamic_regular_member_count: Option<usize>,
-    /// Evaluator-owned canonical identity, populated only after key hashing succeeds.
-    pub structural_key: Option<u64>,
-    /// Numeric Java hash, independent of canonical equality identity.
-    /// Inner None marks a hash depending on JVM identity allocation.
-    pub java_hash: Option<Option<i32>>,
     pub pair: Option<Box<[Value; 2]>>,
     /// Opaque Java Map.entry values exposed by VmCollection.flatten.
     /// Distinct from Pkl Pair; key/value remain traced and structurally comparable.
@@ -1260,7 +1257,6 @@ pub struct Object {
             Option<crate::value::RuntimeFrame>,
         )>,
     >,
-    pub function: Option<Function>,
     pub reference: Option<Box<crate::vm::reference::Reference>>,
     pub native_function: Option<Box<crate::vm::reference::NativeFunction>>,
     pub type_alias: Option<PklString>,
@@ -1283,59 +1279,26 @@ pub struct Object {
     /// Temporary annotation-list metadata, before declaration publication.
     #[doc(hidden)]
     pub deprecation: Option<Box<crate::value::PklString>>,
-    /// Actual declaration of a materialized method call target.
-    #[doc(hidden)]
-    pub method_declaration: Option<(ObjectId, usize)>,
     pub builtin_type: Option<Box<crate::vm::TypeCheck>>,
     pub ref_module: bool,
-    pub is_module: bool,
-    pub module_unit: Option<crate::modules::UnitId>,
     pub module_initializing: bool,
     pub published_module_members: ThinBTreeSet<usize>,
-    pub class_definition: Option<Box<Class>>,
-    /// The actual runtime class of a typed instance or class prototype.
-    pub instance_class: Option<ObjectId>,
     /// Published class whose initialization has not completed (including failure).
     /// Such classes accept new property names, but expose only published metadata.
     pub class_initializing: bool,
     /// Distinguishes a published class with an unresolved superclass from Any,
     /// whose initialized superclass is absent.
     pub class_superclass_initialized: bool,
-    pub parent: Option<ObjectId>,
-    pub members: MemberList,
-    pub environment: Environment,
-    pub cache_slots: Vec<CacheSlot>,
-    /// Lazy O(1) index (`CacheKey -> slot index`), allocated only once
-    /// `cache_slots.len() > 16` or when `PublishMatch` aliases a second key to an existing slot.
-    pub cache_map: ThinFastMap<CacheKey, usize>,
-    /// Inline cycle-detection marker for the common 0-or-1 evaluating member case (zero alloc).
-    pub evaluating_key: Option<CacheKey>,
-    /// Overflow cycle-detection markers when >1 members on the same object evaluate concurrently.
-    pub evaluating_overflow: ThinVec<CacheKey>,
-    pub cache_index: crate::economic_map::EconomicMapIndex,
-    pub collection_kind: CollectionKind,
-    pub collection_members: Vec<CollectionMember>,
-    pub has_object_collection_key: bool,
-    pub map_index: Option<Box<crate::strict_map::MapIndex>>,
     /// Captured Map insertion-order keys, independent of stored trie slots.
     /// Removal can change a different slot after recursive key forcing.
     #[allow(clippy::box_collection)]
     pub map_key_order: Option<Box<Vec<CollectionMember>>>,
-    /// Strict Set hash-table keys; element order lives in collection_members.
-    pub set_entries: ThinVec<Value>,
     pub declaration_index: Option<Box<crate::economic_map::EconomicMapIndex>>,
     pub declaration_hashes: ThinVec<i32>,
-    pub length: usize,
-    /// Compact dense storage for strict immutable `List` values (`0..length`),
-    /// avoiding per-element `BTreeMap` / `PklString` / `Member` overhead.
-    pub list_elements: Option<Vec<Value>>,
     pub mapping_length: Option<usize>,
     pub repeat_base_len: Option<usize>,
     /// VmMapping.getAllKeys caches its own persistent Set wrapper.
     pub mapping_keys: Option<ObjectId>,
-    pub specialized_literal: bool,
-    pub member_environments: ThinFastMap<CacheKey, Environment>,
-    pub member_values: ThinFastMap<CacheKey, Value>,
     pub iterator: Option<Box<CollectionIterator>>,
     pub int_seq_iterator: Option<Box<crate::int_seq::Cursor>>,
     pub bytes_iterator: Option<Box<(crate::value::Bytes, usize, bool)>>,
@@ -1349,7 +1312,368 @@ pub struct Object {
     pub collection_default_origin: Option<Box<crate::value::RuntimeFrame>>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Object {
+    /// Recursive force publishes this mark before traversing children.
+    pub forced: bool,
+    pub is_module: bool,
+    pub has_object_collection_key: bool,
+    pub specialized_literal: bool,
+    pub collection_kind: CollectionKind,
+    pub module_unit: Option<crate::modules::UnitId>,
+    /// Evaluator-owned canonical identity, populated only after key hashing succeeds.
+    pub structural_key: Option<u64>,
+    /// Numeric Java hash, independent of canonical equality identity.
+    /// Inner None marks a hash depending on JVM identity allocation.
+    pub java_hash: Option<Option<i32>>,
+    pub function: Option<Function>,
+    /// Actual declaration of a materialized method call target.
+    #[doc(hidden)]
+    pub method_declaration: Option<(ObjectId, usize)>,
+    pub class_definition: Option<Box<Class>>,
+    /// The actual runtime class of a typed instance or class prototype.
+    pub instance_class: Option<ObjectId>,
+    pub parent: Option<ObjectId>,
+    pub members: MemberList,
+    pub environment: Environment,
+    pub cache_slots: Vec<CacheSlot>,
+    /// Lazy O(1) index (`CacheKey -> slot index`), allocated only once
+    /// `cache_slots.len() > 16` or when `PublishMatch` aliases a second key to an existing slot.
+    pub cache_map: ThinFastMap<CacheKey, usize>,
+    /// Inline cycle-detection marker for the common 0-or-1 evaluating member case (zero alloc).
+    pub evaluating_key: Option<CacheKey>,
+    /// Overflow cycle-detection markers when >1 members on the same object evaluate concurrently.
+    pub evaluating_overflow: ThinVec<CacheKey>,
+    pub cache_index: crate::economic_map::EconomicMapIndex,
+    pub collection_members: Vec<CollectionMember>,
+    pub map_index: Option<Box<crate::strict_map::MapIndex>>,
+    /// Strict Set hash-table keys; element order lives in collection_members.
+    pub set_entries: ThinVec<Value>,
+    pub length: usize,
+    /// Compact dense storage for strict immutable `List` values (`0..length`),
+    /// avoiding per-element `BTreeMap` / `PklString` / `Member` overhead.
+    pub list_elements: Option<Vec<Value>>,
+    pub member_environments: ThinFastMap<CacheKey, Environment>,
+    pub member_values: ThinFastMap<CacheKey, Value>,
+    /// Outlined storage for rare/specialized payloads and declaration metadata.
+    pub(crate) cold: Option<Box<ObjectCold>>,
+}
+
 impl Object {
+    #[inline]
+    pub fn cold(&self) -> Option<&ObjectCold> {
+        self.cold.as_deref()
+    }
+
+    #[inline]
+    pub(crate) fn cold_opt_mut(&mut self) -> Option<&mut ObjectCold> {
+        self.cold.as_deref_mut()
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(crate) fn cold_mut(&mut self) -> &mut ObjectCold {
+        self.cold
+            .get_or_insert_with(|| Box::new(ObjectCold::default()))
+    }
+
+    #[inline]
+    pub(crate) fn mirror(&self) -> Option<&crate::vm::reflection::Payload> {
+        self.cold.as_deref().and_then(|c| c.mirror.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn resource(&self) -> Option<&Arc<crate::resources::Resource>> {
+        self.cold.as_deref().and_then(|c| c.resource.as_ref())
+    }
+
+    #[inline]
+    pub(crate) fn glob(&self) -> Option<&Arc<crate::vm::glob::Payload>> {
+        self.cold.as_deref().and_then(|c| c.glob.as_ref())
+    }
+
+    #[inline]
+    pub(crate) fn regex_match(&self) -> Option<&Arc<crate::pkl_regex::RegexMatchData>> {
+        self.cold.as_deref().and_then(|c| c.regex_match.as_ref())
+    }
+
+    #[inline]
+    pub(crate) fn parsed_url(&self) -> Option<&Arc<crate::vm::net::ParsedUrl>> {
+        self.cold.as_deref().and_then(|c| c.parsed_url.as_ref())
+    }
+
+    #[inline]
+    pub(crate) fn syntax_data(&self) -> Option<&crate::vm::syntax_stdlib::SyntaxObjectData> {
+        self.cold.as_deref().and_then(|c| c.syntax_data.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn dynamic_regular_member_count(&self) -> Option<usize> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.dynamic_regular_member_count)
+    }
+
+    #[inline]
+    pub(crate) fn pair(&self) -> Option<&[Value; 2]> {
+        self.cold.as_deref().and_then(|c| c.pair.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn foreign_map_entry(&self) -> Option<&[Value; 2]> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.foreign_map_entry.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn amendment(&self) -> Option<&crate::vm::amendment::Amendment> {
+        self.cold.as_deref().and_then(|c| c.amendment.as_deref())
+    }
+
+    #[inline]
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn mixin(
+        &self,
+    ) -> Option<&(
+        crate::vm::TypeCheck,
+        Option<crate::value::RuntimeFrame>,
+        Option<crate::value::RuntimeFrame>,
+    )> {
+        self.cold.as_deref().and_then(|c| c.mixin.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn reference(&self) -> Option<&crate::vm::reference::Reference> {
+        self.cold.as_deref().and_then(|c| c.reference.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn native_function(&self) -> Option<&crate::vm::reference::NativeFunction> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.native_function.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn type_alias(&self) -> Option<&PklString> {
+        self.cold.as_deref().and_then(|c| c.type_alias.as_ref())
+    }
+
+    #[inline]
+    pub(crate) fn type_alias_declaration(&self) -> Option<usize> {
+        self.cold.as_deref().and_then(|c| c.type_alias_declaration)
+    }
+
+    #[inline]
+    pub(crate) fn declaration_code(&self) -> Option<usize> {
+        self.cold.as_deref().and_then(|c| c.declaration_code)
+    }
+
+    #[inline]
+    pub(crate) fn declaration_mirror(&self) -> Option<ObjectId> {
+        self.cold.as_deref().and_then(|c| c.declaration_mirror)
+    }
+
+    #[inline]
+    pub(crate) fn module_mirror(&self) -> Option<ObjectId> {
+        self.cold.as_deref().and_then(|c| c.module_mirror)
+    }
+
+    #[inline]
+    pub(crate) fn mirror_annotations_get(&self, span: &crate::source::Span) -> Option<&Vec<Value>> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.mirror_annotations.get(span))
+    }
+
+    #[inline]
+    pub(crate) fn mirror_annotations_contains(&self, span: &crate::source::Span) -> bool {
+        self.cold
+            .as_deref()
+            .is_some_and(|c| c.mirror_annotations.contains_key(span))
+    }
+
+    #[inline]
+    pub(crate) fn type_alias_initialized(&self) -> bool {
+        self.cold
+            .as_deref()
+            .is_some_and(|c| c.type_alias_initialized)
+    }
+
+    #[inline]
+    pub(crate) fn annotations(&self) -> &[Value] {
+        self.cold
+            .as_deref()
+            .map_or(&[], |c| c.annotations.as_slice())
+    }
+
+    #[inline]
+    pub(crate) fn member_annotations_get(&self, code: &usize) -> Option<&Vec<Value>> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.member_annotations.get(code))
+    }
+
+    #[inline]
+    pub(crate) fn member_annotations_is_empty(&self) -> bool {
+        self.cold
+            .as_deref()
+            .is_none_or(|c| c.member_annotations.is_empty())
+    }
+
+    #[inline]
+    pub(crate) fn member_deprecations_get(&self, code: &usize) -> Option<&PklString> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.member_deprecations.get(code))
+    }
+
+    #[inline]
+    pub(crate) fn member_deprecations_contains(&self, code: &usize) -> bool {
+        self.cold
+            .as_deref()
+            .is_some_and(|c| c.member_deprecations.contains_key(code))
+    }
+
+    #[inline]
+    pub(crate) fn member_deprecations_is_empty(&self) -> bool {
+        self.cold
+            .as_deref()
+            .is_none_or(|c| c.member_deprecations.is_empty())
+    }
+
+    #[inline]
+    pub(crate) fn deprecation(&self) -> Option<&PklString> {
+        self.cold.as_deref().and_then(|c| c.deprecation.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn builtin_type(&self) -> Option<&crate::vm::TypeCheck> {
+        self.cold.as_deref().and_then(|c| c.builtin_type.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn ref_module(&self) -> bool {
+        self.cold.as_deref().is_some_and(|c| c.ref_module)
+    }
+
+    #[inline]
+    pub(crate) fn module_initializing(&self) -> bool {
+        self.cold.as_deref().is_some_and(|c| c.module_initializing)
+    }
+
+    #[inline]
+    pub(crate) fn published_module_members_contains(&self, code: &usize) -> bool {
+        self.cold
+            .as_deref()
+            .is_some_and(|c| c.published_module_members.contains(code))
+    }
+
+    #[inline]
+    pub(crate) fn class_initializing(&self) -> bool {
+        self.cold.as_deref().is_some_and(|c| c.class_initializing)
+    }
+
+    #[inline]
+    pub(crate) fn class_superclass_initialized(&self) -> bool {
+        self.cold
+            .as_deref()
+            .is_some_and(|c| c.class_superclass_initialized)
+    }
+
+    #[inline]
+    pub(crate) fn map_key_order(&self) -> Option<&[CollectionMember]> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.map_key_order.as_deref())
+            .map(Vec::as_slice)
+    }
+
+    #[inline]
+    pub(crate) fn declaration_index(&self) -> Option<&crate::economic_map::EconomicMapIndex> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.declaration_index.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn declaration_hashes(&self) -> &[i32] {
+        self.cold
+            .as_deref()
+            .map_or(&[], |c| c.declaration_hashes.as_slice())
+    }
+
+    #[inline]
+    pub(crate) fn mapping_length(&self) -> Option<usize> {
+        self.cold.as_deref().and_then(|c| c.mapping_length)
+    }
+
+    #[inline]
+    pub(crate) fn repeat_base_len(&self) -> Option<usize> {
+        self.cold.as_deref().and_then(|c| c.repeat_base_len)
+    }
+
+    #[inline]
+    pub(crate) fn mapping_keys(&self) -> Option<ObjectId> {
+        self.cold.as_deref().and_then(|c| c.mapping_keys)
+    }
+
+    #[inline]
+    pub(crate) fn iterator(&self) -> Option<&CollectionIterator> {
+        self.cold.as_deref().and_then(|c| c.iterator.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn int_seq_iterator(&self) -> Option<&crate::int_seq::Cursor> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.int_seq_iterator.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn bytes_iterator(&self) -> Option<&(crate::value::Bytes, usize, bool)> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.bytes_iterator.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn conversion_delegate(
+        &self,
+    ) -> Option<&crate::vm::collection_conversions::Delegate> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.conversion_delegate.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn predicate_iterator(&self) -> Option<&PredicateIterator> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.predicate_iterator.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn collection_cast(&self) -> Option<&CollectionCast> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.collection_cast.as_deref())
+    }
+
+    #[inline]
+    pub(crate) fn collection_default(&self) -> Option<&Option<Value>> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.collection_default.as_ref())
+    }
+
+    #[inline]
+    pub(crate) fn collection_default_origin(&self) -> Option<&crate::value::RuntimeFrame> {
+        self.cold
+            .as_deref()
+            .and_then(|c| c.collection_default_origin.as_deref())
+    }
+
     pub(crate) fn map_index(&self) -> &crate::strict_map::MapIndex {
         self.map_index
             .as_deref()
@@ -1374,7 +1698,7 @@ impl Object {
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
-    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[cfg_attr(target_arch = "wasm32", inline)]
     fn is_evaluating(&self, key: &CacheKey) -> bool {
         match &self.evaluating_key {
             None => false,
@@ -1386,8 +1710,7 @@ impl Object {
         }
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), inline)]
-    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[inline]
     pub fn cache_get(&self, key: &CacheKey) -> Option<CacheEntry<'_>> {
         if self.is_evaluating(key) {
             return Some(CacheEntry::Evaluating);
@@ -1644,6 +1967,7 @@ pub(crate) struct FrozenBaseHeap {
     key_equalities: std::collections::BTreeSet<(ObjectId, ObjectId)>,
     bytes_lists: BytesListMap,
     has_structural_keys: bool,
+    has_saturated_method_cache: bool,
     class_index: Arc<FastMap<usize, ObjectId>>,
     module_index: Arc<FastMap<u32, ObjectId>>,
 }
@@ -1655,6 +1979,7 @@ pub struct Heap {
     base_len: usize,
     base_id: u64,
     base_has_structural_keys: bool,
+    has_saturated_method_cache: bool,
     base_class_index: Option<Arc<FastMap<usize, ObjectId>>>,
     base_module_index: Option<Arc<FastMap<u32, ObjectId>>>,
     /// Sparse copy-on-write overrides for mutated slots in `0..base_len`.
@@ -1697,6 +2022,7 @@ impl Heap {
             base_len: 0,
             base_id: 0,
             base_has_structural_keys: false,
+            has_saturated_method_cache: false,
             base_class_index: None,
             base_module_index: None,
             base_overrides: Vec::new(),
@@ -1728,6 +2054,13 @@ impl Heap {
             .slots
             .iter()
             .any(|slot| slot.object().is_some_and(|o| o.structural_key.is_some()));
+        let has_saturated_method_cache = self.has_saturated_method_cache
+            || self.slots.iter().any(|slot| {
+                matches!(&slot.entry, Some(Entry::Executable(exec)) if exec
+                    .method_calls
+                    .iter()
+                    .any(|(_, c)| c.is_saturated()))
+            });
         let slots: Arc<[Slot]> = Arc::from(self.slots);
         let mut stats = self.stats;
         stats.collections = 0;
@@ -1742,6 +2075,7 @@ impl Heap {
             key_equalities: self.key_equalities,
             bytes_lists: self.bytes_lists,
             has_structural_keys,
+            has_saturated_method_cache,
             class_index: Arc::new(self.class_index),
             module_index: Arc::new(self.module_index),
         }
@@ -1755,11 +2089,12 @@ impl Heap {
             base_len: frozen.slots.len(),
             base_id: frozen.identity,
             base_has_structural_keys: frozen.has_structural_keys,
+            has_saturated_method_cache: frozen.has_saturated_method_cache,
             base_class_index: Some(Arc::clone(&frozen.class_index)),
             base_module_index: Some(Arc::clone(&frozen.module_index)),
             base_overrides: Vec::new(),
             base_override_index: None,
-            slots: Vec::new(),
+            slots: Vec::with_capacity(16),
             free: Vec::new(),
             class_index: FastMap::default(),
             module_index: FastMap::default(),
@@ -1810,7 +2145,7 @@ impl Heap {
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
-    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[cfg_attr(target_arch = "wasm32", inline)]
     fn slot_ref(&self, index: usize) -> Option<&Slot> {
         if index >= self.base_len {
             self.slots.get(index - self.base_len)
@@ -1864,7 +2199,9 @@ impl Heap {
 
     pub fn allocate(&mut self, mut object: Object) -> ObjectId {
         object.forced = false;
-        object.dynamic_regular_member_count = None;
+        if let Some(cold) = object.cold_opt_mut() {
+            cold.dynamic_regular_member_count = None;
+        }
         let module_unit = object.module_unit;
         let id = self.allocate_entry(Entry::Object(Box::new(object)));
         if let Some(unit) = module_unit {
@@ -1913,6 +2250,31 @@ impl Heap {
         self.allocate_entry(Entry::Object(boxed))
     }
 
+    #[inline]
+    pub(crate) fn has_saturated_method_cache(&self) -> bool {
+        self.has_saturated_method_cache
+    }
+
+    #[inline]
+    pub(crate) fn mark_saturated_method_cache(&mut self) {
+        self.has_saturated_method_cache = true;
+    }
+
+    /// Allocates a native method wrapper directly into a heap `Box<Object>` without a
+    /// stack-to-heap `Object` copy.
+    #[inline]
+    pub(crate) fn allocate_native_function(&mut self, receiver: Value, name: &str) -> ObjectId {
+        let mut boxed = Box::<Object>::default();
+        boxed.cold = Some(Box::new(ObjectCold {
+            native_function: Some(Box::new(crate::vm::reference::NativeFunction {
+                receiver,
+                name: name.into(),
+            })),
+            ..ObjectCold::default()
+        }));
+        self.allocate_entry(Entry::Object(boxed))
+    }
+
     /// Allocates a `Function` object directly into a heap `Box<Object>` without a
     /// stack-to-heap `Object` copy.
     #[inline]
@@ -1951,7 +2313,7 @@ impl Heap {
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
-    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[cfg_attr(target_arch = "wasm32", inline)]
     pub fn get_class(&self, id: ObjectId) -> Result<&ClassRecord, RuntimeError> {
         if id.index >= self.base_len
             && id.heap == self.identity
@@ -2041,7 +2403,7 @@ impl Heap {
         }
         let prototype = self.get_mut(prototype)?;
         prototype.parent = parent;
-        prototype.class_superclass_initialized = true;
+        prototype.cold_mut().class_superclass_initialized = true;
         Ok(())
     }
 
@@ -2595,7 +2957,7 @@ impl Heap {
     pub(crate) fn find_type_alias(&self, name: &PklString) -> Option<ObjectId> {
         if let Some(found) = self.slots.iter().enumerate().find_map(|(local, slot)| {
             slot.object()
-                .filter(|o| o.type_alias.as_ref() == Some(name))
+                .filter(|o| o.type_alias() == Some(name))
                 .map(|_| ObjectId {
                     heap: self.identity,
                     index: self.base_len + local,
@@ -2607,9 +2969,7 @@ impl Heap {
         if self.base_len > 0 {
             for index in 0..self.base_len {
                 if let Some(slot) = self.slot_ref(index)
-                    && slot
-                        .object()
-                        .is_some_and(|o| o.type_alias.as_ref() == Some(name))
+                    && slot.object().is_some_and(|o| o.type_alias() == Some(name))
                 {
                     return Some(ObjectId {
                         heap: self.base_id,
@@ -2677,7 +3037,7 @@ impl Heap {
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
-    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[cfg_attr(target_arch = "wasm32", inline)]
     fn entry(&self, id: ObjectId) -> Result<&Entry, RuntimeError> {
         if self.owner().owns(id)
             && let Some(slot) = self.slot_ref(id.index)
@@ -2690,7 +3050,7 @@ impl Heap {
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
-    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[cfg_attr(target_arch = "wasm32", inline)]
     pub fn get(&self, id: ObjectId) -> Result<&Object, RuntimeError> {
         if id.index >= self.base_len
             && id.heap == self.identity
@@ -2732,7 +3092,7 @@ impl Heap {
 
     /// Tight inlined lookup for verified hot loops that bail cleanly on `None`.
     #[cfg_attr(not(target_arch = "wasm32"), inline(always))]
-    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[cfg_attr(target_arch = "wasm32", inline)]
     pub(crate) fn get_fast(&self, id: ObjectId) -> Option<&Object> {
         if id.index >= self.base_len {
             if id.heap != self.identity {
@@ -2771,8 +3131,7 @@ impl Heap {
         }
     }
 
-    #[cfg_attr(not(target_arch = "wasm32"), inline)]
-    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    #[inline]
     pub fn get_mut(&mut self, id: ObjectId) -> Result<&mut Object, RuntimeError> {
         if id.index >= self.base_len {
             if id.heap != self.identity {
@@ -2860,7 +3219,114 @@ fn push_id(owner: HeapOwner, out: &mut Vec<ObjectId>, id: ObjectId) {
     }
 }
 
-#[inline]
+#[inline(never)]
+fn trace_object_cold_edges(
+    identity: HeapOwner,
+    bytes_lists: &BytesListMap,
+    cold: &ObjectCold,
+    out: &mut Vec<ObjectId>,
+) {
+    if let Some(mirror) = &cold.mirror {
+        mirror.for_each_edge(
+            out,
+            |out, id| push_id(identity, out, id),
+            |out, value| push_value(identity, bytes_lists, out, value),
+        );
+    }
+    if let Some(syntax_data) = &cold.syntax_data
+        && let Some(parent_vm) = syntax_data.parent_vm()
+    {
+        push_id(identity, out, parent_vm);
+    }
+    if let Some(amendment) = &cold.amendment {
+        push_value(identity, bytes_lists, out, &amendment.parent);
+    }
+    if let Some(pair) = &cold.pair {
+        for value in pair.iter() {
+            push_value(identity, bytes_lists, out, value);
+        }
+    }
+    if let Some(entry) = &cold.foreign_map_entry {
+        for value in entry.iter() {
+            push_value(identity, bytes_lists, out, value);
+        }
+    }
+    for value in &cold.annotations {
+        push_value(identity, bytes_lists, out, value);
+    }
+    for values in cold.member_annotations.values() {
+        for value in values {
+            push_value(identity, bytes_lists, out, value);
+        }
+    }
+    if let Some(node) = cold.collection_cast.as_ref().and_then(|cast| cast.node) {
+        push_id(identity, out, (node.0).0);
+    }
+    if let Some(reference) = &cold.reference {
+        push_value(identity, bytes_lists, out, &reference.domain);
+        push_value(identity, bytes_lists, out, &reference.data);
+        for value in &reference.path {
+            push_value(identity, bytes_lists, out, value);
+        }
+        for &class in &reference.classes {
+            push_id(identity, out, class);
+        }
+    }
+    if let Some(native) = &cold.native_function {
+        push_value(identity, bytes_lists, out, &native.receiver);
+    }
+    if let Some(order) = cold.map_key_order.as_deref() {
+        for member in order {
+            push_value(identity, bytes_lists, out, &member.key);
+        }
+    }
+    if let Some(mapping_keys) = cold.mapping_keys {
+        push_id(identity, out, mapping_keys);
+    }
+    if let Some(iterator) = &cold.iterator {
+        push_id(identity, out, iterator.source);
+        for member in iterator.members.iter().chain(&iterator.force_members) {
+            push_value(identity, bytes_lists, out, &member.key);
+        }
+    }
+    if let Some(delegate) = &cold.conversion_delegate {
+        push_id(identity, out, delegate.source);
+    }
+    if !bytes_lists.is_empty()
+        && let Some(iterator) = &cold.bytes_iterator
+        && let Some((_, id, _)) = bytes_lists.get(&iterator.0.reference())
+    {
+        push_id(identity, out, *id);
+    }
+    if let Some(iterator) = &cold.predicate_iterator {
+        push_id(identity, out, iterator.source);
+        if let Some(previous) = &iterator.previous_this {
+            push_value(identity, bytes_lists, out, previous);
+        }
+        for (owner, member) in &iterator.members {
+            push_id(identity, out, *owner);
+            push_value(identity, bytes_lists, out, &member.key);
+        }
+    }
+    if let Some(cast) = &cold.collection_cast {
+        trace_environment_edges(identity, bytes_lists, &cast.environment, out);
+    }
+    if let Some(mirror) = cold.declaration_mirror {
+        push_id(identity, out, mirror);
+    }
+    if let Some(mirror) = cold.module_mirror {
+        push_id(identity, out, mirror);
+    }
+    for values in cold.mirror_annotations.values() {
+        for value in values {
+            push_value(identity, bytes_lists, out, value);
+        }
+    }
+    if let Some(Some(value)) = &cold.collection_default {
+        push_value(identity, bytes_lists, out, value);
+    }
+}
+
 fn push_value(
     owner: HeapOwner,
     bytes_lists: &BytesListMap,
@@ -2962,18 +3428,6 @@ fn trace_entry_edges(
         }
         Entry::Object(object) => object,
     };
-    if let Some(mirror) = &object.mirror {
-        mirror.for_each_edge(
-            out,
-            |out, id| push_id(identity, out, id),
-            |out, value| push_value(identity, bytes_lists, out, value),
-        );
-    }
-    if let Some(syntax_data) = &object.syntax_data
-        && let Some(parent_vm) = syntax_data.parent_vm()
-    {
-        push_id(identity, out, parent_vm);
-    }
     if let Some(parent) = object.parent {
         push_id(identity, out, parent);
     }
@@ -2983,55 +3437,16 @@ fn trace_entry_edges(
     if let Some((owner, _)) = object.method_declaration {
         push_id(identity, out, owner);
     }
-    if let Some(amendment) = &object.amendment {
-        push_value(identity, bytes_lists, out, &amendment.parent);
-    }
-    if let Some(pair) = &object.pair {
-        for value in pair.iter() {
-            push_value(identity, bytes_lists, out, value);
-        }
-    }
-    if let Some(entry) = &object.foreign_map_entry {
-        for value in entry.iter() {
-            push_value(identity, bytes_lists, out, value);
-        }
-    }
-    for value in &object.annotations {
-        push_value(identity, bytes_lists, out, value);
-    }
-    for values in object.member_annotations.values() {
-        for value in values {
-            push_value(identity, bytes_lists, out, value);
-        }
-    }
-    if let Some(node) = object.collection_cast.as_ref().and_then(|cast| cast.node) {
-        push_id(identity, out, (node.0).0);
-    }
     if let Some(function) = &object.function
         && let Some(captured) = &function.captured_this
     {
         push_value(identity, bytes_lists, out, captured);
     }
-    if let Some(reference) = &object.reference {
-        push_value(identity, bytes_lists, out, &reference.domain);
-        push_value(identity, bytes_lists, out, &reference.data);
-        for value in &reference.path {
-            push_value(identity, bytes_lists, out, value);
-        }
-        for &class in &reference.classes {
-            push_id(identity, out, class);
-        }
-    }
-    if let Some(native) = &object.native_function {
-        push_value(identity, bytes_lists, out, &native.receiver);
-    }
-    if let Some(order) = object.map_key_order.as_deref() {
-        for member in order {
-            push_value(identity, bytes_lists, out, &member.key);
-        }
-    }
-    if let Some(mapping_keys) = object.mapping_keys {
-        push_id(identity, out, mapping_keys);
+    if let Some(map_index) = object.map_index.as_deref() {
+        map_index.for_each_entry(|entry| {
+            push_value(identity, bytes_lists, out, &entry.key);
+            push_value(identity, bytes_lists, out, &entry.value);
+        });
     }
     for member in &object.collection_members {
         push_value(identity, bytes_lists, out, &member.key);
@@ -3041,57 +3456,18 @@ fn trace_entry_edges(
             push_value(identity, bytes_lists, out, value);
         }
     }
-    if let Some(iterator) = &object.iterator {
-        push_id(identity, out, iterator.source);
-        for member in iterator.members.iter().chain(&iterator.force_members) {
-            push_value(identity, bytes_lists, out, &member.key);
-        }
-    }
-    if let Some(delegate) = &object.conversion_delegate {
-        push_id(identity, out, delegate.source);
-    }
-    if !bytes_lists.is_empty()
-        && let Some(iterator) = &object.bytes_iterator
-        && let Some((_, id, _)) = bytes_lists.get(&iterator.0.reference())
-    {
-        push_id(identity, out, *id);
-    }
-    if let Some(iterator) = &object.predicate_iterator {
-        push_id(identity, out, iterator.source);
-        if let Some(previous) = &iterator.previous_this {
-            push_value(identity, bytes_lists, out, previous);
-        }
-        for (owner, member) in &iterator.members {
-            push_id(identity, out, *owner);
-            push_value(identity, bytes_lists, out, &member.key);
-        }
-    }
     for environment in object.member_environments.values() {
         trace_environment_edges(identity, bytes_lists, environment, out);
     }
-    if let Some(cast) = &object.collection_cast {
-        trace_environment_edges(identity, bytes_lists, &cast.environment, out);
-    }
-    if let Some(mirror) = object.declaration_mirror {
-        push_id(identity, out, mirror);
-    }
-    if let Some(mirror) = object.module_mirror {
-        push_id(identity, out, mirror);
-    }
-    for values in object.mirror_annotations.values() {
-        for value in values {
-            push_value(identity, bytes_lists, out, value);
-        }
-    }
     trace_environment_edges(identity, bytes_lists, &object.environment, out);
-    if let Some(Some(value)) = &object.collection_default {
-        push_value(identity, bytes_lists, out, value);
-    }
     for value in object.member_values.values() {
         push_value(identity, bytes_lists, out, value);
     }
     for value in &object.set_entries {
         push_value(identity, bytes_lists, out, value);
+    }
+    if let Some(cold) = object.cold.as_deref() {
+        trace_object_cold_edges(identity, bytes_lists, cold, out);
     }
     for slot in &object.cache_slots {
         push_value(identity, bytes_lists, out, &slot.value);
@@ -3470,6 +3846,7 @@ impl Heap {
         self.base_len = 0;
         self.base_id = 0;
         self.base_has_structural_keys = false;
+        self.has_saturated_method_cache = false;
         self.base_class_index = None;
         self.base_module_index = None;
         self.base_overrides = Vec::new();
@@ -3598,13 +3975,16 @@ mod tests {
                 .unwrap(),
         );
         let wrapper = heap.allocate(Object {
-            collection_cast: Some(Box::new(CollectionCast {
-                source: None,
-                node: Some(node),
-                ty: crate::vm::TypeCheck::Int,
-                span: crate::source::Span::new(0, 1),
-                member: "#values".into(),
-                environment: Environment::default(),
+            cold: Some(Box::new(ObjectCold {
+                collection_cast: Some(Box::new(CollectionCast {
+                    source: None,
+                    node: Some(node),
+                    ty: crate::vm::TypeCheck::Int,
+                    span: crate::source::Span::new(0, 1),
+                    member: "#values".into(),
+                    environment: Environment::default(),
+                })),
+                ..ObjectCold::default()
             })),
             ..Object::default()
         });
@@ -3801,20 +4181,31 @@ mod tests {
         let env_size = std::mem::size_of::<Environment>();
         let slot_size = std::mem::size_of::<Slot>();
         let obj_size = std::mem::size_of::<Object>();
+        let cold_size = std::mem::size_of::<ObjectCold>();
         let instr_size = std::mem::size_of::<crate::vm::Instruction>();
         let ty_size = std::mem::size_of::<crate::vm::TypeCheck>();
         let member_size = std::mem::size_of::<Member>();
         eprintln!(
-            "sizes: Environment={env_size}, Slot={slot_size}, Object={obj_size}, Instruction={instr_size}, TypeCheck={ty_size}, Member={member_size}"
+            "sizes: Environment={env_size}, Slot={slot_size}, Object={obj_size}, ObjectCold={cold_size}, Instruction={instr_size}, TypeCheck={ty_size}, Member={member_size}"
         );
         assert!(env_size <= 320, "Environment grew to {env_size} bytes");
         assert!(slot_size <= 48, "Slot grew to {slot_size} bytes");
-        assert!(obj_size <= 1280, "Object grew to {obj_size} bytes");
+        assert!(obj_size <= 800, "Object grew to {obj_size} bytes");
         assert!(
             instr_size <= 64,
             "Instruction grew to {instr_size} bytes (must fit in one 64-byte cache line)"
         );
         assert!(ty_size <= 112, "TypeCheck grew to {ty_size} bytes");
+        assert!(
+            Object::default().cold.is_none(),
+            "default Object must not allocate ObjectCold"
+        );
+        let mut heap = Heap::new();
+        let plain = heap.allocate(Object::default());
+        assert!(
+            heap.get(plain).unwrap().cold.is_none(),
+            "Heap::allocate of plain Object must not allocate ObjectCold"
+        );
     }
 
     #[test]

@@ -173,7 +173,7 @@ try {
     };
 
     await runCheck("version-and-capabilities", async () => {
-      assertEq(api.PKL_VERSION, "0.33.0", "PKL_VERSION");
+      assertEq(api.PKL_VERSION, "0.33.1", "PKL_VERSION");
       const caps = api.capabilities();
       assertEq(caps.runtime, "wasm-browser", "capabilities.runtime");
       assertEq(caps.vfs, true, "capabilities.vfs");
@@ -314,9 +314,10 @@ try {
 
 def run_smoke_browsers(root: Path, browsers: list[str], output_dir: Path) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    node = shutil.which("node")
+    node = m7_benchmark.oracle.resolve_node_binary()
     if not node:
-        raise RuntimeError("node executable not found on PATH")
+        raise RuntimeError("working node executable not found (checked PKL_NODE_BIN, PATH, mise, nvm, and standard paths)")
+    node_env = m7_benchmark.oracle.node_subprocess_env(node)
     wasm_pkg = root / "packages/pkl-wasm"
     if not (wasm_pkg / "dist/wasm/pkl_wasm_bg.wasm").is_file():
         raise RuntimeError("packages/pkl-wasm/dist/wasm/pkl_wasm_bg.wasm missing; build @openedges/pkl-wasm first")
@@ -340,6 +341,7 @@ def run_smoke_browsers(root: Path, browsers: list[str], output_dir: Path) -> dic
         proc = subprocess.run(
             [node, str(driver_path), str(plan_path), str(res_path)],
             cwd=root,
+            env=node_env,
             capture_output=True,
             text=True,
             timeout=180,
@@ -382,9 +384,10 @@ def run_js_analysis(
     sampling = contract["profiles"][profile]
     js_sampling = contract["js_sampling"][profile]
     oracle_meta = m7_benchmark.ensure_pinned_oracle(root)
-    node = shutil.which("node")
+    node = m7_benchmark.oracle.resolve_node_binary()
     if not node:
-        raise RuntimeError("node executable not found on PATH")
+        raise RuntimeError("working node executable not found (checked PKL_NODE_BIN, PATH, mise, nvm, and standard paths)")
+    node_env = m7_benchmark.oracle.node_subprocess_env(node)
 
     wasm_pkg = root / "packages/pkl-wasm"
     napi_pkg = root / "packages/pkl-napi"
@@ -398,7 +401,7 @@ def run_js_analysis(
     node_base_cap = m7_benchmark.capture_wait4(
         [node, "-e", "process.exit(0)"],
         root,
-        dict(os.environ),
+        dict(node_env),
         output_dir / "node-baseline",
         timeout=30.0,
     )
@@ -567,7 +570,7 @@ def run_js_analysis(
             cap = m7_benchmark.capture_wait4(
                 [node, str(driver), str(plan_path), str(res_path)],
                 root,
-                dict(os.environ),
+                dict(node_env),
                 run_dir / "driver",
                 timeout=240.0,
             )
@@ -700,11 +703,11 @@ def run_js_analysis(
     lines = [
         f"# JS / Wasm Performance & Memory Analysis ({platform.system()} {platform.machine()}, profile `{profile}`)",
         "",
-        f"- **Oracle**: Eclipse Adoptium Temurin `{oracle_meta['jdk']['properties']['java.runtime.version']}` (Pkl `0.33.0`)",
+        f"- **Oracle**: Eclipse Adoptium Temurin `{oracle_meta['jdk']['properties']['java.runtime.version']}` (Pkl `0.33.1`)",
         f"- **Empty Node.js baseline `os.wait4` RSS**: `{fmt_mib(node_baseline_rss)}`",
         f"- **`pkl_wasm_bg.wasm` binary size**: `{len(wasm_raw):,} B` (`{len(wasm_raw) / (1024 * 1024):.2f} MiB` raw, `{wasm_gzip_bytes / (1024 * 1024):.2f} MiB` gzip-9; budget `<= {contract['browser_wasm_targets']['wasm_binary_gzip_max_bytes'] / (1024 * 1024):.2f} MiB`)",
         "",
-        "## Execution Time & Memory Decomposition vs Live Pinned Java 0.33.0",
+        "## Execution Time & Memory Decomposition vs Live Pinned Java 0.33.1",
         "",
         "| Target | Workload | Init / First | Warm Median | Java Median | Time Ratio | Total Peak RSS (Ratio) | Wasm Linear Mem (Ratio) | JS Heap | Verdict | Browser Role RSS (`main / rend / gpu / util`) |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | --- |",
@@ -740,10 +743,315 @@ def run_js_analysis(
     return report
 
 
+def run_scale_js_analysis(
+    root: Path,
+    *,
+    profile: str,
+    browsers: list[str],
+    include_chromium_no_gpu: bool,
+    output_dir: Path,
+) -> dict[str, Any]:
+    """Run fresh-evaluator-per-edit scale JS/Wasm analysis across N-API, Wasm Node, and browsers."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    contract = m7_benchmark.load_scale_contract(root)
+    profile_cfg = contract["profiles"][profile]
+    js_sampling = contract["js_sampling"][profile]
+    oracle_meta = m7_benchmark.ensure_pinned_oracle(root)
+    native_oracle_meta = m7_benchmark.ensure_pinned_native_image_oracle(root)
+    node = m7_benchmark.oracle.resolve_node_binary()
+    if not node:
+        raise RuntimeError("working node executable not found (checked PKL_NODE_BIN, PATH, mise, nvm, and standard paths)")
+    node_env = m7_benchmark.oracle.node_subprocess_env(node)
+
+    wasm_pkg = root / "packages/pkl-wasm"
+    napi_pkg = root / "packages/pkl-napi"
+    wasm_bg = wasm_pkg / "dist/wasm/pkl_wasm_bg.wasm"
+    if not wasm_bg.is_file():
+        raise RuntimeError("Missing packages/pkl-wasm/dist/wasm/pkl_wasm_bg.wasm; build @openedges/pkl-wasm first")
+    pkl_bin = root / "target/release/pkl"
+    if not pkl_bin.is_file():
+        raise RuntimeError("Missing target/release/pkl; build pkl-cli --release first")
+    wasm_raw = wasm_bg.read_bytes()
+    wasm_gzip_bytes = len(gzip.compress(wasm_raw, compresslevel=9))
+
+    # 1. Empty Node.js baseline RSS
+    node_base_cap = m7_benchmark.capture_wait4(
+        [node, "-e", "process.exit(0)"],
+        root,
+        dict(node_env),
+        output_dir / "node-baseline",
+        timeout=30.0,
+    )
+    node_baseline_rss = int(node_base_cap["peak_rss_bytes"])
+
+    # 2. Measure Native Rust, Official Apple Native-Image, and Temurin 21 CLI references for each JS workload
+    cli_refs: dict[str, dict[str, Any]] = {}
+    preflights_by_wid: dict[str, dict[str, Path]] = {}
+    cli_workloads_by_id = {w["id"]: w for w in contract["workloads"]}
+    cold_samples = int(profile_cfg["cold_samples"])
+
+    for jw in contract["js_workloads"]:
+        wid = jw["id"]
+        pf_dir = output_dir / "preflight" / wid
+        pf_dir.mkdir(parents=True, exist_ok=True)
+        preflights_by_wid[wid] = m7_benchmark._preflight_scale_js_scenarios(
+            jw, pf_dir, oracle_meta, native_oracle_meta, root
+        )
+        ref_id = jw.get("cli_reference_id")
+        if ref_id and ref_id in cli_workloads_by_id:
+            cw = cli_workloads_by_id[ref_id]
+            cmod = (root / cw["module"]).resolve()
+            eval_args = m7_benchmark._scale_eval_props_args(cmod, dict(cw.get("properties") or {}))
+            cli_refs[wid] = m7_benchmark._run_cold_cli_pair(
+                ref_id,
+                cw["family"],
+                output_dir / "cli-refs" / ref_id,
+                lambda st, ea=eval_args: [*m7_benchmark.java_prefix_for_state(oracle_meta["command"], st), *ea],
+                lambda st, ea=eval_args: [str(pkl_bin), *ea],
+                oracle_meta,
+                root,
+                cold_samples,
+                native_oracle_meta=native_oracle_meta,
+                native_cmd_fn=lambda st, ea=eval_args: [*native_oracle_meta["command"], *ea],
+                description=cw.get("description", ""),
+            )
+
+    # 3. Run N-API, Wasm Node, and Wasm Browser targets
+    target_specs: list[dict[str, Any]] = [
+        {"id": "napi-node", "kind": "napi"},
+        {"id": "wasm-node", "kind": "wasm-node"},
+    ]
+    for eng in browsers:
+        target_specs.append({"id": f"wasm-browser-{eng}", "kind": "wasm-browser", "browser_engine": eng, "launch_args": []})
+        if eng == "chromium" and include_chromium_no_gpu:
+            target_specs.append(
+                {
+                    "id": "wasm-browser-chromium-no-gpu",
+                    "kind": "wasm-browser",
+                    "browser_engine": "chromium",
+                    "launch_args": ["--disable-gpu", "--disable-software-rasterizer", "--disable-dev-shm-usage"],
+                }
+            )
+
+    rows: list[dict[str, Any]] = []
+    napi_medians: dict[str, float] = {}
+    for jw in contract["js_workloads"]:
+        wid = jw["id"]
+        cli_ref = cli_refs.get(wid)
+        for spec in target_specs:
+            run_id = f"{spec['id']}:{wid}"
+            run_dir = output_dir / "runs" / run_id.replace(":", "_")
+            run_dir.mkdir(parents=True, exist_ok=True)
+            plan_path = run_dir / "plan.json"
+            res_path = run_dir / "result.json"
+
+            plan: dict[str, Any] = {
+                "repo_root": str(root),
+                "napi_pkg_dir": str(napi_pkg),
+                "wasm_pkg_dir": str(wasm_pkg),
+                "workload_id": wid,
+                "entry_uri": jw["entry_uri"],
+                "memory_modules": {uri: str((root / rel).resolve()) for uri, rel in jw["memory_modules"].items()},
+                "property_files": {
+                    pk: str((root / rel).resolve()) for pk, rel in (jw.get("property_files") or {}).items()
+                },
+                "primary_scenario": jw["primary_scenario"],
+                "scenarios": [
+                    {
+                        "name": sc["name"],
+                        "properties": sc.get("properties") or {},
+                        "expected_text_path": str(preflights_by_wid[wid][sc["name"]]),
+                    }
+                    for sc in jw["scenarios"]
+                ],
+                "sampling": js_sampling,
+            }
+            if spec["kind"] == "napi":
+                driver = root / "benchmarks/scale_fixtures/bench_scale_napi.mjs"
+            elif spec["kind"] == "wasm-node":
+                driver = root / "benchmarks/scale_fixtures/bench_scale_wasm_node.mjs"
+            else:
+                driver = root / "benchmarks/scale_fixtures/bench_scale_wasm_browser.mjs"
+                plan["browser_engine"] = spec["browser_engine"]
+                plan["launch_args"] = spec.get("launch_args", [])
+
+            write_json(plan_path, plan)
+            run_env = dict(node_env)
+            run_env.update({"LC_ALL": "C", "LANG": "C", "TZ": "UTC", "NO_COLOR": "1"})
+            cap = m7_benchmark.capture_wait4(
+                [node, str(driver), str(plan_path), str(res_path)],
+                root,
+                run_env,
+                run_dir / "driver",
+                timeout=300.0,
+            )
+            if cap["status"] != "executed" or cap["exit_code"] != 0 or not res_path.is_file():
+                err_tail = Path(cap["stderr"]["path"]).read_text(encoding="utf-8", errors="replace")[-1200:]
+                rows.append(
+                    {
+                        "id": run_id,
+                        "target": spec["id"],
+                        "kind": spec["kind"],
+                        "workload": wid,
+                        "status": "error",
+                        "exit_code": cap["exit_code"],
+                        "stderr_tail": err_tail,
+                    }
+                )
+                continue
+
+            doc = json.loads(res_path.read_bytes())
+            if doc.get("preflight_raw_byte_verified") is not True or (
+                spec["kind"] == "wasm-browser" and bool(doc.get("browserErrors"))
+            ):
+                rows.append(
+                    {
+                        "id": run_id,
+                        "target": spec["id"],
+                        "kind": spec["kind"],
+                        "workload": wid,
+                        "status": "error",
+                        "exit_code": cap["exit_code"],
+                        "preflight_verified": doc.get("preflight_raw_byte_verified") is True,
+                        "browser_errors": doc.get("browserErrors") or [],
+                        "stderr_tail": (
+                            "preflight_raw_byte_verified != true"
+                            if doc.get("preflight_raw_byte_verified") is not True
+                            else f"browserErrors: {doc.get('browserErrors')}"
+                        ),
+                    }
+                )
+                continue
+            op_dist = m7_benchmark.distribution([float(m["ns_per_op"]) for m in doc["measurements"]])
+            if spec["kind"] == "napi":
+                napi_medians[wid] = op_dist["median"]
+            sc_dists = {
+                k: m7_benchmark.distribution(v) for k, v in (doc.get("scenario_timings_ns") or {}).items() if v
+            }
+            close_dists = {
+                k: m7_benchmark.distribution(v) for k, v in (doc.get("scenario_close_ns") or {}).items() if v
+            }
+            edit_dist = (
+                m7_benchmark.distribution(doc["edit_cycle_total_ns"]) if doc.get("edit_cycle_total_ns") else None
+            )
+            driver_rss = int(cap["peak_rss_bytes"])
+            total_rss = int(doc["peak_tree_rss_bytes"]) if spec["kind"] == "wasm-browser" else driver_rss
+            wasm_lin_mem = doc.get("wasm_linear_memory_bytes_peak") or doc.get("wasm_linear_memory_bytes_after_eval")
+
+            rust_cli_ns = float(cli_ref["rust"]["elapsed_ns"]["median"]) if cli_ref else None
+            ni_cli_ns = float(cli_ref["native_image"]["elapsed_ns"]["median"]) if cli_ref and cli_ref.get("native_image") else None
+            java_cli_ns = float(cli_ref["java"]["elapsed_ns"]["median"]) if cli_ref and cli_ref.get("java") else None
+            java_cli_rss = float(cli_ref["java"]["peak_rss_bytes"]["median"]) if cli_ref and cli_ref.get("java") else None
+
+            rows.append(
+                {
+                    "id": run_id,
+                    "target": spec["id"],
+                    "kind": spec["kind"],
+                    "browser_engine": spec.get("browser_engine"),
+                    "browser_version": doc.get("browser"),
+                    "workload": wid,
+                    "primary_scenario": doc.get("primary_scenario"),
+                    "status": "ok",
+                    "preflight_verified": bool(doc.get("preflight_raw_byte_verified")),
+                    "wasm_init_only_ns": doc.get("wasm_init_only_ns"),
+                    "cold_initial_ns": doc.get("cold_initial_ns"),
+                    "median_ns": op_dist["median"],
+                    "p95_ns": op_dist["p95"],
+                    "edit_cycle_median_ns": edit_dist["median"] if edit_dist else None,
+                    "submit_median_ns": sc_dists["submit"]["median"] if "submit" in sc_dists else None,
+                    "close_median_ns": (
+                        close_dists[jw["primary_scenario"]]["median"]
+                        if jw["primary_scenario"] in close_dists
+                        else None
+                    ),
+                    "scenario_distributions_ns": sc_dists,
+                    "scenario_close_distributions_ns": close_dists,
+                    "napi_median_ns": napi_medians.get(wid),
+                    "native_rust_cli_median_ns": rust_cli_ns,
+                    "native_image_cli_median_ns": ni_cli_ns,
+                    "java_cli_median_ns": java_cli_ns,
+                    "java_cli_peak_rss_bytes": java_cli_rss,
+                    "ratio_vs_napi": (op_dist["median"] / napi_medians[wid]) if wid in napi_medians else None,
+                    "ratio_vs_native_rust_cli": (op_dist["median"] / rust_cli_ns) if rust_cli_ns else None,
+                    "ratio_vs_native_image_cli": (op_dist["median"] / ni_cli_ns) if ni_cli_ns else None,
+                    "ratio_vs_java_cli": (op_dist["median"] / java_cli_ns) if java_cli_ns else None,
+                    "driver_wait4_rss_bytes": driver_rss,
+                    "total_peak_rss_bytes": total_rss,
+                    "renderer_peak_rss_bytes": doc.get("peak_renderer_rss_bytes"),
+                    "role_rss_bytes": doc.get("peak_role_rss_bytes") or {},
+                    "wasm_linear_memory_bytes_after_init": doc.get("wasm_linear_memory_bytes_after_init"),
+                    "wasm_linear_memory_bytes_after_first": doc.get("wasm_linear_memory_bytes_after_first"),
+                    "wasm_linear_memory_bytes_after_eval": doc.get("wasm_linear_memory_bytes_after_eval"),
+                    "wasm_linear_memory_bytes_peak": wasm_lin_mem,
+                    "wasm_linear_memory_pages_peak": doc.get("wasm_linear_memory_pages_peak"),
+                    "memory_stress_iters": doc.get("memory_stress_iters"),
+                    "node_memory_usage": doc.get("node_memory_usage") or {},
+                    "js_heap_after_eval": doc.get("js_heap_after_eval"),
+                }
+            )
+
+    report = {
+        "schema_version": 1,
+        "suite": "scale",
+        "mode": "scale-js-analysis",
+        "profile": profile,
+        "host": {"system": platform.system(), "machine": platform.machine(), "release": platform.release()},
+        "oracle_jdk": oracle_meta["jdk"]["properties"],
+        "node_baseline_wait4_rss_bytes": node_baseline_rss,
+        "wasm_binary_bytes": len(wasm_raw),
+        "wasm_binary_gzip_bytes": wasm_gzip_bytes,
+        "cli_references": {
+            wid: {
+                "rust_median_ns": r["rust"]["elapsed_ns"]["median"],
+                "rust_peak_rss_bytes": r["rust"]["peak_rss_bytes"]["median"],
+                "native_image_median_ns": r["native_image"]["elapsed_ns"]["median"] if r.get("native_image") else None,
+                "native_image_peak_rss_bytes": r["native_image"]["peak_rss_bytes"]["median"] if r.get("native_image") else None,
+                "java_median_ns": r["java"]["elapsed_ns"]["median"] if r.get("java") else None,
+                "java_peak_rss_bytes": r["java"]["peak_rss_bytes"]["median"] if r.get("java") else None,
+            }
+            for wid, r in cli_refs.items()
+        },
+        "results": rows,
+    }
+    write_json(output_dir / "report.json", report)
+
+    lines = [
+        f"# Scale JS / Wasm Fresh-Evaluator Analysis (`suite=scale`, {platform.system()} {platform.machine()}, profile `{profile}`)",
+        "",
+        f"- **Oracle**: Eclipse Adoptium Temurin `{oracle_meta['jdk']['properties']['java.runtime.version']}` & Official Apple Pkl `0.33.1` native-image",
+        f"- **Empty Node.js baseline `os.wait4` RSS**: `{fmt_mib(node_baseline_rss)}`",
+        f"- **`pkl_wasm_bg.wasm` binary size**: `{len(wasm_raw):,} B` (`{len(wasm_raw) / (1024 * 1024):.2f} MiB` raw, `{wasm_gzip_bytes / (1024 * 1024):.2f} MiB` gzip-9)",
+        "",
+        "| Target | Workload | Wasm Init / Cold | Warm Primary | Edit (2-eval) | Submit | Close | vs N-API | vs Rust CLI | vs Apple NI | Peak RSS | Peak Wasm Lin Mem |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for r in rows:
+        if r["status"] != "ok":
+            lines.append(f"| `{r['target']}` | `{r['workload']}` | ERROR (`exit={r.get('exit_code')}`) | — | — | — | — | — | — | — | — | — |")
+            continue
+        lines.append(
+            f"| `{r['target']}` | `{r['workload']}` | {fmt_ns(r.get('wasm_init_only_ns'))} / {fmt_ns(r.get('cold_initial_ns'))} | "
+            f"{fmt_ns(r['median_ns'])} | {fmt_ns(r.get('edit_cycle_median_ns'))} | {fmt_ns(r.get('submit_median_ns'))} | "
+            f"{fmt_ns(r.get('close_median_ns'))} | {fmt_ratio(r['median_ns'], r.get('napi_median_ns'))} | "
+            f"{fmt_ratio(r['median_ns'], r.get('native_rust_cli_median_ns'))} | "
+            f"{fmt_ratio(r['median_ns'], r.get('native_image_cli_median_ns'))} | "
+            f"{fmt_mib(r['total_peak_rss_bytes'])} | {fmt_mib(r.get('wasm_linear_memory_bytes_peak'))} |"
+        )
+    (output_dir / "analysis.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return report
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--suite",
+        choices=("m7", "scale"),
+        default="m7",
+        help="benchmark suite: m7 (default) or scale (anonymized fresh-evaluator scale suite)",
+    )
     parser.add_argument("--smoke-browsers", type=str, default=None, help="Comma-separated browser engines for functional smoke (chromium,firefox,webkit)")
     parser.add_argument("--browsers", type=str, default="chromium,firefox,webkit", help="Comma-separated browser engines for analysis mode")
     parser.add_argument("--profile", choices=("quick", "full"), default="quick")
@@ -774,13 +1082,22 @@ def main() -> int:
         for b in browsers:
             if b not in VALID_BROWSERS:
                 raise ValueError(f"Unsupported browser: {b}")
-        rep = run_js_analysis(
-            root,
-            profile=args.profile,
-            browsers=browsers,
-            include_chromium_no_gpu=args.chromium_no_gpu,
-            output_dir=out,
-        )
+        if args.suite == "scale":
+            rep = run_scale_js_analysis(
+                root,
+                profile=args.profile,
+                browsers=browsers,
+                include_chromium_no_gpu=args.chromium_no_gpu,
+                output_dir=out,
+            )
+        else:
+            rep = run_js_analysis(
+                root,
+                profile=args.profile,
+                browsers=browsers,
+                include_chromium_no_gpu=args.chromium_no_gpu,
+                output_dir=out,
+            )
         print((out / "analysis.md").read_text(encoding="utf-8"))
         return 0 if all(r.get("status") == "ok" for r in rep["results"]) else 1
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as err:

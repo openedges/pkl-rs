@@ -1,0 +1,59 @@
+/// Public entry point of synthetic `synthcore` local package.
+module synthcore.Entry
+
+import "pkl:json"
+import "types.pkl"
+import "coerce.pkl"
+import "transform.pkl"
+import "rules/rule_01.pkl" as r01
+import "rules/rule_02.pkl" as r02
+import "rules/rule_03.pkl" as r03
+import "rules/rule_04.pkl" as r04
+import "rules/rule_05.pkl" as r05
+import "rules/rule_06.pkl" as r06
+import "rules/rule_07.pkl" as r07
+import "rules/rule_08.pkl" as r08
+import "rules/rule_09.pkl" as r09
+import "rules/rule_10.pkl" as r10
+import "rules/rule_11.pkl" as r11
+import "rules/rule_12.pkl" as r12
+
+local rulePacks: List<List<types.PolicyRule>> = List(r01.rules, r02.rules, r03.rules, r04.rules, r05.rules, r06.rules, r07.rules, r08.rules, r09.rules, r10.rules, r11.rules, r12.rules)
+
+function rulesForIndex(idx: Int): List<types.PolicyRule> =
+  rulePacks[idx % rulePacks.length]
+
+function compileBundle(rawBatches: List<Dynamic>, seedVal: Int): types.ManifestBundle =
+  let (compiledByStage = rawBatches.mapIndexed((idx, batch) ->
+    let (bm = batch.toMap())
+      let (sName = bm["stageName"] as String)
+        let (items = bm["nodes"] as List<Dynamic>)
+          let (extra = rulesForIndex(idx))
+            let (compiled = items.map((item) -> coerce.coerceNode(item, extra, seedVal)))
+              Pair(sName, transform.filterActiveNodes(compiled))
+  ))
+    let (allNodes = compiledByStage.flatMap((p) -> p.second))
+      let (summaries = compiledByStage.map((p) -> transform.summarizeStage(p.first, p.second)))
+        let (allEps = transform.expandAllEndpoints(allNodes))
+          let (allRules = allNodes.flatMap((n) -> n.rules))
+            let (tierIdx = transform.buildTierCounts(allNodes))
+              new types.ManifestBundle {
+                schemaVersion = 1
+                seed = seedVal
+                reflectedClasses = coerce.reflectedClassCount()
+                reflectedPropertyCount = coerce.reflectedTotalProperties()
+                totalNodes = allNodes.length
+                totalEndpoints = allEps.length
+                totalRules = allRules.length
+                stageSummaries = summaries
+                tierIndex = tierIdx
+                nodes = allNodes
+              }
+
+local renderer = new JsonRenderer {
+  omitNullProperties = true
+  indent = "  "
+}
+
+function renderBundle(rawBatches: List<Dynamic>, seedVal: Int): String =
+  renderer.renderValue(compileBundle(rawBatches, seedVal)) + "\n"

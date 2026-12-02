@@ -1,0 +1,33 @@
+/// Collection transform pipelines over typed DAG nodes (`List.flatMap`, `filter`, `Map.put`).
+module synthcore.Transform
+
+import "types.pkl"
+
+function filterActiveNodes(nodes: List<types.CompiledNode>): List<types.CompiledNode> =
+  nodes.filter((n) -> n.endpoints.length > 0 && n.quota.cpuMillis >= 100)
+
+function expandHighPriorityRules(nodes: List<types.CompiledNode>): List<types.PolicyRule> =
+  nodes.flatMap((n) -> n.rules.filter((r) -> r.priority <= 500))
+
+function expandAllEndpoints(nodes: List<types.CompiledNode>): List<types.EndpointSpec> =
+  nodes.flatMap((n) -> n.endpoints.filter((e) -> e.port >= 1024))
+
+function buildTierCounts(nodes: List<types.CompiledNode>): Map<String, Int> =
+  nodes.fold(Map(), (acc, n) -> acc.put(n.tier, (acc.getOrNull(n.tier) ?? 0) + 1))
+
+function summarizeStage(stageLabel: String, stageNodes: List<types.CompiledNode>): types.StageSummary =
+  let (active = filterActiveNodes(stageNodes))
+    let (eps = expandAllEndpoints(active))
+      let (rules = expandHighPriorityRules(active))
+        let (cpu = active.fold(0, (acc, n) -> acc + n.quota.cpuMillis))
+          let (mem = active.fold(0, (acc, n) -> acc + n.quota.memoryMiB))
+            let (tiers = active.map((n) -> n.tier).distinct)
+              new types.StageSummary {
+                stageName = stageLabel
+                nodeCount = active.length
+                endpointCount = eps.length
+                ruleCount = rules.length
+                totalCpuMillis = cpu
+                totalMemoryMiB = mem
+                activeTiers = tiers
+              }

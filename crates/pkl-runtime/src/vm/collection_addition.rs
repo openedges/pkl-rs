@@ -93,7 +93,7 @@ impl Vm {
             }
             // Virtual repeated list + List/Set: materialize left prefix (bounded) so
             // `repeat_base_len` is never silently dropped while preserving `length`.
-            if let Some(base_len) = source.repeat_base_len
+            if let Some(base_len) = source.repeat_base_len()
                 && source.list_elements.is_none()
                 && source.collection_members.len() < source.length
             {
@@ -157,7 +157,12 @@ impl Vm {
             has_object_collection_key: source.has_object_collection_key,
             cache_index: source.cache_index.clone(),
             map_index: source.map_index.clone(),
-            map_key_order: source.map_key_order.clone(),
+            cold: source.map_key_order().map(|order| {
+                Box::new(crate::heap::ObjectCold {
+                    map_key_order: Some(Box::new(order.to_vec())),
+                    ..crate::heap::ObjectCold::default()
+                })
+            }),
             set_entries: source.set_entries.clone(),
             ..Object::default()
         });

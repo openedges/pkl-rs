@@ -242,13 +242,13 @@ impl Vm {
                     return Ok(false);
                 }
                 let object = self.heap.get(id)?;
-                if object.pair.is_some() || object.reference.is_some() {
+                if object.pair().is_some() || object.reference().is_some() {
                     run.proto_name();
                     run.await_ = Some(Await::ProtobufString);
                     self.java_value_string(Value::Object(id))?;
                     return Ok(false);
                 }
-                if object.foreign_map_entry.is_some() {
+                if object.foreign_map_entry().is_some() {
                     return self.pcf_unrenderable(run, &Value::Object(id));
                 }
                 if !run.active.insert(id) {

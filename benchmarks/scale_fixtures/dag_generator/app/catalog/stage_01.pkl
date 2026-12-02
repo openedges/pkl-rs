@@ -1,0 +1,13 @@
+/// Synthetic pipeline stage 01.
+module synthapp.catalog.Stage01
+
+import "domain_01.pkl" as domA
+import "domain_02.pkl" as domB
+
+const stageName: String = "stage-01"
+
+localNodes: List<Dynamic> =
+  domA.buildDomainNodes(stageName, 100) +
+  domB.buildDomainNodes(stageName, 150)
+
+stageNodes: List<Dynamic> = localNodes + List()

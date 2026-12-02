@@ -21,7 +21,7 @@ class M7ManifestTests(unittest.TestCase):
     def test_build_manifest_freshness_and_coverage_gate_null(self):
         manifest = m7_manifest.build_manifest()
         self.assertEqual(manifest["schema_version"], 1)
-        self.assertEqual(manifest["baseline"]["version"], "0.33.0")
+        self.assertEqual(manifest["baseline"]["version"], "0.33.1")
         self.assertIsNone(manifest["coverage_gate"])
         counts = manifest["counts"]
         self.assertEqual(counts["prior_milestone_manifests"], 6)
@@ -457,6 +457,93 @@ class M7ManifestTests(unittest.TestCase):
                 self.assertTrue(
                     any("mismatched git_head" in msg for msg in verdict_js["integrity_failures"]),
                     verdict_js["integrity_failures"],
+                )
+
+    def test_verify_release_rejects_scale_suite_report_poc(self):
+        """Regression test for #74 P1 #1: m7_manifest.verify_release must reject any scale-suite report."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root_tmp = Path(tmp)
+            bench_dir = root_tmp / "scale-poc"
+            soak_dir = root_tmp / "soak"
+            fuzz_dir = root_tmp / "fuzz"
+            bench_dir.mkdir(parents=True)
+            soak_dir.mkdir(parents=True)
+            fuzz_dir.mkdir(parents=True)
+
+            # Construct exact #74 POC spoofed scale report (quick, native-image only,
+            # preexisting-binary, unverified oracle lock, spoofed version, wrong contract_sha256).
+            snap = {"before": {}, "after": {}, "before_sha256": m7_benchmark.digest(b"{}"), "after_sha256": m7_benchmark.digest(b"{}"), "source_stability": True}
+            m7_benchmark.write_json(bench_dir / "sources.snapshot.json", snap)
+            scale_contract = m7_benchmark.load_scale_contract(m7_manifest.ROOT)
+            all_scale_ids, scale_native_ids = m7_benchmark.expected_scale_workload_sets(scale_contract)
+            poc_results = []
+            for wid in sorted(all_scale_ids):
+                base_id, mode = wid.split(":", 1)
+                row = {
+                    "id": wid,
+                    "workload_id": base_id,
+                    "family": "reactive-schema",
+                    "mode": mode,
+                    "correctness_verified": True,
+                    "vs_official_native_image": (
+                        {"time_ratio": 0.5, "rss_ratio": 0.5, "verdict": "pass", "reason": "ok"}
+                        if wid in scale_native_ids
+                        else None
+                    ),
+                    "vs_live_temurin_21": None,
+                }
+                if mode in ("napi", "wasm-node", "wasm-browser"):
+                    js_rel = f"js/{base_id}-{mode}.json"
+                    m7_benchmark.write_json(bench_dir / js_rel, {"preflight_raw_byte_verified": True})
+                    row["rust"] = {"js_result_rel_path": js_rel}
+                poc_results.append(row)
+            poc_report = {
+                "schema_version": 1,
+                "suite": "scale",
+                "baseline": "0.33.1",
+                "baseline_mode": "native-image",
+                "profile": "quick",
+                "strict_eligible": False,
+                "contract_sha256": "0" * 64,
+                "oracle": None,
+                "native_image_oracle": {"version": "0.0.0", "exact_native_image_lock_match": False},
+                "build": {"source_binding": "preexisting-binary", "artifacts": {}},
+                "sources_snapshot_sha256": snap["before_sha256"],
+                "sources_after_sha256": snap["after_sha256"],
+                "source_stability": True,
+                "machine_start": {"system": "Darwin", "machine": "arm64"},
+                "results": poc_results,
+            }
+            poc_report["evidence_files"] = m7_benchmark.seal_evidence_files(bench_dir)
+            m7_benchmark.write_json(bench_dir / "report.json", poc_report)
+
+            fake_soak = {
+                "host": {"system": "Darwin", "machine": "arm64"},
+                "results": [{"target": "native", "scenario": "cyclic-graphs", "verdict": "bounded"}],
+            }
+            fake_fuzz = {
+                "host": {"system": "Darwin", "machine": "arm64"},
+                "results": [{"id": "fuzz-001", "status": "pass"}],
+            }
+
+            with (
+                mock.patch("m7_memory_soak.verify_report", return_value=fake_soak),
+                mock.patch("m7_fuzz.verify_report", return_value=fake_fuzz),
+            ):
+                verdict = m7_manifest.verify_release(
+                    m7_manifest.ROOT,
+                    benchmark_dir=bench_dir,
+                    soak_dir=soak_dir,
+                    fuzz_dir=fuzz_dir,
+                    local_checkpoint=True,
+                )
+                self.assertFalse(verdict["integrity_passed"])
+                self.assertFalse(verdict["benchmark_strict_passed"])
+                self.assertFalse(verdict["local_strict_gates_passed"])
+                self.assertFalse(verdict["release_ready"])
+                self.assertTrue(
+                    any("refuses non-M7 benchmark suite" in msg for msg in verdict["integrity_failures"]),
+                    verdict["integrity_failures"],
                 )
 
 

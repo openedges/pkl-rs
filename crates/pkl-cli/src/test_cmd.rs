@@ -482,6 +482,8 @@ new Mapping {
         });
     }
 
+    let mut logs = Vec::new();
+
     // 1. Evaluate `facts` element-by-element so errors in one fact don't abort others.
     let facts = run_test_facts(
         host,
@@ -493,6 +495,7 @@ new Mapping {
         power_assertions,
         test_mode,
         editor_url_scheme,
+        &mut logs,
     )?;
 
     // 2. Evaluate `examples` against `*-expected.pcf` / `*-actual.pcf`.
@@ -514,7 +517,7 @@ new Mapping {
         display_uri,
         facts,
         examples,
-        logs: String::new(),
+        logs: String::from_utf8_lossy(&logs).into_owned(),
         error: None,
         generated_expected_pcf: gen_expected,
         generated_actual_pcf: gen_actual,
@@ -532,10 +535,11 @@ fn run_test_facts(
     power_assertions: bool,
     test_mode: bool,
     editor_url_scheme: &str,
+    logs: &mut Vec<u8>,
 ) -> Result<TestSectionResults, String> {
     let shape_expr = "if (facts == null) null else facts.toMap().mapValues((_, g) -> g.length)";
     let shape_bytes = host
-        .evaluate_expression_pkl_binary_on(session, spec.clone(), shape_expr)
+        .evaluate_expression_pkl_binary_on_with_logs(session, spec.clone(), shape_expr, logs)
         .map_err(|e| strip_trailing_repl_frames(&e))?;
     let shape_decoded = decode_lossless(&shape_bytes)
         .map_err(|e| format!("Failed to decode facts shape: {e:?}"))?;
@@ -545,16 +549,19 @@ fn run_test_facts(
         _ => return Ok(TestSectionResults::empty(TestSectionName::Facts)),
     };
 
-    let fact_spans = extract_fact_spans(test_text);
+    // Parse source spans lazily only if a fact evaluates to `false`.
+    let mut fact_spans = None;
     let mut results = Vec::with_capacity(groups.len());
 
+    // Evaluate each fact strictly once in index order so throwing facts never re-run side
+    // effects (`trace()`, `warn()`, HTTP, external readers) and `power_assertions` diagnostics
+    // stay ordered before subsequent groups.
     for (group_key, len_val) in groups {
         let group_name = group_key.to_java_key_string().to_java_utf8();
         let count = match len_val {
             DecodedValue::Int(n) if *n >= 0 => *n as usize,
             _ => 0,
         };
-        let group_locs = fact_spans.get(&group_name);
         let mut total_asserts = 0usize;
         let mut failures = Vec::new();
         let mut errors = Vec::new();
@@ -562,11 +569,17 @@ fn run_test_facts(
         for idx in 0..count {
             let expr = format!("facts[{}][{idx}]", pkl_quote_str(&group_name));
             total_asserts += 1;
-            match host.evaluate_expression_pkl_binary_on(session, spec.clone(), &expr) {
+            match host.evaluate_expression_pkl_binary_on_with_logs(
+                session,
+                spec.clone(),
+                &expr,
+                logs,
+            ) {
                 Ok(bytes) => {
                     let decoded = decode_lossless(&bytes)
                         .map_err(|e| format!("Failed to decode fact value: {e:?}"))?;
                     if matches!(decoded, DecodedValue::Bool(false)) {
+                        let spans = fact_spans.get_or_insert_with(|| extract_fact_spans(test_text));
                         let failure = build_fact_failure(
                             host,
                             session,
@@ -574,7 +587,7 @@ fn run_test_facts(
                             module_uri,
                             test_text,
                             &group_name,
-                            group_locs.and_then(|v| v.get(idx)),
+                            spans.get(&group_name).and_then(|v| v.get(idx)),
                             idx,
                             use_color,
                             power_assertions,
@@ -585,6 +598,11 @@ fn run_test_facts(
                     }
                 }
                 Err(rendered) => {
+                    if host.cancel_flag().is_cancelled()
+                        || rendered.starts_with("Evaluation timed out")
+                    {
+                        return Err(strip_trailing_repl_frames(&rendered));
+                    }
                     let cleaned = strip_trailing_repl_frames(&rendered);
                     let short = extract_short_error_message(&cleaned);
                     errors.push(TestError {

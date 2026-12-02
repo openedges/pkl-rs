@@ -4,6 +4,7 @@ import {
   driveWasmSession,
   formatTimeoutMessage,
   monotonicNowMs,
+  monotonicNowMsJs,
   normalizeTimeoutMs,
 } from './host.mjs';
 import {
@@ -287,6 +288,8 @@ const WASM_FINALIZER =
       })
     : null;
 
+const WARM_MISS = Symbol('pkl.warm.miss');
+
 function isControlFlowPklError(err) {
   return (
     err instanceof PklError &&
@@ -295,7 +298,7 @@ function isControlFlowPklError(err) {
 }
 
 /**
- * Product Pkl 0.33.0 WebAssembly evaluator with module caching across calls,
+ * Product Pkl 0.33.1 WebAssembly evaluator with module caching across calls,
  * cooperative async Host suspension, 64-bit timeouts, and explicit lifecycle cleanup.
  */
 export class Evaluator {
@@ -324,7 +327,7 @@ export class Evaluator {
     this._defaultTimeoutMs = defaultTimeoutMs;
     this._defaultSignal = defaultSignal;
     this._deferredCapabilityError = deferredCapabilityError;
-    this._clockState = { last: 0n };
+    this._clockState = { last: 0n, lastNum: 0 };
     this._closed = false;
     this._closePromise = null;
     this._resolveClose = null;
@@ -332,8 +335,9 @@ export class Evaluator {
     this._cancelGen = 0;
     this._inFlightCount = 0;
     this._pendingQueueCount = 0;
-    this._colCache = { ab: null, base: -1, len: -1, gen: 0, hdr: null };
+    this._colCache = { ab: null, base: -1, len: -1, gen: 0, hdr: null, rootFn: null };
     this._fastUriIds = new Map();
+    this._fastExprIds = new Map();
     /** @type {Set<(kind: "cancelled" | "closed") => void>} */
     this._activeCancelHooks = new Set();
     /** @type {Promise<any>} */
@@ -360,6 +364,7 @@ export class Evaluator {
         this._wasmBox.wasm = null;
         this._colCache = null;
         this._fastUriIds = null;
+        this._fastExprIds = null;
         if (WASM_FINALIZER) {
           WASM_FINALIZER.unregister(this);
         }
@@ -431,7 +436,7 @@ export class Evaluator {
       callOptions?.timeoutMs !== undefined
         ? normalizeTimeoutMs(callOptions.timeoutMs)
         : this._defaultTimeoutMs;
-    const now = monotonicNowMs(this._clockState);
+    const now = monotonicNowMsJs(this._clockState);
     this._inFlightCount += 1;
     try {
       try {
@@ -494,14 +499,173 @@ export class Evaluator {
     return this._enqueueTask(() => this._executeOp(callOptions, startFn));
   }
 
+  _getFastUriId(uri) {
+    if (this._fastUriIds === null || !this._wasm) return undefined;
+    let uriId = this._fastUriIds.get(uri);
+    if (uriId === undefined && this._fastUriIds.size < 64) {
+      const registered = this._wasm.registerFastUri(uri);
+      if (registered !== 0xffffffff) {
+        uriId = registered;
+        this._fastUriIds.set(uri, uriId);
+      }
+    }
+    return uriId;
+  }
+
+  _getFastExprId(expr) {
+    if (
+      this._fastExprIds === null ||
+      !this._wasm ||
+      typeof this._wasm.registerFastExpr !== 'function'
+    ) {
+      return undefined;
+    }
+    let exprId = this._fastExprIds.get(expr);
+    if (exprId === undefined && this._fastExprIds.size < 64) {
+      const registered = this._wasm.registerFastExpr(expr);
+      if (registered !== 0xffffffff) {
+        exprId = registered;
+        this._fastExprIds.set(expr, exprId);
+      }
+    }
+    return exprId;
+  }
+
+  _canRunWarmFastPathRaw(uri, hasContents, callOptions) {
+    return (
+      !this._closed &&
+      this._wasm !== null &&
+      this._inFlightCount === 0 &&
+      this._pendingQueueCount === 0 &&
+      !this._deferredCapabilityError &&
+      !this._cancelled &&
+      !this._defaultSignal?.aborted &&
+      !callOptions?.signal &&
+      callOptions?.timeoutMs === undefined &&
+      this._defaultTimeoutMs === null &&
+      this._testLogBuffer === null &&
+      !(hasContents && uri === 'repl:text')
+    );
+  }
+
+  _canRunWarmFastPath(spec, callOptions) {
+    return this._canRunWarmFastPathRaw(spec.uri, spec.contents !== null, callOptions);
+  }
+
+  _continueFastSession(callOptions) {
+    return this._enqueueTask(async () => {
+      if (this._closed || !this._wasm || this._wasm.isClosed()) {
+        throw new PklError('Evaluator has been closed.', 'closed');
+      }
+      if (
+        this._cancelled ||
+        this._defaultSignal?.aborted ||
+        callOptions?.signal?.aborted
+      ) {
+        this._wasm.cancel();
+        throw new PklError('Evaluation was cancelled.', 'cancelled');
+      }
+      const signals = [];
+      if (this._defaultSignal) signals.push(this._defaultSignal);
+      if (callOptions?.signal) signals.push(callOptions.signal);
+      this._inFlightCount += 1;
+      try {
+        return await driveWasmSession({
+          wasmObj: this._wasm,
+          hostHooks: this._hostHooks,
+          clockState: this._clockState,
+          timeoutMs: null,
+          signals,
+          onRegisterCancel: (fn) => {
+            this._activeCancelHooks.add(fn);
+            return () => this._activeCancelHooks.delete(fn);
+          },
+          onCapturedLog: this._testLogBuffer
+            ? (msg) => {
+                if (this._testLogBuffer) this._testLogBuffer.push(msg);
+              }
+            : undefined,
+        });
+      } finally {
+        this._inFlightCount -= 1;
+        this._disposeWasmIfClosed();
+      }
+    });
+  }
+
   /**
    * Evaluates a module's `output.text`.
    * @param {any} source
    * @param {{ timeoutMs?: number | bigint, signal?: AbortSignal }} [callOptions]
    * @returns {Promise<string>}
    */
-  async evaluateOutputText(source, callOptions = undefined) {
+  evaluateOutputText(source, callOptions = undefined) {
+    if (
+      source instanceof ModuleSource &&
+      callOptions === undefined &&
+      this._canRunWarmFastPathRaw(source.uri, source.contents !== undefined, undefined) &&
+      typeof this._wasm.tryEvaluateOutputTextFastById === 'function'
+    ) {
+      try {
+        const now = monotonicNowMsJs(this._clockState);
+        if (typeof now === 'number') {
+          const uriId = this._getFastUriId(source.uri);
+          if (uriId !== undefined) {
+            const fast = this._wasm.tryEvaluateOutputTextFastById(
+              uriId,
+              source.contents !== undefined,
+              now,
+            );
+            if (typeof fast === 'string') {
+              return Promise.resolve(fast);
+            }
+            if (fast === false) {
+              return this._continueFastSession(undefined).then((res) => res.value);
+            }
+            if (fast && typeof fast === 'object' && fast.kind === 'error') {
+              return Promise.reject(
+                new PklError(fast.message, fast.errorKind || 'evaluation', fast.capability),
+              );
+            }
+          }
+        }
+      } catch (err) {
+        return Promise.reject(toPklError(err));
+      }
+    }
+    return this._evaluateOutputTextAsync(source, callOptions);
+  }
+
+  async _evaluateOutputTextAsync(source, callOptions = undefined) {
     const spec = normalizeModuleSource(source);
+    if (
+      !(source instanceof ModuleSource && callOptions === undefined) &&
+      this._canRunWarmFastPath(spec, callOptions) &&
+      typeof this._wasm.tryEvaluateOutputTextFastById === 'function'
+    ) {
+      const now = monotonicNowMsJs(this._clockState);
+      if (typeof now === 'number') {
+        const uriId = this._getFastUriId(spec.uri);
+        if (uriId !== undefined) {
+          let fast;
+          try {
+            fast = this._wasm.tryEvaluateOutputTextFastById(uriId, spec.contents !== null, now);
+          } catch (err) {
+            throw toPklError(err);
+          }
+          if (typeof fast === 'string') {
+            return fast;
+          }
+          if (fast === false) {
+            const res = await this._continueFastSession(callOptions);
+            return res.value;
+          }
+          if (fast && typeof fast === 'object' && fast.kind === 'error') {
+            throw new PklError(fast.message, fast.errorKind || 'evaluation', fast.capability);
+          }
+        }
+      }
+    }
     const res = await this._runSerialized(callOptions, (now, timeoutMs) => {
       this._wasm.startOutputText(spec.uri, spec.contents, now, timeoutMs);
     });
@@ -554,7 +718,7 @@ export class Evaluator {
    * @param {{ timeoutMs?: number | bigint, signal?: AbortSignal }} [callOptions]
    * @returns {Promise<any>}
    */
-  async evaluateOutputValue(source, callOptions = undefined) {
+  evaluateOutputValue(source, callOptions = undefined) {
     return this.evaluateExpressionValue(source, 'output.value', callOptions);
   }
 
@@ -565,10 +729,84 @@ export class Evaluator {
    * @param {{ timeoutMs?: number | bigint, signal?: AbortSignal }} [callOptions]
    * @returns {Promise<string>}
    */
-  async evaluateExpression(source, expr, callOptions = undefined) {
+  evaluateExpression(source, expr, callOptions = undefined) {
+    if (
+      source instanceof ModuleSource &&
+      typeof expr === 'string' &&
+      callOptions === undefined &&
+      this._canRunWarmFastPathRaw(source.uri, source.contents !== undefined, undefined) &&
+      typeof this._wasm.tryEvaluateExpressionFastById === 'function'
+    ) {
+      try {
+        const now = monotonicNowMsJs(this._clockState);
+        if (typeof now === 'number') {
+          const uriId = this._getFastUriId(source.uri);
+          const exprId = uriId !== undefined ? this._getFastExprId(expr) : undefined;
+          if (uriId !== undefined && exprId !== undefined) {
+            const fast = this._wasm.tryEvaluateExpressionFastById(
+              uriId,
+              source.contents !== undefined,
+              exprId,
+              now,
+            );
+            if (typeof fast === 'string') {
+              return Promise.resolve(fast);
+            }
+            if (fast === false) {
+              return this._continueFastSession(undefined).then((res) => res.value);
+            }
+            if (fast && typeof fast === 'object' && fast.kind === 'error') {
+              return Promise.reject(
+                new PklError(fast.message, fast.errorKind || 'evaluation', fast.capability),
+              );
+            }
+          }
+        }
+      } catch (err) {
+        return Promise.reject(toPklError(err));
+      }
+    }
+    return this._evaluateExpressionAsync(source, expr, callOptions);
+  }
+
+  async _evaluateExpressionAsync(source, expr, callOptions = undefined) {
     const spec = normalizeModuleSource(source);
     if (typeof expr !== 'string') {
       throw new PklError('expression must be a string', 'invalid-argument');
+    }
+    if (
+      !(source instanceof ModuleSource && callOptions === undefined) &&
+      this._canRunWarmFastPath(spec, callOptions) &&
+      typeof this._wasm.tryEvaluateExpressionFastById === 'function'
+    ) {
+      const now = monotonicNowMsJs(this._clockState);
+      if (typeof now === 'number') {
+        const uriId = this._getFastUriId(spec.uri);
+        const exprId = uriId !== undefined ? this._getFastExprId(expr) : undefined;
+        if (uriId !== undefined && exprId !== undefined) {
+          let fast;
+          try {
+            fast = this._wasm.tryEvaluateExpressionFastById(
+              uriId,
+              spec.contents !== null,
+              exprId,
+              now,
+            );
+          } catch (err) {
+            throw toPklError(err);
+          }
+          if (typeof fast === 'string') {
+            return fast;
+          }
+          if (fast === false) {
+            const res = await this._continueFastSession(callOptions);
+            return res.value;
+          }
+          if (fast && typeof fast === 'object' && fast.kind === 'error') {
+            throw new PklError(fast.message, fast.errorKind || 'evaluation', fast.capability);
+          }
+        }
+      }
     }
     const res = await this._runSerialized(callOptions, (now, timeoutMs) => {
       this._wasm.startExpression(spec.uri, spec.contents, expr, now, timeoutMs);
@@ -594,6 +832,51 @@ export class Evaluator {
     return res.value;
   }
 
+  _tryEvaluateExpressionValueColumnar(uri, hasContents, expr) {
+    let exprTag = -1;
+    let exprId = 0;
+    if (expr === 'module') {
+      exprTag = 0;
+    } else if (expr === 'output.value') {
+      exprTag = 1;
+    } else {
+      const eid = this._getFastExprId(expr);
+      if (eid !== undefined) {
+        exprTag = 2;
+        exprId = eid;
+      }
+    }
+    let len = 0;
+    const uriId = exprTag >= 0 ? this._getFastUriId(uri) : undefined;
+    if (uriId !== undefined) {
+      len = this._wasm.tryEvaluateExpressionColumnarFastById(
+        uriId,
+        hasContents,
+        exprTag,
+        exprId,
+      );
+    } else if (expr === 'module' || expr === 'output.value') {
+      if (this._wasm.tryEvaluateExpressionColumnarFast(uri, hasContents, expr) === 1) {
+        len = this._wasm.fastColumnarLen();
+      }
+    }
+    if (len > 0) {
+      const mem = getWasmMemory();
+      if (mem) {
+        const ptr = this._wasm.fastColumnarPtr();
+        const unpacked = unpackColumnarSlice(mem.buffer, ptr, len, this._colCache);
+        if (len > 262144) {
+          this._colCache = { ab: null, base: -1, len: -1, gen: 0, hdr: null, rootFn: null };
+          this._wasm.releaseOversizedColumnar();
+        }
+        if (unpacked !== DECODE_FALLBACK) {
+          return unpacked;
+        }
+      }
+    }
+    return WARM_MISS;
+  }
+
   /**
    * Evaluates a Pkl expression against `source` and decodes it into a lossless `PklValue`.
    * @param {any} source
@@ -601,58 +884,45 @@ export class Evaluator {
    * @param {{ timeoutMs?: number | bigint, signal?: AbortSignal }} [callOptions]
    * @returns {Promise<any>}
    */
-  async evaluateExpressionValue(source, expr, callOptions = undefined) {
+  evaluateExpressionValue(source, expr, callOptions = undefined) {
+    if (
+      source instanceof ModuleSource &&
+      typeof expr === 'string' &&
+      callOptions === undefined &&
+      this._canRunWarmFastPathRaw(source.uri, source.contents !== undefined, undefined)
+    ) {
+      try {
+        const unpacked = this._tryEvaluateExpressionValueColumnar(
+          source.uri,
+          source.contents !== undefined,
+          expr,
+        );
+        if (unpacked !== WARM_MISS) {
+          return Promise.resolve(unpacked);
+        }
+      } catch (err) {
+        return Promise.reject(toPklError(err));
+      }
+    }
+    return this._evaluateExpressionValueAsync(source, expr, callOptions);
+  }
+
+  async _evaluateExpressionValueAsync(source, expr, callOptions = undefined) {
     const spec = normalizeModuleSource(source);
     if (typeof expr !== 'string') {
       throw new PklError('expression must be a string', 'invalid-argument');
     }
     if (
-      !this._closed &&
-      this._wasm &&
-      this._inFlightCount === 0 &&
-      this._pendingQueueCount === 0 &&
-      !this._deferredCapabilityError &&
-      !this._cancelled &&
-      !this._defaultSignal?.aborted &&
-      !callOptions?.signal &&
-      callOptions?.timeoutMs === undefined &&
-      this._defaultTimeoutMs === null &&
-      (expr === 'module' || expr === 'output.value')
+      !(source instanceof ModuleSource && callOptions === undefined) &&
+      this._canRunWarmFastPath(spec, callOptions)
     ) {
-      const hasContents = spec.contents !== null;
-      const exprTag = expr === 'module' ? 0 : 1;
-      let status = 0;
-      if (this._fastUriIds !== null) {
-        let uriId = this._fastUriIds.get(spec.uri);
-        if (uriId === undefined && this._fastUriIds.size < 64) {
-          const registered = this._wasm.registerFastUri(spec.uri);
-          if (registered !== 0xffffffff) {
-            uriId = registered;
-            this._fastUriIds.set(spec.uri, uriId);
-          }
-        }
-        if (uriId !== undefined) {
-          status = this._wasm.tryEvaluateExpressionColumnarFastById(uriId, hasContents, exprTag);
-        } else {
-          status = this._wasm.tryEvaluateExpressionColumnarFast(spec.uri, hasContents, expr);
-        }
-      } else {
-        status = this._wasm.tryEvaluateExpressionColumnarFast(spec.uri, hasContents, expr);
-      }
-      if (status === 1) {
-        const mem = getWasmMemory();
-        if (mem) {
-          const ptr = this._wasm.fastColumnarPtr();
-          const len = this._wasm.fastColumnarLen();
-          const unpacked = unpackColumnarSlice(mem.buffer, ptr, len, this._colCache);
-          if (len > 262144) {
-            this._colCache = { ab: null, base: -1, len: -1, gen: 0, hdr: null };
-            this._wasm.releaseOversizedColumnar();
-          }
-          if (unpacked !== DECODE_FALLBACK) {
-            return unpacked;
-          }
-        }
+      const unpacked = this._tryEvaluateExpressionValueColumnar(
+        spec.uri,
+        spec.contents !== null,
+        expr,
+      );
+      if (unpacked !== WARM_MISS) {
+        return unpacked;
       }
     }
     const bytes = await this.evaluateExpressionPklBinary(source, expr, callOptions);
@@ -691,7 +961,7 @@ export class Evaluator {
 
   /**
    * Evaluates a `pkl:test` module (`facts` and `examples`), returning structured `TestResults`
-   * plus Pkl 0.33.0 `rendered` output (`spec` | `minimal` | `junit`).
+   * plus Pkl 0.33.1 `rendered` output (`spec` | `minimal` | `junit`).
    *
    * @param {any} source
    * @param {{ overwrite?: boolean, reporter?: "spec" | "minimal" | "junit", timeoutMs?: number | bigint, signal?: AbortSignal }} [options]
@@ -969,9 +1239,50 @@ export class Evaluator {
       const failures = [];
       const errors = [];
 
+      const escapedGroup = pklEscapeStr(groupName);
+      const recordFactFailure = async (idx) => {
+        const locInfo = groupLocs[idx];
+        if (!locInfo) {
+          failures.push(
+            this._bindings.wasmFormatFactFailure(`fact #${idx} == false`, moduleUri, useColor),
+          );
+          return;
+        }
+        const location = moduleUri.startsWith('file:')
+          ? `${moduleUri}, line ${locInfo.line}`
+          : moduleUri;
+        let paFailure = null;
+        if (this._hostHooks.powerAssertions) {
+          const probeExpr = `(null as Any(${locInfo.expr}))`;
+          try {
+            const probeRes = await this._executeOp(
+              budget.nextCallOptions(),
+              (now, timeoutMs) => {
+                this._wasm.startPowerAssertionProbe(
+                  spec.uri,
+                  spec.contents,
+                  probeExpr,
+                  location,
+                  useColor,
+                  now,
+                  timeoutMs,
+                );
+              },
+            );
+            paFailure = probeRes.value;
+          } catch (probeErr) {
+            if (isControlFlowPklError(probeErr)) throw probeErr;
+            paFailure = null;
+          }
+        }
+        failures.push(
+          paFailure || this._bindings.wasmFormatFactFailure(locInfo.expr, location, useColor),
+        );
+      };
+
       for (let idx = 0; idx < count; idx += 1) {
         totalAsserts += 1;
-        const expr = `facts[${pklEscapeStr(groupName)}][${idx}]`;
+        const expr = `facts[${escapedGroup}][${idx}]`;
         try {
           const val = await this._evalExpressionValueDirect(
             source,
@@ -979,44 +1290,7 @@ export class Evaluator {
             budget.nextCallOptions(),
           );
           if (val === false) {
-            const locInfo = groupLocs[idx];
-            if (!locInfo) {
-              failures.push(
-                this._bindings.wasmFormatFactFailure(`fact #${idx} == false`, moduleUri, useColor),
-              );
-            } else {
-              const location = moduleUri.startsWith('file:')
-                ? `${moduleUri}, line ${locInfo.line}`
-                : moduleUri;
-              let paFailure = null;
-              if (this._hostHooks.powerAssertions) {
-                const probeExpr = `(null as Any(${locInfo.expr}))`;
-                try {
-                  const probeRes = await this._executeOp(
-                    budget.nextCallOptions(),
-                    (now, timeoutMs) => {
-                      this._wasm.startPowerAssertionProbe(
-                        spec.uri,
-                        spec.contents,
-                        probeExpr,
-                        location,
-                        useColor,
-                        now,
-                        timeoutMs,
-                      );
-                    },
-                  );
-                  paFailure = probeRes.value;
-                } catch (probeErr) {
-                  if (isControlFlowPklError(probeErr)) throw probeErr;
-                  paFailure = null;
-                }
-              }
-              failures.push(
-                paFailure ||
-                  this._bindings.wasmFormatFactFailure(locInfo.expr, location, useColor),
-              );
-            }
+            await recordFactFailure(idx);
           }
         } catch (err) {
           if (isControlFlowPklError(err)) throw err;
@@ -1232,7 +1506,7 @@ function finalizeTestResults(raw, rendered) {
 }
 
 /**
- * Creates an async Pkl 0.33.0 WebAssembly `Evaluator`.
+ * Creates an async Pkl 0.33.1 WebAssembly `Evaluator`.
  * @param {any} [options]
  * @returns {Promise<Evaluator>}
  */
@@ -1258,7 +1532,7 @@ export async function createEvaluator(options = {}) {
 }
 
 /**
- * Stateful interactive Pkl 0.33.0 WebAssembly REPL session.
+ * Stateful interactive Pkl 0.33.1 WebAssembly REPL session.
  */
 export class ReplSession {
   /**
@@ -1283,7 +1557,7 @@ export class ReplSession {
     this._defaultTimeoutMs = defaultTimeoutMs;
     this._defaultSignal = defaultSignal;
     this._deferredCapabilityError = deferredCapabilityError;
-    this._clockState = { last: 0n };
+    this._clockState = { last: 0n, lastNum: 0 };
     this._nextId = 1;
     this._closed = false;
     this._closePromise = null;
@@ -1387,7 +1661,7 @@ export class ReplSession {
       const seq = this._nextId++;
       const id =
         typeof explicitId === 'string' && explicitId.length > 0 ? explicitId : `req-${seq}`;
-      const now = monotonicNowMs(this._clockState);
+      const now = monotonicNowMsJs(this._clockState);
       this._inFlightCount += 1;
       try {
         try {
@@ -1511,7 +1785,7 @@ export class ReplSession {
 }
 
 /**
- * Creates a stateful Pkl 0.33.0 WebAssembly `ReplSession`.
+ * Creates a stateful Pkl 0.33.1 WebAssembly `ReplSession`.
  * @param {any} [options]
  * @returns {Promise<ReplSession>}
  */

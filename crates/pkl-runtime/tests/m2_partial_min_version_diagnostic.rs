@@ -149,7 +149,7 @@ fn aggregate_all_eighty_primary_raw_channels_and_fail_on_any_difference() {
             // Verified against live Apple Pkl 0.33.0 (#1637): `minPklVersion = "99.9.9"`
             // fails before abstract-property-with-body validation.
             let expected_err = PklString::from(
-                "–– Pkl Error ––\nModule `declared.primaryName` requires Pkl version 99.9.9 or higher, but your Pkl version is 0.33.0.\n",
+                "–– Pkl Error ––\nModule `declared.primaryName` requires Pkl version 99.9.9 or higher, but your Pkl version is 0.33.1.\n",
             );
             match payload {
                 Some(("error", ref text)) => {

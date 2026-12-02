@@ -70,6 +70,7 @@ jobs:
         run: |
           cargo clippy --workspace --all-targets --locked -- -D warnings
           cargo clippy -p pkl-wasm --target wasm32-unknown-unknown --locked -- -D warnings
+          cargo clippy -p pkl-wasm --no-default-features --target wasm32-unknown-unknown --locked -- -D warnings
       - name: Check portable Wasm crates
         run: cargo check -p pkl-runtime -p pkl-formatter -p pkl-wasm --target wasm32-unknown-unknown --locked
       - name: Check milestone manifests, contracts, and local verifier tests

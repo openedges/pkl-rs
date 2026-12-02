@@ -195,7 +195,7 @@ export async function executeTargetCase(api, spec, ctx) {
     const action = spec.action;
 
     if (action === "capabilities") {
-      if (api.PKL_VERSION !== "0.33.0") {
+      if (api.PKL_VERSION !== "0.33.1") {
         assertions.push(`PKL_VERSION=${api.PKL_VERSION}`);
       }
       const caps = api.capabilities();
@@ -212,7 +212,7 @@ export async function executeTargetCase(api, spec, ctx) {
       for (const [k, v] of Object.entries(expected)) {
         if (caps[k] !== v) assertions.push(`capability_mismatch:${k}=${JSON.stringify(caps[k])}!=${JSON.stringify(v)}`);
       }
-      stdout = toBytes("0.33.0\n");
+      stdout = toBytes("0.33.1\n");
     } else if (action === "capability_gap") {
       const capName = spec.expected_capability;
       const caps = api.capabilities();

@@ -6,6 +6,7 @@
 //! external reader subprocess wiring, and monotonic wall-clock/cancellation I/O
 //! live here so `pkl-runtime` remains pure `wasm32-unknown-unknown`.
 
+pub mod analyze_glob;
 pub mod certs;
 pub mod cli;
 pub mod dirs;

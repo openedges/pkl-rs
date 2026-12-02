@@ -197,8 +197,11 @@ fn floating(value: &Text) -> Result<Value, RuntimeError> {
         .ok_or_else(|| float_error(&units))
 }
 pub(super) fn construct(tag: &Text, value: &Text, mode: Mode) -> Result<Value, RuntimeError> {
-    if tag.is_ascii("tag:yaml.org,2002:null") {
-        return Ok(Value::Null);
+    if tag.is_ascii("tag:yaml.org,2002:str") || tag.is_ascii("tag:yaml.org,2002:timestamp") {
+        return Ok(Value::String(text(value)));
+    }
+    if tag.is_ascii("tag:yaml.org,2002:int") {
+        return integer(value, mode);
     }
     if tag.is_ascii("tag:yaml.org,2002:bool") {
         return Ok(Value::Bool(
@@ -209,14 +212,11 @@ pub(super) fn construct(tag: &Text, value: &Text, mode: Mode) -> Result<Value, R
             .any(|s| value.is_ascii(s)),
         ));
     }
-    if tag.is_ascii("tag:yaml.org,2002:str") || tag.is_ascii("tag:yaml.org,2002:timestamp") {
-        return Ok(Value::String(text(value)));
-    }
-    if tag.is_ascii("tag:yaml.org,2002:int") {
-        return integer(value, mode);
-    }
     if tag.is_ascii("tag:yaml.org,2002:float") {
         return floating(value);
+    }
+    if tag.is_ascii("tag:yaml.org,2002:null") {
+        return Ok(Value::Null);
     }
     if tag.is_ascii("tag:yaml.org,2002:binary") {
         let encoded = PklString::from_utf16(

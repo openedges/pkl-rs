@@ -69,7 +69,7 @@ fn direct_primary_results_preserve_complete_java_error_and_string_channels() {
         if id == "ast-invalid-modifier-high" {
             let err =
                 actual.expect_err("ast-invalid-modifier-high fails minPklVersion on Pkl 0.33.0");
-            let expected_err = "–– Pkl Error ––\nModule `declared.primaryName` requires Pkl version 99.9.9 or higher, but your Pkl version is 0.33.0.\n";
+            let expected_err = "–– Pkl Error ––\nModule `declared.primaryName` requires Pkl version 99.9.9 or higher, but your Pkl version is 0.33.1.\n";
             assert_eq!(
                 err.to_java_utf8(),
                 expected_err,

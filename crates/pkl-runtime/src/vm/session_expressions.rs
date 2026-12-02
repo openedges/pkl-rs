@@ -260,6 +260,8 @@ fn append(
         replaying_prefix_error: false,
         type_compile_depth: 0,
         type_compile_nodes: 0,
+        zero_arg_alias_cache: crate::heap::FastMap::default(),
+        precompiled_fallback_args: Vec::new(),
     };
     let mut code = Code::default();
     code.push(Instruction::PrepareModuleImports(unit));

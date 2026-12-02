@@ -95,102 +95,137 @@ pub(crate) fn write_files_parallel_under(
         .map(|(_, f)| f)
         .collect();
 
-    // Deduplicate parent directories and skip ancestors of deeper directories so
-    // `create_dir_all` is invoked only once per leaf directory.
-    let all_parent_dirs: Vec<&Path> = unique_files
-        .iter()
-        .filter_map(|f| f.path.parent().filter(|p| !p.as_os_str().is_empty()))
-        .collect::<HashSet<_>>()
-        .into_iter()
-        .collect();
-    let mut dirs = all_parent_dirs.clone();
-    dirs.sort_by_key(|a| std::cmp::Reverse(a.as_os_str().len()));
-    let mut covered: HashSet<&Path> = HashSet::new();
-    for dir in dirs {
-        if covered.contains(dir) {
-            continue;
-        }
-        if let (Some(root), Some(croot)) = (output_dir, canon_root.as_deref()) {
-            ensure_path_under_canon_root(root, croot, dir, true)?;
-        }
-        fs::create_dir_all(dir).map_err(|e| {
-            DocGeneratorError::bug(format!("I/O error writing `{}`: {e}", dir.display()))
-        })?;
-        let mut cur = Some(dir);
-        while let Some(d) = cur {
-            if !covered.insert(d) {
-                break;
-            }
-            cur = d.parent();
+    // Group unique files by parent directory so directory creation, post-create canonicalization
+    // confinement verification, and `O_NOFOLLOW` file writes execute in one parallel pass.
+    let mut grouped_indices: HashMap<Option<&Path>, usize> = HashMap::new();
+    let mut groups: Vec<(Option<&Path>, Vec<&PendingFile>)> = Vec::new();
+    for &f in &unique_files {
+        let parent = f.path.parent().filter(|p| !p.as_os_str().is_empty());
+        if let Some(&gidx) = grouped_indices.get(&parent) {
+            groups[gidx].1.push(f);
+        } else {
+            let gidx = groups.len();
+            grouped_indices.insert(parent, gidx);
+            groups.push((parent, vec![f]));
         }
     }
 
-    // Re-canonicalize each unique parent directory once after creation and verify it lies
-    // inside `canon_root`, then write each file directly into its verified canonical parent
-    // using `O_NOFOLLOW` so symlinks at any level cannot escape `output_dir`.
-    let canon_parents: HashMap<&Path, PathBuf> =
-        if let (Some(root), Some(croot)) = (output_dir, canon_root.as_deref()) {
-            let mut map = HashMap::with_capacity(all_parent_dirs.len());
-            for dir in &all_parent_dirs {
-                let canon_dir = fs::canonicalize(dir).map_err(|e| {
-                    DocGeneratorError::bug(format!("I/O error writing `{}`: {e}", dir.display()))
-                })?;
-                if !canon_dir.starts_with(croot) {
-                    return Err(DocGeneratorError::user(format!(
-                        "Refusing to access path `{}` outside output directory `{}`.",
-                        dir.display(),
-                        root.display()
-                    )));
-                }
-                map.insert(*dir, canon_dir);
+    // Pre-validate every parent directory against `canon_root` BEFORE creating any directory on
+    // disk, immediately rejecting traversal (`..`) and pre-existing escaping directory symlinks.
+    if let (Some(root), Some(croot)) = (output_dir, canon_root.as_deref()) {
+        for (parent, _) in &groups {
+            if let Some(dir) = parent {
+                ensure_path_under_canon_root(root, croot, dir, true)?;
             }
-            map
-        } else {
-            HashMap::new()
-        };
-
-    let write_one = |f: &PendingFile| -> Result<(), DocGeneratorError> {
-        if let Some(root) = output_dir {
-            let target = if let (Some(parent), Some(name)) = (
-                f.path.parent().filter(|p| !p.as_os_str().is_empty()),
-                f.path.file_name(),
-            ) && let Some(canon_dir) = canon_parents.get(parent)
-            {
-                canon_dir.join(name)
-            } else {
-                let croot = canon_root.as_deref().unwrap_or(root);
-                ensure_path_under_canon_root(root, croot, &f.path, false)?
-            };
-            pkl_host_native::write_file_nofollow(&target, f.bytes.as_slice())
-        } else {
-            fs::write(&f.path, f.bytes.as_slice())
         }
-        .map_err(|e| {
-            DocGeneratorError::bug(format!("I/O error writing `{}`: {e}", f.path.display()))
-        })
+    }
+
+    let prepare_parent = |parent: Option<&Path>| -> Result<Option<PathBuf>, DocGeneratorError> {
+        let Some(dir) = parent else {
+            return Ok(None);
+        };
+        fs::create_dir_all(dir).map_err(|e| {
+            DocGeneratorError::bug(format!("I/O error writing `{}`: {e}", dir.display()))
+        })?;
+        if let (Some(root), Some(croot)) = (output_dir, canon_root.as_deref()) {
+            let canon_dir = fs::canonicalize(dir).map_err(|e| {
+                DocGeneratorError::bug(format!("I/O error writing `{}`: {e}", dir.display()))
+            })?;
+            if !canon_dir.starts_with(croot) {
+                return Err(DocGeneratorError::user(format!(
+                    "Refusing to access path `{}` outside output directory `{}`.",
+                    dir.display(),
+                    root.display()
+                )));
+            }
+            Ok(Some(canon_dir))
+        } else {
+            Ok(None)
+        }
     };
 
-    if unique_files.len() < 2 {
-        for f in unique_files {
-            write_one(f)?;
+    let write_in_parent =
+        |f: &PendingFile, canon_dir: Option<&Path>| -> Result<(), DocGeneratorError> {
+            if let Some(root) = output_dir {
+                let target = if let (Some(cdir), Some(name)) = (canon_dir, f.path.file_name()) {
+                    cdir.join(name)
+                } else {
+                    let croot = canon_root.as_deref().unwrap_or(root);
+                    ensure_path_under_canon_root(root, croot, &f.path, false)?
+                };
+                pkl_host_native::write_file_nofollow(&target, f.bytes.as_slice())
+            } else {
+                fs::write(&f.path, f.bytes.as_slice())
+            }
+            .map_err(|e| {
+                DocGeneratorError::bug(format!("I/O error writing `{}`: {e}", f.path.display()))
+            })
+        };
+
+    // Single parent directory (e.g. flat output): create/verify once, then fan out file writes.
+    if groups.len() == 1 {
+        let (parent, group_files) = &groups[0];
+        let canon_dir = prepare_parent(*parent)?;
+        if group_files.len() < 2 {
+            for &f in group_files {
+                write_in_parent(f, canon_dir.as_deref())?;
+            }
+            return Ok(());
+        }
+        let next = AtomicUsize::new(0);
+        let first_err: Mutex<Option<DocGeneratorError>> = Mutex::new(None);
+        let workers = std::thread::available_parallelism()
+            .map(|n| (n.get() * 2).clamp(4, 12).min(group_files.len()))
+            .unwrap_or_else(|_| 12.min(group_files.len()));
+        std::thread::scope(|scope| {
+            for _ in 0..workers {
+                scope.spawn(|| {
+                    loop {
+                        let idx = next.fetch_add(1, AtomicOrdering::Relaxed);
+                        if idx >= group_files.len() {
+                            break;
+                        }
+                        if let Err(err) = write_in_parent(group_files[idx], canon_dir.as_deref()) {
+                            let mut guard = first_err.lock().unwrap_or_else(|x| x.into_inner());
+                            if guard.is_none() {
+                                *guard = Some(err);
+                            }
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        if let Some(err) = first_err.into_inner().unwrap_or_else(|x| x.into_inner()) {
+            return Err(err);
         }
         return Ok(());
     }
 
+    // Multiple parent directories: schedule largest directories first and execute directory
+    // creation, canonicalization verification, and file writes in parallel across up to 12 workers.
+    groups.sort_unstable_by_key(|(_, list)| std::cmp::Reverse(list.len()));
     let next = AtomicUsize::new(0);
     let first_err: Mutex<Option<DocGeneratorError>> = Mutex::new(None);
     let workers = std::thread::available_parallelism()
-        .map(|n| n.get().min(8).min(unique_files.len()))
-        .unwrap_or_else(|_| 8.min(unique_files.len()));
+        .map(|n| (n.get() * 2).clamp(4, 12).min(groups.len()))
+        .unwrap_or_else(|_| 12.min(groups.len()));
     std::thread::scope(|scope| {
         for _ in 0..workers {
             scope.spawn(|| {
                 loop {
                     let idx = next.fetch_add(1, AtomicOrdering::Relaxed);
-                    if idx >= unique_files.len() {
+                    if idx >= groups.len() {
                         break;
                     }
-                    if let Err(err) = write_one(unique_files[idx]) {
+                    let (parent, group_files) = &groups[idx];
+                    let res = prepare_parent(*parent).and_then(|canon_dir| {
+                        for &f in group_files {
+                            write_in_parent(f, canon_dir.as_deref())?;
+                        }
+                        Ok(())
+                    });
+                    if let Err(err) = res {
                         let mut guard = first_err.lock().unwrap_or_else(|x| x.into_inner());
                         if guard.is_none() {
                             *guard = Some(err);
@@ -258,6 +293,27 @@ impl DocGenerator {
 
     /// Runs the documentation generator writing progress output to `console_out`.
     pub fn run(&self, console_out: &mut dyn Write) -> Result<(), DocGeneratorError> {
+        self.run_with_owned_inputs(
+            self.packages.clone(),
+            self.imported_modules.clone(),
+            console_out,
+        )
+    }
+
+    /// Consumes this generator and runs it without cloning `packages` or `imported_modules`
+    /// (avoiding redundant deep clones of large schemas such as `pkl:base`).
+    pub fn run_owned(mut self, console_out: &mut dyn Write) -> Result<(), DocGeneratorError> {
+        let packages = std::mem::take(&mut self.packages);
+        let imported_modules = std::mem::take(&mut self.imported_modules);
+        self.run_with_owned_inputs(packages, imported_modules, console_out)
+    }
+
+    fn run_with_owned_inputs(
+        &self,
+        packages: Vec<(DocPackageInfo, Vec<ModuleSchema>)>,
+        imported_modules: BTreeMap<String, ModuleSchema>,
+        console_out: &mut dyn Write,
+    ) -> Result<(), DocGeneratorError> {
         let output_dir_non_empty = fs::read_dir(&self.output_dir)
             .ok()
             .and_then(|mut it| it.next())
@@ -274,10 +330,9 @@ impl DocGenerator {
             }
         }
 
-        let doc_packages: Vec<DocPackage> = self
-            .packages
-            .iter()
-            .map(|(info, schemas)| DocPackage::new(info.clone(), schemas.clone()))
+        let doc_packages: Vec<DocPackage> = packages
+            .into_iter()
+            .map(|(info, schemas)| DocPackage::from_owned_for_run(info, schemas))
             .filter(|pkg| !pkg.is_unlisted)
             .collect();
 
@@ -317,7 +372,7 @@ impl DocGenerator {
         let html_generator = HtmlGenerator::new(
             &self.docsite_info,
             doc_packages,
-            self.imported_modules.clone(),
+            imported_modules,
             &self.output_dir,
             self.is_test_mode,
             is_single_package_site,

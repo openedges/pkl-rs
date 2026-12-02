@@ -187,7 +187,10 @@ impl Vm {
         let object = Object {
             parent: Some(parent),
             instance_class: Some(class),
-            resource: Some(Arc::new(resource)),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                resource: Some(Arc::new(resource)),
+                ..crate::heap::ObjectCold::default()
+            })),
             members: self.program.builtin_members[&FACTORY].clone().into(),
             ..Default::default()
         };
@@ -205,8 +208,7 @@ impl Vm {
         let resource = self
             .heap
             .get(owner)?
-            .resource
-            .as_ref()
+            .resource()
             .ok_or_else(|| invalid("Resource payload missing"))?;
         let value = match property {
             Property::Uri => Value::String(resource.uri.clone()),

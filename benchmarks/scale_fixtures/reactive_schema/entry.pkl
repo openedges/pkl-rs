@@ -1,0 +1,27 @@
+/// Entry point for the synthetic reactive schema DSL benchmark.
+/// Supports modes via `-p bench.mode={initial,preflight,edit,submit}` and `-p bench.patch=<json>`.
+module synth.reactive.Entry
+
+import "schema_defs.pkl" as schema
+import "runtime_state.pkl" as state
+
+function run(seed: Int): String =
+  let (secs = schema.sections.toList())
+    let (overrides = schema.defaultOverrides)
+      let (patch = state.parsedPatch)
+        if (state.mode == "preflight")
+          schema.evaluatePreflight(schema.schemaId, schema.schemaVersion + seed, secs, overrides, patch)
+        else
+          schema.evaluateFormPayload(
+            schema.schemaId,
+            schema.schemaVersion + seed,
+            state.mode,
+            secs,
+            overrides,
+            patch,
+            state.mode == "submit"
+          )
+
+output {
+  text = run(0)
+}

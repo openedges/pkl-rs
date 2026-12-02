@@ -94,7 +94,10 @@ impl Vm {
                     method: false,
                     captured_this: None,
                 }),
-                mixin: Some(Box::new((ty, origin, construction_origin))),
+                cold: Some(Box::new(crate::heap::ObjectCold {
+                    mixin: Some(Box::new((ty, origin, construction_origin))),
+                    ..crate::heap::ObjectCold::default()
+                })),
                 environment: self
                     .frames
                     .last()
@@ -114,8 +117,7 @@ impl Vm {
         let (ty, origin, _) = self
             .heap
             .get(id)?
-            .mixin
-            .as_deref()
+            .mixin()
             .cloned()
             .ok_or_else(|| invalid("mixin metadata"))?;
         let value = self.pop()?;
@@ -140,14 +142,11 @@ impl Vm {
             .as_ref()
             .map(|f| f.arity)
             .or_else(|| {
-                object
-                    .native_function
-                    .as_ref()
-                    .map(|f| match f.name.as_ref() {
-                        "Reference" => 3,
-                        "containsKey" | "getOrNull" | "contains" => 1,
-                        _ => 0,
-                    })
+                object.native_function().map(|f| match f.name.as_ref() {
+                    "Reference" => 3,
+                    "containsKey" | "getOrNull" | "contains" => 1,
+                    _ => 0,
+                })
             })
             .ok_or_else(|| invalid("amended function arity"))?;
         Ok(Value::Function(self.heap.allocate(Object {
@@ -161,7 +160,10 @@ impl Vm {
                 method: false,
                 captured_this: None,
             }),
-            amendment: Some(Box::new(amendment)),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                amendment: Some(Box::new(amendment)),
+                ..crate::heap::ObjectCold::default()
+            })),
             environment,
             ..Default::default()
         })))
@@ -278,8 +280,7 @@ impl Vm {
             .map(|function| function.arity)
             .or_else(|| {
                 object
-                    .native_function
-                    .as_ref()
+                    .native_function()
                     .map(|function| match function.name.as_ref() {
                         "Reference" => 3,
                         "containsKey" | "getOrNull" | "contains" => 1,
@@ -354,8 +355,7 @@ impl Vm {
             .ok_or_else(|| invalid("amended function owner"))?;
         let object = self.heap.get(owner)?;
         let parent = object
-            .amendment
-            .as_ref()
+            .amendment()
             .ok_or_else(|| invalid("amended function metadata"))?
             .parent
             .clone();
@@ -390,8 +390,7 @@ impl Vm {
             .ok_or_else(|| invalid("amended function owner"))?;
         let object = self.heap.get(owner)?;
         let mut amendment = object
-            .amendment
-            .as_deref()
+            .amendment()
             .cloned()
             .ok_or_else(|| invalid("amended function metadata"))?;
         let mut environment = object.environment.clone();

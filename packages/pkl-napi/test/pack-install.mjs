@@ -89,7 +89,7 @@ import {
   roundtripBytes,
 } from "@openedges/pkl-napi/testing";
 
-assert.equal(PKL_VERSION, "0.33.0");
+assert.equal(PKL_VERSION, "0.33.1");
 assert.equal("roundtripInteger" in topLevel, false);
 assert.equal("measureConversion" in topLevel, false);
 assert.equal(capabilities().runtime, "napi-node");
@@ -126,7 +126,7 @@ const {
 } = require("@openedges/pkl-napi");
 
 async function main() {
-  assert.equal(PKL_VERSION, "0.33.0");
+  assert.equal(PKL_VERSION, "0.33.1");
   assert.equal(capabilities().runtime, "napi-node");
   assert.equal(format("x=42\\n"), "x = 42\\n");
   const syncEv = createEvaluatorSync();

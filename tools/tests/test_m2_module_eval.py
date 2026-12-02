@@ -163,7 +163,7 @@ class ModuleExecutionTests(unittest.TestCase):
                              cwd='.', environment={'LANG': 'C.UTF-8', 'LC_ALL': 'C.UTF-8', 'NO_COLOR': '1'},
                              resources=[dict(path='original.err', sha256=compat.digest(b'provenance only; not expected output'))], expected_exit=[0, 1]))
         self.binary = self.root / 'fake-cli'
-        self.binary.write_text(f'#!{sys.executable}\nimport sys\nsys.stderr.buffer.write("–– Pkl Error ––\\nexact raw error\\r\\n".encode())\nsys.exit(1)\n')
+        self.binary.write_text(f'#!{sys.executable} -B\nimport sys\nsys.stderr.buffer.write("–– Pkl Error ––\\nexact raw error\\r\\n".encode())\nsys.exit(1)\n')
         self.binary.chmod(0o755)
         self.metadata = dict(command=[str(self.binary)], environment={'PATH': os.defpath, 'LANG': 'C', 'LC_ALL': 'C', 'TZ': 'UTC', 'TERM': 'dumb', 'NO_COLOR': '1'})
         self.output = self.root / 'evidence'
@@ -269,7 +269,7 @@ class ModuleExecutionTests(unittest.TestCase):
             save(report);m2_language.check_report(output)
 
     def test_private_runtime_files_are_provenance_and_never_public_expected_output(self):
-        self.binary.write_text(f'#!{sys.executable}\nfrom pathlib import Path\nimport os,sys\nPath(os.environ["HOME"],"private.cache").write_bytes(b"private bytes")\nsys.stderr.buffer.write("–– Pkl Error ––\\nexact raw error\\r\\n".encode())\nsys.exit(1)\n')
+        self.binary.write_text(f'#!{sys.executable} -B\nfrom pathlib import Path\nimport os,sys\nPath(os.environ["HOME"],"private.cache").write_bytes(b"private bytes")\nsys.stderr.buffer.write("–– Pkl Error ––\\nexact raw error\\r\\n".encode())\nsys.exit(1)\n')
         directory = self.root / 'private-writer'
         process, captured = module.capture_process(self.root, self.workspace, self.case, [str(self.binary)], self.metadata['environment'], directory)
         self.assertEqual((directory / 'private-state/home/private.cache').read_bytes(), b'private bytes')
@@ -299,7 +299,7 @@ class ModuleExecutionTests(unittest.TestCase):
         self.verify()
 
     def test_unknown_workspace_write_is_captured_restored_and_never_passes(self):
-        self.binary.write_text(f'#!{sys.executable}\nfrom pathlib import Path\nimport sys\nPath("unexpected.bin").write_bytes(b"\\x00raw\\xff")\nsys.stderr.buffer.write("–– Pkl Error ––\\nexact raw error\\r\\n".encode())\nsys.exit(1)\n')
+        self.binary.write_text(f'#!{sys.executable} -B\nfrom pathlib import Path\nimport sys\nPath("unexpected.bin").write_bytes(b"\\x00raw\\xff")\nsys.stderr.buffer.write("–– Pkl Error ––\\nexact raw error\\r\\n".encode())\nsys.exit(1)\n')
         directory = self.root / 'writer'
         process, captured = module.capture_process(self.root, self.workspace, self.case, [str(self.binary)], self.metadata['environment'], directory)
         self.assertEqual(captured['files']['workspace/unexpected.bin'], b'\x00raw\xff')
@@ -319,7 +319,7 @@ class ModuleExecutionTests(unittest.TestCase):
         self.assertEqual(module.status(dict(exit_code=1, timed_out=False), dict(exit_code=1, timed_out=False), bug, bug), 'oracle-error')
 
     def test_success_output_is_lossless_bytes_and_failed_partial_output_never_matches(self):
-        self.binary.write_text(f'#!{sys.executable}\nimport sys\nsys.stdout.buffer.write(bytes([0,255,65,13,10]))\n')
+        self.binary.write_text(f'#!{sys.executable} -B\nimport sys\nsys.stdout.buffer.write(bytes([0,255,65,13,10]))\n')
         row = module.acquire_case(self.root, self.workspace, self.case, self.metadata,
                                   self.binary, self.root / 'binary-success')
         folder = self.root / 'binary-success/cases' / row['directory']

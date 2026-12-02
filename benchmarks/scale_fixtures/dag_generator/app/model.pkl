@@ -1,0 +1,58 @@
+/// Shared helper functions for the synthetic application import DAG.
+module synthapp.Model
+
+const tiers: List<String> = List("core", "edge", "batch", "storage")
+const protocols: List<String> = List("http", "grpc", "tcp")
+const actions: List<String> = List("allow", "limit", "audit", "route")
+
+function tierFor(n: Int): String = tiers[n % tiers.length]
+function protoFor(n: Int): String = protocols[n % protocols.length]
+function actionFor(n: Int): String = actions[n % actions.length]
+
+function makeEndpointRaw(ns: String, name: String, idx: Int, tierVal: String): Dynamic =
+  new Dynamic {
+    id = "\(ns)-\(name)-ep-\(idx)"
+    namespace = ns
+    tier = tierVal
+    revision = (idx % 5) + 1
+    host = "\(name)-\(idx).\(ns).example.invalid"
+    port = 8000 + (idx * 7) % 1000
+    protocol = protoFor(idx)
+    timeoutMs = 2000 + (idx % 6) * 500
+    retries = (idx % 4) + 1
+    tags = List("v1", tierVal, protoFor(idx), "zone-\((idx % 3) + 1)")
+  }
+
+function makeRuleRaw(prefix: String, idx: Int): Dynamic =
+  new Dynamic {
+    code = "\(prefix)-R\(idx)"
+    priority = 50 + (idx * 37) % 800
+    action = actionFor(idx)
+    weight = 10 + (idx * 13) % 90
+    labels = Map("origin", prefix, "bucket", "b\(idx % 5)", "audit", "enabled")
+  }
+
+function makeNodeRaw(stageVal: String, domainVal: String, ns: String, idx: Int, epCount: Int): Dynamic =
+  let (tierVal = tierFor(idx))
+    new Dynamic {
+      id = "\(stageVal)-\(domainVal)-node-\(idx)"
+      namespace = ns
+      tier = tierVal
+      revision = (idx % 4) + 1
+      stageName = stageVal
+      domainName = domainVal
+      endpoints = IntSeq(1, epCount).map((e) -> makeEndpointRaw(ns, "\(domainVal)-\(idx)", idx * 10 + e, tierVal))
+      rules = IntSeq(1, 2).map((r) -> makeRuleRaw("\(domainVal)-\(idx)", idx * 5 + r))
+      quota = new Dynamic {
+        cpuMillis = 250 + (idx % 8) * 125
+        memoryMiB = 512 + (idx % 6) * 256
+        maxConnections = 128 + (idx % 10) * 64
+        burstFactor = 1.25 + (idx % 4) * 0.25
+      }
+      metadata = Map(
+        "domain", domainVal,
+        "stage", stageVal,
+        "owner", "team-\((idx % 6) + 1)",
+        "region", "region-\((idx % 3) + 1)"
+      )
+    }

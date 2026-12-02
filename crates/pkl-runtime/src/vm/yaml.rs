@@ -386,7 +386,9 @@ impl Emitter {
             }
         }
         if !escape && has_non_ascii {
-            escape = s.chars().any(|c| yaml_needs_escaping(c as u32));
+            escape = s
+                .chars()
+                .any(|c| (c as u32) >= 0x80 && yaml_needs_escaping(c as u32));
         }
         let start = self.text_buf.len();
         if escape {
@@ -464,7 +466,13 @@ impl Emitter {
     fn multiline_str(&mut self, s: &str, first_newline: usize) {
         let bytes = s.as_bytes();
         self.text_buf.push('|');
-        if bytes[0] == 32 {
+        // Apple Pkl 0.33.1 (#1990): YAML detects block scalar indentation from the
+        // first non-empty line; emit an explicit indentation indicator if it starts with a space.
+        if bytes
+            .iter()
+            .position(|&b| b != 10)
+            .is_some_and(|i| bytes[i] == 32)
+        {
             use std::fmt::Write;
             let _ = write!(self.text_buf, "{}", self.width);
         }
@@ -540,7 +548,12 @@ impl Emitter {
     }
     fn multiline_u16(&mut self, u: &[u16], first_newline: usize) {
         self.text("|");
-        if u[0] == 32 {
+        // Apple Pkl 0.33.1 (#1990): YAML detects block scalar indentation from the
+        // first non-empty line; emit an explicit indentation indicator if it starts with a space.
+        if u.iter()
+            .position(|&ch| ch != 10)
+            .is_some_and(|i| u[i] == 32)
+        {
             self.text(&self.width.to_string());
         }
         if u.last() == Some(&10) {
@@ -753,4 +766,57 @@ fn number_ascii(bytes: &[u8], colon: Option<usize>, mode: Mode) -> bool {
     }
     let units: Vec<u16> = bytes.iter().map(|&b| u16::from(b)).collect();
     number(&units, colon, mode)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multiline_u16_emits_explicit_indent_indicator_for_unpaired_surrogate() {
+        // Real unpaired UTF-16 high surrogate (0xD800): `PklString::as_str()` is `None`,
+        // forcing `Emitter::string` onto `string_u16` -> `multiline_u16`.
+        let lead = PklString::from_utf16(vec![
+            b'\n' as u16,
+            b' ' as u16,
+            0xD800,
+            b'\n' as u16,
+            b'x' as u16,
+        ]);
+        assert!(
+            lead.as_str().is_none(),
+            "unpaired surrogate must take UTF-16 path"
+        );
+        let mut emitter = Emitter::new(Mode::Compat, 2);
+        emitter.string(&lead, false);
+        let rendered = emitter.finish();
+        let expected: Vec<u16> = [
+            "|2-\n\n   ".encode_utf16().collect::<Vec<u16>>(),
+            vec![0xD800],
+            "\n  x".encode_utf16().collect::<Vec<u16>>(),
+        ]
+        .concat();
+        assert_eq!(rendered.encode_utf16().collect::<Vec<u16>>(), expected);
+
+        // Custom indent width (4) with multiple leading newlines and trailing newline.
+        let trail = PklString::from_utf16(vec![
+            b'\n' as u16,
+            b'\n' as u16,
+            b' ' as u16,
+            b' ' as u16,
+            0xDC00,
+            b'\n' as u16,
+        ]);
+        assert!(trail.as_str().is_none());
+        let mut emitter4 = Emitter::new(Mode::Compat, 4);
+        emitter4.string(&trail, false);
+        let rendered4 = emitter4.finish();
+        let expected4: Vec<u16> = [
+            "|4\n\n\n      ".encode_utf16().collect::<Vec<u16>>(),
+            vec![0xDC00],
+            "\n".encode_utf16().collect::<Vec<u16>>(),
+        ]
+        .concat();
+        assert_eq!(rendered4.encode_utf16().collect::<Vec<u16>>(), expected4);
+    }
 }

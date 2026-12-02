@@ -35,7 +35,7 @@ def write_json(path, value):
 def load_contract(root=ROOT):
     path = root / "benchmarks/workloads.json"
     contract = json.loads(path.read_bytes())
-    if contract.get("schema") != 1 or contract.get("baseline") != "0.33.0":
+    if contract.get("schema") != 1 or contract.get("baseline") != "0.33.1":
         raise ValueError("unknown benchmark contract/baseline")
     workloads = contract.get("workloads", [])
     ids = [item["id"] for item in workloads]

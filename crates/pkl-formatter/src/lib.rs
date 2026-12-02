@@ -1,4 +1,4 @@
-//! Pure-Rust Wasm-compatible Pkl 0.33.0 lossless CST parser and code formatter.
+//! Pure-Rust Wasm-compatible Pkl 0.33.1 lossless CST parser and code formatter.
 
 mod builder;
 #[cfg(not(target_arch = "wasm32"))]

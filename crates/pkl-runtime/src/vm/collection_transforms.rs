@@ -644,7 +644,7 @@ impl TransformRun {
             return None;
         };
         let cb_obj = heap.get(fn_id).ok()?;
-        if cb_obj.native_function.is_some() || cb_obj.amendment.is_some() {
+        if cb_obj.native_function().is_some() || cb_obj.amendment().is_some() {
             return None;
         }
         let func = cb_obj.function.as_ref()?;
@@ -777,12 +777,12 @@ impl TransformRun {
                 ));
             }
             if obj.collection_kind == CollectionKind::Dynamic
-                && obj.reference.is_none()
-                && obj.pair.is_none()
+                && obj.reference().is_none()
+                && obj.pair().is_none()
                 && obj.function.is_none()
-                && obj.native_function.is_none()
+                && obj.native_function().is_none()
                 && (obj.class_definition.is_none() || obj.is_module)
-                && obj.member_deprecations.is_empty()
+                && obj.member_deprecations_is_empty()
             {
                 return fast_lookup_hint(obj, name, hint).cloned();
             }
@@ -798,12 +798,12 @@ impl TransformRun {
         ) -> Option<ObjectId> {
             let obj = heap.get_fast(oid)?;
             if obj.collection_kind == CollectionKind::Dynamic
-                && obj.reference.is_none()
-                && obj.pair.is_none()
+                && obj.reference().is_none()
+                && obj.pair().is_none()
                 && obj.function.is_none()
-                && obj.native_function.is_none()
+                && obj.native_function().is_none()
                 && (obj.class_definition.is_none() || obj.is_module)
-                && obj.member_deprecations.is_empty()
+                && obj.member_deprecations_is_empty()
                 && let Value::Object(next) = *fast_lookup_hint(obj, name, hint)?
             {
                 return Some(next);
@@ -847,7 +847,7 @@ impl TransformRun {
                     v1
                 };
                 if let Value::String(s) = &out {
-                    extra_bytes = extra_bytes.saturating_add(s.as_str().map_or(16, str::len));
+                    extra_bytes = extra_bytes.saturating_add(s.len_bytes());
                 }
                 buf[count] = out;
                 count += 1;
@@ -886,7 +886,7 @@ impl TransformRun {
                     v1
                 };
                 if let Value::String(s) = &out {
-                    extra_bytes = extra_bytes.saturating_add(s.as_str().map_or(16, str::len));
+                    extra_bytes = extra_bytes.saturating_add(s.len_bytes());
                 }
                 results.push(out);
             }
@@ -950,36 +950,51 @@ impl TransformRun {
         heap: &mut Heap,
         builder: Option<ObjectId>,
         result: Value,
-    ) -> Option<Option<Value>> {
-        let len = self.strict_list_len?;
+    ) -> Result<Option<Value>, Value> {
+        let Some(len) = self.strict_list_len else {
+            return Err(result);
+        };
         if !matches!(self.operation, Operation::Callback(Transform::Map))
             || self.lazy.is_some()
             || self.distinct.is_some()
         {
-            return None;
+            return Err(result);
         }
-        let target = builder?;
+        let Some(target) = builder else {
+            return Err(result);
+        };
         let extra = match &result {
-            Value::String(s) => s.as_str().map_or(16, str::len),
+            Value::String(s) => s.len_bytes(),
             _ => 0,
         };
         {
-            let out_obj = heap.get_mut(target).ok()?;
-            let elems = out_obj.list_elements.as_mut()?;
+            let Ok(out_obj) = heap.get_mut(target) else {
+                return Err(result);
+            };
+            let Some(elems) = out_obj.list_elements.as_mut() else {
+                return Err(result);
+            };
             elems.push(result);
             out_obj.length += 1;
         }
         heap.note_external_allocation(std::mem::size_of::<Value>().saturating_add(extra));
         if self.next >= len {
             self.current = None;
-            return Some(None);
+            return Ok(None);
         }
         let idx = self.next;
-        let src_obj = heap.get(self.source).ok()?;
-        let next_val = src_obj.list_elements.as_ref()?.get(idx)?.clone();
+        let Some(next_val) = heap
+            .get(self.source)
+            .ok()
+            .and_then(|src_obj| src_obj.list_elements.as_ref())
+            .and_then(|elems| elems.get(idx).cloned())
+        else {
+            self.current = None;
+            return Ok(None);
+        };
         self.current = Some((Value::Int((idx as i64).into()), next_val.clone()));
         self.next = idx + 1;
-        Some(Some(next_val))
+        Ok(Some(next_val))
     }
 }
 
@@ -1001,26 +1016,19 @@ impl Vm {
         {
             let obj = self.heap.get(id)?;
             if obj.parent.is_none() {
-                // Ultra-fast O(N) path when leading cache_slots align 1:1 with insertion_order
-                // and all keys are pure scalars (zero ordered_members alloc, zero BTreeMap lookup).
-                if obj.map_key_order.is_none()
-                    && obj.cache_slots.len() >= obj.collection_members.len()
-                {
-                    let order = obj.map_index().insertion_order();
+                let map_index = obj.map_index();
+                if obj.map_key_order().is_none() {
+                    let order = map_index.insertion_order();
                     let mut values = Vec::with_capacity(order.len());
                     let mut fast_ok = true;
-                    for &idx in order {
-                        let member = &obj.collection_members[idx];
-                        let slot = &obj.cache_slots[idx];
-                        if matches!(
-                            member.key,
-                            Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
-                        ) && slot.key.entry
-                            && slot.key.owner.is_none()
-                            && !slot.key.method
-                            && slot.key.name == member.name
+                    for &idx in order.iter() {
+                        if let Some(entry) = map_index.entry(idx)
+                            && matches!(
+                                entry.key,
+                                Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
+                            )
                         {
-                            values.push(slot.value.clone());
+                            values.push(entry.value.clone());
                         } else {
                             fast_ok = false;
                             break;
@@ -1043,14 +1051,9 @@ impl Vm {
                     let mut values = Vec::with_capacity(members.len());
                     let mut ok = true;
                     for member in &members {
-                        let key = CacheKey {
-                            owner: None,
-                            name: member.name.clone(),
-                            method: false,
-                            entry: true,
-                        };
-                        if let Some(val) = obj.cache_get_completed(&key) {
-                            values.push(val.clone());
+                        if let Some(val) = collections::cached_render_value(&self.heap, id, member)?
+                        {
+                            values.push(val);
                         } else {
                             ok = false;
                             break;
@@ -1524,13 +1527,11 @@ impl Vm {
         ) {
             // Paguro UnmodMap.containsValue walks the backing trie directly:
             // read its stored value without rehashing/relooking up this key.
-            match self.heap.get(source)?.cache_get_completed(&CacheKey {
-                owner: None,
-                name: member.name.clone(),
-                method: false,
-                entry: true,
-            }) {
-                Some(value) => value.clone(),
+            let object = self.heap.get(source)?;
+            match collections::parse_entry_slot(&member.name)
+                .and_then(|slot| object.map_index().entry(slot))
+            {
+                Some(entry) => entry.value.clone(),
                 None => return Err(invalid("uncached Map.containsValue entry")),
             }
         } else if map {
@@ -1745,8 +1746,50 @@ impl Vm {
                         &self.heap,
                     )?);
                 }
-                let source = value.as_object()?;
-                let members = collections::ordered_members(&self.heap, source)?;
+                let inner_source = value.as_object()?;
+                // Bulk fast path: `List.flatMap` / `List.flatMapIndexed` returning a
+                // dense strict `List` appends elements in one shot without per-element
+                // `CollectionFlatMapNext` + `AppendStrictElement` + `Jump` round-trips.
+                if !map
+                    && let Ok(target) = self.builder()
+                    && target != inner_source
+                    && let Ok(target_obj) = self.heap.get(target)
+                    && target_obj.collection_kind == CollectionKind::List
+                    && target_obj.parent.is_none()
+                    && (target_obj.list_elements.is_some()
+                        || (target_obj.length == 0
+                            && target_obj.collection_members.is_empty()
+                            && target_obj.members.is_empty()
+                            && target_obj.cache_slots.is_empty()))
+                    && let Ok(inner_obj) = self.heap.get(inner_source)
+                    && inner_obj.collection_kind == CollectionKind::List
+                    && inner_obj.parent.is_none()
+                    && let Some(inner_elems) = inner_obj.list_elements.as_ref()
+                    && inner_elems.len() <= 4096
+                {
+                    let inner_len = inner_elems.len();
+                    if inner_len == 0 {
+                        self.jump(next)?;
+                        return Ok(());
+                    }
+                    let mut approx_bytes = inner_len.saturating_mul(std::mem::size_of::<Value>());
+                    for v in inner_elems {
+                        if let Value::String(s) = v {
+                            approx_bytes = approx_bytes.saturating_add(s.len_bytes());
+                        }
+                    }
+                    let items = inner_elems.clone();
+                    self.heap.note_external_allocation(approx_bytes);
+                    let target_obj = self.heap.get_mut(target)?;
+                    target_obj
+                        .list_elements
+                        .get_or_insert_with(Vec::new)
+                        .extend(items);
+                    target_obj.length += inner_len;
+                    self.jump(next)?;
+                    return Ok(());
+                }
+                let members = collections::ordered_members(&self.heap, inner_source)?;
                 self.frames
                     .last_mut()
                     .unwrap()
@@ -1754,7 +1797,7 @@ impl Vm {
                     .as_mut()
                     .unwrap()
                     .inner = Some(FlatMapRun {
-                    source,
+                    source: inner_source,
                     members,
                     next: 0,
                 });
@@ -1767,7 +1810,7 @@ impl Vm {
                     .as_object()
                     .ok()
                     .and_then(|id| self.heap.get(id).ok())
-                    .and_then(|object| object.pair.clone());
+                    .and_then(|object| object.pair().cloned());
                 let Some(pair) = pair else {
                     return Err(type_error(
                         &TypeCheck::Pair { arguments: vec![] },
@@ -1776,7 +1819,7 @@ impl Vm {
                         &self.heap,
                     )?);
                 };
-                self.stack.extend(*pair);
+                self.stack.extend(pair);
             }
             _ => self.stack.push(value),
         }
@@ -1856,7 +1899,7 @@ impl Vm {
         let mut approx_bytes = len.saturating_mul(std::mem::size_of::<Value>());
         for v in &values {
             if let Value::String(s) = v {
-                approx_bytes = approx_bytes.saturating_add(s.as_str().map_or(16, str::len));
+                approx_bytes = approx_bytes.saturating_add(s.len_bytes());
             }
         }
         self.heap.note_external_allocation(approx_bytes);
@@ -1884,7 +1927,7 @@ impl Vm {
         };
         if is_fast_list {
             let extra = match &value {
-                Value::String(s) => s.as_str().map_or(16, str::len),
+                Value::String(s) => s.len_bytes(),
                 _ => 0,
             };
             self.heap
@@ -2135,7 +2178,7 @@ impl Vm {
                         && !obj.collection_members.is_empty()
                     {
                         let base_len = obj
-                            .repeat_base_len
+                            .repeat_base_len()
                             .unwrap_or(obj.collection_members.len())
                             .max(1);
                         let resolved_idx = (obj.length - 1) % base_len;
@@ -2282,8 +2325,8 @@ impl Vm {
             return Ok(false);
         };
         let object = self.heap.get(source)?;
-        if object.reference.is_some()
-            || object.pair.is_some()
+        if object.reference().is_some()
+            || object.pair().is_some()
             || object.is_module
             || collections::is_typed_class(&self.heap, source)?
         {
@@ -2809,7 +2852,7 @@ impl Vm {
             let object = self.heap.get(current)?;
             if !object.members.is_empty()
                 || !object.collection_members.is_empty()
-                || (mapping_default && object.collection_default.is_some())
+                || (mapping_default && object.collection_default().is_some())
             {
                 return Ok(false);
             }

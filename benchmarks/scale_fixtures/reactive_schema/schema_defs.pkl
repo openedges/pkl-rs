@@ -1,0 +1,1161 @@
+/// Synthetic ~1K-LOC reactive platform configuration schema amending `dsl_lib.pkl`.
+amends "dsl_lib.pkl"
+
+schemaId = "synth-platform-config"
+schemaVersion = 3
+
+sections {
+  module.makeSection(
+    "sec-network",
+    "Network Configuration",
+    "network",
+    List(
+      module.networkTextField1("name", "Network Name", "network-primary", true, 64),
+      module.networkTextField2("profile", "Network Profile", "standard-v2", true, 64),
+      module.networkTextField3("annotation", "Network Annotation", "managed-network", false, 128),
+      module.networkNumberField1("concurrency", "Network Concurrency", 8, 1, 1024, "workers"),
+      module.networkNumberField2("buffer-kb", "Network Buffer", 64, 16, 65536, "KiB"),
+      module.networkNumberField3("port-offset", "Network Port Offset", 100, 0, 5000, "port"),
+      module.networkToggleField1("enabled", "Enable Network", true),
+      module.networkToggleField2("strict-mode", "Strict Network Mode", true),
+      module.networkToggleField3("audit-log", "Audit Network Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Network Strategy",
+        "network",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Network Zones",
+        "network",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Network Access Token",
+        "network",
+        "tok-network-00010-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Network Timeout",
+        "network",
+        "15s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Network Endpoint",
+        "network",
+        "network.svc.example.invalid",
+        8443
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Network Labels",
+        "network",
+        Map("domain", "network", "tier", "tier-1", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Network Policy Matrix",
+        "network",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Network Route Templates",
+        "network",
+        List(
+          module.networkTextField1("route-path", "Route Path", "/api/network/v1", true, 128),
+          module.networkNumberField2("route-weight", "Route Weight", 50, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-compute",
+    "Compute Configuration",
+    "compute",
+    List(
+      module.computeTextField2("name", "Compute Name", "compute-primary", true, 64),
+      module.computeTextField3("profile", "Compute Profile", "standard-v3", true, 64),
+      module.computeTextField1("annotation", "Compute Annotation", "managed-compute", false, 128),
+      module.computeNumberField2("concurrency", "Compute Concurrency", 10, 1, 1024, "workers"),
+      module.computeNumberField3("buffer-kb", "Compute Buffer", 80, 16, 65536, "KiB"),
+      module.computeNumberField1("port-offset", "Compute Port Offset", 110, 0, 5000, "port"),
+      module.computeToggleField2("enabled", "Enable Compute", true),
+      module.computeToggleField3("strict-mode", "Strict Compute Mode", false),
+      module.computeToggleField1("audit-log", "Audit Compute Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Compute Strategy",
+        "compute",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Compute Zones",
+        "compute",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Compute Access Token",
+        "compute",
+        "tok-compute-00011-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Compute Timeout",
+        "compute",
+        "20s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Compute Endpoint",
+        "compute",
+        "compute.svc.example.invalid",
+        8444
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Compute Labels",
+        "compute",
+        Map("domain", "compute", "tier", "tier-2", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Compute Policy Matrix",
+        "compute",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Compute Route Templates",
+        "compute",
+        List(
+          module.computeTextField2("route-path", "Route Path", "/api/compute/v1", true, 128),
+          module.computeNumberField3("route-weight", "Route Weight", 51, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-storage",
+    "Storage Configuration",
+    "storage",
+    List(
+      module.storageTextField3("name", "Storage Name", "storage-primary", true, 64),
+      module.storageTextField1("profile", "Storage Profile", "standard-v1", true, 64),
+      module.storageTextField2("annotation", "Storage Annotation", "managed-storage", false, 128),
+      module.storageNumberField3("concurrency", "Storage Concurrency", 12, 1, 1024, "workers"),
+      module.storageNumberField1("buffer-kb", "Storage Buffer", 96, 16, 65536, "KiB"),
+      module.storageNumberField2("port-offset", "Storage Port Offset", 120, 0, 5000, "port"),
+      module.storageToggleField3("enabled", "Enable Storage", true),
+      module.storageToggleField1("strict-mode", "Strict Storage Mode", true),
+      module.storageToggleField2("audit-log", "Audit Storage Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Storage Strategy",
+        "storage",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Storage Zones",
+        "storage",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Storage Access Token",
+        "storage",
+        "tok-storage-00012-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Storage Timeout",
+        "storage",
+        "25s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Storage Endpoint",
+        "storage",
+        "storage.svc.example.invalid",
+        8445
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Storage Labels",
+        "storage",
+        Map("domain", "storage", "tier", "tier-3", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Storage Policy Matrix",
+        "storage",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Storage Route Templates",
+        "storage",
+        List(
+          module.storageTextField3("route-path", "Route Path", "/api/storage/v1", true, 128),
+          module.storageNumberField1("route-weight", "Route Weight", 52, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-security",
+    "Security Configuration",
+    "security",
+    List(
+      module.securityTextField1("name", "Security Name", "security-primary", true, 64),
+      module.securityTextField2("profile", "Security Profile", "standard-v2", true, 64),
+      module.securityTextField3("annotation", "Security Annotation", "managed-security", false, 128),
+      module.securityNumberField1("concurrency", "Security Concurrency", 14, 1, 1024, "workers"),
+      module.securityNumberField2("buffer-kb", "Security Buffer", 112, 16, 65536, "KiB"),
+      module.securityNumberField3("port-offset", "Security Port Offset", 130, 0, 5000, "port"),
+      module.securityToggleField1("enabled", "Enable Security", true),
+      module.securityToggleField2("strict-mode", "Strict Security Mode", false),
+      module.securityToggleField3("audit-log", "Audit Security Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Security Strategy",
+        "security",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Security Zones",
+        "security",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Security Access Token",
+        "security",
+        "tok-security-00013-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Security Timeout",
+        "security",
+        "30s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Security Endpoint",
+        "security",
+        "security.svc.example.invalid",
+        8446
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Security Labels",
+        "security",
+        Map("domain", "security", "tier", "tier-1", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Security Policy Matrix",
+        "security",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Security Route Templates",
+        "security",
+        List(
+          module.securityTextField1("route-path", "Route Path", "/api/security/v1", true, 128),
+          module.securityNumberField2("route-weight", "Route Weight", 53, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-telemetry",
+    "Telemetry Configuration",
+    "telemetry",
+    List(
+      module.telemetryTextField2("name", "Telemetry Name", "telemetry-primary", true, 64),
+      module.telemetryTextField3("profile", "Telemetry Profile", "standard-v3", true, 64),
+      module.telemetryTextField1("annotation", "Telemetry Annotation", "managed-telemetry", false, 128),
+      module.telemetryNumberField2("concurrency", "Telemetry Concurrency", 16, 1, 1024, "workers"),
+      module.telemetryNumberField3("buffer-kb", "Telemetry Buffer", 128, 16, 65536, "KiB"),
+      module.telemetryNumberField1("port-offset", "Telemetry Port Offset", 140, 0, 5000, "port"),
+      module.telemetryToggleField2("enabled", "Enable Telemetry", true),
+      module.telemetryToggleField3("strict-mode", "Strict Telemetry Mode", true),
+      module.telemetryToggleField1("audit-log", "Audit Telemetry Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Telemetry Strategy",
+        "telemetry",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Telemetry Zones",
+        "telemetry",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Telemetry Access Token",
+        "telemetry",
+        "tok-telemetry-00014-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Telemetry Timeout",
+        "telemetry",
+        "35s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Telemetry Endpoint",
+        "telemetry",
+        "telemetry.svc.example.invalid",
+        8447
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Telemetry Labels",
+        "telemetry",
+        Map("domain", "telemetry", "tier", "tier-2", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Telemetry Policy Matrix",
+        "telemetry",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Telemetry Route Templates",
+        "telemetry",
+        List(
+          module.telemetryTextField2("route-path", "Route Path", "/api/telemetry/v1", true, 128),
+          module.telemetryNumberField3("route-weight", "Route Weight", 54, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-routing",
+    "Routing Configuration",
+    "routing",
+    List(
+      module.routingTextField3("name", "Routing Name", "routing-primary", true, 64),
+      module.routingTextField1("profile", "Routing Profile", "standard-v1", true, 64),
+      module.routingTextField2("annotation", "Routing Annotation", "managed-routing", false, 128),
+      module.routingNumberField3("concurrency", "Routing Concurrency", 18, 1, 1024, "workers"),
+      module.routingNumberField1("buffer-kb", "Routing Buffer", 144, 16, 65536, "KiB"),
+      module.routingNumberField2("port-offset", "Routing Port Offset", 150, 0, 5000, "port"),
+      module.routingToggleField3("enabled", "Enable Routing", true),
+      module.routingToggleField1("strict-mode", "Strict Routing Mode", false),
+      module.routingToggleField2("audit-log", "Audit Routing Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Routing Strategy",
+        "routing",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Routing Zones",
+        "routing",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Routing Access Token",
+        "routing",
+        "tok-routing-00015-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Routing Timeout",
+        "routing",
+        "40s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Routing Endpoint",
+        "routing",
+        "routing.svc.example.invalid",
+        8448
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Routing Labels",
+        "routing",
+        Map("domain", "routing", "tier", "tier-3", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Routing Policy Matrix",
+        "routing",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Routing Route Templates",
+        "routing",
+        List(
+          module.routingTextField3("route-path", "Route Path", "/api/routing/v1", true, 128),
+          module.routingNumberField1("route-weight", "Route Weight", 55, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-scaling",
+    "Scaling Configuration",
+    "scaling",
+    List(
+      module.scalingTextField1("name", "Scaling Name", "scaling-primary", true, 64),
+      module.scalingTextField2("profile", "Scaling Profile", "standard-v2", true, 64),
+      module.scalingTextField3("annotation", "Scaling Annotation", "managed-scaling", false, 128),
+      module.scalingNumberField1("concurrency", "Scaling Concurrency", 20, 1, 1024, "workers"),
+      module.scalingNumberField2("buffer-kb", "Scaling Buffer", 160, 16, 65536, "KiB"),
+      module.scalingNumberField3("port-offset", "Scaling Port Offset", 160, 0, 5000, "port"),
+      module.scalingToggleField1("enabled", "Enable Scaling", true),
+      module.scalingToggleField2("strict-mode", "Strict Scaling Mode", true),
+      module.scalingToggleField3("audit-log", "Audit Scaling Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Scaling Strategy",
+        "scaling",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Scaling Zones",
+        "scaling",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Scaling Access Token",
+        "scaling",
+        "tok-scaling-00016-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Scaling Timeout",
+        "scaling",
+        "45s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Scaling Endpoint",
+        "scaling",
+        "scaling.svc.example.invalid",
+        8449
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Scaling Labels",
+        "scaling",
+        Map("domain", "scaling", "tier", "tier-1", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Scaling Policy Matrix",
+        "scaling",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Scaling Route Templates",
+        "scaling",
+        List(
+          module.scalingTextField1("route-path", "Route Path", "/api/scaling/v1", true, 128),
+          module.scalingNumberField2("route-weight", "Route Weight", 56, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-scheduling",
+    "Scheduling Configuration",
+    "scheduling",
+    List(
+      module.schedulingTextField2("name", "Scheduling Name", "scheduling-primary", true, 64),
+      module.schedulingTextField3("profile", "Scheduling Profile", "standard-v3", true, 64),
+      module.schedulingTextField1("annotation", "Scheduling Annotation", "managed-scheduling", false, 128),
+      module.schedulingNumberField2("concurrency", "Scheduling Concurrency", 22, 1, 1024, "workers"),
+      module.schedulingNumberField3("buffer-kb", "Scheduling Buffer", 176, 16, 65536, "KiB"),
+      module.schedulingNumberField1("port-offset", "Scheduling Port Offset", 170, 0, 5000, "port"),
+      module.schedulingToggleField2("enabled", "Enable Scheduling", true),
+      module.schedulingToggleField3("strict-mode", "Strict Scheduling Mode", false),
+      module.schedulingToggleField1("audit-log", "Audit Scheduling Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Scheduling Strategy",
+        "scheduling",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Scheduling Zones",
+        "scheduling",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Scheduling Access Token",
+        "scheduling",
+        "tok-scheduling-00017-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Scheduling Timeout",
+        "scheduling",
+        "50s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Scheduling Endpoint",
+        "scheduling",
+        "scheduling.svc.example.invalid",
+        8450
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Scheduling Labels",
+        "scheduling",
+        Map("domain", "scheduling", "tier", "tier-2", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Scheduling Policy Matrix",
+        "scheduling",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Scheduling Route Templates",
+        "scheduling",
+        List(
+          module.schedulingTextField2("route-path", "Route Path", "/api/scheduling/v1", true, 128),
+          module.schedulingNumberField3("route-weight", "Route Weight", 57, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-messaging",
+    "Messaging Configuration",
+    "messaging",
+    List(
+      module.messagingTextField3("name", "Messaging Name", "messaging-primary", true, 64),
+      module.messagingTextField1("profile", "Messaging Profile", "standard-v1", true, 64),
+      module.messagingTextField2("annotation", "Messaging Annotation", "managed-messaging", false, 128),
+      module.messagingNumberField3("concurrency", "Messaging Concurrency", 24, 1, 1024, "workers"),
+      module.messagingNumberField1("buffer-kb", "Messaging Buffer", 192, 16, 65536, "KiB"),
+      module.messagingNumberField2("port-offset", "Messaging Port Offset", 180, 0, 5000, "port"),
+      module.messagingToggleField3("enabled", "Enable Messaging", true),
+      module.messagingToggleField1("strict-mode", "Strict Messaging Mode", true),
+      module.messagingToggleField2("audit-log", "Audit Messaging Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Messaging Strategy",
+        "messaging",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Messaging Zones",
+        "messaging",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Messaging Access Token",
+        "messaging",
+        "tok-messaging-00018-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Messaging Timeout",
+        "messaging",
+        "55s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Messaging Endpoint",
+        "messaging",
+        "messaging.svc.example.invalid",
+        8451
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Messaging Labels",
+        "messaging",
+        Map("domain", "messaging", "tier", "tier-3", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Messaging Policy Matrix",
+        "messaging",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Messaging Route Templates",
+        "messaging",
+        List(
+          module.messagingTextField3("route-path", "Route Path", "/api/messaging/v1", true, 128),
+          module.messagingNumberField1("route-weight", "Route Weight", 58, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-caching",
+    "Caching Configuration",
+    "caching",
+    List(
+      module.cachingTextField1("name", "Caching Name", "caching-primary", true, 64),
+      module.cachingTextField2("profile", "Caching Profile", "standard-v2", true, 64),
+      module.cachingTextField3("annotation", "Caching Annotation", "managed-caching", false, 128),
+      module.cachingNumberField1("concurrency", "Caching Concurrency", 26, 1, 1024, "workers"),
+      module.cachingNumberField2("buffer-kb", "Caching Buffer", 208, 16, 65536, "KiB"),
+      module.cachingNumberField3("port-offset", "Caching Port Offset", 190, 0, 5000, "port"),
+      module.cachingToggleField1("enabled", "Enable Caching", true),
+      module.cachingToggleField2("strict-mode", "Strict Caching Mode", false),
+      module.cachingToggleField3("audit-log", "Audit Caching Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Caching Strategy",
+        "caching",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Caching Zones",
+        "caching",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Caching Access Token",
+        "caching",
+        "tok-caching-00019-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Caching Timeout",
+        "caching",
+        "60s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Caching Endpoint",
+        "caching",
+        "caching.svc.example.invalid",
+        8452
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Caching Labels",
+        "caching",
+        Map("domain", "caching", "tier", "tier-1", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Caching Policy Matrix",
+        "caching",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Caching Route Templates",
+        "caching",
+        List(
+          module.cachingTextField1("route-path", "Route Path", "/api/caching/v1", true, 128),
+          module.cachingNumberField2("route-weight", "Route Weight", 59, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-identity",
+    "Identity Configuration",
+    "identity",
+    List(
+      module.identityTextField2("name", "Identity Name", "identity-primary", true, 64),
+      module.identityTextField3("profile", "Identity Profile", "standard-v3", true, 64),
+      module.identityTextField1("annotation", "Identity Annotation", "managed-identity", false, 128),
+      module.identityNumberField2("concurrency", "Identity Concurrency", 28, 1, 1024, "workers"),
+      module.identityNumberField3("buffer-kb", "Identity Buffer", 224, 16, 65536, "KiB"),
+      module.identityNumberField1("port-offset", "Identity Port Offset", 200, 0, 5000, "port"),
+      module.identityToggleField2("enabled", "Enable Identity", true),
+      module.identityToggleField3("strict-mode", "Strict Identity Mode", true),
+      module.identityToggleField1("audit-log", "Audit Identity Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Identity Strategy",
+        "identity",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Identity Zones",
+        "identity",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Identity Access Token",
+        "identity",
+        "tok-identity-00020-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Identity Timeout",
+        "identity",
+        "65s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Identity Endpoint",
+        "identity",
+        "identity.svc.example.invalid",
+        8453
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Identity Labels",
+        "identity",
+        Map("domain", "identity", "tier", "tier-2", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Identity Policy Matrix",
+        "identity",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Identity Route Templates",
+        "identity",
+        List(
+          module.identityTextField2("route-path", "Route Path", "/api/identity/v1", true, 128),
+          module.identityNumberField3("route-weight", "Route Weight", 60, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-governance",
+    "Governance Configuration",
+    "governance",
+    List(
+      module.governanceTextField3("name", "Governance Name", "governance-primary", true, 64),
+      module.governanceTextField1("profile", "Governance Profile", "standard-v1", true, 64),
+      module.governanceTextField2("annotation", "Governance Annotation", "managed-governance", false, 128),
+      module.governanceNumberField3("concurrency", "Governance Concurrency", 30, 1, 1024, "workers"),
+      module.governanceNumberField1("buffer-kb", "Governance Buffer", 240, 16, 65536, "KiB"),
+      module.governanceNumberField2("port-offset", "Governance Port Offset", 210, 0, 5000, "port"),
+      module.governanceToggleField3("enabled", "Enable Governance", true),
+      module.governanceToggleField1("strict-mode", "Strict Governance Mode", false),
+      module.governanceToggleField2("audit-log", "Audit Governance Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Governance Strategy",
+        "governance",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Governance Zones",
+        "governance",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Governance Access Token",
+        "governance",
+        "tok-governance-00021-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Governance Timeout",
+        "governance",
+        "70s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Governance Endpoint",
+        "governance",
+        "governance.svc.example.invalid",
+        8454
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Governance Labels",
+        "governance",
+        Map("domain", "governance", "tier", "tier-3", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Governance Policy Matrix",
+        "governance",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Governance Route Templates",
+        "governance",
+        List(
+          module.governanceTextField3("route-path", "Route Path", "/api/governance/v1", true, 128),
+          module.governanceNumberField1("route-weight", "Route Weight", 61, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-lifecycle",
+    "Lifecycle Configuration",
+    "lifecycle",
+    List(
+      module.lifecycleTextField1("name", "Lifecycle Name", "lifecycle-primary", true, 64),
+      module.lifecycleTextField2("profile", "Lifecycle Profile", "standard-v2", true, 64),
+      module.lifecycleTextField3("annotation", "Lifecycle Annotation", "managed-lifecycle", false, 128),
+      module.lifecycleNumberField1("concurrency", "Lifecycle Concurrency", 32, 1, 1024, "workers"),
+      module.lifecycleNumberField2("buffer-kb", "Lifecycle Buffer", 256, 16, 65536, "KiB"),
+      module.lifecycleNumberField3("port-offset", "Lifecycle Port Offset", 220, 0, 5000, "port"),
+      module.lifecycleToggleField1("enabled", "Enable Lifecycle", true),
+      module.lifecycleToggleField2("strict-mode", "Strict Lifecycle Mode", true),
+      module.lifecycleToggleField3("audit-log", "Audit Lifecycle Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Lifecycle Strategy",
+        "lifecycle",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Lifecycle Zones",
+        "lifecycle",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Lifecycle Access Token",
+        "lifecycle",
+        "tok-lifecycle-00022-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Lifecycle Timeout",
+        "lifecycle",
+        "75s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Lifecycle Endpoint",
+        "lifecycle",
+        "lifecycle.svc.example.invalid",
+        8455
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Lifecycle Labels",
+        "lifecycle",
+        Map("domain", "lifecycle", "tier", "tier-1", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Lifecycle Policy Matrix",
+        "lifecycle",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Lifecycle Route Templates",
+        "lifecycle",
+        List(
+          module.lifecycleTextField1("route-path", "Route Path", "/api/lifecycle/v1", true, 128),
+          module.lifecycleNumberField2("route-weight", "Route Weight", 62, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-resilience",
+    "Resilience Configuration",
+    "resilience",
+    List(
+      module.resilienceTextField2("name", "Resilience Name", "resilience-primary", true, 64),
+      module.resilienceTextField3("profile", "Resilience Profile", "standard-v3", true, 64),
+      module.resilienceTextField1("annotation", "Resilience Annotation", "managed-resilience", false, 128),
+      module.resilienceNumberField2("concurrency", "Resilience Concurrency", 34, 1, 1024, "workers"),
+      module.resilienceNumberField3("buffer-kb", "Resilience Buffer", 272, 16, 65536, "KiB"),
+      module.resilienceNumberField1("port-offset", "Resilience Port Offset", 230, 0, 5000, "port"),
+      module.resilienceToggleField2("enabled", "Enable Resilience", true),
+      module.resilienceToggleField3("strict-mode", "Strict Resilience Mode", false),
+      module.resilienceToggleField1("audit-log", "Audit Resilience Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Resilience Strategy",
+        "resilience",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Resilience Zones",
+        "resilience",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Resilience Access Token",
+        "resilience",
+        "tok-resilience-00023-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Resilience Timeout",
+        "resilience",
+        "80s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Resilience Endpoint",
+        "resilience",
+        "resilience.svc.example.invalid",
+        8456
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Resilience Labels",
+        "resilience",
+        Map("domain", "resilience", "tier", "tier-2", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Resilience Policy Matrix",
+        "resilience",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Resilience Route Templates",
+        "resilience",
+        List(
+          module.resilienceTextField2("route-path", "Route Path", "/api/resilience/v1", true, 128),
+          module.resilienceNumberField3("route-weight", "Route Weight", 63, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+  module.makeSection(
+    "sec-observability",
+    "Observability Configuration",
+    "observability",
+    List(
+      module.observabilityTextField3("name", "Observability Name", "observability-primary", true, 64),
+      module.observabilityTextField1("profile", "Observability Profile", "standard-v1", true, 64),
+      module.observabilityTextField2("annotation", "Observability Annotation", "managed-observability", false, 128),
+      module.observabilityNumberField3("concurrency", "Observability Concurrency", 36, 1, 1024, "workers"),
+      module.observabilityNumberField1("buffer-kb", "Observability Buffer", 288, 16, 65536, "KiB"),
+      module.observabilityNumberField2("port-offset", "Observability Port Offset", 240, 0, 5000, "port"),
+      module.observabilityToggleField3("enabled", "Enable Observability", true),
+      module.observabilityToggleField1("strict-mode", "Strict Observability Mode", true),
+      module.observabilityToggleField2("audit-log", "Audit Observability Events", true),
+      module.makeSelectField(
+        "strategy",
+        "Observability Strategy",
+        "observability",
+        List("balanced", "throughput", "latency", "compact"),
+        "balanced"
+      ),
+      module.makeMultiSelectField(
+        "zones",
+        "Observability Zones",
+        "observability",
+        List("zone-a", "zone-b", "zone-c", "zone-d"),
+        List("zone-a", "zone-b"),
+        4
+      ),
+      module.makeSecretField(
+        "token",
+        "Observability Access Token",
+        "observability",
+        "tok-observability-00024-synthval"
+      ),
+      module.makeDurationField(
+        "timeout",
+        "Observability Timeout",
+        "observability",
+        "85s",
+        1,
+        3600
+      ),
+      module.makeHostField(
+        "endpoint",
+        "Observability Endpoint",
+        "observability",
+        "observability.svc.example.invalid",
+        8457
+      ),
+      module.makeTagMapField(
+        "labels",
+        "Observability Labels",
+        "observability",
+        Map("domain", "observability", "tier", "tier-3", "managed", "true")
+      ),
+      module.makeMatrixField(
+        "matrix",
+        "Observability Policy Matrix",
+        "observability",
+        List("row-a", "row-b"),
+        List("col-x", "col-y"),
+        "allow"
+      ),
+      module.makeRepeatField(
+        "routes",
+        "Observability Route Templates",
+        "observability",
+        List(
+          module.observabilityTextField3("route-path", "Route Path", "/api/observability/v1", true, 128),
+          module.observabilityNumberField1("route-weight", "Route Weight", 64, 1, 100, "pct")
+        ),
+        8
+      )
+    )
+  )
+}
+
+defaultOverrides = Map(
+  "sec-network.concurrency", 32,
+  "sec-compute.buffer-kb", 256,
+  "sec-storage.strategy", "throughput",
+  "sec-security.strict-mode", true,
+  "sec-telemetry.timeout", "45s",
+  "sec-routing.endpoint", "gateway.svc.example.invalid",
+  "sec-scaling.concurrency", 64,
+  "sec-caching.buffer-kb", 512,
+  "sec-resilience.strict-mode", true,
+  "sec-observability.profile", "detailed-v2"
+)

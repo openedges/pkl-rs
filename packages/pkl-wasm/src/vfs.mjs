@@ -16,7 +16,7 @@ function hexDigitValue(code) {
  * @param {string} raw
  * @returns {string}
  */
-function percentDecodeUtf8(raw) {
+export function percentDecodeUtf8(raw) {
   if (!raw.includes('%')) return raw;
   const srcBytes = textEncoder.encode(raw);
   const out = new Uint8Array(srcBytes.length);
@@ -177,12 +177,14 @@ export function pathToFileUri(path, baseDir = '/') {
 }
 
 /**
- * Decodes a `file:` URI (`file:///...` or `file:/...`) into a normalized POSIX VFS path.
+ * Decodes a `file:` URI (`file:///...` or `file:/...`) into a raw percent-decoded POSIX path
+ * WITHOUT collapsing `.` / `..` segments, so glob syntax validators can detect cross-`/` braces
+ * and traversal patterns before normalization.
  * Rejects non-empty authorities (`file://host/...`).
  * @param {string} uri
  * @returns {string}
  */
-export function fileUriToPath(uri) {
+export function fileUriToRawPath(uri) {
   if (typeof uri !== 'string') {
     throw new PklError('Expected file: URI string', 'invalid-argument');
   }
@@ -211,55 +213,113 @@ export function fileUriToPath(uri) {
   if (!decoded.startsWith('/')) {
     throw new PklError(`File URI must have a leading slash: \`${uri}\``, 'invalid-argument');
   }
-  return normalizeVfsPath(decoded);
+  return decoded;
 }
 
 /**
- * Compiles a POSIX glob pattern supporting `*`, `**`, `?`, `[...]`, `{a,b}` into a
- * linear-state-space matcher immune to catastrophic backtracking (ReDoS).
- * @param {string} pattern
- * @param {string} [baseDir]
- * @returns {(path: string) => boolean}
+ * Decodes a `file:` URI (`file:///...` or `file:/...`) into a normalized POSIX VFS path.
+ * Rejects non-empty authorities (`file://host/...`).
+ * @param {string} uri
+ * @returns {string}
  */
-function compileGlob(pattern, baseDir = '/') {
-  const norm = normalizeVfsPath(pattern, baseDir);
+export function fileUriToPath(uri) {
+  return normalizeVfsPath(fileUriToRawPath(uri));
+}
+
+/**
+ * Validates glob syntax per path segment (matching Apple Pkl `GlobResolver.java:468`),
+ * rejecting braces that span `/` (such as `{../secret,top}.pkl`), nested `{...}`,
+ * unmatched `}`, and unclosed `[` character classes before path normalization.
+ * @param {string} pattern
+ */
+export function validateGlobPattern(pattern) {
+  if (typeof pattern !== 'string' || pattern.length === 0) {
+    throw new PklError('Glob pattern must be a non-empty string', 'invalid-argument');
+  }
+  const raw = isWindowsStyleVfsPath(pattern) ? pattern.replace(/\\/g, '/') : pattern;
+  const segs = raw.split('/');
+  for (let s = 0; s < segs.length; s += 1) {
+    const seg = segs[s];
+    let inBrace = false;
+    let inBracket = false;
+    let escaped = false;
+    for (let i = 0; i < seg.length; i += 1) {
+      const ch = seg[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (inBracket) {
+        if (ch === ']') inBracket = false;
+        continue;
+      }
+      if (ch === '[') {
+        inBracket = true;
+      } else if (ch === '{') {
+        if (inBrace) {
+          throw new PklError(
+            `Invalid glob pattern \`${pattern}\`: nested \`{\` subpatterns are not allowed.`,
+            'evaluation',
+          );
+        }
+        inBrace = true;
+      } else if (ch === '}') {
+        if (!inBrace) {
+          throw new PklError(
+            `Invalid glob pattern \`${pattern}\`: unmatched \`}\` in path segment.`,
+            'evaluation',
+          );
+        }
+        inBrace = false;
+      }
+    }
+    if (inBrace) {
+      throw new PklError(
+        `Invalid glob pattern \`${pattern}\`: unclosed \`{\` subpattern (braces cannot span \`/\`).`,
+        'evaluation',
+      );
+    }
+    if (inBracket) {
+      throw new PklError(
+        `Invalid glob pattern \`${pattern}\`: unclosed \`[\` character class.`,
+        'evaluation',
+      );
+    }
+  }
+}
+
+/**
+ * Compiles a single path-segment glob matcher (supporting `*`, `?`, `[!...]`, `{a,b}`, `\x`)
+ * for matching filenames / element names cleanly without catastrophic backtracking.
+ * @param {string} segPattern
+ * @returns {(name: string) => boolean}
+ */
+export function compileGlobSegment(segPattern) {
   /** @type {Array<any>} */
   const tokens = [];
   let i = 0;
-  while (i < norm.length) {
-    const ch = norm[i];
-    if (ch === '*') {
-      if (norm[i + 1] === '*') {
-        if (norm[i + 2] === '/') {
-          // Collapse redundant consecutive `**/` segments.
-          const last = tokens[tokens.length - 1];
-          if (!(last && last.kind === 'lit' && last.ch === '/' && tokens.length >= 3 && tokens[tokens.length - 3].kind === 'branch')) {
-            const baseIdx = tokens.length;
-            tokens.push({ kind: 'branch', skipTo: baseIdx + 3 });
-            tokens.push({ kind: 'anyTree' });
-            tokens.push({ kind: 'lit', ch: '/' });
-          }
-          i += 3;
-        } else {
-          if (tokens.length === 0 || tokens[tokens.length - 1].kind !== 'anyTree') {
-            tokens.push({ kind: 'anyTree' });
-          }
-          i += 2;
-        }
-      } else {
-        if (tokens.length === 0 || tokens[tokens.length - 1].kind !== 'star') {
-          tokens.push({ kind: 'star' });
-        }
-        i += 1;
+  while (i < segPattern.length) {
+    const ch = segPattern[i];
+    if (ch === '\\' && i + 1 < segPattern.length) {
+      tokens.push({ kind: 'lit', ch: segPattern[i + 1] });
+      i += 2;
+    } else if (ch === '*') {
+      if (tokens.length === 0 || tokens[tokens.length - 1].kind !== 'star') {
+        tokens.push({ kind: 'star' });
       }
+      i += 1;
     } else if (ch === '?') {
       tokens.push({ kind: 'qmark' });
       i += 1;
     } else if (ch === '[') {
-      const close = norm.indexOf(']', i + 1);
+      const close = segPattern.indexOf(']', i + 1);
       if (close > i) {
-        let raw = norm.slice(i + 1, close);
-        const negated = raw.startsWith('!') || raw.startsWith('^');
+        let raw = segPattern.slice(i + 1, close);
+        const negated = raw.startsWith('!');
         if (negated) raw = raw.slice(1);
         const chars = new Set();
         const ranges = [];
@@ -278,9 +338,9 @@ function compileGlob(pattern, baseDir = '/') {
         i += 1;
       }
     } else if (ch === '{') {
-      const close = norm.indexOf('}', i + 1);
+      const close = segPattern.indexOf('}', i + 1);
       if (close > i) {
-        const alts = norm.slice(i + 1, close).split(',');
+        const alts = segPattern.slice(i + 1, close).split(',');
         tokens.push({ kind: 'alt', alts });
         i = close + 1;
       } else {
@@ -292,7 +352,6 @@ function compileGlob(pattern, baseDir = '/') {
       i += 1;
     }
   }
-
   const tLen = tokens.length;
   return (text) => {
     const sLen = text.length;
@@ -314,7 +373,6 @@ function compileGlob(pattern, baseDir = '/') {
       const key = ti * stride + si;
       if (visited[key] !== 0) continue;
       visited[key] = 1;
-
       const tok = tokens[ti];
       switch (tok.kind) {
         case 'lit':
@@ -324,7 +382,7 @@ function compileGlob(pattern, baseDir = '/') {
           }
           break;
         case 'qmark':
-          if (si < sLen && text[si] !== '/') {
+          if (si < sLen) {
             tStack.push(ti + 1);
             sStack.push(si + 1);
           }
@@ -332,9 +390,6 @@ function compileGlob(pattern, baseDir = '/') {
         case 'class':
           if (si < sLen) {
             const code = text.charCodeAt(si);
-            if (tok.negated && code === 47 /* '/' */) {
-              break;
-            }
             let matched = tok.chars.has(code);
             if (!matched) {
               for (let r = 0; r < tok.ranges.length; r += 1) {
@@ -354,24 +409,10 @@ function compileGlob(pattern, baseDir = '/') {
         case 'star':
           tStack.push(ti + 1);
           sStack.push(si);
-          if (si < sLen && text[si] !== '/') {
-            tStack.push(ti);
-            sStack.push(si + 1);
-          }
-          break;
-        case 'anyTree':
-          tStack.push(ti + 1);
-          sStack.push(si);
           if (si < sLen) {
             tStack.push(ti);
             sStack.push(si + 1);
           }
-          break;
-        case 'branch':
-          tStack.push(tok.skipTo);
-          sStack.push(si);
-          tStack.push(ti + 1);
-          sStack.push(si);
           break;
         case 'alt':
           for (let a = 0; a < tok.alts.length; a += 1) {
@@ -382,6 +423,151 @@ function compileGlob(pattern, baseDir = '/') {
             }
           }
           break;
+      }
+    }
+    return false;
+  };
+}
+
+/**
+ * Returns true if a path segment contains an unescaped `**` globstar outside `[...]`.
+ * Escaped sequences such as `\**` (literal `*` followed by wildcard `*`) return false.
+ * @param {string} seg
+ * @returns {boolean}
+ */
+export function hasUnescapedGlobstar(seg) {
+  let escaped = false;
+  let inBracket = false;
+  for (let i = 0; i < seg.length; i += 1) {
+    const ch = seg[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (inBracket) {
+      if (ch === ']') inBracket = false;
+      continue;
+    }
+    if (ch === '[') {
+      inBracket = true;
+      continue;
+    }
+    if (ch === '*' && i + 1 < seg.length && seg[i + 1] === '*') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Replaces unescaped `**` globstars (outside `[...]`) within a path segment with `*`,
+ * preserving backslash escapes such as `\**` (`\*` + `*`) and `\\**` (`\\` + `*`).
+ * @param {string} seg
+ * @returns {string}
+ */
+export function collapseUnescapedGlobstar(seg) {
+  let out = '';
+  let escaped = false;
+  let inBracket = false;
+  for (let i = 0; i < seg.length; i += 1) {
+    const ch = seg[i];
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (inBracket) {
+      out += ch;
+      if (ch === ']') inBracket = false;
+      continue;
+    }
+    if (ch === '[') {
+      out += ch;
+      inBracket = true;
+      continue;
+    }
+    if (ch === '*' && i + 1 < seg.length && seg[i + 1] === '*') {
+      out += '*';
+      while (i + 1 < seg.length && seg[i + 1] === '*') {
+        i += 1;
+      }
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+// Compiles a POSIX glob pattern supporting `*`, `**`, `?`, `[!...]`, `{a,b}`, and `\x` escapes
+// into a linear-state-space segment matcher matching Apple Pkl `GlobResolver.java:324-435`:
+// - A segment without an unescaped `**` matches exactly 1 path segment.
+// - A segment containing an unescaped `**` (e.g. `**`, `**.pkl`, `foo**bar.pkl`) consumes
+//   0 or more intervening directory segments followed by 1 segment matching the segment
+//   pattern with unescaped `**` collapsed to `*`. Thus `sub/**/*.pkl` requires >= 1
+//   subdirectory between `sub` and `*.pkl`, `sub/**.pkl` matches both `sub/a.pkl` and
+//   `sub/deep/c.pkl`, and `foo**bar.pkl` matches segment names matching `foo*bar.pkl`
+//   without spanning `/` between `foo` and `bar`.
+/**
+ * @param {string} pattern
+ * @param {string} [baseDir]
+ * @returns {(path: string) => boolean}
+ */
+function compileGlob(pattern, baseDir = '/') {
+  validateGlobPattern(pattern);
+  const norm = normalizeVfsPath(pattern, baseDir);
+  const rawSegs = norm.split('/').filter((s) => s.length > 0);
+  const compiled = rawSegs.map((seg) => {
+    const globstar = hasUnescapedGlobstar(seg);
+    const match = compileGlobSegment(globstar ? collapseUnescapedGlobstar(seg) : seg);
+    return { globstar, match };
+  });
+  const pLen = compiled.length;
+  return (text) => {
+    if (pLen === 0) return text === '/';
+    const pathSegs = text.split('/').filter((s) => s.length > 0);
+    const sLen = pathSegs.length;
+    const stride = sLen + 1;
+    const totalStates = (pLen + 1) * stride;
+    if (totalStates > 4_000_000) {
+      throw new PklError('Glob pattern or path exceeds complexity limit', 'invalid-argument');
+    }
+    const visited = new Uint8Array(totalStates);
+    const pStack = [0];
+    const sStack = [0];
+    while (pStack.length > 0) {
+      const pi = pStack.pop();
+      const si = sStack.pop();
+      if (pi === pLen) {
+        if (si === sLen) return true;
+        continue;
+      }
+      if (si >= sLen) continue;
+      const key = pi * stride + si;
+      if (visited[key] !== 0) continue;
+      visited[key] = 1;
+
+      const part = compiled[pi];
+      if (part.globstar) {
+        if (si + 1 < sLen) {
+          pStack.push(pi);
+          sStack.push(si + 1);
+        }
+        if (part.match(pathSegs[si])) {
+          pStack.push(pi + 1);
+          sStack.push(si + 1);
+        }
+      } else if (part.match(pathSegs[si])) {
+        pStack.push(pi + 1);
+        sStack.push(si + 1);
       }
     }
     return false;

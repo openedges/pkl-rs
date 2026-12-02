@@ -65,12 +65,12 @@ class ProfileMappingTests(unittest.TestCase):
             self.assertEqual(row['adapter'], adapter)
             self.assertEqual(row['execution']['state'], 'ready')
         self.assertEqual([row['id'] for row in actual], [row['id'] for row in originals])
-        self.assertEqual(len(actual), 1074)
-        self.assertEqual(current['counts']['cases'], 4703)
+        self.assertEqual(len(actual), 1077)
+        self.assertEqual(current['counts']['cases'], 4706)
         self.assertEqual(current['counts']['requirements'], 477)
         self.assertEqual(current['counts']['cases_by_execution'].get('unimplemented', 0), 0)
         self.assertEqual(current['counts']['cases_by_execution']['unmapped'], 11)
-        self.assertEqual(current['counts']['cases_by_execution']['ready'], 4692)
+        self.assertEqual(current['counts']['cases_by_execution']['ready'], 4695)
         retained = [row for row in current['cases'] if 'regression_case' in row]
         other_retained = [row for row in retained if row['id'] not in selected]
         self.assertEqual(len(other_retained), 0)

@@ -1,0 +1,79 @@
+/// Synthetic test suite module 01 (20 fact groups, 28 assertions).
+amends "pkl:test"
+
+import "pkl:test"
+import "common_lib.pkl" as lib
+
+local sampleRecords: List<lib.Record> = IntSeq(1, 12).map((i) -> lib.makeRecord(i + 10, if (i % 2 == 0) "beta" else "gamma"))
+local csvMap: Map<String, String> = lib.parseKeyValueCsv("k1=v1, k2=node-01, k3=beta, k4=gamma")
+
+facts {
+  ["suite-01-clamp-and-weight-01"] {
+    lib.weightedScore(4, 4, 1) == 17
+    lib.clamp(200, 0, 1000) <= 1000
+  }
+  ["suite-01-clamp-and-weight-02"] {
+    lib.weightedScore(5, 4, 2) == 22
+    lib.clamp(250, 0, 1000) <= 1000
+  }
+  ["suite-01-clamp-and-weight-03"] {
+    lib.weightedScore(6, 4, 3) == 27
+    lib.clamp(300, 0, 1000) <= 1000
+  }
+  ["suite-01-clamp-and-weight-04"] {
+    lib.weightedScore(7, 4, 4) == 32
+    lib.clamp(350, 0, 1000) <= 1000
+  }
+  ["suite-01-slug-and-regex-05"] {
+    lib.normalizeSlug("  Service 01 Item 05  ") == "service-01-item-05"
+    lib.isValidSlug("service-01-item-05")
+  }
+  ["suite-01-slug-and-regex-06"] {
+    lib.normalizeSlug("  Service 01 Item 06  ") == "service-01-item-06"
+    lib.isValidSlug("service-01-item-06")
+  }
+  ["suite-01-slug-and-regex-07"] {
+    lib.normalizeSlug("  Service 01 Item 07  ") == "service-01-item-07"
+    lib.isValidSlug("service-01-item-07")
+  }
+  ["suite-01-slug-and-regex-08"] {
+    lib.normalizeSlug("  Service 01 Item 08  ") == "service-01-item-08"
+    lib.isValidSlug("service-01-item-08")
+  }
+  ["suite-01-records-transform-09"] {
+    lib.sumScores(sampleRecords) > 0 && sampleRecords.length == 12
+  }
+  ["suite-01-records-transform-10"] {
+    lib.sumScores(sampleRecords) > 0 && sampleRecords.length == 12
+  }
+  ["suite-01-records-transform-11"] {
+    lib.sumScores(sampleRecords) > 0 && sampleRecords.length == 12
+  }
+  ["suite-01-records-transform-12"] {
+    lib.sumScores(sampleRecords) > 0 && sampleRecords.length == 12
+  }
+  ["suite-01-tier-grouping-13"] {
+    lib.groupByTier(sampleRecords)["beta"] == 6 && lib.expandTags(sampleRecords).length >= 5
+  }
+  ["suite-01-tier-grouping-14"] {
+    lib.groupByTier(sampleRecords)["beta"] == 6 && lib.expandTags(sampleRecords).length >= 5
+  }
+  ["suite-01-tier-grouping-15"] {
+    lib.groupByTier(sampleRecords)["beta"] == 6 && lib.expandTags(sampleRecords).length >= 5
+  }
+  ["suite-01-csv-map-16"] {
+    csvMap["k2"] == "node-01" && csvMap.length == 4
+  }
+  ["suite-01-csv-map-17"] {
+    csvMap["k2"] == "node-01" && csvMap.length == 4
+  }
+  ["suite-01-csv-map-18"] {
+    csvMap["k2"] == "node-01" && csvMap.length == 4
+  }
+  ["suite-01-factorial-check"] {
+    lib.factorial(6) == 720 && lib.factorial(3) > 0
+  }
+  ["suite-01-constraint-catch"] {
+    test.catch(() -> new lib.Record { id = ""; score = 10; tier = "beta" }).contains("Type constraint")
+  }
+}

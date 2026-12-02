@@ -180,7 +180,15 @@ pub fn standard_key_completion_with_policy(
                 if let Err(error) = policy.check_resolve_module(&key.uri) {
                     return Some(err_completion(error));
                 }
-                let result = crate::packages::resolver::resolve_package_module(&key.uri);
+                let result = crate::packages::resolver::resolve_package_module_with_check(
+                    &key.uri,
+                    |resolved_uri| {
+                        if *resolved_uri != key.uri {
+                            policy.check_resolve_module(resolved_uri)?;
+                        }
+                        Ok(())
+                    },
+                );
                 if let ModuleRequestKind::ResolveKey {
                     resolved_key_id, ..
                 } = &request.kind
@@ -209,6 +217,22 @@ pub fn standard_key_completion_with_policy(
             }
             // Delegate actual I/O (file, modulepath, http, jar:file:) to platform Host.
             None
+        }
+        ModuleRequestKind::HasElement { element_uri, .. }
+            if element_uri.starts_with("package:")
+                || element_uri.starts_with("projectpackage:") =>
+        {
+            if let Err(error) = policy.check_resolve_module(element_uri) {
+                return Some(ModuleCompletion::HasElement(Err(error)));
+            }
+            let result =
+                crate::packages::resolver::has_element_with_check(element_uri, |resolved_uri| {
+                    if *resolved_uri != *element_uri {
+                        policy.check_resolve_module(resolved_uri)?;
+                    }
+                    Ok(())
+                });
+            Some(ModuleCompletion::HasElement(result))
         }
         _ => standard_key_completion(request),
     }

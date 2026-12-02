@@ -1,0 +1,66 @@
+/// Core typed domain models for the synthetic multi-module DAG generator benchmark.
+module synthcore.Types
+
+open class NamedEntity {
+  id: String(!isEmpty)
+  namespace: String(!isEmpty)
+  tier: "core" | "edge" | "batch" | "storage"
+  revision: Int(isPositive) = 1
+}
+
+class EndpointSpec extends NamedEntity {
+  host: String(!isEmpty)
+  port: Int(isBetween(1, 65535))
+  protocol: "http" | "grpc" | "tcp"
+  timeoutMs: Int(isPositive) = 5000
+  retries: Int(isBetween(0, 10)) = 2
+  tags: List<String> = List()
+}
+
+class PolicyRule {
+  code: String(!isEmpty)
+  priority: Int(isBetween(1, 1000))
+  action: "allow" | "limit" | "audit" | "route"
+  weight: Int(isPositive)
+  labels: Map<String, String> = Map()
+}
+
+class ResourceQuota {
+  cpuMillis: Int(isPositive)
+  memoryMiB: Int(isPositive)
+  maxConnections: Int(isPositive)
+  burstFactor: Float(isPositive) = 1.5
+}
+
+class CompiledNode extends NamedEntity {
+  stageName: String(!isEmpty)
+  domainName: String(!isEmpty)
+  endpoints: List<EndpointSpec>
+  rules: List<PolicyRule>
+  quota: ResourceQuota
+  metadata: Map<String, String>
+  checksum: Int
+}
+
+class StageSummary {
+  stageName: String
+  nodeCount: Int
+  endpointCount: Int
+  ruleCount: Int
+  totalCpuMillis: Int
+  totalMemoryMiB: Int
+  activeTiers: List<String>
+}
+
+class ManifestBundle {
+  schemaVersion: Int = 1
+  seed: Int
+  reflectedClasses: Int
+  reflectedPropertyCount: Int
+  totalNodes: Int
+  totalEndpoints: Int
+  totalRules: Int
+  stageSummaries: List<StageSummary>
+  tierIndex: Map<String, Int>
+  nodes: List<CompiledNode>
+}

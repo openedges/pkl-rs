@@ -176,7 +176,7 @@ def verify(root=DEFAULT):
                 and (is_internal or row['replay_equal']), 'Java repeat contract differs')
         require(len(row['observations']) == len(original['observations']) == 2,
                 'missing fresh Java process')
-        for observed, captured in zip(row['observations'], original['observations'], strict=True):
+        for observed, captured in zip(row['observations'], original['observations']):
             process_path = 'provenance/processes/' + identity + '/repeat-' + str(captured['repeat']) + '.json'
             reference(observed['process'])
             require(observed['process']['path'] == process_path and read(process_path) == captured['process'],

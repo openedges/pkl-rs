@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline": {
-    "version": "0.33.0",
-    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408"
+    "version": "0.33.1",
+    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b"
   },
   "scope": "Reviewed M3 standard-library, builtin, renderer, parser, binary, and output-surface provenance mappings. Non-M3 items are explicitly separated rather than counted as passes.",
   "deferred_sources": [

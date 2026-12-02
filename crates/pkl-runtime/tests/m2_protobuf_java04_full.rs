@@ -476,7 +476,13 @@ fn compare(expected: &Path, name: &str, actual: &[u8], row: &str, failures: &mut
         }
     };
     let reference = if historical_0_32_0::is_live_0_33_0_path(expected) {
-        raw
+        if name.ends_with(".code-units.bin") {
+            historical_0_32_0::project_0_33_0_utf16be_bytes(&raw)
+        } else if name.ends_with(".bin") {
+            historical_0_32_0::project_0_33_0_utf8(&raw)
+        } else {
+            raw
+        }
     } else if name.ends_with(".code-units.bin") {
         historical_0_32_0::project_utf16be_bytes(&raw)
     } else if name.ends_with(".bin") {

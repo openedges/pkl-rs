@@ -288,6 +288,65 @@ fn duplicate_key_error(
     );
     Ok(engine_error(error, run.max_aliases))
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum YamlTag {
+    Null,
+    Bool,
+    Int,
+    Float,
+    Binary,
+    Set,
+    Str,
+    Seq,
+    Map,
+    Timestamp,
+}
+
+#[inline]
+fn classify_yaml_tag(tag: &backend::nodes::Text) -> Option<YamlTag> {
+    const PREFIX: &[u8] = b"tag:yaml.org,2002:";
+    let units = tag.units();
+    if units.len() <= PREFIX.len() {
+        return None;
+    }
+    for (&u, &b) in units[..PREFIX.len()].iter().zip(PREFIX.iter()) {
+        if u != u16::from(b) {
+            return None;
+        }
+    }
+    let suffix = &units[PREFIX.len()..];
+    let eq = |s: &[u8]| {
+        suffix.len() == s.len()
+            && suffix
+                .iter()
+                .zip(s.iter())
+                .all(|(&u, &b)| u == u16::from(b))
+    };
+    if eq(b"str") {
+        Some(YamlTag::Str)
+    } else if eq(b"map") {
+        Some(YamlTag::Map)
+    } else if eq(b"int") {
+        Some(YamlTag::Int)
+    } else if eq(b"seq") {
+        Some(YamlTag::Seq)
+    } else if eq(b"bool") {
+        Some(YamlTag::Bool)
+    } else if eq(b"float") {
+        Some(YamlTag::Float)
+    } else if eq(b"null") {
+        Some(YamlTag::Null)
+    } else if eq(b"timestamp") {
+        Some(YamlTag::Timestamp)
+    } else if eq(b"set") {
+        Some(YamlTag::Set)
+    } else if eq(b"binary") {
+        Some(YamlTag::Binary)
+    } else {
+        None
+    }
+}
+
 impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn begin_yaml_parse(&mut self, all: bool) -> Result<(), RuntimeError> {
@@ -643,77 +702,73 @@ impl Vm {
                 if !run.active.insert(id) {
                     return Err(unsupported("unpublished recursive node construction"));
                 }
-                let node = run.document()?.node(id).clone();
-                if ![
-                    "null",
-                    "bool",
-                    "int",
-                    "float",
-                    "binary",
-                    "set",
-                    "str",
-                    "seq",
-                    "map",
-                    "timestamp",
-                ]
-                .iter()
-                .any(|tag| node.tag.is_ascii(&format!("tag:yaml.org,2002:{tag}")))
-                {
-                    let problem = PklString::from("could not determine a constructor for the tag ")
-                        .concat(&text(&node.tag));
-                    return Err(engine_error(
-                        backend::YamlError::marked(
-                            backend::diagnostic::ErrorKind::Engine,
-                            None,
-                            None,
-                            backend_text(&problem),
-                            Some(node.start.clone()),
-                        ),
-                        run.max_aliases,
-                    ));
-                }
-                if node.tag.is_ascii("tag:yaml.org,2002:null") {
-                    run.cache[id.0] = Some(Value::Null);
-                    run.active.remove(&id);
-                    run.values.push(Value::Null);
-                    return Ok(());
-                }
-                // Each pinned tag constructor casts its node before reading
-                // values or allocating a guest container. NULL is the exception
-                // above: its constructor deliberately ignores the node kind.
-                let expected_class = if node.tag.is_ascii("tag:yaml.org,2002:seq") {
-                    "SequenceNode"
-                } else if node.tag.is_ascii("tag:yaml.org,2002:map")
-                    || node.tag.is_ascii("tag:yaml.org,2002:set")
-                {
-                    "MappingNode"
-                } else {
-                    "ScalarNode"
+                let (yaml_tag, count, capacity, recursive) = {
+                    let node = run.document()?.node(id);
+                    let Some(yaml_tag) = classify_yaml_tag(&node.tag) else {
+                        let problem =
+                            PklString::from("could not determine a constructor for the tag ")
+                                .concat(&text(&node.tag));
+                        return Err(engine_error(
+                            backend::YamlError::marked(
+                                backend::diagnostic::ErrorKind::Engine,
+                                None,
+                                None,
+                                backend_text(&problem),
+                                Some(node.start.clone()),
+                            ),
+                            run.max_aliases,
+                        ));
+                    };
+                    if yaml_tag == YamlTag::Null {
+                        run.cache[id.0] = Some(Value::Null);
+                        run.active.remove(&id);
+                        run.values.push(Value::Null);
+                        return Ok(());
+                    }
+                    // Each pinned tag constructor casts its node before reading
+                    // values or allocating a guest container. NULL is the exception
+                    // above: its constructor deliberately ignores the node kind.
+                    let expected_class = match yaml_tag {
+                        YamlTag::Seq => "SequenceNode",
+                        YamlTag::Map | YamlTag::Set => "MappingNode",
+                        _ => "ScalarNode",
+                    };
+                    let actual_class = match &node.kind {
+                        NodeKind::Scalar { .. } => "ScalarNode",
+                        NodeKind::Sequence { .. } => "SequenceNode",
+                        NodeKind::Mapping { .. } => "MappingNode",
+                    };
+                    if actual_class != expected_class {
+                        return Err(constructor_node_cast(actual_class, expected_class));
+                    }
+                    if let NodeKind::Scalar { value, .. } = &node.kind {
+                        let value = scalars::construct(&node.tag, value, run.mode)?;
+                        run.cache[id.0] = Some(value.clone());
+                        run.active.remove(&id);
+                        run.values.push(value);
+                        return Ok(());
+                    }
+                    let count = match &node.kind {
+                        NodeKind::Sequence { children, .. } if yaml_tag == YamlTag::Seq => {
+                            children.len()
+                        }
+                        NodeKind::Mapping { entries, .. } if yaml_tag == YamlTag::Set => {
+                            entries.len()
+                        }
+                        NodeKind::Mapping { .. } if yaml_tag == YamlTag::Map => 0,
+                        _ => {
+                            unreachable!("tag constructor node kind was checked before allocation")
+                        }
+                    };
+                    let capacity = match &node.kind {
+                        NodeKind::Mapping { entries, .. } => entries.len(),
+                        NodeKind::Sequence { children, .. } => children.len(),
+                        _ => 0,
+                    };
+                    (yaml_tag, count, capacity, node.recursive)
                 };
-                let actual_class = match &node.kind {
-                    NodeKind::Scalar { .. } => "ScalarNode",
-                    NodeKind::Sequence { .. } => "SequenceNode",
-                    NodeKind::Mapping { .. } => "MappingNode",
-                };
-                if actual_class != expected_class {
-                    return Err(constructor_node_cast(actual_class, expected_class));
-                }
-                if let NodeKind::Scalar { value, .. } = &node.kind {
-                    let value = scalars::construct(&node.tag, value, run.mode)?;
-                    run.cache[id.0] = Some(value.clone());
-                    run.active.remove(&id);
-                    run.values.push(value);
-                    return Ok(());
-                }
-                let set = node.tag.is_ascii("tag:yaml.org,2002:set");
-                let mapping = node.tag.is_ascii("tag:yaml.org,2002:map");
-                let sequence = node.tag.is_ascii("tag:yaml.org,2002:seq");
-                let count = match &node.kind {
-                    NodeKind::Sequence { children, .. } if sequence => children.len(),
-                    NodeKind::Mapping { entries, .. } if set => entries.len(),
-                    NodeKind::Mapping { .. } if mapping => 0,
-                    _ => unreachable!("tag constructor node kind was checked before allocation"),
-                };
+                let set = yaml_tag == YamlTag::Set;
+                let sequence = yaml_tag == YamlTag::Seq;
                 let kind = if sequence || set {
                     CollectionKind::Listing
                 } else if run.use_mapping {
@@ -722,18 +777,13 @@ impl Vm {
                     CollectionKind::Dynamic
                 };
                 let object = self.yaml_shell(kind, count);
-                let capacity = match &node.kind {
-                    NodeKind::Mapping { entries, .. } => entries.len(),
-                    NodeKind::Sequence { children, .. } => children.len(),
-                    _ => 0,
-                };
                 run.declaration_maps.insert(
                     object,
                     Some(crate::economic_map::EconomicMapIndex::with_capacity(
                         capacity,
                     )),
                 );
-                if node.recursive {
+                if recursive {
                     run.cache[id.0] = Some(Value::Object(object));
                 }
                 run.tasks.push(Task::Finish(id, object));

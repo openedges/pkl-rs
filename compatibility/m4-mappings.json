@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline": {
-    "version": "0.33.0",
-    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408"
+    "version": "0.33.1",
+    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b"
   },
   "scope": "Reviewed M4 Host I/O, URI, modulepath, HTTP/HTTPS/CA/redirect/proxy/headers/rewrites, security/rootDir, external readers (0x26-0x32), PklProject/settings/resolve/package/cache, and offline Pantry dev+packaged provenance mappings. Non-M4/M5/JVM-only items are explicitly separated and never counted as passes.",
   "deferred_categories": {

@@ -1,0 +1,3603 @@
+/// Synthetic ~3.5K-LOC unformatted Pkl 0.33.1 module for `pkl format -` scale benchmarking.
+module   synth.format.LargeScale
+
+import   "pkl:json"
+import "pkl:yaml"
+
+typealias  NonEmptyName  =  String( !isEmpty )
+typealias   PortNumber =  Int( isBetween( 1 , 65535 ) )
+
+open   class   BaseSpec {
+  name :   NonEmptyName
+    namespace:String = "default"
+  port:PortNumber=8080
+    tls : Boolean =   true
+  labels : Mapping<String,String>
+    tags:Listing<String>
+  function   describe( prefix : String ) : String =
+    "\(prefix):\(namespace)/\(name)@\(port)"
+}
+
+/// Synthetic component block 001 (edge/grpc).
+class   ComponentSpec001   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=1525
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-001-primary.edge.example.invalid/v1/api" , "https://component-001-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent001( idx : Int ) : ComponentSpec001 =   new   ComponentSpec001 {
+    name = "comp-001-\(idx)"
+  namespace = "edge-ns"
+    port = 8013 + idx
+  tls = (idx+1)%2==0
+    replicas = ((idx+1)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c001"
+      "edge"
+    when (idx%2==0) {
+        "active-001"
+    }
+  }
+}
+
+component001 =   buildComponent001( 1 )
+
+/// Synthetic component block 002 (batch/tcp).
+class   ComponentSpec002   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=1550
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-002-primary.batch.example.invalid/v1/api" , "https://component-002-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent002( idx : Int ) : ComponentSpec002 =   new   ComponentSpec002 {
+    name = "comp-002-\(idx)"
+  namespace = "batch-ns"
+    port = 8026 + idx
+  tls = (idx+2)%2==0
+    replicas = ((idx+2)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c002"
+      "batch"
+    when (idx%2==0) {
+        "active-002"
+    }
+  }
+}
+
+component002 =   buildComponent002( 2 )
+
+/// Synthetic component block 003 (storage/http).
+class   ComponentSpec003   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=1575
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-003-primary.storage.example.invalid/v1/api" , "https://component-003-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent003( idx : Int ) : ComponentSpec003 =   new   ComponentSpec003 {
+    name = "comp-003-\(idx)"
+  namespace = "storage-ns"
+    port = 8039 + idx
+  tls = (idx+3)%2==0
+    replicas = ((idx+3)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c003"
+      "storage"
+    when (idx%2==0) {
+        "active-003"
+    }
+  }
+}
+
+component003 =   buildComponent003( 3 )
+
+/// Synthetic component block 004 (core/grpc).
+class   ComponentSpec004   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=1600
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-004-primary.core.example.invalid/v1/api" , "https://component-004-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent004( idx : Int ) : ComponentSpec004 =   new   ComponentSpec004 {
+    name = "comp-004-\(idx)"
+  namespace = "core-ns"
+    port = 8052 + idx
+  tls = (idx+4)%2==0
+    replicas = ((idx+4)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c004"
+      "core"
+    when (idx%2==0) {
+        "active-004"
+    }
+  }
+}
+
+component004 =   buildComponent004( 4 )
+
+/// Synthetic component block 005 (edge/tcp).
+class   ComponentSpec005   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=1625
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-005-primary.edge.example.invalid/v1/api" , "https://component-005-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent005( idx : Int ) : ComponentSpec005 =   new   ComponentSpec005 {
+    name = "comp-005-\(idx)"
+  namespace = "edge-ns"
+    port = 8065 + idx
+  tls = (idx+5)%2==0
+    replicas = ((idx+5)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c005"
+      "edge"
+    when (idx%2==0) {
+        "active-005"
+    }
+  }
+}
+
+component005 =   buildComponent005( 5 )
+
+/// Synthetic component block 006 (batch/http).
+class   ComponentSpec006   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=1650
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-006-primary.batch.example.invalid/v1/api" , "https://component-006-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent006( idx : Int ) : ComponentSpec006 =   new   ComponentSpec006 {
+    name = "comp-006-\(idx)"
+  namespace = "batch-ns"
+    port = 8078 + idx
+  tls = (idx+6)%2==0
+    replicas = ((idx+6)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c006"
+      "batch"
+    when (idx%2==0) {
+        "active-006"
+    }
+  }
+}
+
+component006 =   buildComponent006( 6 )
+
+/// Synthetic component block 007 (storage/grpc).
+class   ComponentSpec007   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=1675
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-007-primary.storage.example.invalid/v1/api" , "https://component-007-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent007( idx : Int ) : ComponentSpec007 =   new   ComponentSpec007 {
+    name = "comp-007-\(idx)"
+  namespace = "storage-ns"
+    port = 8091 + idx
+  tls = (idx+7)%2==0
+    replicas = ((idx+7)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c007"
+      "storage"
+    when (idx%2==0) {
+        "active-007"
+    }
+  }
+}
+
+component007 =   buildComponent007( 7 )
+
+/// Synthetic component block 008 (core/tcp).
+class   ComponentSpec008   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=1700
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-008-primary.core.example.invalid/v1/api" , "https://component-008-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent008( idx : Int ) : ComponentSpec008 =   new   ComponentSpec008 {
+    name = "comp-008-\(idx)"
+  namespace = "core-ns"
+    port = 8104 + idx
+  tls = (idx+8)%2==0
+    replicas = ((idx+8)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c008"
+      "core"
+    when (idx%2==0) {
+        "active-008"
+    }
+  }
+}
+
+component008 =   buildComponent008( 8 )
+
+/// Synthetic component block 009 (edge/http).
+class   ComponentSpec009   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=1725
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-009-primary.edge.example.invalid/v1/api" , "https://component-009-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent009( idx : Int ) : ComponentSpec009 =   new   ComponentSpec009 {
+    name = "comp-009-\(idx)"
+  namespace = "edge-ns"
+    port = 8117 + idx
+  tls = (idx+9)%2==0
+    replicas = ((idx+9)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c009"
+      "edge"
+    when (idx%2==0) {
+        "active-009"
+    }
+  }
+}
+
+component009 =   buildComponent009( 9 )
+
+/// Synthetic component block 010 (batch/grpc).
+class   ComponentSpec010   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=1750
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-010-primary.batch.example.invalid/v1/api" , "https://component-010-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent010( idx : Int ) : ComponentSpec010 =   new   ComponentSpec010 {
+    name = "comp-010-\(idx)"
+  namespace = "batch-ns"
+    port = 8130 + idx
+  tls = (idx+10)%2==0
+    replicas = ((idx+10)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c010"
+      "batch"
+    when (idx%2==0) {
+        "active-010"
+    }
+  }
+}
+
+component010 =   buildComponent010( 10 )
+
+/// Synthetic component block 011 (storage/tcp).
+class   ComponentSpec011   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=1775
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-011-primary.storage.example.invalid/v1/api" , "https://component-011-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent011( idx : Int ) : ComponentSpec011 =   new   ComponentSpec011 {
+    name = "comp-011-\(idx)"
+  namespace = "storage-ns"
+    port = 8143 + idx
+  tls = (idx+11)%2==0
+    replicas = ((idx+11)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c011"
+      "storage"
+    when (idx%2==0) {
+        "active-011"
+    }
+  }
+}
+
+component011 =   buildComponent011( 11 )
+
+/// Synthetic component block 012 (core/http).
+class   ComponentSpec012   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=1800
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-012-primary.core.example.invalid/v1/api" , "https://component-012-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent012( idx : Int ) : ComponentSpec012 =   new   ComponentSpec012 {
+    name = "comp-012-\(idx)"
+  namespace = "core-ns"
+    port = 8156 + idx
+  tls = (idx+12)%2==0
+    replicas = ((idx+12)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c012"
+      "core"
+    when (idx%2==0) {
+        "active-012"
+    }
+  }
+}
+
+component012 =   buildComponent012( 12 )
+
+/// Synthetic component block 013 (edge/grpc).
+class   ComponentSpec013   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=1825
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-013-primary.edge.example.invalid/v1/api" , "https://component-013-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent013( idx : Int ) : ComponentSpec013 =   new   ComponentSpec013 {
+    name = "comp-013-\(idx)"
+  namespace = "edge-ns"
+    port = 8169 + idx
+  tls = (idx+13)%2==0
+    replicas = ((idx+13)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c013"
+      "edge"
+    when (idx%2==0) {
+        "active-013"
+    }
+  }
+}
+
+component013 =   buildComponent013( 13 )
+
+/// Synthetic component block 014 (batch/tcp).
+class   ComponentSpec014   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=1850
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-014-primary.batch.example.invalid/v1/api" , "https://component-014-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent014( idx : Int ) : ComponentSpec014 =   new   ComponentSpec014 {
+    name = "comp-014-\(idx)"
+  namespace = "batch-ns"
+    port = 8182 + idx
+  tls = (idx+14)%2==0
+    replicas = ((idx+14)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c014"
+      "batch"
+    when (idx%2==0) {
+        "active-014"
+    }
+  }
+}
+
+component014 =   buildComponent014( 14 )
+
+/// Synthetic component block 015 (storage/http).
+class   ComponentSpec015   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=1875
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-015-primary.storage.example.invalid/v1/api" , "https://component-015-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent015( idx : Int ) : ComponentSpec015 =   new   ComponentSpec015 {
+    name = "comp-015-\(idx)"
+  namespace = "storage-ns"
+    port = 8195 + idx
+  tls = (idx+15)%2==0
+    replicas = ((idx+15)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c015"
+      "storage"
+    when (idx%2==0) {
+        "active-015"
+    }
+  }
+}
+
+component015 =   buildComponent015( 15 )
+
+/// Synthetic component block 016 (core/grpc).
+class   ComponentSpec016   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=1900
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-016-primary.core.example.invalid/v1/api" , "https://component-016-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent016( idx : Int ) : ComponentSpec016 =   new   ComponentSpec016 {
+    name = "comp-016-\(idx)"
+  namespace = "core-ns"
+    port = 8208 + idx
+  tls = (idx+16)%2==0
+    replicas = ((idx+16)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c016"
+      "core"
+    when (idx%2==0) {
+        "active-016"
+    }
+  }
+}
+
+component016 =   buildComponent016( 16 )
+
+/// Synthetic component block 017 (edge/tcp).
+class   ComponentSpec017   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=1925
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-017-primary.edge.example.invalid/v1/api" , "https://component-017-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent017( idx : Int ) : ComponentSpec017 =   new   ComponentSpec017 {
+    name = "comp-017-\(idx)"
+  namespace = "edge-ns"
+    port = 8221 + idx
+  tls = (idx+17)%2==0
+    replicas = ((idx+17)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c017"
+      "edge"
+    when (idx%2==0) {
+        "active-017"
+    }
+  }
+}
+
+component017 =   buildComponent017( 17 )
+
+/// Synthetic component block 018 (batch/http).
+class   ComponentSpec018   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=1950
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-018-primary.batch.example.invalid/v1/api" , "https://component-018-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent018( idx : Int ) : ComponentSpec018 =   new   ComponentSpec018 {
+    name = "comp-018-\(idx)"
+  namespace = "batch-ns"
+    port = 8234 + idx
+  tls = (idx+18)%2==0
+    replicas = ((idx+18)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c018"
+      "batch"
+    when (idx%2==0) {
+        "active-018"
+    }
+  }
+}
+
+component018 =   buildComponent018( 18 )
+
+/// Synthetic component block 019 (storage/grpc).
+class   ComponentSpec019   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=1975
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-019-primary.storage.example.invalid/v1/api" , "https://component-019-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent019( idx : Int ) : ComponentSpec019 =   new   ComponentSpec019 {
+    name = "comp-019-\(idx)"
+  namespace = "storage-ns"
+    port = 8247 + idx
+  tls = (idx+19)%2==0
+    replicas = ((idx+19)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c019"
+      "storage"
+    when (idx%2==0) {
+        "active-019"
+    }
+  }
+}
+
+component019 =   buildComponent019( 19 )
+
+/// Synthetic component block 020 (core/tcp).
+class   ComponentSpec020   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2000
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-020-primary.core.example.invalid/v1/api" , "https://component-020-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent020( idx : Int ) : ComponentSpec020 =   new   ComponentSpec020 {
+    name = "comp-020-\(idx)"
+  namespace = "core-ns"
+    port = 8260 + idx
+  tls = (idx+20)%2==0
+    replicas = ((idx+20)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c020"
+      "core"
+    when (idx%2==0) {
+        "active-020"
+    }
+  }
+}
+
+component020 =   buildComponent020( 20 )
+
+/// Synthetic component block 021 (edge/http).
+class   ComponentSpec021   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2025
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-021-primary.edge.example.invalid/v1/api" , "https://component-021-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent021( idx : Int ) : ComponentSpec021 =   new   ComponentSpec021 {
+    name = "comp-021-\(idx)"
+  namespace = "edge-ns"
+    port = 8273 + idx
+  tls = (idx+21)%2==0
+    replicas = ((idx+21)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c021"
+      "edge"
+    when (idx%2==0) {
+        "active-021"
+    }
+  }
+}
+
+component021 =   buildComponent021( 21 )
+
+/// Synthetic component block 022 (batch/grpc).
+class   ComponentSpec022   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2050
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-022-primary.batch.example.invalid/v1/api" , "https://component-022-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent022( idx : Int ) : ComponentSpec022 =   new   ComponentSpec022 {
+    name = "comp-022-\(idx)"
+  namespace = "batch-ns"
+    port = 8286 + idx
+  tls = (idx+22)%2==0
+    replicas = ((idx+22)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c022"
+      "batch"
+    when (idx%2==0) {
+        "active-022"
+    }
+  }
+}
+
+component022 =   buildComponent022( 22 )
+
+/// Synthetic component block 023 (storage/tcp).
+class   ComponentSpec023   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2075
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-023-primary.storage.example.invalid/v1/api" , "https://component-023-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent023( idx : Int ) : ComponentSpec023 =   new   ComponentSpec023 {
+    name = "comp-023-\(idx)"
+  namespace = "storage-ns"
+    port = 8299 + idx
+  tls = (idx+23)%2==0
+    replicas = ((idx+23)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c023"
+      "storage"
+    when (idx%2==0) {
+        "active-023"
+    }
+  }
+}
+
+component023 =   buildComponent023( 23 )
+
+/// Synthetic component block 024 (core/http).
+class   ComponentSpec024   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2100
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-024-primary.core.example.invalid/v1/api" , "https://component-024-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent024( idx : Int ) : ComponentSpec024 =   new   ComponentSpec024 {
+    name = "comp-024-\(idx)"
+  namespace = "core-ns"
+    port = 8312 + idx
+  tls = (idx+24)%2==0
+    replicas = ((idx+24)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c024"
+      "core"
+    when (idx%2==0) {
+        "active-024"
+    }
+  }
+}
+
+component024 =   buildComponent024( 24 )
+
+/// Synthetic component block 025 (edge/grpc).
+class   ComponentSpec025   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2125
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-025-primary.edge.example.invalid/v1/api" , "https://component-025-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent025( idx : Int ) : ComponentSpec025 =   new   ComponentSpec025 {
+    name = "comp-025-\(idx)"
+  namespace = "edge-ns"
+    port = 8325 + idx
+  tls = (idx+25)%2==0
+    replicas = ((idx+25)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c025"
+      "edge"
+    when (idx%2==0) {
+        "active-025"
+    }
+  }
+}
+
+component025 =   buildComponent025( 25 )
+
+/// Synthetic component block 026 (batch/tcp).
+class   ComponentSpec026   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2150
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-026-primary.batch.example.invalid/v1/api" , "https://component-026-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent026( idx : Int ) : ComponentSpec026 =   new   ComponentSpec026 {
+    name = "comp-026-\(idx)"
+  namespace = "batch-ns"
+    port = 8338 + idx
+  tls = (idx+26)%2==0
+    replicas = ((idx+26)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c026"
+      "batch"
+    when (idx%2==0) {
+        "active-026"
+    }
+  }
+}
+
+component026 =   buildComponent026( 26 )
+
+/// Synthetic component block 027 (storage/http).
+class   ComponentSpec027   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2175
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-027-primary.storage.example.invalid/v1/api" , "https://component-027-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent027( idx : Int ) : ComponentSpec027 =   new   ComponentSpec027 {
+    name = "comp-027-\(idx)"
+  namespace = "storage-ns"
+    port = 8351 + idx
+  tls = (idx+27)%2==0
+    replicas = ((idx+27)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c027"
+      "storage"
+    when (idx%2==0) {
+        "active-027"
+    }
+  }
+}
+
+component027 =   buildComponent027( 27 )
+
+/// Synthetic component block 028 (core/grpc).
+class   ComponentSpec028   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2200
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-028-primary.core.example.invalid/v1/api" , "https://component-028-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent028( idx : Int ) : ComponentSpec028 =   new   ComponentSpec028 {
+    name = "comp-028-\(idx)"
+  namespace = "core-ns"
+    port = 8364 + idx
+  tls = (idx+28)%2==0
+    replicas = ((idx+28)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c028"
+      "core"
+    when (idx%2==0) {
+        "active-028"
+    }
+  }
+}
+
+component028 =   buildComponent028( 28 )
+
+/// Synthetic component block 029 (edge/tcp).
+class   ComponentSpec029   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2225
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-029-primary.edge.example.invalid/v1/api" , "https://component-029-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent029( idx : Int ) : ComponentSpec029 =   new   ComponentSpec029 {
+    name = "comp-029-\(idx)"
+  namespace = "edge-ns"
+    port = 8377 + idx
+  tls = (idx+29)%2==0
+    replicas = ((idx+29)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c029"
+      "edge"
+    when (idx%2==0) {
+        "active-029"
+    }
+  }
+}
+
+component029 =   buildComponent029( 29 )
+
+/// Synthetic component block 030 (batch/http).
+class   ComponentSpec030   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2250
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-030-primary.batch.example.invalid/v1/api" , "https://component-030-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent030( idx : Int ) : ComponentSpec030 =   new   ComponentSpec030 {
+    name = "comp-030-\(idx)"
+  namespace = "batch-ns"
+    port = 8390 + idx
+  tls = (idx+30)%2==0
+    replicas = ((idx+30)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c030"
+      "batch"
+    when (idx%2==0) {
+        "active-030"
+    }
+  }
+}
+
+component030 =   buildComponent030( 30 )
+
+/// Synthetic component block 031 (storage/grpc).
+class   ComponentSpec031   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2275
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-031-primary.storage.example.invalid/v1/api" , "https://component-031-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent031( idx : Int ) : ComponentSpec031 =   new   ComponentSpec031 {
+    name = "comp-031-\(idx)"
+  namespace = "storage-ns"
+    port = 8403 + idx
+  tls = (idx+31)%2==0
+    replicas = ((idx+31)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c031"
+      "storage"
+    when (idx%2==0) {
+        "active-031"
+    }
+  }
+}
+
+component031 =   buildComponent031( 31 )
+
+/// Synthetic component block 032 (core/tcp).
+class   ComponentSpec032   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2300
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-032-primary.core.example.invalid/v1/api" , "https://component-032-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent032( idx : Int ) : ComponentSpec032 =   new   ComponentSpec032 {
+    name = "comp-032-\(idx)"
+  namespace = "core-ns"
+    port = 8416 + idx
+  tls = (idx+32)%2==0
+    replicas = ((idx+32)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c032"
+      "core"
+    when (idx%2==0) {
+        "active-032"
+    }
+  }
+}
+
+component032 =   buildComponent032( 32 )
+
+/// Synthetic component block 033 (edge/http).
+class   ComponentSpec033   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2325
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-033-primary.edge.example.invalid/v1/api" , "https://component-033-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent033( idx : Int ) : ComponentSpec033 =   new   ComponentSpec033 {
+    name = "comp-033-\(idx)"
+  namespace = "edge-ns"
+    port = 8429 + idx
+  tls = (idx+33)%2==0
+    replicas = ((idx+33)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c033"
+      "edge"
+    when (idx%2==0) {
+        "active-033"
+    }
+  }
+}
+
+component033 =   buildComponent033( 33 )
+
+/// Synthetic component block 034 (batch/grpc).
+class   ComponentSpec034   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2350
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-034-primary.batch.example.invalid/v1/api" , "https://component-034-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent034( idx : Int ) : ComponentSpec034 =   new   ComponentSpec034 {
+    name = "comp-034-\(idx)"
+  namespace = "batch-ns"
+    port = 8442 + idx
+  tls = (idx+34)%2==0
+    replicas = ((idx+34)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c034"
+      "batch"
+    when (idx%2==0) {
+        "active-034"
+    }
+  }
+}
+
+component034 =   buildComponent034( 34 )
+
+/// Synthetic component block 035 (storage/tcp).
+class   ComponentSpec035   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2375
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-035-primary.storage.example.invalid/v1/api" , "https://component-035-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent035( idx : Int ) : ComponentSpec035 =   new   ComponentSpec035 {
+    name = "comp-035-\(idx)"
+  namespace = "storage-ns"
+    port = 8455 + idx
+  tls = (idx+35)%2==0
+    replicas = ((idx+35)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c035"
+      "storage"
+    when (idx%2==0) {
+        "active-035"
+    }
+  }
+}
+
+component035 =   buildComponent035( 35 )
+
+/// Synthetic component block 036 (core/http).
+class   ComponentSpec036   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2400
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-036-primary.core.example.invalid/v1/api" , "https://component-036-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent036( idx : Int ) : ComponentSpec036 =   new   ComponentSpec036 {
+    name = "comp-036-\(idx)"
+  namespace = "core-ns"
+    port = 8468 + idx
+  tls = (idx+36)%2==0
+    replicas = ((idx+36)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c036"
+      "core"
+    when (idx%2==0) {
+        "active-036"
+    }
+  }
+}
+
+component036 =   buildComponent036( 36 )
+
+/// Synthetic component block 037 (edge/grpc).
+class   ComponentSpec037   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2425
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-037-primary.edge.example.invalid/v1/api" , "https://component-037-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent037( idx : Int ) : ComponentSpec037 =   new   ComponentSpec037 {
+    name = "comp-037-\(idx)"
+  namespace = "edge-ns"
+    port = 8481 + idx
+  tls = (idx+37)%2==0
+    replicas = ((idx+37)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c037"
+      "edge"
+    when (idx%2==0) {
+        "active-037"
+    }
+  }
+}
+
+component037 =   buildComponent037( 37 )
+
+/// Synthetic component block 038 (batch/tcp).
+class   ComponentSpec038   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2450
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-038-primary.batch.example.invalid/v1/api" , "https://component-038-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent038( idx : Int ) : ComponentSpec038 =   new   ComponentSpec038 {
+    name = "comp-038-\(idx)"
+  namespace = "batch-ns"
+    port = 8494 + idx
+  tls = (idx+38)%2==0
+    replicas = ((idx+38)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c038"
+      "batch"
+    when (idx%2==0) {
+        "active-038"
+    }
+  }
+}
+
+component038 =   buildComponent038( 38 )
+
+/// Synthetic component block 039 (storage/http).
+class   ComponentSpec039   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2475
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-039-primary.storage.example.invalid/v1/api" , "https://component-039-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent039( idx : Int ) : ComponentSpec039 =   new   ComponentSpec039 {
+    name = "comp-039-\(idx)"
+  namespace = "storage-ns"
+    port = 8507 + idx
+  tls = (idx+39)%2==0
+    replicas = ((idx+39)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c039"
+      "storage"
+    when (idx%2==0) {
+        "active-039"
+    }
+  }
+}
+
+component039 =   buildComponent039( 39 )
+
+/// Synthetic component block 040 (core/grpc).
+class   ComponentSpec040   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2500
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-040-primary.core.example.invalid/v1/api" , "https://component-040-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent040( idx : Int ) : ComponentSpec040 =   new   ComponentSpec040 {
+    name = "comp-040-\(idx)"
+  namespace = "core-ns"
+    port = 8520 + idx
+  tls = (idx+40)%2==0
+    replicas = ((idx+40)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c040"
+      "core"
+    when (idx%2==0) {
+        "active-040"
+    }
+  }
+}
+
+component040 =   buildComponent040( 40 )
+
+/// Synthetic component block 041 (edge/tcp).
+class   ComponentSpec041   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2525
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-041-primary.edge.example.invalid/v1/api" , "https://component-041-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent041( idx : Int ) : ComponentSpec041 =   new   ComponentSpec041 {
+    name = "comp-041-\(idx)"
+  namespace = "edge-ns"
+    port = 8533 + idx
+  tls = (idx+41)%2==0
+    replicas = ((idx+41)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c041"
+      "edge"
+    when (idx%2==0) {
+        "active-041"
+    }
+  }
+}
+
+component041 =   buildComponent041( 41 )
+
+/// Synthetic component block 042 (batch/http).
+class   ComponentSpec042   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2550
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-042-primary.batch.example.invalid/v1/api" , "https://component-042-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent042( idx : Int ) : ComponentSpec042 =   new   ComponentSpec042 {
+    name = "comp-042-\(idx)"
+  namespace = "batch-ns"
+    port = 8546 + idx
+  tls = (idx+42)%2==0
+    replicas = ((idx+42)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c042"
+      "batch"
+    when (idx%2==0) {
+        "active-042"
+    }
+  }
+}
+
+component042 =   buildComponent042( 42 )
+
+/// Synthetic component block 043 (storage/grpc).
+class   ComponentSpec043   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2575
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-043-primary.storage.example.invalid/v1/api" , "https://component-043-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent043( idx : Int ) : ComponentSpec043 =   new   ComponentSpec043 {
+    name = "comp-043-\(idx)"
+  namespace = "storage-ns"
+    port = 8559 + idx
+  tls = (idx+43)%2==0
+    replicas = ((idx+43)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c043"
+      "storage"
+    when (idx%2==0) {
+        "active-043"
+    }
+  }
+}
+
+component043 =   buildComponent043( 43 )
+
+/// Synthetic component block 044 (core/tcp).
+class   ComponentSpec044   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2600
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-044-primary.core.example.invalid/v1/api" , "https://component-044-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent044( idx : Int ) : ComponentSpec044 =   new   ComponentSpec044 {
+    name = "comp-044-\(idx)"
+  namespace = "core-ns"
+    port = 8572 + idx
+  tls = (idx+44)%2==0
+    replicas = ((idx+44)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c044"
+      "core"
+    when (idx%2==0) {
+        "active-044"
+    }
+  }
+}
+
+component044 =   buildComponent044( 44 )
+
+/// Synthetic component block 045 (edge/http).
+class   ComponentSpec045   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2625
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-045-primary.edge.example.invalid/v1/api" , "https://component-045-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent045( idx : Int ) : ComponentSpec045 =   new   ComponentSpec045 {
+    name = "comp-045-\(idx)"
+  namespace = "edge-ns"
+    port = 8585 + idx
+  tls = (idx+45)%2==0
+    replicas = ((idx+45)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c045"
+      "edge"
+    when (idx%2==0) {
+        "active-045"
+    }
+  }
+}
+
+component045 =   buildComponent045( 45 )
+
+/// Synthetic component block 046 (batch/grpc).
+class   ComponentSpec046   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2650
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-046-primary.batch.example.invalid/v1/api" , "https://component-046-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent046( idx : Int ) : ComponentSpec046 =   new   ComponentSpec046 {
+    name = "comp-046-\(idx)"
+  namespace = "batch-ns"
+    port = 8598 + idx
+  tls = (idx+46)%2==0
+    replicas = ((idx+46)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c046"
+      "batch"
+    when (idx%2==0) {
+        "active-046"
+    }
+  }
+}
+
+component046 =   buildComponent046( 46 )
+
+/// Synthetic component block 047 (storage/tcp).
+class   ComponentSpec047   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2675
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-047-primary.storage.example.invalid/v1/api" , "https://component-047-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent047( idx : Int ) : ComponentSpec047 =   new   ComponentSpec047 {
+    name = "comp-047-\(idx)"
+  namespace = "storage-ns"
+    port = 8611 + idx
+  tls = (idx+47)%2==0
+    replicas = ((idx+47)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c047"
+      "storage"
+    when (idx%2==0) {
+        "active-047"
+    }
+  }
+}
+
+component047 =   buildComponent047( 47 )
+
+/// Synthetic component block 048 (core/http).
+class   ComponentSpec048   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2700
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-048-primary.core.example.invalid/v1/api" , "https://component-048-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent048( idx : Int ) : ComponentSpec048 =   new   ComponentSpec048 {
+    name = "comp-048-\(idx)"
+  namespace = "core-ns"
+    port = 8624 + idx
+  tls = (idx+48)%2==0
+    replicas = ((idx+48)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c048"
+      "core"
+    when (idx%2==0) {
+        "active-048"
+    }
+  }
+}
+
+component048 =   buildComponent048( 48 )
+
+/// Synthetic component block 049 (edge/grpc).
+class   ComponentSpec049   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2725
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-049-primary.edge.example.invalid/v1/api" , "https://component-049-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent049( idx : Int ) : ComponentSpec049 =   new   ComponentSpec049 {
+    name = "comp-049-\(idx)"
+  namespace = "edge-ns"
+    port = 8637 + idx
+  tls = (idx+49)%2==0
+    replicas = ((idx+49)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c049"
+      "edge"
+    when (idx%2==0) {
+        "active-049"
+    }
+  }
+}
+
+component049 =   buildComponent049( 49 )
+
+/// Synthetic component block 050 (batch/tcp).
+class   ComponentSpec050   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2750
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-050-primary.batch.example.invalid/v1/api" , "https://component-050-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent050( idx : Int ) : ComponentSpec050 =   new   ComponentSpec050 {
+    name = "comp-050-\(idx)"
+  namespace = "batch-ns"
+    port = 8650 + idx
+  tls = (idx+50)%2==0
+    replicas = ((idx+50)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c050"
+      "batch"
+    when (idx%2==0) {
+        "active-050"
+    }
+  }
+}
+
+component050 =   buildComponent050( 50 )
+
+/// Synthetic component block 051 (storage/http).
+class   ComponentSpec051   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2775
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-051-primary.storage.example.invalid/v1/api" , "https://component-051-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent051( idx : Int ) : ComponentSpec051 =   new   ComponentSpec051 {
+    name = "comp-051-\(idx)"
+  namespace = "storage-ns"
+    port = 8663 + idx
+  tls = (idx+51)%2==0
+    replicas = ((idx+51)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c051"
+      "storage"
+    when (idx%2==0) {
+        "active-051"
+    }
+  }
+}
+
+component051 =   buildComponent051( 51 )
+
+/// Synthetic component block 052 (core/grpc).
+class   ComponentSpec052   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2800
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-052-primary.core.example.invalid/v1/api" , "https://component-052-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent052( idx : Int ) : ComponentSpec052 =   new   ComponentSpec052 {
+    name = "comp-052-\(idx)"
+  namespace = "core-ns"
+    port = 8676 + idx
+  tls = (idx+52)%2==0
+    replicas = ((idx+52)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c052"
+      "core"
+    when (idx%2==0) {
+        "active-052"
+    }
+  }
+}
+
+component052 =   buildComponent052( 52 )
+
+/// Synthetic component block 053 (edge/tcp).
+class   ComponentSpec053   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2825
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-053-primary.edge.example.invalid/v1/api" , "https://component-053-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent053( idx : Int ) : ComponentSpec053 =   new   ComponentSpec053 {
+    name = "comp-053-\(idx)"
+  namespace = "edge-ns"
+    port = 8689 + idx
+  tls = (idx+53)%2==0
+    replicas = ((idx+53)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c053"
+      "edge"
+    when (idx%2==0) {
+        "active-053"
+    }
+  }
+}
+
+component053 =   buildComponent053( 53 )
+
+/// Synthetic component block 054 (batch/http).
+class   ComponentSpec054   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2850
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-054-primary.batch.example.invalid/v1/api" , "https://component-054-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent054( idx : Int ) : ComponentSpec054 =   new   ComponentSpec054 {
+    name = "comp-054-\(idx)"
+  namespace = "batch-ns"
+    port = 8702 + idx
+  tls = (idx+54)%2==0
+    replicas = ((idx+54)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c054"
+      "batch"
+    when (idx%2==0) {
+        "active-054"
+    }
+  }
+}
+
+component054 =   buildComponent054( 54 )
+
+/// Synthetic component block 055 (storage/grpc).
+class   ComponentSpec055   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2875
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-055-primary.storage.example.invalid/v1/api" , "https://component-055-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent055( idx : Int ) : ComponentSpec055 =   new   ComponentSpec055 {
+    name = "comp-055-\(idx)"
+  namespace = "storage-ns"
+    port = 8715 + idx
+  tls = (idx+55)%2==0
+    replicas = ((idx+55)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c055"
+      "storage"
+    when (idx%2==0) {
+        "active-055"
+    }
+  }
+}
+
+component055 =   buildComponent055( 55 )
+
+/// Synthetic component block 056 (core/tcp).
+class   ComponentSpec056   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2900
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-056-primary.core.example.invalid/v1/api" , "https://component-056-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent056( idx : Int ) : ComponentSpec056 =   new   ComponentSpec056 {
+    name = "comp-056-\(idx)"
+  namespace = "core-ns"
+    port = 8728 + idx
+  tls = (idx+56)%2==0
+    replicas = ((idx+56)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c056"
+      "core"
+    when (idx%2==0) {
+        "active-056"
+    }
+  }
+}
+
+component056 =   buildComponent056( 56 )
+
+/// Synthetic component block 057 (edge/http).
+class   ComponentSpec057   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=2925
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-057-primary.edge.example.invalid/v1/api" , "https://component-057-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent057( idx : Int ) : ComponentSpec057 =   new   ComponentSpec057 {
+    name = "comp-057-\(idx)"
+  namespace = "edge-ns"
+    port = 8741 + idx
+  tls = (idx+57)%2==0
+    replicas = ((idx+57)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c057"
+      "edge"
+    when (idx%2==0) {
+        "active-057"
+    }
+  }
+}
+
+component057 =   buildComponent057( 57 )
+
+/// Synthetic component block 058 (batch/grpc).
+class   ComponentSpec058   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=2950
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-058-primary.batch.example.invalid/v1/api" , "https://component-058-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent058( idx : Int ) : ComponentSpec058 =   new   ComponentSpec058 {
+    name = "comp-058-\(idx)"
+  namespace = "batch-ns"
+    port = 8754 + idx
+  tls = (idx+58)%2==0
+    replicas = ((idx+58)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c058"
+      "batch"
+    when (idx%2==0) {
+        "active-058"
+    }
+  }
+}
+
+component058 =   buildComponent058( 58 )
+
+/// Synthetic component block 059 (storage/tcp).
+class   ComponentSpec059   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=2975
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-059-primary.storage.example.invalid/v1/api" , "https://component-059-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent059( idx : Int ) : ComponentSpec059 =   new   ComponentSpec059 {
+    name = "comp-059-\(idx)"
+  namespace = "storage-ns"
+    port = 8767 + idx
+  tls = (idx+59)%2==0
+    replicas = ((idx+59)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c059"
+      "storage"
+    when (idx%2==0) {
+        "active-059"
+    }
+  }
+}
+
+component059 =   buildComponent059( 59 )
+
+/// Synthetic component block 060 (core/http).
+class   ComponentSpec060   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3000
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-060-primary.core.example.invalid/v1/api" , "https://component-060-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent060( idx : Int ) : ComponentSpec060 =   new   ComponentSpec060 {
+    name = "comp-060-\(idx)"
+  namespace = "core-ns"
+    port = 8780 + idx
+  tls = (idx+60)%2==0
+    replicas = ((idx+60)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c060"
+      "core"
+    when (idx%2==0) {
+        "active-060"
+    }
+  }
+}
+
+component060 =   buildComponent060( 60 )
+
+/// Synthetic component block 061 (edge/grpc).
+class   ComponentSpec061   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3025
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-061-primary.edge.example.invalid/v1/api" , "https://component-061-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent061( idx : Int ) : ComponentSpec061 =   new   ComponentSpec061 {
+    name = "comp-061-\(idx)"
+  namespace = "edge-ns"
+    port = 8793 + idx
+  tls = (idx+61)%2==0
+    replicas = ((idx+61)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c061"
+      "edge"
+    when (idx%2==0) {
+        "active-061"
+    }
+  }
+}
+
+component061 =   buildComponent061( 61 )
+
+/// Synthetic component block 062 (batch/tcp).
+class   ComponentSpec062   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3050
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-062-primary.batch.example.invalid/v1/api" , "https://component-062-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent062( idx : Int ) : ComponentSpec062 =   new   ComponentSpec062 {
+    name = "comp-062-\(idx)"
+  namespace = "batch-ns"
+    port = 8806 + idx
+  tls = (idx+62)%2==0
+    replicas = ((idx+62)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c062"
+      "batch"
+    when (idx%2==0) {
+        "active-062"
+    }
+  }
+}
+
+component062 =   buildComponent062( 62 )
+
+/// Synthetic component block 063 (storage/http).
+class   ComponentSpec063   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3075
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-063-primary.storage.example.invalid/v1/api" , "https://component-063-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent063( idx : Int ) : ComponentSpec063 =   new   ComponentSpec063 {
+    name = "comp-063-\(idx)"
+  namespace = "storage-ns"
+    port = 8819 + idx
+  tls = (idx+63)%2==0
+    replicas = ((idx+63)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c063"
+      "storage"
+    when (idx%2==0) {
+        "active-063"
+    }
+  }
+}
+
+component063 =   buildComponent063( 63 )
+
+/// Synthetic component block 064 (core/grpc).
+class   ComponentSpec064   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3100
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-064-primary.core.example.invalid/v1/api" , "https://component-064-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent064( idx : Int ) : ComponentSpec064 =   new   ComponentSpec064 {
+    name = "comp-064-\(idx)"
+  namespace = "core-ns"
+    port = 8832 + idx
+  tls = (idx+64)%2==0
+    replicas = ((idx+64)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c064"
+      "core"
+    when (idx%2==0) {
+        "active-064"
+    }
+  }
+}
+
+component064 =   buildComponent064( 64 )
+
+/// Synthetic component block 065 (edge/tcp).
+class   ComponentSpec065   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3125
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-065-primary.edge.example.invalid/v1/api" , "https://component-065-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent065( idx : Int ) : ComponentSpec065 =   new   ComponentSpec065 {
+    name = "comp-065-\(idx)"
+  namespace = "edge-ns"
+    port = 8845 + idx
+  tls = (idx+65)%2==0
+    replicas = ((idx+65)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c065"
+      "edge"
+    when (idx%2==0) {
+        "active-065"
+    }
+  }
+}
+
+component065 =   buildComponent065( 65 )
+
+/// Synthetic component block 066 (batch/http).
+class   ComponentSpec066   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3150
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-066-primary.batch.example.invalid/v1/api" , "https://component-066-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent066( idx : Int ) : ComponentSpec066 =   new   ComponentSpec066 {
+    name = "comp-066-\(idx)"
+  namespace = "batch-ns"
+    port = 8858 + idx
+  tls = (idx+66)%2==0
+    replicas = ((idx+66)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c066"
+      "batch"
+    when (idx%2==0) {
+        "active-066"
+    }
+  }
+}
+
+component066 =   buildComponent066( 66 )
+
+/// Synthetic component block 067 (storage/grpc).
+class   ComponentSpec067   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3175
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-067-primary.storage.example.invalid/v1/api" , "https://component-067-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent067( idx : Int ) : ComponentSpec067 =   new   ComponentSpec067 {
+    name = "comp-067-\(idx)"
+  namespace = "storage-ns"
+    port = 8871 + idx
+  tls = (idx+67)%2==0
+    replicas = ((idx+67)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c067"
+      "storage"
+    when (idx%2==0) {
+        "active-067"
+    }
+  }
+}
+
+component067 =   buildComponent067( 67 )
+
+/// Synthetic component block 068 (core/tcp).
+class   ComponentSpec068   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3200
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-068-primary.core.example.invalid/v1/api" , "https://component-068-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent068( idx : Int ) : ComponentSpec068 =   new   ComponentSpec068 {
+    name = "comp-068-\(idx)"
+  namespace = "core-ns"
+    port = 8884 + idx
+  tls = (idx+68)%2==0
+    replicas = ((idx+68)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c068"
+      "core"
+    when (idx%2==0) {
+        "active-068"
+    }
+  }
+}
+
+component068 =   buildComponent068( 68 )
+
+/// Synthetic component block 069 (edge/http).
+class   ComponentSpec069   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3225
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-069-primary.edge.example.invalid/v1/api" , "https://component-069-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent069( idx : Int ) : ComponentSpec069 =   new   ComponentSpec069 {
+    name = "comp-069-\(idx)"
+  namespace = "edge-ns"
+    port = 8897 + idx
+  tls = (idx+69)%2==0
+    replicas = ((idx+69)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c069"
+      "edge"
+    when (idx%2==0) {
+        "active-069"
+    }
+  }
+}
+
+component069 =   buildComponent069( 69 )
+
+/// Synthetic component block 070 (batch/grpc).
+class   ComponentSpec070   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3250
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-070-primary.batch.example.invalid/v1/api" , "https://component-070-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent070( idx : Int ) : ComponentSpec070 =   new   ComponentSpec070 {
+    name = "comp-070-\(idx)"
+  namespace = "batch-ns"
+    port = 8910 + idx
+  tls = (idx+70)%2==0
+    replicas = ((idx+70)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c070"
+      "batch"
+    when (idx%2==0) {
+        "active-070"
+    }
+  }
+}
+
+component070 =   buildComponent070( 70 )
+
+/// Synthetic component block 071 (storage/tcp).
+class   ComponentSpec071   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3275
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-071-primary.storage.example.invalid/v1/api" , "https://component-071-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent071( idx : Int ) : ComponentSpec071 =   new   ComponentSpec071 {
+    name = "comp-071-\(idx)"
+  namespace = "storage-ns"
+    port = 8923 + idx
+  tls = (idx+71)%2==0
+    replicas = ((idx+71)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c071"
+      "storage"
+    when (idx%2==0) {
+        "active-071"
+    }
+  }
+}
+
+component071 =   buildComponent071( 71 )
+
+/// Synthetic component block 072 (core/http).
+class   ComponentSpec072   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3300
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-072-primary.core.example.invalid/v1/api" , "https://component-072-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent072( idx : Int ) : ComponentSpec072 =   new   ComponentSpec072 {
+    name = "comp-072-\(idx)"
+  namespace = "core-ns"
+    port = 8936 + idx
+  tls = (idx+72)%2==0
+    replicas = ((idx+72)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c072"
+      "core"
+    when (idx%2==0) {
+        "active-072"
+    }
+  }
+}
+
+component072 =   buildComponent072( 72 )
+
+/// Synthetic component block 073 (edge/grpc).
+class   ComponentSpec073   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3325
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-073-primary.edge.example.invalid/v1/api" , "https://component-073-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent073( idx : Int ) : ComponentSpec073 =   new   ComponentSpec073 {
+    name = "comp-073-\(idx)"
+  namespace = "edge-ns"
+    port = 8949 + idx
+  tls = (idx+73)%2==0
+    replicas = ((idx+73)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c073"
+      "edge"
+    when (idx%2==0) {
+        "active-073"
+    }
+  }
+}
+
+component073 =   buildComponent073( 73 )
+
+/// Synthetic component block 074 (batch/tcp).
+class   ComponentSpec074   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3350
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-074-primary.batch.example.invalid/v1/api" , "https://component-074-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent074( idx : Int ) : ComponentSpec074 =   new   ComponentSpec074 {
+    name = "comp-074-\(idx)"
+  namespace = "batch-ns"
+    port = 8962 + idx
+  tls = (idx+74)%2==0
+    replicas = ((idx+74)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c074"
+      "batch"
+    when (idx%2==0) {
+        "active-074"
+    }
+  }
+}
+
+component074 =   buildComponent074( 74 )
+
+/// Synthetic component block 075 (storage/http).
+class   ComponentSpec075   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3375
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-075-primary.storage.example.invalid/v1/api" , "https://component-075-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent075( idx : Int ) : ComponentSpec075 =   new   ComponentSpec075 {
+    name = "comp-075-\(idx)"
+  namespace = "storage-ns"
+    port = 8975 + idx
+  tls = (idx+75)%2==0
+    replicas = ((idx+75)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c075"
+      "storage"
+    when (idx%2==0) {
+        "active-075"
+    }
+  }
+}
+
+component075 =   buildComponent075( 75 )
+
+/// Synthetic component block 076 (core/grpc).
+class   ComponentSpec076   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3400
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-076-primary.core.example.invalid/v1/api" , "https://component-076-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent076( idx : Int ) : ComponentSpec076 =   new   ComponentSpec076 {
+    name = "comp-076-\(idx)"
+  namespace = "core-ns"
+    port = 8988 + idx
+  tls = (idx+76)%2==0
+    replicas = ((idx+76)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c076"
+      "core"
+    when (idx%2==0) {
+        "active-076"
+    }
+  }
+}
+
+component076 =   buildComponent076( 76 )
+
+/// Synthetic component block 077 (edge/tcp).
+class   ComponentSpec077   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3425
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-077-primary.edge.example.invalid/v1/api" , "https://component-077-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent077( idx : Int ) : ComponentSpec077 =   new   ComponentSpec077 {
+    name = "comp-077-\(idx)"
+  namespace = "edge-ns"
+    port = 8001 + idx
+  tls = (idx+77)%2==0
+    replicas = ((idx+77)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c077"
+      "edge"
+    when (idx%2==0) {
+        "active-077"
+    }
+  }
+}
+
+component077 =   buildComponent077( 77 )
+
+/// Synthetic component block 078 (batch/http).
+class   ComponentSpec078   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3450
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-078-primary.batch.example.invalid/v1/api" , "https://component-078-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent078( idx : Int ) : ComponentSpec078 =   new   ComponentSpec078 {
+    name = "comp-078-\(idx)"
+  namespace = "batch-ns"
+    port = 8014 + idx
+  tls = (idx+78)%2==0
+    replicas = ((idx+78)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c078"
+      "batch"
+    when (idx%2==0) {
+        "active-078"
+    }
+  }
+}
+
+component078 =   buildComponent078( 78 )
+
+/// Synthetic component block 079 (storage/grpc).
+class   ComponentSpec079   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3475
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-079-primary.storage.example.invalid/v1/api" , "https://component-079-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent079( idx : Int ) : ComponentSpec079 =   new   ComponentSpec079 {
+    name = "comp-079-\(idx)"
+  namespace = "storage-ns"
+    port = 8027 + idx
+  tls = (idx+79)%2==0
+    replicas = ((idx+79)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c079"
+      "storage"
+    when (idx%2==0) {
+        "active-079"
+    }
+  }
+}
+
+component079 =   buildComponent079( 79 )
+
+/// Synthetic component block 080 (core/tcp).
+class   ComponentSpec080   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3500
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-080-primary.core.example.invalid/v1/api" , "https://component-080-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent080( idx : Int ) : ComponentSpec080 =   new   ComponentSpec080 {
+    name = "comp-080-\(idx)"
+  namespace = "core-ns"
+    port = 8040 + idx
+  tls = (idx+80)%2==0
+    replicas = ((idx+80)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c080"
+      "core"
+    when (idx%2==0) {
+        "active-080"
+    }
+  }
+}
+
+component080 =   buildComponent080( 80 )
+
+/// Synthetic component block 081 (edge/http).
+class   ComponentSpec081   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3525
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-081-primary.edge.example.invalid/v1/api" , "https://component-081-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent081( idx : Int ) : ComponentSpec081 =   new   ComponentSpec081 {
+    name = "comp-081-\(idx)"
+  namespace = "edge-ns"
+    port = 8053 + idx
+  tls = (idx+81)%2==0
+    replicas = ((idx+81)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c081"
+      "edge"
+    when (idx%2==0) {
+        "active-081"
+    }
+  }
+}
+
+component081 =   buildComponent081( 81 )
+
+/// Synthetic component block 082 (batch/grpc).
+class   ComponentSpec082   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3550
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-082-primary.batch.example.invalid/v1/api" , "https://component-082-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent082( idx : Int ) : ComponentSpec082 =   new   ComponentSpec082 {
+    name = "comp-082-\(idx)"
+  namespace = "batch-ns"
+    port = 8066 + idx
+  tls = (idx+82)%2==0
+    replicas = ((idx+82)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c082"
+      "batch"
+    when (idx%2==0) {
+        "active-082"
+    }
+  }
+}
+
+component082 =   buildComponent082( 82 )
+
+/// Synthetic component block 083 (storage/tcp).
+class   ComponentSpec083   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3575
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-083-primary.storage.example.invalid/v1/api" , "https://component-083-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent083( idx : Int ) : ComponentSpec083 =   new   ComponentSpec083 {
+    name = "comp-083-\(idx)"
+  namespace = "storage-ns"
+    port = 8079 + idx
+  tls = (idx+83)%2==0
+    replicas = ((idx+83)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c083"
+      "storage"
+    when (idx%2==0) {
+        "active-083"
+    }
+  }
+}
+
+component083 =   buildComponent083( 83 )
+
+/// Synthetic component block 084 (core/http).
+class   ComponentSpec084   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3600
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-084-primary.core.example.invalid/v1/api" , "https://component-084-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent084( idx : Int ) : ComponentSpec084 =   new   ComponentSpec084 {
+    name = "comp-084-\(idx)"
+  namespace = "core-ns"
+    port = 8092 + idx
+  tls = (idx+84)%2==0
+    replicas = ((idx+84)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c084"
+      "core"
+    when (idx%2==0) {
+        "active-084"
+    }
+  }
+}
+
+component084 =   buildComponent084( 84 )
+
+/// Synthetic component block 085 (edge/grpc).
+class   ComponentSpec085   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3625
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-085-primary.edge.example.invalid/v1/api" , "https://component-085-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent085( idx : Int ) : ComponentSpec085 =   new   ComponentSpec085 {
+    name = "comp-085-\(idx)"
+  namespace = "edge-ns"
+    port = 8105 + idx
+  tls = (idx+85)%2==0
+    replicas = ((idx+85)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c085"
+      "edge"
+    when (idx%2==0) {
+        "active-085"
+    }
+  }
+}
+
+component085 =   buildComponent085( 85 )
+
+/// Synthetic component block 086 (batch/tcp).
+class   ComponentSpec086   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3650
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-086-primary.batch.example.invalid/v1/api" , "https://component-086-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent086( idx : Int ) : ComponentSpec086 =   new   ComponentSpec086 {
+    name = "comp-086-\(idx)"
+  namespace = "batch-ns"
+    port = 8118 + idx
+  tls = (idx+86)%2==0
+    replicas = ((idx+86)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c086"
+      "batch"
+    when (idx%2==0) {
+        "active-086"
+    }
+  }
+}
+
+component086 =   buildComponent086( 86 )
+
+/// Synthetic component block 087 (storage/http).
+class   ComponentSpec087   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3675
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-087-primary.storage.example.invalid/v1/api" , "https://component-087-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent087( idx : Int ) : ComponentSpec087 =   new   ComponentSpec087 {
+    name = "comp-087-\(idx)"
+  namespace = "storage-ns"
+    port = 8131 + idx
+  tls = (idx+87)%2==0
+    replicas = ((idx+87)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c087"
+      "storage"
+    when (idx%2==0) {
+        "active-087"
+    }
+  }
+}
+
+component087 =   buildComponent087( 87 )
+
+/// Synthetic component block 088 (core/grpc).
+class   ComponentSpec088   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3700
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-088-primary.core.example.invalid/v1/api" , "https://component-088-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent088( idx : Int ) : ComponentSpec088 =   new   ComponentSpec088 {
+    name = "comp-088-\(idx)"
+  namespace = "core-ns"
+    port = 8144 + idx
+  tls = (idx+88)%2==0
+    replicas = ((idx+88)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c088"
+      "core"
+    when (idx%2==0) {
+        "active-088"
+    }
+  }
+}
+
+component088 =   buildComponent088( 88 )
+
+/// Synthetic component block 089 (edge/tcp).
+class   ComponentSpec089   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3725
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-089-primary.edge.example.invalid/v1/api" , "https://component-089-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent089( idx : Int ) : ComponentSpec089 =   new   ComponentSpec089 {
+    name = "comp-089-\(idx)"
+  namespace = "edge-ns"
+    port = 8157 + idx
+  tls = (idx+89)%2==0
+    replicas = ((idx+89)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c089"
+      "edge"
+    when (idx%2==0) {
+        "active-089"
+    }
+  }
+}
+
+component089 =   buildComponent089( 89 )
+
+/// Synthetic component block 090 (batch/http).
+class   ComponentSpec090   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3750
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-090-primary.batch.example.invalid/v1/api" , "https://component-090-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent090( idx : Int ) : ComponentSpec090 =   new   ComponentSpec090 {
+    name = "comp-090-\(idx)"
+  namespace = "batch-ns"
+    port = 8170 + idx
+  tls = (idx+90)%2==0
+    replicas = ((idx+90)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c090"
+      "batch"
+    when (idx%2==0) {
+        "active-090"
+    }
+  }
+}
+
+component090 =   buildComponent090( 90 )
+
+/// Synthetic component block 091 (storage/grpc).
+class   ComponentSpec091   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3775
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-091-primary.storage.example.invalid/v1/api" , "https://component-091-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent091( idx : Int ) : ComponentSpec091 =   new   ComponentSpec091 {
+    name = "comp-091-\(idx)"
+  namespace = "storage-ns"
+    port = 8183 + idx
+  tls = (idx+91)%2==0
+    replicas = ((idx+91)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c091"
+      "storage"
+    when (idx%2==0) {
+        "active-091"
+    }
+  }
+}
+
+component091 =   buildComponent091( 91 )
+
+/// Synthetic component block 092 (core/tcp).
+class   ComponentSpec092   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3800
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-092-primary.core.example.invalid/v1/api" , "https://component-092-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent092( idx : Int ) : ComponentSpec092 =   new   ComponentSpec092 {
+    name = "comp-092-\(idx)"
+  namespace = "core-ns"
+    port = 8196 + idx
+  tls = (idx+92)%2==0
+    replicas = ((idx+92)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c092"
+      "core"
+    when (idx%2==0) {
+        "active-092"
+    }
+  }
+}
+
+component092 =   buildComponent092( 92 )
+
+/// Synthetic component block 093 (edge/http).
+class   ComponentSpec093   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3825
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-093-primary.edge.example.invalid/v1/api" , "https://component-093-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent093( idx : Int ) : ComponentSpec093 =   new   ComponentSpec093 {
+    name = "comp-093-\(idx)"
+  namespace = "edge-ns"
+    port = 8209 + idx
+  tls = (idx+93)%2==0
+    replicas = ((idx+93)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c093"
+      "edge"
+    when (idx%2==0) {
+        "active-093"
+    }
+  }
+}
+
+component093 =   buildComponent093( 93 )
+
+/// Synthetic component block 094 (batch/grpc).
+class   ComponentSpec094   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3850
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-094-primary.batch.example.invalid/v1/api" , "https://component-094-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent094( idx : Int ) : ComponentSpec094 =   new   ComponentSpec094 {
+    name = "comp-094-\(idx)"
+  namespace = "batch-ns"
+    port = 8222 + idx
+  tls = (idx+94)%2==0
+    replicas = ((idx+94)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c094"
+      "batch"
+    when (idx%2==0) {
+        "active-094"
+    }
+  }
+}
+
+component094 =   buildComponent094( 94 )
+
+/// Synthetic component block 095 (storage/tcp).
+class   ComponentSpec095   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3875
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-095-primary.storage.example.invalid/v1/api" , "https://component-095-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent095( idx : Int ) : ComponentSpec095 =   new   ComponentSpec095 {
+    name = "comp-095-\(idx)"
+  namespace = "storage-ns"
+    port = 8235 + idx
+  tls = (idx+95)%2==0
+    replicas = ((idx+95)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c095"
+      "storage"
+    when (idx%2==0) {
+        "active-095"
+    }
+  }
+}
+
+component095 =   buildComponent095( 95 )
+
+/// Synthetic component block 096 (core/http).
+class   ComponentSpec096   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3900
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-096-primary.core.example.invalid/v1/api" , "https://component-096-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent096( idx : Int ) : ComponentSpec096 =   new   ComponentSpec096 {
+    name = "comp-096-\(idx)"
+  namespace = "core-ns"
+    port = 8248 + idx
+  tls = (idx+96)%2==0
+    replicas = ((idx+96)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c096"
+      "core"
+    when (idx%2==0) {
+        "active-096"
+    }
+  }
+}
+
+component096 =   buildComponent096( 96 )
+
+/// Synthetic component block 097 (edge/grpc).
+class   ComponentSpec097   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=3925
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-097-primary.edge.example.invalid/v1/api" , "https://component-097-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent097( idx : Int ) : ComponentSpec097 =   new   ComponentSpec097 {
+    name = "comp-097-\(idx)"
+  namespace = "edge-ns"
+    port = 8261 + idx
+  tls = (idx+97)%2==0
+    replicas = ((idx+97)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c097"
+      "edge"
+    when (idx%2==0) {
+        "active-097"
+    }
+  }
+}
+
+component097 =   buildComponent097( 97 )
+
+/// Synthetic component block 098 (batch/tcp).
+class   ComponentSpec098   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=3950
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-098-primary.batch.example.invalid/v1/api" , "https://component-098-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent098( idx : Int ) : ComponentSpec098 =   new   ComponentSpec098 {
+    name = "comp-098-\(idx)"
+  namespace = "batch-ns"
+    port = 8274 + idx
+  tls = (idx+98)%2==0
+    replicas = ((idx+98)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c098"
+      "batch"
+    when (idx%2==0) {
+        "active-098"
+    }
+  }
+}
+
+component098 =   buildComponent098( 98 )
+
+/// Synthetic component block 099 (storage/http).
+class   ComponentSpec099   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=3975
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-099-primary.storage.example.invalid/v1/api" , "https://component-099-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent099( idx : Int ) : ComponentSpec099 =   new   ComponentSpec099 {
+    name = "comp-099-\(idx)"
+  namespace = "storage-ns"
+    port = 8287 + idx
+  tls = (idx+99)%2==0
+    replicas = ((idx+99)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c099"
+      "storage"
+    when (idx%2==0) {
+        "active-099"
+    }
+  }
+}
+
+component099 =   buildComponent099( 99 )
+
+/// Synthetic component block 100 (core/grpc).
+class   ComponentSpec100   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=4000
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-100-primary.core.example.invalid/v1/api" , "https://component-100-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent100( idx : Int ) : ComponentSpec100 =   new   ComponentSpec100 {
+    name = "comp-100-\(idx)"
+  namespace = "core-ns"
+    port = 8300 + idx
+  tls = (idx+100)%2==0
+    replicas = ((idx+100)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c100"
+      "core"
+    when (idx%2==0) {
+        "active-100"
+    }
+  }
+}
+
+component100 =   buildComponent100( 100 )
+
+/// Synthetic component block 101 (edge/tcp).
+class   ComponentSpec101   extends   BaseSpec {
+  replicas : Int( isPositive ) = 2
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=4025
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-101-primary.edge.example.invalid/v1/api" , "https://component-101-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent101( idx : Int ) : ComponentSpec101 =   new   ComponentSpec101 {
+    name = "comp-101-\(idx)"
+  namespace = "edge-ns"
+    port = 8313 + idx
+  tls = (idx+101)%2==0
+    replicas = ((idx+101)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c101"
+      "edge"
+    when (idx%2==0) {
+        "active-101"
+    }
+  }
+}
+
+component101 =   buildComponent101( 101 )
+
+/// Synthetic component block 102 (batch/http).
+class   ComponentSpec102   extends   BaseSpec {
+  replicas : Int( isPositive ) = 3
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=4050
+    retries : Int(isBetween(0,10)) = 3
+  endpoints : List<String> = List( "https://component-102-primary.batch.example.invalid/v1/api" , "https://component-102-secondary.batch.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent102( idx : Int ) : ComponentSpec102 =   new   ComponentSpec102 {
+    name = "comp-102-\(idx)"
+  namespace = "batch-ns"
+    port = 8326 + idx
+  tls = (idx+102)%2==0
+    replicas = ((idx+102)%4)+1
+  labels {
+      ["tier"]="batch"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c102"
+      "batch"
+    when (idx%2==0) {
+        "active-102"
+    }
+  }
+}
+
+component102 =   buildComponent102( 102 )
+
+/// Synthetic component block 103 (storage/grpc).
+class   ComponentSpec103   extends   BaseSpec {
+  replicas : Int( isPositive ) = 4
+    protocol : "http" | "grpc" | "tcp" = "grpc"
+  timeoutMs:Int(isPositive)=4075
+    retries : Int(isBetween(0,10)) = 4
+  endpoints : List<String> = List( "https://component-103-primary.storage.example.invalid/v1/api" , "https://component-103-secondary.storage.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent103( idx : Int ) : ComponentSpec103 =   new   ComponentSpec103 {
+    name = "comp-103-\(idx)"
+  namespace = "storage-ns"
+    port = 8339 + idx
+  tls = (idx+103)%2==0
+    replicas = ((idx+103)%4)+1
+  labels {
+      ["tier"]="storage"
+    ["proto"] = "grpc"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c103"
+      "storage"
+    when (idx%2==0) {
+        "active-103"
+    }
+  }
+}
+
+component103 =   buildComponent103( 103 )
+
+/// Synthetic component block 104 (core/tcp).
+class   ComponentSpec104   extends   BaseSpec {
+  replicas : Int( isPositive ) = 5
+    protocol : "http" | "grpc" | "tcp" = "tcp"
+  timeoutMs:Int(isPositive)=4100
+    retries : Int(isBetween(0,10)) = 1
+  endpoints : List<String> = List( "https://component-104-primary.core.example.invalid/v1/api" , "https://component-104-secondary.core.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent104( idx : Int ) : ComponentSpec104 =   new   ComponentSpec104 {
+    name = "comp-104-\(idx)"
+  namespace = "core-ns"
+    port = 8352 + idx
+  tls = (idx+104)%2==0
+    replicas = ((idx+104)%4)+1
+  labels {
+      ["tier"]="core"
+    ["proto"] = "tcp"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c104"
+      "core"
+    when (idx%2==0) {
+        "active-104"
+    }
+  }
+}
+
+component104 =   buildComponent104( 104 )
+
+/// Synthetic component block 105 (edge/http).
+class   ComponentSpec105   extends   BaseSpec {
+  replicas : Int( isPositive ) = 1
+    protocol : "http" | "grpc" | "tcp" = "http"
+  timeoutMs:Int(isPositive)=4125
+    retries : Int(isBetween(0,10)) = 2
+  endpoints : List<String> = List( "https://component-105-primary.edge.example.invalid/v1/api" , "https://component-105-secondary.edge.example.invalid/v1/api" )
+    weights : Map<String,Float> = Map("primary-region-east",0.55,"secondary-region-west",0.30,"failover-region-central",0.15)
+  function   capacity( perUnit : Int , overhead : Int ) : Int =
+    replicas*perUnit+endpoints.length*overhead+retries
+}
+
+local   function   buildComponent105( idx : Int ) : ComponentSpec105 =   new   ComponentSpec105 {
+    name = "comp-105-\(idx)"
+  namespace = "edge-ns"
+    port = 8365 + idx
+  tls = (idx+105)%2==0
+    replicas = ((idx+105)%4)+1
+  labels {
+      ["tier"]="edge"
+    ["proto"] = "http"
+      ["group"] = if (idx%2==0) "even" else "odd"
+  }
+    tags {
+    "c105"
+      "edge"
+    when (idx%2==0) {
+        "active-105"
+    }
+  }
+}
+
+component105 =   buildComponent105( 105 )
+
+summary {
+  total = 105
+    banner = """
+      Synthetic Large Scale Formatter Module
+      Baseline Pkl 0.33.1 CST formatting workload
+      """
+  sampleCalc = let ( xs = IntSeq(1,30) )
+    xs.filter((x)->x%2==0).map((x)->x*x+1).fold(0,(acc,v)->acc+v)
+    renderers {
+      jsonOut = new JsonRenderer { omitNullProperties = true }
+    yamlOut = new YamlRenderer { isStream = false }
+  }
+}

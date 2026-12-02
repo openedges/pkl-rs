@@ -212,7 +212,7 @@ mod tests {
                 assert_eq!(
                     *embedded,
                     upstream.as_slice(),
-                    "embedded functional asset {rel} drifted from pinned Pkl 0.33.0 resource"
+                    "embedded functional asset {rel} drifted from pinned Pkl 0.33.1 resource"
                 );
             }
         }

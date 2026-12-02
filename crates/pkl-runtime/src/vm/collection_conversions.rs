@@ -320,7 +320,7 @@ impl Vm {
         let object = self.heap.get(source)?;
         // Pair's heap prototype has a class definition, but VmPair extends Any,
         // not Typed. Reject its conversion/lookup dispatch before arguments run.
-        if object.pair.is_some() {
+        if object.pair().is_some() {
             return Ok(false);
         }
         let class: &'static str = if object.is_module
@@ -328,7 +328,7 @@ impl Vm {
                 && collections::is_typed_class(&self.heap, source)?)
         {
             "Typed"
-        } else if object.reference.is_none() && object.pair.is_none() {
+        } else if object.reference().is_none() && object.pair().is_none() {
             match object.collection_kind {
                 CollectionKind::Dynamic => "Dynamic",
                 CollectionKind::Listing => "Listing",
@@ -382,8 +382,205 @@ impl Vm {
             .ok_or_else(|| invalid("conversion argument"))
     }
     #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn try_fast_to_map_sync(
+        &mut self,
+        source: ObjectId,
+        assume_shallow_forced: bool,
+    ) -> Result<Option<ObjectId>, RuntimeError> {
+        if self.active_type_trackers != 0
+            || self.frames.last().is_some_and(|f| f.equality_run.is_some())
+        {
+            return Ok(None);
+        }
+        let (already_forced, expected_builtin) = {
+            let Ok(obj) = self.heap.get(source) else {
+                return Ok(None);
+            };
+            let expected_builtin = match obj.collection_kind {
+                CollectionKind::Dynamic => classes::BuiltinClass::Dynamic,
+                CollectionKind::Mapping => classes::BuiltinClass::Mapping,
+                _ => return Ok(None),
+            };
+            if obj.collection_cast().is_some()
+                || obj.is_module
+                || obj.class_definition.is_some()
+                || obj.pair().is_some()
+                || obj.reference().is_some()
+                || obj.foreign_map_entry().is_some()
+                || obj.has_object_collection_key
+                || obj.members.len() > 256
+                || obj.members.len() != obj.collection_members.len()
+                || !collections::is_single_level_leaf_collection(&self.heap, obj)
+            {
+                return Ok(None);
+            }
+            (obj.forced, expected_builtin)
+        };
+        let instance_class = self.heap.get(source)?.instance_class;
+        if !self.instance_class_is_none_or_builtin(instance_class, expected_builtin) {
+            return Ok(None);
+        }
+        if !assume_shallow_forced && !already_forced {
+            let all_ready = {
+                let obj = self.heap.get(source)?;
+                let all_precomputed = !obj.member_values.is_empty()
+                    && obj.members.iter().all(|m| {
+                        m.local
+                            || m.method
+                            || m.hidden()
+                            || m.external()
+                            || m.definition()
+                            || (!m.entry && m.name == "default")
+                            || (m.code == usize::MAX && m.ty.is_none())
+                    });
+                all_precomputed
+                    || obj.members.iter().enumerate().all(|(idx, member)| {
+                        member.local
+                            || member.method
+                            || member.hidden()
+                            || member.external()
+                            || member.definition()
+                            || member.abstract_member()
+                            || (!member.entry && member.name == "default")
+                            || {
+                                let cm = &obj.collection_members[idx];
+                                cm.name == member.name
+                                    && (cm.kind != CollectionMemberKind::Property) == member.entry
+                                    && (obj.cache_slots.get(idx).is_some_and(|slot| {
+                                        slot.key.entry == member.entry
+                                            && slot.key.owner.is_none()
+                                            && !slot.key.method
+                                            && slot.key.name == cm.name
+                                    }) || fast_lookup_cached(obj, None, &cm.name, member.entry)
+                                        .is_some())
+                            }
+                    })
+            };
+            if !all_ready {
+                if !self.is_plain_shallow_forceable(source) {
+                    return Ok(None);
+                }
+                if !self.try_force_plain_object_sync(source)? {
+                    return Ok(None);
+                }
+            }
+        }
+        let entries = {
+            let obj = self.heap.get(source)?;
+            let mut pairs: Vec<(Value, Value)> = Vec::with_capacity(obj.members.len());
+            for (idx, member) in obj.members.iter().enumerate() {
+                if member.local || member.method {
+                    continue;
+                }
+                let cm = &obj.collection_members[idx];
+                if cm.name != member.name
+                    || (cm.kind != CollectionMemberKind::Property) != member.entry
+                {
+                    return Ok(None);
+                }
+                if cm.kind == CollectionMemberKind::Element
+                    || member.hidden()
+                    || member.external()
+                    || member.definition()
+                    || member.abstract_member()
+                    || (!member.entry && member.name == "default")
+                {
+                    continue;
+                }
+                if !matches!(cm.key, Value::String(_) | Value::Int(_) | Value::Bool(_)) {
+                    return Ok(None);
+                }
+                let cached = if let Some(slot) = obj.cache_slots.get(idx)
+                    && slot.key.entry == member.entry
+                    && slot.key.owner.is_none()
+                    && !slot.key.method
+                    && slot.key.name == cm.name
+                {
+                    Some(&slot.value)
+                } else {
+                    fast_lookup_cached(obj, None, &cm.name, member.entry).or_else(|| {
+                        (member.code == usize::MAX && member.ty.is_none()).then(|| {
+                            obj.member_values.get(&CacheKey {
+                                owner: None,
+                                name: cm.name.clone(),
+                                method: false,
+                                entry: member.entry,
+                            })
+                        })?
+                    })
+                };
+                let Some(val) = cached else {
+                    return Ok(None);
+                };
+                pairs.push((cm.key.clone(), val.clone()));
+            }
+            pairs
+        };
+        if entries.is_empty() {
+            return Ok(Some(self.empty_strict_collection(CollectionKind::Map)));
+        }
+        let mut map_index = crate::strict_map::MapIndex::default();
+        let mut all_str_keys = true;
+        let mut all_str_vals = true;
+        let mut all_int_vals = true;
+        for (key, value) in entries {
+            let key_hash = equality::java_hash_on_heap(&self.heap, &key)?;
+            let duplicate = map_index.assoc_candidates(key_hash).any(|slot| {
+                map_index
+                    .entry(slot)
+                    .is_some_and(|e| equality::same_key(&self.heap, &key, &e.key))
+            });
+            if duplicate {
+                return Ok(None);
+            }
+            if !matches!(key, Value::String(_)) {
+                all_str_keys = false;
+            }
+            if !matches!(value, Value::String(_)) {
+                all_str_vals = false;
+            }
+            if !matches!(value, Value::Int(_)) {
+                all_int_vals = false;
+            }
+            map_index.insert_map_entry(key_hash, true, key, value, |existing_key| {
+                equality::java_hash_on_heap(&self.heap, existing_key)
+            })?;
+        }
+        let length = map_index.insertion_order().len();
+        self.heap
+            .note_external_allocation(length.saturating_mul(std::mem::size_of::<Value>() * 2));
+        let map_id = self.heap.allocate(Object {
+            collection_kind: CollectionKind::Map,
+            length,
+            has_object_collection_key: false,
+            map_index: Some(Box::new(map_index)),
+            ..Default::default()
+        });
+        if all_str_keys && self.verified_strict_collections.len() < 16384 {
+            self.verified_strict_collections
+                .insert((map_id, FastStrictTypeKey::MapStrAny), ());
+            if all_str_vals {
+                self.verified_strict_collections
+                    .insert((map_id, FastStrictTypeKey::MapStrStr), ());
+            } else if all_int_vals {
+                self.verified_strict_collections
+                    .insert((map_id, FastStrictTypeKey::MapStrInt), ());
+            }
+        }
+        Ok(Some(map_id))
+    }
+
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn begin_conversion(&mut self, operation: Operation) -> Result<(), RuntimeError> {
         let source = self.conversion_receiver()?;
+        if operation == Operation::ToMap
+            && let Some(map_id) = self.try_fast_to_map_sync(source, false)?
+        {
+            self.stack.push(Value::Object(map_id));
+            let frame = self.frames.last_mut().unwrap();
+            frame.pc = self.program.blocks[frame.block].len() - 1;
+            return Ok(());
+        }
         let kind = self.heap.get(source)?.collection_kind;
         let strict = matches!(
             kind,
@@ -437,13 +634,25 @@ impl Vm {
             .is_some_and(|r| r.shallow)
         {
             self.pop()?;
-            self.frames
-                .last_mut()
-                .unwrap()
-                .conversion_run
-                .as_mut()
-                .unwrap()
-                .shallow = false;
+            let (source, is_to_map) = {
+                let run = self
+                    .frames
+                    .last_mut()
+                    .unwrap()
+                    .conversion_run
+                    .as_mut()
+                    .unwrap();
+                run.shallow = false;
+                (run.source, run.operation == Operation::ToMap)
+            };
+            if is_to_map && let Some(map_id) = self.try_fast_to_map_sync(source, true)? {
+                let frame = self.frames.last_mut().unwrap();
+                frame.conversion_run.take();
+                frame.builders.pop();
+                self.stack.push(Value::Object(map_id));
+                frame.pc = self.program.blocks[frame.block].len() - 1;
+                return Ok(());
+            }
         }
         let (source, operation, member) = loop {
             let run = self
@@ -801,10 +1010,13 @@ impl Vm {
             parent: Some(parent),
             instance_class: class,
             members: members.into(),
-            conversion_delegate: Some(Box::new(Delegate {
-                source,
-                map,
-                fallback: typed,
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                conversion_delegate: Some(Box::new(Delegate {
+                    source,
+                    map,
+                    fallback: typed,
+                })),
+                ..crate::heap::ObjectCold::default()
             })),
             ..Default::default()
         });
@@ -824,8 +1036,7 @@ impl Vm {
         let delegate = self
             .heap
             .get(owner)?
-            .conversion_delegate
-            .as_ref()
+            .conversion_delegate()
             .ok_or_else(|| invalid("delegating property owner"))?
             .clone();
         if delegate.map {
@@ -960,7 +1171,7 @@ mod tests {
             assert!(vm.heap.get(original_id).is_err(), "{kind:?}.{method}");
             let object = vm.heap.get(converted_id).unwrap();
             assert!(object.member_environments.is_empty());
-            assert!(object.conversion_delegate.is_none());
+            assert!(object.conversion_delegate().is_none());
             assert_eq!(object.member_values.len(), 1);
             assert_eq!(
                 object.member_values.values().next(),

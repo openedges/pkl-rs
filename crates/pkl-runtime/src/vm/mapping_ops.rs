@@ -135,7 +135,7 @@ impl Vm {
                     }
                     let object = self.heap.get(current)?;
                     chain.push(current);
-                    if object.mapping_keys.is_some() {
+                    if object.mapping_keys().is_some() {
                         break;
                     }
                     let Some(parent) = object.parent else {
@@ -176,7 +176,7 @@ impl Vm {
         }
         let owner = run.chain[run.owner];
         if !run.building {
-            if let Some(keys) = self.heap.get(owner)?.mapping_keys {
+            if let Some(keys) = self.heap.get(owner)?.mapping_keys() {
                 run.parent_keys = keys;
                 run.owner += 1;
                 self.frames.last_mut().unwrap().mapping_keys = Some(Box::new(run));
@@ -224,7 +224,7 @@ impl Vm {
             .pop()
             .ok_or_else(|| invalid("Mapping.keys builder"))?;
         let result = self.finish_strict_collection(builder)?;
-        self.heap.get_mut(owner)?.mapping_keys = Some(result);
+        self.heap.get_mut(owner)?.cold_mut().mapping_keys = Some(result);
         run.parent_keys = result;
         run.owner += 1;
         run.building = false;
@@ -330,7 +330,7 @@ impl Vm {
                 let recv_obj = self.heap.get(receiver)?;
                 let steal = mode != LookupMode::Contains
                     && recv_obj.members.is_empty()
-                    && recv_obj.collection_default.is_none()
+                    && recv_obj.collection_default().is_none()
                     && matches!(
                         recv_obj.collection_kind,
                         CollectionKind::Mapping | CollectionKind::Listing
@@ -346,7 +346,7 @@ impl Vm {
                         }
                         let owner_obj = self.heap.get(owner_id)?;
                         let matched = if let (Some(index), Some(h)) =
-                            (&owner_obj.declaration_index, hash)
+                            (&owner_obj.declaration_index(), hash)
                             && index.len() == owner_obj.collection_members.len()
                             && index.has_hash()
                         {
@@ -469,7 +469,7 @@ impl Vm {
             }
             Phase::Declaration(_) => {
                 let indices = if let (Some(index), Some(hash)) =
-                    (&object.declaration_index, self.java_hash(&query)?)
+                    (&object.declaration_index(), self.java_hash(&query)?)
                 {
                     index.candidates(Some(hash))
                 } else {
@@ -554,7 +554,7 @@ impl Vm {
         let steal = mode != LookupMode::Contains
             && matches!(phase, Phase::Cache(_))
             && object.members.is_empty()
-            && object.collection_default.is_none()
+            && object.collection_default().is_none()
             && matches!(
                 object.collection_kind,
                 CollectionKind::Mapping | CollectionKind::Listing
@@ -716,7 +716,7 @@ impl Vm {
         // first. Its earlier raw cache lookup has already prepared key hashing.
         // getCachedValue invokes checked cache stealing without a guest call
         // node; preserve that boundary just as the ordinary force path does.
-        if self.heap.get(receiver)?.collection_cast.is_some() {
+        if self.heap.get(receiver)?.collection_cast().is_some() {
             self.frames.last_mut().unwrap().callsite_hidden = true;
         }
         self.force_key_mode_value(
@@ -880,7 +880,7 @@ impl Vm {
         }
         let object = self.heap.get(owner)?;
         let indices = if let (Some(index), Some(hash)) =
-            (&object.declaration_index, self.java_hash(&probe)?)
+            (&object.declaration_index(), self.java_hash(&probe)?)
         {
             index.candidates(Some(hash))
         } else {

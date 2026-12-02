@@ -158,9 +158,10 @@ impl AnalyzerBuilder {
         self
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn with_project_dependencies(mut self, deps: ProjectDependenciesManager) -> Self {
-        self.project_dependencies = Some(deps);
+    /// Configures in-memory project dependencies (`@dep/...` and `projectpackage://` resolution)
+    /// without requiring an on-disk `PklProject` / `PklProject.deps.json` pair.
+    pub fn with_project_dependencies(mut self, deps: crate::project::ProjectDependencies) -> Self {
+        self.project_dependencies = Some(deps.manager);
         self
     }
 
@@ -334,5 +335,348 @@ mod tests {
             .import_graph(["pkl:base"])
             .expect_err("closed analyzer must fail");
         assert_eq!(err.kind(), crate::PklErrorKind::Closed);
+    }
+
+    #[test]
+    fn wave1a_analyze_glob_security_and_parity_regressions() {
+        use crate::{
+            EvaluatorBuilder, ModuleKey, ModuleKeyFactory, ModuleSource, PathElement,
+            ProjectDependencies, ResolvedModuleKey, SecurityManager,
+        };
+        use std::sync::Mutex;
+
+        let base = std::env::temp_dir().join(format!(
+            "pkl-w1a-analyzer-glob-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let bracket_dir = base.join("my[1]");
+        let decoy_bracket = base.join("my1");
+        let brace_dir = base.join("proj{a,b}");
+        let decoy_a = base.join("proja");
+        let decoy_b = base.join("projb");
+        for d in [&bracket_dir, &decoy_bracket, &brace_dir, &decoy_a, &decoy_b] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(bracket_dir.join("main.pkl"), "import* \"*.pkl\"\n").unwrap();
+        std::fs::write(bracket_dir.join("sib.pkl"), "x = 1\n").unwrap();
+        std::fs::write(decoy_bracket.join("decoy.pkl"), "x = 9\n").unwrap();
+
+        std::fs::write(brace_dir.join("main.pkl"), "import* \"*.pkl\"\n").unwrap();
+        std::fs::write(brace_dir.join("inside.pkl"), "x = 2\n").unwrap();
+        std::fs::write(decoy_a.join("leak_a.pkl"), "x = 10\n").unwrap();
+        std::fs::write(decoy_b.join("leak_b.pkl"), "x = 11\n").unwrap();
+
+        // 1. P1-2: Enclosing `my[1]` directory with `rootDir = my[1]` must succeed without
+        //    spurious rootDir escape or matching sibling `my1/`.
+        let canon_bracket = bracket_dir.canonicalize().unwrap();
+        let bracket_main =
+            pkl_host_native::path_to_file_uri(&canon_bracket.join("main.pkl")).to_java_utf8();
+        let bracket_sib =
+            pkl_host_native::path_to_file_uri(&canon_bracket.join("sib.pkl")).to_java_utf8();
+        let analyzer_bracket = Analyzer::builder()
+            .with_root_dir(Some(canon_bracket.clone()))
+            .build()
+            .unwrap();
+        let g_bracket = analyzer_bracket
+            .import_graph([bracket_main.as_str()])
+            .expect("bracketed enclosing dir under rootDir must succeed");
+        let imports: Vec<&str> = g_bracket.imports[&bracket_main]
+            .iter()
+            .map(|i| i.uri.as_str())
+            .collect();
+        assert!(imports.contains(&bracket_sib.as_str()), "{imports:?}");
+        assert!(
+            !imports.iter().any(|u| u.contains("decoy.pkl")),
+            "{imports:?}"
+        );
+
+        // 2. P1-2: Enclosing `proj{a,b}` must NOT brace-expand into `proja/` or `projb/`.
+        let canon_brace = brace_dir.canonicalize().unwrap();
+        let brace_main =
+            pkl_host_native::path_to_file_uri(&canon_brace.join("main.pkl")).to_java_utf8();
+        let brace_inside =
+            pkl_host_native::path_to_file_uri(&canon_brace.join("inside.pkl")).to_java_utf8();
+        let analyzer_default = Analyzer::builder().build().unwrap();
+        let g_brace = analyzer_default
+            .import_graph([brace_main.as_str()])
+            .expect("braced enclosing dir must succeed");
+        let imports: Vec<&str> = g_brace.imports[&brace_main]
+            .iter()
+            .map(|i| i.uri.as_str())
+            .collect();
+        assert!(imports.contains(&brace_inside.as_str()), "{imports:?}");
+        assert!(!imports.iter().any(|u| u.contains("leak_")), "{imports:?}");
+
+        // 3. P2: `[^...]` treats `^` as literal; `[!...]` negates.
+        let cc_dir = base.join("cc");
+        std::fs::create_dir_all(&cc_dir).unwrap();
+        std::fs::write(cc_dir.join("c^.pkl"), "v = 1\n").unwrap();
+        std::fs::write(cc_dir.join("c0.pkl"), "v = 2\n").unwrap();
+        std::fs::write(cc_dir.join("cz.pkl"), "v = 3\n").unwrap();
+        std::fs::write(cc_dir.join("caret.pkl"), "import* \"c[^0].pkl\"\n").unwrap();
+        std::fs::write(cc_dir.join("bang.pkl"), "import* \"c[!0].pkl\"\n").unwrap();
+        let canon_cc = cc_dir.canonicalize().unwrap();
+        let caret_uri =
+            pkl_host_native::path_to_file_uri(&canon_cc.join("caret.pkl")).to_java_utf8();
+        let bang_uri = pkl_host_native::path_to_file_uri(&canon_cc.join("bang.pkl")).to_java_utf8();
+        let g_caret = analyzer_default.import_graph([caret_uri.as_str()]).unwrap();
+        let caret_uris: Vec<&str> = g_caret.imports[&caret_uri]
+            .iter()
+            .map(|i| i.uri.as_str())
+            .collect();
+        assert_eq!(caret_uris.len(), 2, "{caret_uris:?}");
+        assert!(caret_uris.iter().any(|u| u.ends_with("c0.pkl")));
+        assert!(caret_uris.iter().any(|u| u.ends_with("c%5E.pkl")));
+
+        let g_bang = analyzer_default.import_graph([bang_uri.as_str()]).unwrap();
+        let bang_uris: Vec<&str> = g_bang.imports[&bang_uri]
+            .iter()
+            .map(|i| i.uri.as_str())
+            .collect();
+        assert_eq!(bang_uris.len(), 2, "{bang_uris:?}");
+        assert!(bang_uris.iter().any(|u| u.ends_with("cz.pkl")));
+        assert!(bang_uris.iter().any(|u| u.ends_with("c%5E.pkl")));
+
+        // 4. P2: Literal leaf uses `HasElement`: succeeds with `.pkl`-only allowedModules AND
+        //    preserves valid in-`rootDir` symlinks while rejecting escaping symlinks.
+        let leaf_dir = base.join("leaf");
+        let outside_dir = base.join("outside");
+        std::fs::create_dir_all(&leaf_dir).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        std::fs::write(leaf_dir.join("target.pkl"), "ok = true\n").unwrap();
+        std::fs::write(leaf_dir.join("main.pkl"), "import* \"target.pkl\"\n").unwrap();
+        std::fs::write(outside_dir.join("secret.pkl"), "s = 1\n").unwrap();
+        let canon_leaf = leaf_dir.canonicalize().unwrap();
+        let leaf_main =
+            pkl_host_native::path_to_file_uri(&canon_leaf.join("main.pkl")).to_java_utf8();
+        let leaf_target =
+            pkl_host_native::path_to_file_uri(&canon_leaf.join("target.pkl")).to_java_utf8();
+        let analyzer_pkl_only = Analyzer::builder()
+            .with_allowed_modules(vec!["^file:///.*\\.pkl$".into(), "pkl:".into()])
+            .with_root_dir(Some(canon_leaf.clone()))
+            .build()
+            .unwrap();
+        let g_leaf = analyzer_pkl_only
+            .import_graph([leaf_main.as_str()])
+            .expect("literal leaf must pass .pkl-only allowedModules via HasElement");
+        assert_eq!(
+            g_leaf.imports[&leaf_main]
+                .iter()
+                .map(|i| i.uri.as_str())
+                .collect::<Vec<_>>(),
+            vec![leaf_target.as_str()]
+        );
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(
+                canon_leaf.join("target.pkl"),
+                canon_leaf.join("in_link.pkl"),
+            )
+            .unwrap();
+            std::fs::write(canon_leaf.join("sym_ok.pkl"), "import* \"in_link.pkl\"\n").unwrap();
+            let sym_ok =
+                pkl_host_native::path_to_file_uri(&canon_leaf.join("sym_ok.pkl")).to_java_utf8();
+            let sym_in =
+                pkl_host_native::path_to_file_uri(&canon_leaf.join("in_link.pkl")).to_java_utf8();
+            let g_sym_ok = analyzer_pkl_only
+                .import_graph([sym_ok.as_str()])
+                .expect("in-rootDir symlink literal leaf must succeed");
+            assert_eq!(
+                g_sym_ok.imports[&sym_ok]
+                    .iter()
+                    .map(|i| i.uri.as_str())
+                    .collect::<Vec<_>>(),
+                vec![sym_in.as_str()]
+            );
+
+            std::os::unix::fs::symlink(
+                outside_dir.canonicalize().unwrap().join("secret.pkl"),
+                canon_leaf.join("out_link.pkl"),
+            )
+            .unwrap();
+            std::fs::write(canon_leaf.join("sym_bad.pkl"), "import* \"out_link.pkl\"\n").unwrap();
+            let sym_bad =
+                pkl_host_native::path_to_file_uri(&canon_leaf.join("sym_bad.pkl")).to_java_utf8();
+            let err = analyzer_pkl_only
+                .import_graph([sym_bad.as_str()])
+                .expect_err("escaping symlink literal leaf must be denied");
+            assert_eq!(err.kind(), crate::PklErrorKind::Security);
+        }
+
+        // 5. P2: Leading `..` in `projectpackage://` fragment is preserved and fails confinement.
+        let pkg_app = base.join("pkg_app");
+        let pkg_dep = base.join("pkg_dep");
+        std::fs::create_dir_all(&pkg_app).unwrap();
+        std::fs::create_dir_all(&pkg_dep).unwrap();
+        std::fs::write(pkg_dep.join("one.pkl"), "x = 1\n").unwrap();
+        std::fs::write(
+            pkg_app.join("escape_pkg.pkl"),
+            "import* \"projectpackage://example.com/a@1.0.0#/../one.pkl\"\n",
+        )
+        .unwrap();
+        let pkg_deps = ProjectDependencies::builder(&pkg_app)
+            .add_local_dependency("a", "package://example.com/a@1.0.0", &pkg_dep)
+            .build()
+            .unwrap();
+        let analyzer_pkg = Analyzer::builder()
+            .with_project_dependencies(pkg_deps)
+            .build()
+            .unwrap();
+        let esc_pkg_uri = ModuleSource::path(pkg_app.join("escape_pkg.pkl"))
+            .get_uri()
+            .to_string();
+        let pkg_err = analyzer_pkg
+            .import_graph([esc_pkg_uri.as_str()])
+            .expect_err("leading .. in projectpackage fragment must fail confinement");
+        assert_eq!(pkg_err.kind(), crate::PklErrorKind::Security);
+
+        // 6. P2: Invalid glob syntax (cross-`/` braces, nested braces, unclosed `[`, POSIX class,
+        //    extglob, bad escapes) rejected cleanly.
+        let invalid_patterns = [
+            "{sub/a,top}.pkl",
+            "{../secret,top}.pkl",
+            "{foo{bar}}.pkl",
+            "thing[",
+            "[[:alpha:]].pkl",
+            "?(a|b).pkl",
+            "foo\\",
+            "\\a.pkl",
+        ];
+        for (idx, pat) in invalid_patterns.iter().enumerate() {
+            let f = canon_cc.join(format!("invalid_{idx}.pkl"));
+            std::fs::write(&f, format!("import* #\"{pat}\"#\n")).unwrap();
+            let u = pkl_host_native::path_to_file_uri(&f).to_java_utf8();
+            assert!(
+                analyzer_default.import_graph([u.as_str()]).is_err(),
+                "invalid glob pattern `{pat}` must fail"
+            );
+        }
+
+        // 7. P2: Opaque globbable custom reader receives `scheme:dummy` (relative) / absolute URI
+        //    and percent-encodes element names; hierarchical custom `memory:` reader with
+        //    `exclusive_hierarchical_scheme` works alongside `pkl:json` standard fast paths.
+        struct MemKey {
+            uri: String,
+            text: String,
+            hierarchical: bool,
+            globbable: bool,
+            list_log: Arc<Mutex<Vec<String>>>,
+        }
+        impl ModuleKey for MemKey {
+            fn uri(&self) -> &str {
+                &self.uri
+            }
+            fn has_hierarchical_uris(&self) -> bool {
+                self.hierarchical
+            }
+            fn is_local(&self) -> bool {
+                true
+            }
+            fn is_globbable(&self) -> bool {
+                self.globbable
+            }
+            fn resolve(&self, _sm: &dyn SecurityManager) -> crate::Result<ResolvedModuleKey> {
+                Ok(ResolvedModuleKey::virtual_module(
+                    self.uri.clone(),
+                    self.text.clone(),
+                ))
+            }
+            fn list_elements(
+                &self,
+                _sm: &dyn SecurityManager,
+                base_uri: &str,
+            ) -> crate::Result<Vec<PathElement>> {
+                self.list_log.lock().unwrap().push(base_uri.to_string());
+                Ok(vec![
+                    PathElement::new("item one.pkl", false),
+                    PathElement::new("skip.txt", false),
+                ])
+            }
+        }
+        struct OpaqueFactory(Arc<Mutex<Vec<String>>>);
+        impl ModuleKeyFactory for OpaqueFactory {
+            fn create(&self, uri: &str) -> Option<Box<dyn ModuleKey>> {
+                if !uri.starts_with("opm:") {
+                    return None;
+                }
+                let text = if uri == "opm:root" {
+                    "import* \"opm:item*.pkl\"\n"
+                } else {
+                    "v = 1\n"
+                };
+                Some(Box::new(MemKey {
+                    uri: uri.to_string(),
+                    text: text.to_string(),
+                    hierarchical: false,
+                    globbable: true,
+                    list_log: Arc::clone(&self.0),
+                }))
+            }
+        }
+        let op_log = Arc::new(Mutex::new(Vec::new()));
+        let op_analyzer = Analyzer::builder()
+            .with_allowed_modules(vec!["opm:".into(), "pkl:".into()])
+            .add_module_key_factory(Arc::new(OpaqueFactory(Arc::clone(&op_log))))
+            .build()
+            .unwrap();
+        let g_op = op_analyzer.import_graph(["opm:root"]).unwrap();
+        assert_eq!(
+            g_op.imports["opm:root"]
+                .iter()
+                .map(|i| i.uri.as_str())
+                .collect::<Vec<_>>(),
+            vec!["opm:item%20one.pkl"]
+        );
+        assert_eq!(op_log.lock().unwrap().as_slice(), &["opm:item*.pkl"]);
+
+        struct HierMemoryFactory;
+        impl ModuleKeyFactory for HierMemoryFactory {
+            fn exclusive_hierarchical_scheme(&self) -> Option<&str> {
+                Some("memory")
+            }
+            fn create(&self, uri: &str) -> Option<Box<dyn ModuleKey>> {
+                if !uri.starts_with("memory:") {
+                    return None;
+                }
+                let text = match uri {
+                    "memory:/a.pkl" => {
+                        "import \"pkl:json\"\nimport \"./b.pkl\"\nres = new JsonRenderer {}.renderValue(new json.Parser {}.parse(\"\\(b.v)\"))\n"
+                    }
+                    "memory:/b.pkl" => "v = 99\n",
+                    _ => return None,
+                };
+                Some(Box::new(MemKey {
+                    uri: uri.to_string(),
+                    text: text.to_string(),
+                    hierarchical: true,
+                    globbable: false,
+                    list_log: Arc::new(Mutex::new(Vec::new())),
+                }))
+            }
+        }
+        let mut mem_eval = EvaluatorBuilder::preconfigured()
+            .with_module_cache_dir(None)
+            .with_allowed_modules(vec!["pkl:".into(), "memory:".into(), "repl:".into()])
+            .add_module_key_factory(Arc::new(HierMemoryFactory))
+            .build()
+            .unwrap();
+        let rendered = mem_eval
+            .evaluate_expression_string(&ModuleSource::uri("memory:/a.pkl"), "res")
+            .expect("hierarchical memory: factory with pure_standard_host enabled");
+        assert_eq!(rendered.trim(), "99");
+        // Second warm call on same cached memory: module also succeeds!
+        let rendered2 = mem_eval
+            .evaluate_expression_string(&ModuleSource::uri("memory:/a.pkl"), "res")
+            .expect("warm cached memory: evaluation");
+        assert_eq!(rendered2.trim(), "99");
+        mem_eval.close();
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

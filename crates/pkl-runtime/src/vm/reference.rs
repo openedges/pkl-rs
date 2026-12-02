@@ -987,14 +987,7 @@ fn subtype(a: &TypeCheck, b: &TypeCheck, heap: &Heap) -> bool {
 impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn native_reference_method(&mut self, receiver: Value, name: &str) -> Value {
-        let object = self.heap.allocate(Object {
-            native_function: Some(Box::new(NativeFunction {
-                receiver,
-                name: name.into(),
-            })),
-            ..Object::default()
-        });
-        Value::Function(object)
+        Value::Function(self.heap.allocate_native_function(receiver, name))
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
@@ -1008,7 +1001,7 @@ impl Vm {
             // Any methods use the same inherited lookup as ordinary objects.
             return Ok(false);
         }
-        if self.heap.get(id)?.ref_module {
+        if self.heap.get(id)?.ref_module() {
             let value = match (name.as_str(), method) {
                 (Some("Reference"), true) => Value::Function(self.heap.allocate(Object {
                     function: Some(Function {
@@ -1047,7 +1040,7 @@ impl Vm {
             self.stack.push(value);
             return Ok(true);
         }
-        if self.heap.get(id)?.reference.is_none() {
+        if self.heap.get(id)?.reference().is_none() {
             return Ok(false);
         }
         let value = if method {
@@ -1156,7 +1149,10 @@ impl Vm {
             forced: false,
         };
         let object = self.heap.allocate(Object {
-            reference: Some(Box::new(reference)),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                reference: Some(Box::new(reference)),
+                ..crate::heap::ObjectCold::default()
+            })),
             ..Object::default()
         });
         self.stack.push(Value::Object(object));
@@ -1229,8 +1225,8 @@ impl Vm {
         let reference = self
             .heap
             .get(id)?
-            .reference
-            .clone()
+            .reference()
+            .cloned()
             .ok_or_else(|| invalid("reference native receiver"))?;
         let value = match native.name.as_ref() {
             "getDomain" => reference.domain,
@@ -1382,8 +1378,8 @@ impl Vm {
         let mut reference = self
             .heap
             .get(id)?
-            .reference
-            .clone()
+            .reference()
+            .cloned()
             .ok_or_else(|| invalid("missing reference payload"))?;
         let types = if let TypeCheck::Union { types, .. } = reference.referent.resolved() {
             types.clone()
@@ -1428,7 +1424,10 @@ impl Vm {
             .path
             .push(self.reference_access_value(property, key));
         Ok(Some(Value::Object(self.heap.allocate(Object {
-            reference: Some(reference),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                reference: Some(Box::new(reference)),
+                ..crate::heap::ObjectCold::default()
+            })),
             ..Object::default()
         }))))
     }
@@ -1727,17 +1726,29 @@ impl Vm {
                     CollectionKind::List | CollectionKind::Listing
                         if matches!(key, Value::Int(_)) =>
                     {
-                        normalize(&arguments[0].0, &self.program.module_name)
+                        // Apple Pkl 0.33.1 (#1993): unparameterized raw List/Listing resolves to unknown.
+                        if let Some((elem, _)) = arguments.first() {
+                            normalize(elem, &self.program.module_name)
+                        } else {
+                            TypeCheck::Unknown
+                        }
                     }
-                    CollectionKind::Mapping | CollectionKind::Map
-                        if reference_key_matches(
-                            &arguments[0].0,
-                            key,
-                            &self.heap,
-                            &self.program.module_name,
-                        ) =>
-                    {
-                        normalize(&arguments[1].0, &self.program.module_name)
+                    CollectionKind::Mapping | CollectionKind::Map => {
+                        // Apple Pkl 0.33.1 (#1993): unparameterized raw Map/Mapping accepts any key and resolves to unknown.
+                        if arguments.is_empty() {
+                            TypeCheck::Unknown
+                        } else if arguments.len() >= 2
+                            && reference_key_matches(
+                                &arguments[0].0,
+                                key,
+                                &self.heap,
+                                &self.program.module_name,
+                            )
+                        {
+                            normalize(&arguments[1].0, &self.program.module_name)
+                        } else {
+                            return Ok(Candidate::Unavailable);
+                        }
                     }
                     _ => return Ok(Candidate::Unavailable),
                 }
@@ -2351,13 +2362,16 @@ mod generic_metadata_tests {
         let key = vm.heap.allocate(Object::default());
         let subscript = vm.reference_access_value(None, Some(Value::Object(key)));
         let reference = Value::Object(vm.heap.allocate(Object {
-            reference: Some(Box::new(Reference {
-                domain: Value::Null,
-                data: Value::Null,
-                path: vec![property.clone(), subscript.clone()],
-                referent: TypeCheck::Int,
-                classes: vec![],
-                forced: false,
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                reference: Some(Box::new(Reference {
+                    domain: Value::Null,
+                    data: Value::Null,
+                    path: vec![property.clone(), subscript.clone()],
+                    referent: TypeCheck::Int,
+                    classes: vec![],
+                    forced: false,
+                })),
+                ..crate::heap::ObjectCold::default()
             })),
             ..Object::default()
         }));

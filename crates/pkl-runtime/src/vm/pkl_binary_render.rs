@@ -94,14 +94,14 @@ impl Vm {
     ) -> Result<(PklString, PklString), RuntimeError> {
         let object = self.heap.get(alias)?;
         let stored_name = object
-            .type_alias
-            .clone()
+            .type_alias()
+            .cloned()
             .ok_or_else(|| invalid("pkl-binary type alias name"))?;
         let metadata = object
-            .declaration_code
+            .declaration_code()
             .and_then(|code| self.program.metadata.get(code));
         let qualified = object
-            .declaration_code
+            .declaration_code()
             .and_then(|code| self.program.declaration_source(code))
             .zip(metadata.and_then(|metadata| metadata.source.as_ref()))
             .map(|(declaration, source)| {
@@ -127,7 +127,7 @@ impl Vm {
                     .map(|source| source.uri.clone())
             })
             .or_else(|| {
-                (object.declaration_code.is_none() && object.type_alias_declaration.is_none())
+                (object.declaration_code().is_none() && object.type_alias_declaration().is_none())
                     .then(|| "pkl:base".into())
             })
             .ok_or_else(|| invalid("pkl-binary type alias has no declaration URI"))?;
@@ -176,7 +176,7 @@ impl Vm {
                     return Ok(false);
                 }
                 let object = self.heap.get(receiver)?;
-                if let Some(pair) = object.pair.clone() {
+                if let Some(pair) = object.pair() {
                     run.binary.array(3)?;
                     run.binary.integer(0x09)?;
                     // VmPklBinaryEncoder.visitPair calls visit directly, without
@@ -185,18 +185,18 @@ impl Vm {
                     run.value(pair[0].clone(), depth, false, false, false, path);
                     return Ok(false);
                 }
-                if let Some(reference) = object.reference.clone() {
+                if let Some(reference) = object.reference() {
                     run.binary.array(4)?;
                     run.binary.integer(0x20)?;
                     for access in reference.path.iter().rev() {
                         run.value(access.clone(), depth, false, false, false, path.clone());
                     }
                     run.tasks.push(Task::BinaryArray(reference.path.len()));
-                    run.value(reference.data, depth, false, false, false, path.clone());
-                    run.value(reference.domain, depth, false, false, false, path);
+                    run.value(reference.data.clone(), depth, false, false, false, path.clone());
+                    run.value(reference.domain.clone(), depth, false, false, false, path);
                     return Ok(false);
                 }
-                if object.foreign_map_entry.is_some() {
+                if object.foreign_map_entry().is_some() {
                     return Err(RuntimeError::foreign(
                         crate::java_exception::provenance::ForeignOperation::KeyValueHolderTypeVisitor { is_set: false },
                         "Unknown VM value type: java.util.KeyValueHolder",
@@ -337,7 +337,7 @@ impl Vm {
                 let length = if kind == CollectionKind::Mapping {
                     self.heap
                         .get(receiver)?
-                        .mapping_length
+                        .mapping_length()
                         .ok_or_else(|| invalid("pkl-binary Mapping length"))?
                 } else {
                     length
@@ -482,7 +482,7 @@ impl Vm {
                     return false;
                 };
                 active.push(*id);
-                let ok = if let Some(pair) = obj.pair.as_deref() {
+                let ok = if let Some(pair) = obj.pair() {
                     wire.array(3).is_ok()
                         && wire.integer(0x09).is_ok()
                         && self.try_fast_encode_binary_value(
@@ -594,7 +594,7 @@ impl Vm {
                 let end = base + count;
                 self.heap
                     .get_fast(id)
-                    .is_some_and(|obj| obj.mapping_length == Some(count))
+                    .is_some_and(|obj| obj.mapping_length() == Some(count))
                     && wire.array(2).is_ok()
                     && wire.integer(0x03).is_ok()
                     && wire.map(count).is_ok()

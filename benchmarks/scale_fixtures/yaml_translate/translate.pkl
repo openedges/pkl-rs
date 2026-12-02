@@ -1,0 +1,81 @@
+/// Synthetic ~12 KB YAML translation benchmark:
+/// Parses YAML via `pkl:yaml`, performs recursive tree-walk flattening via
+/// `Map().put(...)` folds (~450-500 entries), and renders JSON via `pkl:json`.
+module synth.yaml.Translate
+
+import "pkl:yaml"
+import "pkl:json"
+
+local rawYaml: String = read?("prop:bench.yaml") ?? read("sample_config.yaml").text
+local yamlParser = new yaml.Parser {}
+local jsonRenderer = new JsonRenderer {
+  omitNullProperties = true
+  indent = "  "
+}
+
+function mergeMaps(base: Map<String, Any>, extra: Map<String, Any>): Map<String, Any> =
+  extra.keys.toList().fold(base, (acc, k) -> acc.put(k, extra[k]))
+
+function flattenNode(prefix: String, value: Any?): Map<String, Any> =
+  if (value is Mapping)
+    value.keys.toList().fold(Map(), (acc, k) ->
+      let (childKey = if (prefix.isEmpty) k.toString() else "\(prefix).\(k)")
+        mergeMaps(acc, flattenNode(childKey, value[k]))
+    )
+  else if (value is Dynamic)
+    let (m = value.toMap())
+      m.keys.toList().fold(Map(), (acc, k) ->
+        let (childKey = if (prefix.isEmpty) k.toString() else "\(prefix).\(k)")
+          mergeMaps(acc, flattenNode(childKey, m[k]))
+      )
+  else if (value is Listing)
+    value.toList().foldIndexed(Map(), (idx, acc, item) ->
+      mergeMaps(acc, flattenNode("\(prefix)[\(idx)]", item))
+    )
+  else if (value is List)
+    value.foldIndexed(Map(), (idx, acc, item) ->
+      mergeMaps(acc, flattenNode("\(prefix)[\(idx)]", item))
+    )
+  else if (value == null)
+    Map()
+  else
+    Map(prefix, value)
+
+function classifyKey(k: String): String =
+  if (k.startsWith("services.")) "service"
+  else if (k.startsWith("policies.")) "policy"
+  else if (k.startsWith("globals.")) "global"
+  else "metadata"
+
+function buildCategoryCounts(flat: Map<String, Any>): Map<String, Int> =
+  flat.keys.toList().fold(Map(), (acc, k) ->
+    let (cat = classifyKey(k))
+      acc.put(cat, (acc.getOrNull(cat) ?? 0) + 1)
+  )
+
+function normalizeEntries(flat: Map<String, Any>, seed: Int): Map<String, Any> =
+  flat.keys.toList().fold(Map(), (acc, k) ->
+    let (v = flat[k])
+      if (v is Int) acc.put(k, v + seed)
+      else if (v is String) acc.put(k, v.trim())
+      else acc.put(k, v)
+  )
+
+function run(seed: Int): String =
+  let (parsed = yamlParser.parse(rawYaml))
+    let (flat = flattenNode("", parsed))
+      let (normalized = normalizeEntries(flat, seed))
+        let (counts = buildCategoryCounts(normalized))
+          let (intSum = normalized.values.toList().filter((v) -> v is Int).fold(0, (a, b) -> a + (b as Int)))
+            jsonRenderer.renderValue(new Dynamic {
+              schemaVersion = 1
+              sourceBytes = rawYaml.length
+              entryCount = normalized.length
+              intChecksum = intSum
+              categoryCounts = counts
+              entries = normalized
+            }) + "\n"
+
+output {
+  text = run(0)
+}

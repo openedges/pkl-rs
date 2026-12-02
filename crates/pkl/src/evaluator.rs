@@ -441,9 +441,10 @@ impl EvaluatorBuilder {
         self
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn with_project_dependencies(mut self, deps: ProjectDependenciesManager) -> Self {
-        self.project_dependencies = Some(deps);
+    /// Configures in-memory project dependencies (`@dep/...` and `projectpackage://` resolution)
+    /// without requiring an on-disk `PklProject` / `PklProject.deps.json` pair.
+    pub fn with_project_dependencies(mut self, deps: crate::project::ProjectDependencies) -> Self {
+        self.project_dependencies = Some(deps.manager);
         self
     }
 
@@ -1223,18 +1224,19 @@ new Mapping {
             _ => return Ok(TestSectionResults::empty(TestSectionName::Facts)),
         };
 
-        let fact_spans = module_source_text
-            .map(extract_fact_spans)
-            .unwrap_or_default();
+        // Parse source spans lazily only if a fact evaluates to `false`.
+        let mut fact_spans = None;
         let mut results = Vec::with_capacity(groups.len());
 
+        // Evaluate each fact strictly once in index order so throwing facts never re-run side
+        // effects (`trace()`, `warn()`, HTTP, external readers) and `power_assertions` diagnostics
+        // stay ordered before subsequent groups.
         for (group_key, len_val) in groups {
             let group_name = group_key.to_java_key_string().to_java_utf8();
             let count = match len_val {
                 DecodedValue::Int(n) if *n >= 0 => *n as usize,
                 _ => 0,
             };
-            let group_locs = fact_spans.get(&group_name);
             let mut total_asserts = 0usize;
             let mut failures = Vec::new();
             let mut errors = Vec::new();
@@ -1248,10 +1250,15 @@ new Mapping {
                             PklError::decode(format!("Failed to decode fact value: {err}"))
                         })?;
                         if matches!(decoded, DecodedValue::Bool(false)) {
+                            let spans = fact_spans.get_or_insert_with(|| {
+                                module_source_text
+                                    .map(extract_fact_spans)
+                                    .unwrap_or_default()
+                            });
                             let failure = self.build_fact_failure(
                                 source,
                                 module_uri,
-                                group_locs.and_then(|v| v.get(idx)),
+                                spans.get(&group_name).and_then(|v| v.get(idx)),
                                 idx,
                             )?;
                             failures.push(failure);
@@ -2018,6 +2025,274 @@ mod tests {
             "expected second run to observe modified *-expected.pcf, got: {second:?}"
         );
 
+        evaluator.close();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wave1a_optimistic_batch_facts_and_in_memory_project_dependencies() {
+        let dir = std::env::temp_dir().join(format!(
+            "pkl-w1a-eval-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let lib_dir = dir.join("embedded_lib");
+        std::fs::create_dir_all(&lib_dir).unwrap();
+        std::fs::write(lib_dir.join("consts.pkl"), "answer = 42\n").unwrap();
+        let main_path = dir.join("main.pkl");
+        std::fs::write(
+            &main_path,
+            "import \"@mylib/consts.pkl\"\nres = consts.answer\n",
+        )
+        .unwrap();
+
+        // 1. In-memory ProjectDependencies works on both EvaluatorBuilder and AnalyzerBuilder
+        //    without any on-disk PklProject / PklProject.deps.json.
+        let deps = crate::ProjectDependencies::builder(&dir)
+            .add_local_dependency("mylib", "package://example.com/mylib@1.0.0", "embedded_lib")
+            .build()
+            .expect("build in-memory ProjectDependencies");
+
+        let mut evaluator = EvaluatorBuilder::preconfigured()
+            .with_module_cache_dir(None)
+            .with_project_dependencies(deps.clone())
+            .with_power_assertions(true)
+            .build()
+            .expect("build evaluator with in-memory deps");
+        let val = evaluator
+            .evaluate_expression(&ModuleSource::path(&main_path), "res")
+            .expect("evaluate @mylib import");
+        assert_eq!(val, crate::PklValue::Int(42));
+
+        let analyzer = crate::AnalyzerBuilder::preconfigured()
+            .with_project_dependencies(deps)
+            .build()
+            .expect("build analyzer with in-memory deps");
+        let main_uri = ModuleSource::path(&main_path).get_uri().to_string();
+        let graph = analyzer
+            .import_graph([main_uri.as_str()])
+            .expect("analyze @mylib import");
+        let imports = graph.imports.get(&main_uri).expect("main imports");
+        assert!(
+            imports
+                .iter()
+                .any(|i| i.uri == "projectpackage://example.com/mylib@1.0.0#/consts.pkl"),
+            "{imports:?}"
+        );
+
+        // 2. Optimistic batch fact evaluation: all-passing multi-group suite.
+        let pass_test = dir.join("pass_test.pkl");
+        std::fs::write(
+            &pass_test,
+            r#"amends "pkl:test"
+
+facts {
+  ["math"] {
+    1 + 1 == 2
+    2 * 3 == 6
+  }
+  ["strings"] {
+    "abc".length == 3
+  }
+}
+"#,
+        )
+        .unwrap();
+        let pass_res = evaluator
+            .evaluate_test(&ModuleSource::path(&pass_test), false)
+            .expect("evaluate passing test");
+        assert!(!pass_res.failed(), "{pass_res:?}");
+        assert_eq!(pass_res.facts.results.len(), 2);
+        assert_eq!(pass_res.facts.results[0].total_asserts, 2);
+        assert_eq!(pass_res.facts.results[1].total_asserts, 1);
+
+        // 3. Single-pass fact evaluation with mixed failures + throwing fact + trace():
+        //    throwing facts must run strictly ONCE (no duplicate `trace()` side effects),
+        //    failures in group 1 with power assertions must run before group 2 traces, and
+        //    errors in one fact never abort other facts or groups.
+        let logger = Arc::new(crate::BufferedLogger::new(crate::Loggers::noop()));
+        let mut logged_eval = EvaluatorBuilder::preconfigured()
+            .with_module_cache_dir(None)
+            .with_logger(logger.clone())
+            .with_power_assertions(true)
+            .build()
+            .expect("build logged evaluator");
+        let mixed_test = dir.join("mixed_test.pkl");
+        std::fs::write(
+            &mixed_test,
+            r#"amends "pkl:test"
+
+facts {
+  ["logged_pass"] {
+    trace("ok0") == "ok0"
+    trace("fail_g1") == "nope"
+  }
+  ["throws_mid"] {
+    true
+    trace("boom1") == "boom1" && throw("boom-fact")
+    2 + 2 == 5
+  }
+  ["after_throw"] {
+    trace("after_g3") == "after_g3"
+    false
+  }
+}
+"#,
+        )
+        .unwrap();
+        let mixed_res = logged_eval
+            .evaluate_test(&ModuleSource::path(&mixed_test), false)
+            .expect("evaluate mixed test");
+        assert!(mixed_res.failed());
+        assert_eq!(mixed_res.facts.results.len(), 3);
+        assert_eq!(mixed_res.facts.results[0].total_asserts, 2);
+        assert_eq!(mixed_res.facts.results[0].failures.len(), 1);
+        assert_eq!(mixed_res.facts.results[0].errors.len(), 0);
+        assert_eq!(mixed_res.facts.results[1].total_asserts, 3);
+        assert_eq!(mixed_res.facts.results[1].errors.len(), 1);
+        assert_eq!(mixed_res.facts.results[1].failures.len(), 1);
+        assert_eq!(mixed_res.facts.results[2].total_asserts, 2);
+        assert_eq!(mixed_res.facts.results[2].failures.len(), 1);
+        assert_eq!(mixed_res.facts.results[2].errors.len(), 0);
+        let logs = logger.logs();
+        let ok0_lines = logs.lines().filter(|l| l.contains("ok0")).count();
+        let boom1_lines = logs.lines().filter(|l| l.contains("boom1")).count();
+        assert_eq!(
+            ok0_lines, 1,
+            "trace() in passing fact must execute strictly once; logs={logs:?}"
+        );
+        assert_eq!(
+            boom1_lines, 1,
+            "trace() in throwing fact must execute strictly once; logs={logs:?}"
+        );
+        let first_fail_g1 = logs.find("fail_g1").expect("fail_g1 trace present");
+        let last_fail_g1 = logs.rfind("fail_g1").expect("fail_g1 trace present");
+        let boom1_pos = logs.find("boom1").expect("boom1 trace present");
+        let after_g3_pos = logs.find("after_g3").expect("after_g3 trace present");
+        assert!(
+            first_fail_g1 <= last_fail_g1 && last_fail_g1 < boom1_pos && boom1_pos < after_g3_pos,
+            "power-assertion diagnostics for group 1 must stay ordered before later groups; logs={logs:?}"
+        );
+
+        // 4. `ProjectDependenciesBuilder::build()` input validation & lexical normalization.
+        let valid_sha = "a".repeat(64);
+        let other_sha = "b".repeat(64);
+        // Reject invalid project_base_uri values
+        for bad_uri in [
+            "",
+            "memory:opaque",
+            "relative/path",
+            "file:///tmp/proj?q=1",
+            "file:///tmp/proj#frag",
+            "file:///tmp/bad space",
+            "1bad:/tmp/proj",
+            "file:///tmp/nul\0dir",
+        ] {
+            assert!(
+                crate::ProjectDependencies::builder_for_uri(bad_uri, &dir)
+                    .build()
+                    .is_err(),
+                "expected invalid project_base_uri `{bad_uri:?}` to fail"
+            );
+        }
+        // Reject invalid / duplicate dependency names
+        for bad_name in ["", "@dep", "a/b", "a\\b", "bad name", "bad\0name"] {
+            assert!(
+                crate::ProjectDependencies::builder(&dir)
+                    .add_local_dependency(bad_name, "package://example.com/lib@1.0.0", &lib_dir)
+                    .build()
+                    .is_err(),
+                "expected invalid dependency name `{bad_name:?}` to fail"
+            );
+        }
+        assert!(
+            crate::ProjectDependencies::builder(&dir)
+                .add_local_dependency("dup", "package://example.com/a@1.0.0", &lib_dir)
+                .add_remote_dependency("dup", "package://example.com/b@1.0.0", &valid_sha)
+                .build()
+                .is_err(),
+            "duplicate dependency names across local/remote must fail"
+        );
+        // Reject empty / NUL local_dir; accept relative `../` local_dir normalized lexically
+        assert!(
+            crate::ProjectDependencies::builder(&dir)
+                .add_local_dependency("mylib", "package://example.com/mylib@1.0.0", "")
+                .build()
+                .is_err(),
+            "empty local_dir must fail"
+        );
+        assert!(
+            crate::ProjectDependencies::builder(&dir)
+                .add_local_dependency("mylib", "package://example.com/mylib@1.0.0", "bad\0dir")
+                .build()
+                .is_err(),
+            "NUL local_dir must fail"
+        );
+        let nested_project = dir.join("nested");
+        std::fs::create_dir_all(&nested_project).unwrap();
+        let rel_deps = crate::ProjectDependencies::builder(&nested_project)
+            .add_local_dependency(
+                "mylib",
+                "package://example.com/mylib@1.0.0",
+                "../embedded_lib",
+            )
+            .build()
+            .expect("relative ../ local_dir must normalize lexically");
+        let mut rel_eval = EvaluatorBuilder::preconfigured()
+            .with_module_cache_dir(None)
+            .with_project_dependencies(rel_deps)
+            .build()
+            .expect("build evaluator with normalized relative local dep");
+        let nested_main = nested_project.join("main.pkl");
+        std::fs::write(
+            &nested_main,
+            "import \"@mylib/consts.pkl\"\nres = consts.answer\n",
+        )
+        .unwrap();
+        assert_eq!(
+            rel_eval
+                .evaluate_output_text(&ModuleSource::path(&nested_main))
+                .expect("evaluate normalized ../ local dep"),
+            "res = 42\n"
+        );
+        rel_eval.close();
+        // Reject invalid or mismatched remote sha256
+        for bad_sha in ["", "deadbeef", &"z".repeat(64), &"a".repeat(63)] {
+            assert!(
+                crate::ProjectDependencies::builder(&dir)
+                    .add_remote_dependency("rem", "package://example.com/rem@1.0.0", bad_sha)
+                    .build()
+                    .is_err(),
+                "expected invalid sha256 `{bad_sha}` to fail"
+            );
+        }
+        assert!(
+            crate::ProjectDependencies::builder(&dir)
+                .add_remote_dependency(
+                    "rem",
+                    format!("package://example.com/rem@1.0.0::sha256:{other_sha}"),
+                    &valid_sha,
+                )
+                .build()
+                .is_err(),
+            "mismatched embedded package URI checksum must fail"
+        );
+        assert!(
+            crate::ProjectDependencies::builder(&dir)
+                .add_remote_dependency(
+                    "rem",
+                    format!("package://example.com/rem@1.0.0::sha256:{valid_sha}"),
+                    valid_sha.to_ascii_uppercase(),
+                )
+                .build()
+                .is_ok(),
+            "matching 64-hex sha256 (case-insensitive) must succeed"
+        );
+
+        logged_eval.close();
         evaluator.close();
         let _ = std::fs::remove_dir_all(&dir);
     }

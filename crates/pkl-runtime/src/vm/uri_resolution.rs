@@ -377,13 +377,32 @@ impl Vm {
         module: Option<ModuleIdentity>,
         mut remaining: VecDeque<Preparation>,
     ) -> Result<(), RuntimeError> {
+        let mut pending_unit: Option<UnitId> = None;
+        let mut pending_updates: crate::heap::FastMap<Span, (PklString, PklString)> =
+            crate::heap::FastMap::default();
+        let flush_updates =
+            |program: &mut Arc<Program>,
+             pending_unit: &mut Option<UnitId>,
+             pending_updates: &mut crate::heap::FastMap<Span, (PklString, PklString)>| {
+                if let Some(unit) = pending_unit.take()
+                    && !pending_updates.is_empty()
+                {
+                    Arc::make_mut(program)
+                        .update_import_uris(unit, |span| pending_updates.get(&span));
+                    pending_updates.clear();
+                }
+            };
         while let Some(step) = remaining.pop_front() {
             match step {
-                Preparation::Failure(error) => return Err(error),
+                Preparation::Failure(error) => {
+                    flush_updates(&mut self.program, &mut pending_unit, &mut pending_updates);
+                    return Err(error);
+                }
                 Preparation::Import(mut current) => {
                     // AstBuilder.doVisitImport rejects glob triple dots before
                     // resolveImport or module factory selection, even unforced.
                     if current.glob && current.spec.authored.starts_with("...") {
+                        flush_updates(&mut self.program, &mut pending_unit, &mut pending_updates);
                         let mut error = RuntimeError::new(
                             ErrorKind::Type,
                             "Cannot combine glob imports with triple-dot module URIs.",
@@ -399,21 +418,30 @@ impl Vm {
                     }
                     // AstBuilder creates the operand URI before calling the
                     // declaration key's resolver, including for custom keys.
-                    let (parsed_authored, _) =
-                        crate::host::resources::prepare_module_uri(&current.spec.authored, None)
-                            .map_err(|mut error| {
-                                if current
-                                    .origin
-                                    .source
-                                    .as_ref()
-                                    .is_some_and(|s| s.uri == "repl:text")
-                                {
-                                    error.suppress_repl_preamble_strip = true;
-                                }
-                                error.insert_frame(0, current.origin.clone());
-                                error.span = Some(current.spec.span);
-                                error
-                            })?;
+                    let (parsed_authored, _) = match crate::host::resources::prepare_module_uri(
+                        &current.spec.authored,
+                        None,
+                    ) {
+                        Ok(pair) => pair,
+                        Err(mut error) => {
+                            flush_updates(
+                                &mut self.program,
+                                &mut pending_unit,
+                                &mut pending_updates,
+                            );
+                            if current
+                                .origin
+                                .source
+                                .as_ref()
+                                .is_some_and(|s| s.uri == "repl:text")
+                            {
+                                error.suppress_repl_preamble_strip = true;
+                            }
+                            error.insert_frame(0, current.origin.clone());
+                            error.span = Some(current.spec.span);
+                            return Err(error);
+                        }
+                    };
                     let is_dep_notation = parsed_authored.starts_with("@");
                     let unit_key = self.program.units[current.spec.unit.0 as usize].key.clone();
                     let key_to_resolve = if let Some(key) = unit_key {
@@ -448,8 +476,20 @@ impl Vm {
                     } else {
                         None
                     };
+                    let triple_path =
+                        match crate::host::resources::import_triple_path(&parsed_authored) {
+                            Ok(path) => path,
+                            Err(error) => {
+                                flush_updates(
+                                    &mut self.program,
+                                    &mut pending_unit,
+                                    &mut pending_updates,
+                                );
+                                return Err(error);
+                            }
+                        };
                     if current.prepared_uri.is_none()
-                        && crate::host::resources::import_triple_path(&parsed_authored)?.is_none()
+                        && triple_path.is_none()
                         && let Some(key) = key_to_resolve
                     {
                         if self.pure_standard_host
@@ -464,6 +504,11 @@ impl Vm {
                         {
                             current.prepared_uri = Some(resolved);
                         } else {
+                            flush_updates(
+                                &mut self.program,
+                                &mut pending_unit,
+                                &mut pending_updates,
+                            );
                             let key = key.clone();
                             let authored_uri = parsed_authored.clone();
                             self.frames.last_mut().unwrap().uri_resolution =
@@ -484,7 +529,7 @@ impl Vm {
                             });
                         }
                     }
-                    let (absolute, original) = crate::host::resources::prepare_module_uri(
+                    let (absolute, original) = match crate::host::resources::prepare_module_uri(
                         current
                             .prepared_uri
                             .as_ref()
@@ -494,38 +539,54 @@ impl Vm {
                         } else {
                             module.as_ref().map(|m| &m.original_uri)
                         },
-                    )
-                    .map_err(|mut error| {
-                        if current
-                            .origin
-                            .source
-                            .as_ref()
-                            .is_some_and(|s| s.uri == "repl:text")
-                        {
-                            error.suppress_repl_preamble_strip = true;
+                    ) {
+                        Ok(pair) => pair,
+                        Err(mut error) => {
+                            flush_updates(
+                                &mut self.program,
+                                &mut pending_unit,
+                                &mut pending_updates,
+                            );
+                            if current
+                                .origin
+                                .source
+                                .as_ref()
+                                .is_some_and(|s| s.uri == "repl:text")
+                            {
+                                error.suppress_repl_preamble_strip = true;
+                            }
+                            error.insert_frame(0, current.origin.clone());
+                            error.span = Some(current.spec.span);
+                            return Err(error);
                         }
-                        error.insert_frame(0, current.origin.clone());
-                        error.span = Some(current.spec.span);
-                        error
-                    })?;
+                    };
                     current.spec.absolute_uri = absolute.clone();
                     current.spec.original_uri = original.clone();
-                    let Some(path) = crate::host::resources::import_triple_path(&parsed_authored)?
-                    else {
-                        let prepared = (absolute, original);
-                        Arc::make_mut(&mut self.program)
-                            .update_import_uris(current.spec.unit, |span| {
-                                (span == current.spec.span).then_some(&prepared)
-                            });
+                    let Some(path) = triple_path else {
+                        if pending_unit != Some(current.spec.unit) {
+                            flush_updates(
+                                &mut self.program,
+                                &mut pending_unit,
+                                &mut pending_updates,
+                            );
+                            pending_unit = Some(current.spec.unit);
+                        }
+                        pending_updates.insert(current.spec.span, (absolute, original));
                         if current.clause
                             && self.program.units[current.spec.unit.0 as usize]
                                 .build
                                 .is_some()
                         {
+                            flush_updates(
+                                &mut self.program,
+                                &mut pending_unit,
+                                &mut pending_updates,
+                            );
                             return self.start_clause_selection(module, current, remaining);
                         }
                         continue;
                     };
+                    flush_updates(&mut self.program, &mut pending_unit, &mut pending_updates);
                     let module = module.ok_or_else(|| {
                         RuntimeError::new(
                             ErrorKind::Unsupported,
@@ -544,6 +605,7 @@ impl Vm {
                 }
             }
         }
+        flush_updates(&mut self.program, &mut pending_unit, &mut pending_updates);
         self.finish_module_build()?;
         self.state = State::Running;
         Ok(())

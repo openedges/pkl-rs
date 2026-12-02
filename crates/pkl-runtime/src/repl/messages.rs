@@ -1,7 +1,7 @@
-//! Exact Pkl 0.33.0 REPL text constants mirroring `org.pkl.cli.repl.ReplMessages`.
+//! Exact Pkl 0.33.1 REPL text constants mirroring `org.pkl.cli.repl.ReplMessages`.
 
 /// Welcome banner printed once at REPL startup (`ReplMessages.welcome`).
-pub const WELCOME: &str = "Welcome to Pkl 0.33.0.\nType an expression to have it evaluated.\nType `:help` or `:examples` for more information.";
+pub const WELCOME: &str = "Welcome to Pkl 0.33.1.\nType an expression to have it evaluated.\nType `:help` or `:examples` for more information.";
 
 /// Output of `:help` (`ReplMessages.help`, includes trailing newline matching Kotlin `trimIndent()`).
 pub const HELP: &str = "\
@@ -78,7 +78,7 @@ Inheritance:
 
 For more examples, see the Language Reference{mac_hint}:
 
-https://pkl-lang.org/main/0.33.0/language-reference/
+https://pkl-lang.org/main/0.33.1/language-reference/
 "
     )
 }

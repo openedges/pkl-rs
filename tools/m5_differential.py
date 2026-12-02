@@ -73,7 +73,7 @@ DEFAULT_PKLDOC_BIN = "pkldoc"
 DEFAULT_API_PROBE_PACKAGE = "pkl-lang"
 DEFAULT_API_PROBE_EXAMPLE = "pkl_m5_api_probe"
 
-NATIVE_VERSION_RE = re.compile(rb"^(Pkl|pkldoc) 0\.33\.0 \(([^,]+), Java [^\)]+\)\n$")
+NATIVE_VERSION_RE = re.compile(rb"^(Pkl|pkldoc) 0\.33\.1 \(([^,]+), Java [^\)]+\)\n$")
 PKLDOC_WROTE_FILE_RE = re.compile(rb"^Wrote file file:[^\r\n]+$")
 PKLDOC_LOADING_PKG_RE = re.compile(rb"^Loading package data for file:[^\r\n]+$")
 PKLDOC_MIGRATED_RE = re.compile(rb"^Migrated ([0-9]+) packages \(([^\r\n]+)\)$")
@@ -325,7 +325,7 @@ def check_native_version_contract(expected: dict, actual: dict) -> list[str]:
         return diffs
     tool_name, os_part = m.group(1), m.group(2)
     rust_tool_name = b"pkl-rs" if tool_name == b"Pkl" else b"pkldoc-rs"
-    expected_native_stdout = rust_tool_name + b" 0.33.0 (" + os_part + b", native)\n"
+    expected_native_stdout = rust_tool_name + b" 0.33.1 (" + os_part + b", native)\n"
     if actual["exit_code"] != 0:
         diffs.append("exit_code")
     if actual["stderr"] != b"":
@@ -920,11 +920,16 @@ def snapshot_rust_sources(root: Path) -> dict[str, str]:
 
 
 def build_bin(root: Path, package: str, bin_name: str, target_dir: Path, output: Path) -> tuple[Path, dict]:
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    if not cargo_bin:
+        raise ValueError(
+            "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+        )
     cmd = [
-        "cargo", "build", "--release", "-p", package,
+        cargo_bin, "build", "--release", "-p", package,
         "--bin", bin_name, "--locked", "--target-dir", str(target_dir),
     ]
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, timeout=600)
+    proc = subprocess.run(cmd, cwd=root, env=oracle.cargo_subprocess_env(cargo_bin), capture_output=True, timeout=600)
     (output / f"build-{bin_name}.stdout.bin").write_bytes(proc.stdout)
     (output / f"build-{bin_name}.stderr.bin").write_bytes(proc.stderr)
     rec = {
@@ -947,11 +952,16 @@ def build_bin(root: Path, package: str, bin_name: str, target_dir: Path, output:
 
 
 def build_example(root: Path, package: str, example_name: str, target_dir: Path, output: Path) -> tuple[Path, dict]:
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    if not cargo_bin:
+        raise ValueError(
+            "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+        )
     cmd = [
-        "cargo", "build", "--release", "-p", package,
+        cargo_bin, "build", "--release", "-p", package,
         "--example", example_name, "--locked", "--target-dir", str(target_dir),
     ]
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, timeout=600)
+    proc = subprocess.run(cmd, cwd=root, env=oracle.cargo_subprocess_env(cargo_bin), capture_output=True, timeout=600)
     (output / f"build-{example_name}.stdout.bin").write_bytes(proc.stdout)
     (output / f"build-{example_name}.stderr.bin").write_bytes(proc.stderr)
     rec = {

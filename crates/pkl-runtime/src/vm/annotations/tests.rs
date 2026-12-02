@@ -55,7 +55,7 @@ scalar = 0
         );
         let target = member(&mut vm, &module, "Target").unwrap();
         let id = vm.heap.declaration_object(&target).unwrap();
-        let annotations = vm.heap.get(id).unwrap().annotations.clone();
+        let annotations = vm.heap.get(id).unwrap().annotations().to_vec();
         assert_eq!(annotations.len(), 1);
         let annotation = annotations[0].as_object().unwrap();
         assert!(vm.heap.get(annotation).unwrap().cache_is_empty());
@@ -69,9 +69,9 @@ scalar = 0
         );
         assert_eq!(member(&mut vm, &module, "Target"), Ok(target));
         if declaration.starts_with("typealias") {
-            assert!(!vm.heap.get(id).unwrap().type_alias_initialized);
+            assert!(!vm.heap.get(id).unwrap().type_alias_initialized());
         } else {
-            assert!(vm.heap.get(id).unwrap().class_initializing);
+            assert!(vm.heap.get(id).unwrap().class_initializing());
             assert!(vm.heap.get(id).unwrap().members.is_empty());
         }
         vm.close();
@@ -106,7 +106,7 @@ scalar = 0
                     vm.heap
                         .get(id)
                         .unwrap()
-                        .annotations
+                        .annotations()
                         .iter()
                         .filter_map(Value::heap_id),
                 );
@@ -137,8 +137,14 @@ scalar = 0
             .collect::<Vec<_>>(),
         ["early"]
     );
-    assert_eq!(object.member_annotations.len(), 1);
-    let retained = object.member_annotations.values().next().unwrap()[0]
+    assert_eq!(object.cold().map_or(0, |c| c.member_annotations.len()), 1);
+    let retained = object
+        .cold()
+        .unwrap()
+        .member_annotations
+        .values()
+        .next()
+        .unwrap()[0]
         .heap_id()
         .unwrap();
     assert!(observed.contains(&retained));
@@ -173,7 +179,7 @@ class Owner {}
         .heap
         .get(vm.heap.get_class(owner).unwrap().prototype)
         .unwrap()
-        .annotations[0]
+        .annotations()[0]
         .clone();
     let child = member(&mut vm, &annotation, "child").unwrap();
     assert_eq!(member(&mut vm, &child, "number"), Ok(Value::Int(71.into())));
@@ -210,6 +216,8 @@ class Owner {{
             let annotation = vm
                 .heap
                 .get(vm.heap.get_class(owner).unwrap().prototype)
+                .unwrap()
+                .cold()
                 .unwrap()
                 .member_annotations
                 .values()
@@ -269,7 +277,7 @@ fn nonterminal_cancel_reclaims_pending_builder_but_preserves_annotation_prefix()
         .heap
         .get(vm.heap.get_class(owner).unwrap().prototype)
         .unwrap()
-        .annotations[0]
+        .annotations()[0]
         .heap_id()
         .unwrap();
     vm.collect(&[]);
@@ -392,7 +400,7 @@ class Owner {}
         .heap
         .get(first.heap.get_class(first_owner).unwrap().prototype)
         .unwrap()
-        .annotations[0]
+        .annotations()[0]
         .clone();
     assert_ne!(
         annotation,
@@ -400,7 +408,7 @@ class Owner {}
             .heap
             .get(second.heap.get_class(second_owner).unwrap().prototype)
             .unwrap()
-            .annotations[0]
+            .annotations()[0]
     );
     assert_eq!(
         second
@@ -484,8 +492,7 @@ fn inherited_collection_checks_preserve_primary_origin_in_foreign_value_frames()
         .heap
         .get(listing.as_object().unwrap())
         .unwrap()
-        .collection_cast
-        .as_ref()
+        .collection_cast()
         .unwrap();
     assert!(cast.source.is_none());
     let error = member(&mut vm, &module, "invalid").unwrap_err();

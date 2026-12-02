@@ -223,6 +223,55 @@ def ensure_performance_jdk(root, lock, fetch):
     return java.resolve(), configuration, distribution
 
 
+def _cached_reference_jdk_candidates(root, lock):
+    """Locate cached reference JDK executables under `<root>/.cache/oracle/`."""
+    cache = Path(root) / ".cache/oracle"
+    if not cache.is_dir():
+        return []
+    exe_names = ("java.exe", "java") if os.name == "nt" else ("java",)
+    expected_version = (lock.get("jdk") or {}).get("properties", {}).get("java.version")
+    patterns = []
+    if expected_version:
+        for exe in exe_names:
+            patterns.extend(
+                (
+                    f"temurin-{expected_version}/*/Contents/Home/bin/{exe}",
+                    f"temurin-{expected_version}/*/bin/{exe}",
+                    f"temurin-{expected_version}/Contents/Home/bin/{exe}",
+                    f"temurin-{expected_version}/bin/{exe}",
+                )
+            )
+    for exe in exe_names:
+        patterns.extend(
+            (
+                f"temurin-*/*/Contents/Home/bin/{exe}",
+                f"temurin-*/*/bin/{exe}",
+                f"temurin-*/Contents/Home/bin/{exe}",
+                f"temurin-*/bin/{exe}",
+                f"jdk-*/Contents/Home/bin/{exe}",
+                f"jdk-*/bin/{exe}",
+            )
+        )
+    seen = set()
+    candidates = []
+    for pattern in patterns:
+        try:
+            matches = sorted(cache.glob(pattern), reverse=True)
+        except OSError:
+            continue
+        for path in matches:
+            try:
+                if not path.is_file() or not os.access(str(path), os.X_OK):
+                    continue
+                resolved = path.resolve()
+            except OSError:
+                continue
+            if resolved not in seen:
+                seen.add(resolved)
+                candidates.append(resolved)
+    return candidates
+
+
 def ensure_oracle(root, fetch=False, profile="reference"):
     """Verify source, artifact and Java identity; return JSON-compatible provenance.
 
@@ -244,17 +293,48 @@ def ensure_oracle(root, fetch=False, profile="reference"):
         raise OracleError(f"unknown oracle profile: {profile}")
     jdk_lock = lock
     distribution = None
+    environment = deterministic_environment(root)
     if profile == "performance":
         executable, configuration, distribution = ensure_performance_jdk(root, lock, fetch)
         jdk_lock = {"jdk": configuration}
+        java = Path(executable).expanduser().resolve()
+        identity = verify_java(java, jdk_lock, environment)
     else:
-        configured = os.environ.get("PKL_ORACLE_JAVA")
-        executable = configured or shutil.which("java")
-    if not executable:
-        raise OracleError("Java unavailable; set PKL_ORACLE_JAVA to the pinned JDK executable")
-    java = Path(executable).expanduser().resolve()
-    environment = deterministic_environment(root)
-    identity = verify_java(java, jdk_lock, environment)
+        configured = (os.environ.get("PKL_ORACLE_JAVA") or "").strip()
+        if configured:
+            java = Path(configured).expanduser().resolve()
+            identity = verify_java(java, jdk_lock, environment)
+        else:
+            candidates = []
+            path_java = shutil.which("java")
+            if path_java:
+                try:
+                    candidates.append(Path(path_java).expanduser().resolve())
+                except OSError:
+                    pass
+            candidates.extend(_cached_reference_jdk_candidates(root, lock))
+            seen = set()
+            unique_candidates = []
+            for cand in candidates:
+                if cand not in seen:
+                    seen.add(cand)
+                    unique_candidates.append(cand)
+            if not unique_candidates:
+                raise OracleError("Java unavailable; set PKL_ORACLE_JAVA to the pinned JDK executable")
+            java = None
+            identity = None
+            last_error = None
+            for cand in unique_candidates:
+                try:
+                    identity = verify_java(cand, jdk_lock, environment)
+                    java = cand
+                    break
+                except (OracleError, OSError) as error:
+                    last_error = error
+            if java is None or identity is None:
+                if isinstance(last_error, OracleError):
+                    raise last_error
+                raise OracleError(f"Java identity command failed: {last_error}") from last_error
     if distribution:
         identity["distribution"] = distribution
     options = lock["jvm_options"] + (configuration.get("jvm_options", []) if profile == "performance" else []) + [
@@ -453,6 +533,498 @@ def smoke(root, metadata):
     if not all(result["passed"] for result in results):
         raise OracleError(f"oracle smoke failed; see {destination / 'smoke.json'}")
     return destination
+
+
+_NODE_PROBE_CACHE = {}
+_NODE_SEMVER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-(.+))?$")
+_DEFAULT_STANDARD_NODE_CANDIDATES = (
+    "/opt/homebrew/bin/node",
+    "/opt/homebrew/opt/node/bin/node",
+    "/usr/local/bin/node",
+    "/usr/local/opt/node/bin/node",
+    "/usr/bin/node",
+)
+
+
+def _node_version_sort_key(version_name):
+    match = _NODE_SEMVER_RE.match(version_name)
+    if match:
+        major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+        is_stable = 1 if match.group(4) is None else 0
+        return (1, major, minor, patch, is_stable, version_name)
+    return (0, -1, -1, -1, 0, version_name)
+
+
+def _is_working_node_binary(candidate, env=None):
+    """Verify `[candidate, '--version']` exits 0, caching by file identity + shim env."""
+    if not candidate:
+        return False
+    cand_str = str(candidate)
+    eff_env = os.environ if env is None else env
+    try:
+        if not os.path.isfile(cand_str) or not os.access(cand_str, os.X_OK):
+            return False
+        st = os.stat(cand_str)
+    except OSError:
+        return False
+    cache_key = (
+        cand_str,
+        st.st_mtime_ns,
+        st.st_size,
+        eff_env.get("PATH", ""),
+        eff_env.get("MISE_NODE_VERSION", ""),
+        eff_env.get("ASDF_NODEJS_VERSION", ""),
+    )
+    cached = _NODE_PROBE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        proc = subprocess.run(
+            [cand_str, "--version"],
+            env=dict(eff_env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+            check=False,
+        )
+        ok = proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    _NODE_PROBE_CACHE[cache_key] = ok
+    return ok
+
+
+def _scan_versioned_node_dir(base_dir):
+    """Return candidate `node` binaries under `<base_dir>/*/bin/node` sorted by numeric semver descending."""
+    entries = []
+    try:
+        children = list(Path(base_dir).iterdir())
+    except OSError:
+        return []
+    exe_names = ("node.exe", "node") if os.name == "nt" else ("node",)
+    for child in children:
+        try:
+            if not child.is_dir():
+                continue
+        except OSError:
+            continue
+        for rel_parts in (("bin", name) for name in exe_names):
+            cand = child.joinpath(*rel_parts)
+            try:
+                if cand.is_file():
+                    entries.append((_node_version_sort_key(child.name), str(cand)))
+                    break
+            except OSError:
+                continue
+        else:
+            if os.name == "nt":
+                cand = child / "node.exe"
+                try:
+                    if cand.is_file():
+                        entries.append((_node_version_sort_key(child.name), str(cand)))
+                except OSError:
+                    pass
+    entries.sort(key=lambda item: item[0], reverse=True)
+    return [path for _, path in entries]
+
+
+def resolve_node_binary(env=None, home=None, standard_candidates=None):
+    """Locate a working Node.js binary, transparently falling back past unconfigured shims.
+
+    Resolution order:
+      1. Explicit `PKL_NODE_BIN` environment override (verified via `--version`; never silently bypassed).
+      2. Working `node` on `PATH` via `shutil.which("node")` (returned untouched when `--version` exits 0).
+      3. Version-manager & standard install fallbacks (`mise`, `nvm`, `asdf`, Homebrew/system paths),
+         with versioned installs ordered by numeric semver descending and verified via `--version`.
+    """
+    eff_env = os.environ if env is None else env
+    home_dir = Path(home) if home is not None else Path.home()
+
+    override = (eff_env.get("PKL_NODE_BIN") or "").strip()
+    if override:
+        has_sep = os.sep in override or (os.altsep is not None and os.altsep in override)
+        if has_sep:
+            cand = os.path.abspath(os.path.expanduser(override))
+        else:
+            cand = shutil.which(override, path=eff_env.get("PATH"))
+            if not cand:
+                return None
+        return cand if _is_working_node_binary(cand, env=eff_env) else None
+
+    which_node = shutil.which("node") if env is None else shutil.which("node", path=eff_env.get("PATH"))
+    if which_node and _is_working_node_binary(which_node, env=eff_env):
+        return which_node
+
+    fallback_candidates = []
+
+    mise_roots = []
+    if eff_env.get("MISE_DATA_DIR"):
+        mise_roots.append(Path(eff_env["MISE_DATA_DIR"]).expanduser())
+    if eff_env.get("XDG_DATA_HOME"):
+        mise_roots.append(Path(eff_env["XDG_DATA_HOME"]).expanduser() / "mise")
+    mise_roots.append(home_dir / ".local/share/mise")
+    seen_roots = set()
+    for root_dir in mise_roots:
+        key = str(root_dir)
+        if key in seen_roots:
+            continue
+        seen_roots.add(key)
+        fallback_candidates.extend(_scan_versioned_node_dir(root_dir / "installs/node"))
+
+    nvm_roots = []
+    if eff_env.get("NVM_DIR"):
+        nvm_roots.append(Path(eff_env["NVM_DIR"]).expanduser())
+    nvm_roots.append(home_dir / ".nvm")
+    seen_nvm = set()
+    for root_dir in nvm_roots:
+        key = str(root_dir)
+        if key in seen_nvm:
+            continue
+        seen_nvm.add(key)
+        fallback_candidates.extend(_scan_versioned_node_dir(root_dir / "versions/node"))
+
+    fallback_candidates.extend(_scan_versioned_node_dir(home_dir / ".asdf/installs/nodejs"))
+
+    std_list = _DEFAULT_STANDARD_NODE_CANDIDATES if standard_candidates is None else standard_candidates
+    fallback_candidates.extend(str(p) for p in std_list)
+
+    tried = set()
+    if which_node:
+        tried.add(which_node)
+        try:
+            tried.add(os.path.realpath(which_node))
+        except OSError:
+            pass
+
+    for cand in fallback_candidates:
+        if cand in tried:
+            continue
+        tried.add(cand)
+        try:
+            real = os.path.realpath(cand)
+        except OSError:
+            real = cand
+        if real in tried and real != cand:
+            continue
+        tried.add(real)
+        if _is_working_node_binary(cand, env=eff_env):
+            return cand
+
+    return None
+
+
+def resolve_npm_binary(node_bin=None, env=None):
+    """Return the `npm` binary paired with `node_bin`, falling back to `PATH`."""
+    if node_bin:
+        npm_name = "npm.cmd" if os.name == "nt" else "npm"
+        sibling = Path(node_bin).parent / npm_name
+        try:
+            if sibling.is_file() and os.access(str(sibling), os.X_OK):
+                return str(sibling)
+        except OSError:
+            pass
+    eff_env = os.environ if env is None else env
+    return shutil.which("npm") if env is None else shutil.which("npm", path=eff_env.get("PATH"))
+
+
+def _prepend_bin_to_path(binary, base_env=None):
+    env = dict(os.environ if base_env is None else base_env)
+    if not binary:
+        return env
+    bin_path = Path(binary)
+    if not bin_path.is_absolute():
+        return env
+    bin_dir = str(bin_path.parent)
+    existing = env.get("PATH", "")
+    parts = existing.split(os.pathsep) if existing else []
+    if not parts or parts[0] != bin_dir:
+        env["PATH"] = f"{bin_dir}{os.pathsep}{existing}" if existing else bin_dir
+    return env
+
+
+def node_subprocess_env(node_bin, base_env=None):
+    """Return a copy of `base_env` with `Path(node_bin).parent` prepended to `PATH`."""
+    return _prepend_bin_to_path(node_bin, base_env=base_env)
+
+
+_CARGO_PROBE_CACHE = {}
+_RUST_TOOLCHAIN_CHANNEL_RE = re.compile(r'^\s*channel\s*=\s*"([^"]+)"')
+_RUST_TOOLCHAIN_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-(.+))?$")
+_DEFAULT_STANDARD_CARGO_CANDIDATES = (
+    "/opt/homebrew/bin/cargo",
+    "/usr/local/bin/cargo",
+    "/usr/bin/cargo",
+)
+
+
+def _read_pinned_rust_channel(root):
+    """Read `[toolchain] channel = "..."` from `root / rust-toolchain.toml` if present."""
+    if root is None:
+        return None
+    toolchain_file = Path(root) / "rust-toolchain.toml"
+    try:
+        text = toolchain_file.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        stripped = line.split("#", 1)[0]
+        match = _RUST_TOOLCHAIN_CHANNEL_RE.match(stripped)
+        if match:
+            channel = match.group(1).strip()
+            if channel:
+                return channel
+    return None
+
+
+def _cargo_toolchain_sort_key(name):
+    match = _RUST_TOOLCHAIN_SEMVER_RE.match(name)
+    if match:
+        major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+        return (1, major, minor, patch, name)
+    return (0, -1, -1, -1, name)
+
+
+def _is_working_cargo_binary(candidate, env=None, cwd=None):
+    """Verify `[candidate, '--version']` exits 0, caching by file identity + toolchain env."""
+    if not candidate:
+        return False
+    cand_str = str(candidate)
+    eff_env = os.environ if env is None else env
+    try:
+        if not os.path.isfile(cand_str) or not os.access(cand_str, os.X_OK):
+            return False
+        st = os.stat(cand_str)
+    except OSError:
+        return False
+    cwd_str = None
+    if cwd is not None:
+        try:
+            if Path(cwd).is_dir():
+                cwd_str = str(cwd)
+        except OSError:
+            cwd_str = None
+    cache_key = (
+        cand_str,
+        st.st_mtime_ns,
+        st.st_size,
+        eff_env.get("PATH", ""),
+        eff_env.get("RUSTUP_TOOLCHAIN", ""),
+        eff_env.get("RUSTUP_HOME", ""),
+        eff_env.get("CARGO_HOME", ""),
+        eff_env.get("MISE_RUST_VERSION", ""),
+        cwd_str or "",
+    )
+    cached = _CARGO_PROBE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    try:
+        proc = subprocess.run(
+            [cand_str, "--version"],
+            cwd=cwd_str,
+            env=dict(eff_env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=5,
+            check=False,
+        )
+        ok = proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    _CARGO_PROBE_CACHE[cache_key] = ok
+    return ok
+
+
+def _scan_rustup_toolchains(rustup_home, channel_prefix=None):
+    """Return candidate `cargo` binaries under `<rustup_home>/toolchains/*/bin/cargo` sorted descending."""
+    toolchains_dir = Path(rustup_home) / "toolchains"
+    try:
+        children = list(toolchains_dir.iterdir())
+    except OSError:
+        return []
+    exe_names = ("cargo.exe", "cargo") if os.name == "nt" else ("cargo",)
+    entries = []
+    for child in children:
+        try:
+            if not child.is_dir():
+                continue
+        except OSError:
+            continue
+        name = child.name
+        if channel_prefix is not None and not (name == channel_prefix or name.startswith(channel_prefix + "-")):
+            continue
+        for exe in exe_names:
+            cand = child / "bin" / exe
+            try:
+                if cand.is_file():
+                    entries.append((_cargo_toolchain_sort_key(name), str(cand)))
+                    break
+            except OSError:
+                continue
+    entries.sort(key=lambda item: item[0], reverse=True)
+    return [path for _, path in entries]
+
+
+def resolve_cargo_binary(root=None, env=None, home=None, standard_candidates=None):
+    """Locate a working Cargo binary, transparently falling back past unconfigured shims.
+
+    Resolution order:
+      1. Explicit `PKL_CARGO_BIN` environment override (verified via `--version`; never silently bypassed).
+      2. Working `cargo` on `PATH` via `shutil.which("cargo")` (returned untouched when `--version` exits 0).
+      3. `CARGO_HOME/bin/cargo` & `~/.cargo/bin/cargo` (rustup proxy honoring `rust-toolchain.toml` and
+         configuring toolchain library paths), then pinned rustup toolchain matching `root / rust-toolchain.toml`,
+         then remaining rustup toolchains (sorted descending), then `mise` rust installs and standard
+         Homebrew/system paths — all verified via `--version` exit 0.
+    """
+    root_dir = Path(root) if root is not None else Path(__file__).resolve().parents[1]
+    eff_env = os.environ if env is None else env
+    home_dir = Path(home) if home is not None else Path.home()
+
+    override = (eff_env.get("PKL_CARGO_BIN") or "").strip()
+    if override:
+        has_sep = os.sep in override or (os.altsep is not None and os.altsep in override)
+        if has_sep:
+            cand = os.path.abspath(os.path.expanduser(override))
+        else:
+            cand = shutil.which(override, path=eff_env.get("PATH"))
+            if not cand:
+                return None
+        return cand if _is_working_cargo_binary(cand, env=eff_env, cwd=root_dir) else None
+
+    which_cargo = shutil.which("cargo") if env is None else shutil.which("cargo", path=eff_env.get("PATH"))
+    if which_cargo and _is_working_cargo_binary(which_cargo, env=eff_env, cwd=root_dir):
+        return which_cargo
+
+    fallback_candidates = []
+    exe_names = ("cargo.exe", "cargo") if os.name == "nt" else ("cargo",)
+
+    cargo_homes = []
+    if eff_env.get("CARGO_HOME"):
+        cargo_homes.append(Path(eff_env["CARGO_HOME"]).expanduser())
+    cargo_homes.append(home_dir / ".cargo")
+    seen_cargo_homes = set()
+    for chome in cargo_homes:
+        key = str(chome)
+        if key in seen_cargo_homes:
+            continue
+        seen_cargo_homes.add(key)
+        for exe in exe_names:
+            fallback_candidates.append(str(chome / "bin" / exe))
+
+    rustup_roots = []
+    if eff_env.get("RUSTUP_HOME"):
+        rustup_roots.append(Path(eff_env["RUSTUP_HOME"]).expanduser())
+    rustup_roots.append(home_dir / ".rustup")
+    dedup_rustup_roots = []
+    seen_rustup = set()
+    for rdir in rustup_roots:
+        key = str(rdir)
+        if key not in seen_rustup:
+            seen_rustup.add(key)
+            dedup_rustup_roots.append(rdir)
+
+    pinned_channel = _read_pinned_rust_channel(root_dir)
+    if pinned_channel:
+        for rdir in dedup_rustup_roots:
+            fallback_candidates.extend(_scan_rustup_toolchains(rdir, channel_prefix=pinned_channel))
+
+    for rdir in dedup_rustup_roots:
+        fallback_candidates.extend(_scan_rustup_toolchains(rdir, channel_prefix=None))
+
+    mise_roots = []
+    if eff_env.get("MISE_DATA_DIR"):
+        mise_roots.append(Path(eff_env["MISE_DATA_DIR"]).expanduser())
+    if eff_env.get("XDG_DATA_HOME"):
+        mise_roots.append(Path(eff_env["XDG_DATA_HOME"]).expanduser() / "mise")
+    mise_roots.append(home_dir / ".local/share/mise")
+    seen_mise = set()
+    for mdir in mise_roots:
+        key = str(mdir)
+        if key in seen_mise:
+            continue
+        seen_mise.add(key)
+        rust_dir = mdir / "installs/rust"
+        try:
+            children = list(rust_dir.iterdir())
+        except OSError:
+            children = []
+        mise_entries = []
+        for child in children:
+            try:
+                if not child.is_dir():
+                    continue
+            except OSError:
+                continue
+            for exe in exe_names:
+                cand = child / "bin" / exe
+                try:
+                    if cand.is_file():
+                        mise_entries.append((_cargo_toolchain_sort_key(child.name), str(cand)))
+                        break
+                except OSError:
+                    continue
+        mise_entries.sort(key=lambda item: item[0], reverse=True)
+        fallback_candidates.extend(path for _, path in mise_entries)
+
+    std_list = _DEFAULT_STANDARD_CARGO_CANDIDATES if standard_candidates is None else standard_candidates
+    fallback_candidates.extend(str(p) for p in std_list)
+
+    tried = set()
+    if which_cargo:
+        tried.add(which_cargo)
+        try:
+            tried.add(os.path.realpath(which_cargo))
+        except OSError:
+            pass
+
+    for cand in fallback_candidates:
+        if cand in tried:
+            continue
+        tried.add(cand)
+        try:
+            real = os.path.realpath(cand)
+        except OSError:
+            real = cand
+        if real in tried and real != cand:
+            continue
+        tried.add(real)
+        if _is_working_cargo_binary(cand, env=eff_env, cwd=root_dir):
+            return cand
+
+    return None
+
+
+def cargo_subprocess_env(cargo_bin, base_env=None):
+    """Return a copy of `base_env` with `Path(cargo_bin).parent` prepended to `PATH`,
+    plus `<prefix>/lib` prepended to `DYLD_FALLBACK_LIBRARY_PATH` (macOS) / `LD_LIBRARY_PATH` (Linux)
+    when present so raw toolchain `rust-lld` resolves `@rpath/libLLVM.dylib` cleanly.
+    """
+    env = _prepend_bin_to_path(cargo_bin, base_env=base_env)
+    if not cargo_bin:
+        return env
+    cargo_path = Path(cargo_bin)
+    if not cargo_path.is_absolute():
+        return env
+    lib_var = None
+    if sys.platform == "darwin":
+        lib_var = "DYLD_FALLBACK_LIBRARY_PATH"
+    elif sys.platform.startswith("linux"):
+        lib_var = "LD_LIBRARY_PATH"
+    if lib_var is None:
+        return env
+    lib_dir = cargo_path.parent.parent / "lib"
+    try:
+        has_lib = lib_dir.is_dir()
+    except OSError:
+        has_lib = False
+    if has_lib:
+        lib_str = str(lib_dir)
+        existing = env.get(lib_var, "")
+        parts = existing.split(os.pathsep) if existing else []
+        if not parts or parts[0] != lib_str:
+            env[lib_var] = f"{lib_str}{os.pathsep}{existing}" if existing else lib_str
+    return env
 
 
 def main():

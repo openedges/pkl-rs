@@ -1,0 +1,14 @@
+/// Synthetic pipeline stage 03.
+module synthapp.catalog.Stage03
+
+import "domain_03.pkl" as domA
+import "domain_04.pkl" as domB
+import "stage_02.pkl" as prevStage
+
+const stageName: String = "stage-03"
+
+localNodes: List<Dynamic> =
+  domA.buildDomainNodes(stageName, 300) +
+  domB.buildDomainNodes(stageName, 350)
+
+stageNodes: List<Dynamic> = localNodes + prevStage.localNodes.filter((n) -> (n.toMap()["revision"] as Int) <= 2).take(2)

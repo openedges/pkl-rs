@@ -1,0 +1,24 @@
+/// Synthetic policy rule pack 10.
+module synthcore.rules.Rule10
+
+import "../types.pkl"
+import "rule_09.pkl" as prevRule
+
+local baseRules: List<types.PolicyRule> = List(
+  new types.PolicyRule {
+    code = "RULE-10-A"
+    priority = 350
+    action = "audit"
+    weight = 40
+    labels = Map("pack", "p10", "phase", "ingress", "scope", "cluster")
+  },
+  new types.PolicyRule {
+    code = "RULE-10-B"
+    priority = 520
+    action = "route"
+    weight = 35
+    labels = Map("pack", "p10", "phase", "egress", "scope", "mesh")
+  }
+)
+
+rules: List<types.PolicyRule> = baseRules + prevRule.rules.filter((r) -> r.priority < 600).take(1)

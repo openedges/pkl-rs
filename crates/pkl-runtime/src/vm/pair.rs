@@ -77,7 +77,10 @@ impl Vm {
         let class = parent;
         let parent = self.heap.get_class(class).expect("builtin class").prototype;
         Value::Object(self.heap.allocate(Object {
-            pair: Some(Box::new([first, second])),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                pair: Some(Box::new([first, second])),
+                ..crate::heap::ObjectCold::default()
+            })),
             parent: Some(parent),
             instance_class: Some(class),
             ..Default::default()

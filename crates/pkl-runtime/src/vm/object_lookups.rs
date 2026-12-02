@@ -130,8 +130,8 @@ impl Vm {
     ) -> Result<Option<(TypeCheck, Span, PklString, ObjectId)>, RuntimeError> {
         let object = self.heap.get(receiver)?;
         if object.is_module
-            || object.reference.is_some()
-            || object.pair.is_some()
+            || object.reference().is_some()
+            || object.pair().is_some()
             || collections::is_typed_class(&self.heap, receiver)?
         {
             return Ok(None);
@@ -225,7 +225,7 @@ impl Vm {
         let prototype = self.heap.get_class(class)?.prototype;
         // VmClass.hasProperty deliberately accepts every name until this
         // class finishes initialization, including after a failed declaration.
-        if self.heap.get(prototype)?.class_initializing {
+        if self.heap.get(prototype)?.class_initializing() {
             return Ok(true);
         }
         let name = collection_conversions::property_identifier(name);
@@ -464,8 +464,8 @@ impl Vm {
     ) -> Result<bool, RuntimeError> {
         let object = self.heap.get(receiver)?;
         if object.is_module
-            || object.reference.is_some()
-            || object.pair.is_some()
+            || object.reference().is_some()
+            || object.pair().is_some()
             || collections::is_typed_class(&self.heap, receiver)?
             || !matches!(
                 object.collection_kind,
@@ -480,7 +480,7 @@ impl Vm {
         let mut owner = Some(receiver);
         while let Some(id) = owner {
             let object = self.heap.get(id)?;
-            if let Some(value) = &object.collection_default {
+            if let Some(value) = &object.collection_default() {
                 if value.is_none() {
                     let mut error = RuntimeError::new(
                         ErrorKind::MissingMember,
@@ -489,7 +489,7 @@ impl Vm {
                     .undefined();
                     error
                         .frames
-                        .extend(object.collection_default_origin.as_deref().cloned());
+                        .extend(object.collection_default_origin().cloned());
                     return Err(error);
                 }
                 break;
@@ -525,7 +525,7 @@ impl Vm {
         let mut owner = Some(receiver);
         while let Some(id) = owner {
             let object = self.heap.get(id)?;
-            if let Some(value) = &object.collection_default {
+            if let Some(value) = &object.collection_default() {
                 if let Some(value) = value {
                     self.stack.push(value.clone());
                     return Ok(());
@@ -537,7 +537,7 @@ impl Vm {
                 .undefined();
                 error
                     .frames
-                    .extend(object.collection_default_origin.as_deref().cloned());
+                    .extend(object.collection_default_origin().cloned());
                 return Err(error);
             }
             owner = object.parent;

@@ -1,0 +1,209 @@
+{
+  "schema_version": 1,
+  "suite": "scale",
+  "baseline": "0.33.1",
+  "description": "Anonymized, 100% synthetic scale benchmark suite exercising multi-module DAG generation, reactive open-module schema DSL fresh-evaluator edits, YAML translation Map.put folds, multi-file pkl test suites, and large-module CST formatting.",
+  "target_ratios": {
+    "execution_time_max": 1.0,
+    "peak_rss_max": 1.0
+  },
+  "native_image_targets": {
+    "execution_time_max": 1.0,
+    "peak_rss_max": 1.0,
+    "eligible_modes": ["cold-cli"]
+  },
+  "browser_wasm_targets": {
+    "execution_time_max": 1.0,
+    "wasm_linear_memory_ratio_max": 0.5,
+    "js_heap_used_max_bytes": 134217728,
+    "wasm_binary_gzip_max_bytes": 2621440,
+    "engine_time_exceptions": {}
+  },
+  "families": [
+    "dag-generator",
+    "reactive-schema",
+    "yaml-translate",
+    "test-suite",
+    "formatter-scale"
+  ],
+  "profiles": {
+    "full": {
+      "cold_samples": 5,
+      "samples": 7,
+      "sample_seconds": 0.25,
+      "minimum_warmup_seconds": 10.0,
+      "maximum_warmup_seconds": 45.0,
+      "convergence_windows": 6,
+      "maximum_relative_spread": 0.2,
+      "independent_api_forks": 2,
+      "strict_eligible": true
+    },
+    "quick": {
+      "cold_samples": 3,
+      "samples": 5,
+      "sample_seconds": 0.2,
+      "minimum_warmup_seconds": 10.0,
+      "maximum_warmup_seconds": 20.0,
+      "convergence_windows": 4,
+      "maximum_relative_spread": 0.25,
+      "independent_api_forks": 1,
+      "strict_eligible": false
+    }
+  },
+  "js_sampling": {
+    "full": {
+      "warmup_iterations": 3,
+      "samples": 7,
+      "memory_stress_iters": 64
+    },
+    "quick": {
+      "warmup_iterations": 2,
+      "samples": 5,
+      "memory_stress_iters": 16
+    }
+  },
+  "workloads": [
+    {
+      "id": "multi-module-dag-generator",
+      "family": "dag-generator",
+      "kind": "cli_and_api",
+      "module": "benchmarks/scale_fixtures/dag_generator/app/main.pkl",
+      "project_dir": "benchmarks/scale_fixtures/dag_generator/app",
+      "api_module": "benchmarks/scale_fixtures/dag_generator/app/api_entry.pkl",
+      "expected_error": false,
+      "modes": ["cold-cli", "persistent", "fresh-evaluator"],
+      "description": "56 synthetic modules (PklProject local dep + relative DAG + pkl:reflect coercion + List.flatMap/filter -> ~1.0 MB JSON)"
+    },
+    {
+      "id": "reactive-schema-initial",
+      "family": "reactive-schema",
+      "kind": "cli_eval_props",
+      "module": "benchmarks/scale_fixtures/reactive_schema/entry.pkl",
+      "properties": {
+        "bench.mode": "initial"
+      },
+      "expected_error": false,
+      "description": "Synthetic ~3.4K-LOC open-module DSL + ~1.2K-LOC schema initial form evaluation (~81 KB JSON)"
+    },
+    {
+      "id": "reactive-schema-edit",
+      "family": "reactive-schema",
+      "kind": "cli_eval_props",
+      "module": "benchmarks/scale_fixtures/reactive_schema/entry.pkl",
+      "properties": {
+        "bench.mode": "edit",
+        "bench.patch": "{\"sec-network.name\":\"network-updated\",\"sec-network.concurrency\":48,\"sec-compute.enabled\":false,\"sec-storage.strategy\":\"latency\",\"sec-security.timeout\":\"60s\",\"sec-routing.endpoint\":\"edge-gw.svc.example.invalid\"}"
+      },
+      "expected_error": false,
+      "description": "Synthetic reactive schema DSL patched edit evaluation (~81 KB JSON)"
+    },
+    {
+      "id": "reactive-schema-submit",
+      "family": "reactive-schema",
+      "kind": "cli_eval_props",
+      "module": "benchmarks/scale_fixtures/reactive_schema/entry.pkl",
+      "properties": {
+        "bench.mode": "submit",
+        "bench.patch": "{\"sec-network.name\":\"network-updated\",\"sec-network.concurrency\":48,\"sec-compute.enabled\":false,\"sec-storage.strategy\":\"latency\",\"sec-security.timeout\":\"60s\",\"sec-routing.endpoint\":\"edge-gw.svc.example.invalid\"}"
+      },
+      "expected_error": false,
+      "description": "Synthetic reactive schema DSL submit evaluation with YamlRenderer converters (~94 KB JSON)"
+    },
+    {
+      "id": "yaml-config-translate",
+      "family": "yaml-translate",
+      "kind": "cli_eval_props",
+      "module": "benchmarks/scale_fixtures/yaml_translate/translate.pkl",
+      "properties": {},
+      "expected_error": false,
+      "description": "Synthetic ~12.8 KB YAML parsed via pkl:yaml + tree-walk Map.put fold (~500 entries) -> JsonRenderer (~24 KB JSON)"
+    },
+    {
+      "id": "multi-file-test-suite",
+      "family": "test-suite",
+      "kind": "cli_test_suite",
+      "test_dir": "benchmarks/scale_fixtures/test_suite",
+      "test_glob": "suite_*_test.pkl",
+      "expected_error": false,
+      "description": "15 synthetic amends \"pkl:test\" modules sharing common_lib.pkl (300 fact groups, 420 asserts)"
+    },
+    {
+      "id": "large-module-format",
+      "family": "formatter-scale",
+      "kind": "formatter_stdin",
+      "input_file": "benchmarks/scale_fixtures/format_large_scale.pkl",
+      "expected_exit": 11,
+      "description": "Synthetic ~3.6K-LOC (~120 KB) unformatted Pkl 0.33.1 module formatted via `pkl format -`"
+    }
+  ],
+  "js_workloads": [
+    {
+      "id": "reactive-schema-js",
+      "family": "reactive-schema",
+      "cli_module": "benchmarks/scale_fixtures/reactive_schema/entry.pkl",
+      "cli_reference_id": "reactive-schema-initial",
+      "entry_uri": "memory:///reactive_schema/entry.pkl",
+      "memory_modules": {
+        "memory:///reactive_schema/dsl_lib.pkl": "benchmarks/scale_fixtures/reactive_schema/dsl_lib.pkl",
+        "memory:///reactive_schema/schema_defs.pkl": "benchmarks/scale_fixtures/reactive_schema/schema_defs.pkl",
+        "memory:///reactive_schema/runtime_state.pkl": "benchmarks/scale_fixtures/reactive_schema/runtime_state.pkl",
+        "memory:///reactive_schema/entry.pkl": "benchmarks/scale_fixtures/reactive_schema/entry.pkl"
+      },
+      "property_files": {},
+      "primary_scenario": "initial",
+      "scenarios": [
+        {
+          "name": "initial",
+          "properties": {
+            "bench.mode": "initial"
+          }
+        },
+        {
+          "name": "preflight",
+          "properties": {
+            "bench.mode": "preflight",
+            "bench.patch": "{\"sec-network.name\":\"network-updated\",\"sec-network.concurrency\":48,\"sec-compute.enabled\":false,\"sec-storage.strategy\":\"latency\",\"sec-security.timeout\":\"60s\",\"sec-routing.endpoint\":\"edge-gw.svc.example.invalid\"}"
+          }
+        },
+        {
+          "name": "edit",
+          "properties": {
+            "bench.mode": "edit",
+            "bench.patch": "{\"sec-network.name\":\"network-updated\",\"sec-network.concurrency\":48,\"sec-compute.enabled\":false,\"sec-storage.strategy\":\"latency\",\"sec-security.timeout\":\"60s\",\"sec-routing.endpoint\":\"edge-gw.svc.example.invalid\"}"
+          }
+        },
+        {
+          "name": "submit",
+          "properties": {
+            "bench.mode": "submit",
+            "bench.patch": "{\"sec-network.name\":\"network-updated\",\"sec-network.concurrency\":48,\"sec-compute.enabled\":false,\"sec-storage.strategy\":\"latency\",\"sec-security.timeout\":\"60s\",\"sec-routing.endpoint\":\"edge-gw.svc.example.invalid\"}"
+          }
+        }
+      ],
+      "targets": ["napi", "wasm-node", "wasm-browser"],
+      "description": "Fresh-evaluator-per-edit reactive schema DSL (initial, preflight+edit, submit, close, peak Wasm linear memory) via custom memory: moduleReaders"
+    },
+    {
+      "id": "yaml-translate-js",
+      "family": "yaml-translate",
+      "cli_module": "benchmarks/scale_fixtures/yaml_translate/translate.pkl",
+      "cli_reference_id": "yaml-config-translate",
+      "entry_uri": "memory:///yaml_translate/translate.pkl",
+      "memory_modules": {
+        "memory:///yaml_translate/translate.pkl": "benchmarks/scale_fixtures/yaml_translate/translate.pkl"
+      },
+      "property_files": {
+        "bench.yaml": "benchmarks/scale_fixtures/yaml_translate/sample_config.yaml"
+      },
+      "primary_scenario": "translate",
+      "scenarios": [
+        {
+          "name": "translate",
+          "properties": {}
+        }
+      ],
+      "targets": ["napi", "wasm-node", "wasm-browser"],
+      "description": "Fresh-evaluator ~12.8 KB YAML translation (pkl:yaml + Map.put fold -> JsonRenderer) via custom memory: moduleReaders"
+    }
+  ]
+}

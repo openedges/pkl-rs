@@ -169,7 +169,7 @@ def build_command(output):
 
 def compiler_command(metadata, output):
     return [str(Path(metadata['java']).with_name('javac')), '-encoding', 'UTF-8',
-            '-cp', str(output / 'artifacts/pkl-tools-0.33.0.jar'), '-d', str(output / 'artifacts/java'),
+            '-cp', str(output / 'artifacts/pkl-tools-0.33.1.jar'), '-d', str(output / 'artifacts/java'),
             *(str(output / 'sources' / path) for path in JAVA_SOURCES)]
 
 
@@ -188,7 +188,7 @@ def process_command(runtime, metadata, output, workspace, repeat):
     prefix = [f'-Duser.home={state / "home"}' if arg.startswith('-Duser.home=')
               else f'-Djava.io.tmpdir={state / "tmp"}' if arg.startswith('-Djava.io.tmpdir=')
               else arg for arg in prefix]
-    prefix[-1] = os.pathsep.join(map(str, [output / 'artifacts/pkl-tools-0.33.0.jar',
+    prefix[-1] = os.pathsep.join(map(str, [output / 'artifacts/pkl-tools-0.33.1.jar',
                                            output / 'artifacts/java', classpath]))
     prefix.insert(1, '-Dpkl.m2.outcome=' + str(output / 'cases' / str(repeat) / 'java/outcome.bin'))
     return [*prefix, 'M2JvmSnippetOutputProbe', str(source)]
@@ -287,7 +287,7 @@ def execute(output, candidate=None, workspace=None):
         shutil.copyfile(ROOT / name, destination)
     artifacts = output / 'artifacts'
     artifacts.mkdir()
-    shutil.copyfile(metadata['artifact'], artifacts / 'pkl-tools-0.33.0.jar')
+    shutil.copyfile(metadata['artifact'], artifacts / 'pkl-tools-0.33.1.jar')
     commands = []
     if candidate is None:
         command = build_command(output)
@@ -310,7 +310,7 @@ def execute(output, candidate=None, workspace=None):
         raise ValueError('JVM snippet compilation failed; raw evidence retained')
     artifact_before = {path.relative_to(artifacts).as_posix(): oracle.sha256(path)
                        for path in artifacts.rglob('*') if path.is_file()}
-    if artifact_before['pkl-tools-0.33.0.jar'] != metadata['artifact_sha256']:
+    if artifact_before['pkl-tools-0.33.1.jar'] != metadata['artifact_sha256']:
         raise ValueError('frozen oracle JAR changed before execution')
     workspace_profile, inputs, baseline = prepare_original_workspace(ROOT, workspace, profile)
     compat.write_json(output / 'workspace-profile.json', workspace_profile)
@@ -440,7 +440,7 @@ def verify_report(output):
             or profile['reference']['revision'] != lock['source']['revision']
             or metadata['lock_sha256'] != oracle.sha256(snapshot / 'oracle.lock.json')
             or metadata['artifact_sha256'] != lock['artifact']['sha256']
-            or oracle.sha256(output / 'artifacts/pkl-tools-0.33.0.jar') != lock['artifact']['sha256']):
+            or oracle.sha256(output / 'artifacts/pkl-tools-0.33.1.jar') != lock['artifact']['sha256']):
         raise ValueError('JVM classpath pinned oracle changed')
     original_output = Path(report['output'])
     original_root = Path(report['original_root'])

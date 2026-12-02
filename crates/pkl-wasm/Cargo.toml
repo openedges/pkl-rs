@@ -1,6 +1,6 @@
 [package]
 name = "pkl-wasm"
-description = "WebAssembly bindings for the shared Pkl 0.33.0 runtime and formatter"
+description = "WebAssembly bindings for the shared Pkl 0.33.1 runtime and formatter"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,6 +11,10 @@ publish.workspace = true
 
 [lib]
 crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["m1-probes"]
+m1-probes = []
 
 [dependencies]
 pkl-formatter.workspace = true

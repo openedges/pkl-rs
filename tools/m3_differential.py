@@ -316,8 +316,13 @@ def run_single_case(
 
 
 def build_example(root: Path, example_name: str, target_dir: Path, output: Path) -> tuple[Path, dict]:
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    if not cargo_bin:
+        raise ValueError(
+            "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+        )
     cmd = [
-        "cargo",
+        cargo_bin,
         "build",
         "-p",
         "pkl-runtime",
@@ -328,7 +333,7 @@ def build_example(root: Path, example_name: str, target_dir: Path, output: Path)
         "--target-dir",
         str(target_dir),
     ]
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, timeout=600)
+    proc = subprocess.run(cmd, cwd=root, env=oracle.cargo_subprocess_env(cargo_bin), capture_output=True, timeout=600)
     (output / f"build-{example_name}.stdout.bin").write_bytes(proc.stdout)
     (output / f"build-{example_name}.stderr.bin").write_bytes(proc.stderr)
     record = {

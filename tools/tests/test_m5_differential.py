@@ -33,11 +33,11 @@ def _build_synthetic_sealed_report(rep_dir: Path, *, source_binding: str = "reco
     (rep_dir / "build-pkl.stdout.bin").write_bytes(b"")
     (rep_dir / "build-pkl.stderr.bin").write_bytes(b"Finished release\n")
 
-    oracle_stub = {"exact_jdk_lock_match": True, "version": "0.33.0"}
+    oracle_stub = {"exact_jdk_lock_match": True, "version": "0.33.1"}
     compat.write_json(rep_dir / "oracle.json", oracle_stub)
     static_doc = {
         "schema_version": 1,
-        "baseline": "0.33.0",
+        "baseline": "0.33.1",
         "cases": [
             {
                 "id": "m5:synth:raw",
@@ -84,8 +84,8 @@ def _build_synthetic_sealed_report(rep_dir: Path, *, source_binding: str = "reco
 
     # Case 2: honest native-version contract
     c2_dir = compat.case_directory("m5:synth:ver")
-    j2 = compat.store_capture(rep_dir / "cases" / c2_dir / "java", _make_capture(b"Pkl 0.33.0 (macOS 27.2, Java 21.0.13.1)\n"))
-    r2 = compat.store_capture(rep_dir / "cases" / c2_dir / "rust", _make_capture(b"pkl-rs 0.33.0 (macOS 27.2, native)\n"))
+    j2 = compat.store_capture(rep_dir / "cases" / c2_dir / "java", _make_capture(b"Pkl 0.33.1 (macOS 27.2, Java 21.0.13.1)\n"))
+    r2 = compat.store_capture(rep_dir / "cases" / c2_dir / "rust", _make_capture(b"pkl-rs 0.33.1 (macOS 27.2, native)\n"))
     results.append({
         "id": "m5:synth:ver",
         "lane": "rust-api-and-cli",
@@ -104,7 +104,7 @@ def _build_synthetic_sealed_report(rep_dir: Path, *, source_binding: str = "reco
 
     report = {
         "schema_version": 1,
-        "baseline": "0.33.0",
+        "baseline": "0.33.1",
         "mode": "differential",
         "cases_manifest_sha256": m5_differential.digest((rep_dir / "cases.snapshot.json").read_bytes()),
         "dynamic_cases_sha256": m5_differential.digest((rep_dir / "dynamic-cases.snapshot.json").read_bytes()),
@@ -139,25 +139,25 @@ def _build_synthetic_sealed_report(rep_dir: Path, *, source_binding: str = "reco
 
 class M5DifferentialTests(unittest.TestCase):
     def test_native_version_contract_strict(self) -> None:
-        j_pkl = _make_capture(b"Pkl 0.33.0 (macOS 27.2, Java 21.0.13.1)\n")
-        r_ok = _make_capture(b"pkl-rs 0.33.0 (macOS 27.2, native)\n")
+        j_pkl = _make_capture(b"Pkl 0.33.1 (macOS 27.2, Java 21.0.13.1)\n")
+        r_ok = _make_capture(b"pkl-rs 0.33.1 (macOS 27.2, native)\n")
         self.assertEqual(m5_differential.check_native_version_contract(j_pkl, r_ok), [])
 
         # Rust MUST NOT fake Java version or Apple's upstream Pkl brand!
-        r_faked = _make_capture(b"Pkl 0.33.0 (macOS 27.2, Java 21.0.13.1)\n")
+        r_faked = _make_capture(b"Pkl 0.33.1 (macOS 27.2, Java 21.0.13.1)\n")
         self.assertEqual(m5_differential.check_native_version_contract(j_pkl, r_faked), ["stdout"])
-        r_apple = _make_capture(b"Pkl 0.33.0 (macOS 27.2, native)\n")
+        r_apple = _make_capture(b"Pkl 0.33.1 (macOS 27.2, native)\n")
         self.assertEqual(m5_differential.check_native_version_contract(j_pkl, r_apple), ["stdout"])
 
         # pkldoc native-version contract works identically
-        j_doc = _make_capture(b"pkldoc 0.33.0 (macOS 27.2, Java 21.0.13.1)\n")
-        r_doc_ok = _make_capture(b"pkldoc-rs 0.33.0 (macOS 27.2, native)\n")
+        j_doc = _make_capture(b"pkldoc 0.33.1 (macOS 27.2, Java 21.0.13.1)\n")
+        r_doc_ok = _make_capture(b"pkldoc-rs 0.33.1 (macOS 27.2, native)\n")
         self.assertEqual(m5_differential.check_native_version_contract(j_doc, r_doc_ok), [])
 
         # Trailing whitespace or non-empty stderr must fail
-        r_ws = _make_capture(b"pkl-rs 0.33.0 (macOS 27.2, native) \n")
+        r_ws = _make_capture(b"pkl-rs 0.33.1 (macOS 27.2, native) \n")
         self.assertEqual(m5_differential.check_native_version_contract(j_pkl, r_ws), ["stdout"])
-        r_err = _make_capture(b"pkl-rs 0.33.0 (macOS 27.2, native)\n", stderr=b"warn\n")
+        r_err = _make_capture(b"pkl-rs 0.33.1 (macOS 27.2, native)\n", stderr=b"warn\n")
         self.assertEqual(m5_differential.check_native_version_contract(j_pkl, r_err), ["stderr"])
 
     def test_classify_result_no_normalization_and_idempotency(self) -> None:
@@ -356,11 +356,11 @@ class M5DifferentialTests(unittest.TestCase):
             fake_bin.write_bytes(b"FAKE-PKLDOC")
             (rep / "build-pkldoc.stdout.bin").write_bytes(b"")
             (rep / "build-pkldoc.stderr.bin").write_bytes(b"Finished release\n")
-            oracle_stub = {"exact_jdk_lock_match": True, "version": "0.33.0"}
+            oracle_stub = {"exact_jdk_lock_match": True, "version": "0.33.1"}
             compat.write_json(rep / "oracle.json", oracle_stub)
             static_doc = {
                 "schema_version": 1,
-                "baseline": "0.33.0",
+                "baseline": "0.33.1",
                 "cases": [
                     {
                         "id": "m5:pkldoc:synth-progress",
@@ -392,7 +392,7 @@ class M5DifferentialTests(unittest.TestCase):
 
             report = {
                 "schema_version": 1,
-                "baseline": "0.33.0",
+                "baseline": "0.33.1",
                 "mode": "differential",
                 "cases_manifest_sha256": m5_differential.digest((rep / "cases.snapshot.json").read_bytes()),
                 "dynamic_cases_sha256": m5_differential.digest((rep / "dynamic-cases.snapshot.json").read_bytes()),

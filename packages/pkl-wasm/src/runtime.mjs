@@ -1,7 +1,7 @@
 import * as wasmBindings from './wasm/pkl_wasm.js';
 import { PklError, toPklError } from './errors.mjs';
 
-export const PKL_VERSION = '0.33.0';
+export const PKL_VERSION = '0.33.1';
 
 const isNode =
   typeof process !== 'undefined' &&
@@ -14,6 +14,27 @@ let initialized = false;
 let initPromise = null;
 /** @type {WebAssembly.Memory | null} */
 let wasmMemory = null;
+
+/**
+ * Releases the backing `ArrayBuffer` of an internally allocated `Buffer`/`Uint8Array`
+ * right after Wasm instantiation so the raw `.wasm` copy does not linger in external
+ * memory until GC. Never called on caller-provided `init(input)` buffers, and skips
+ * sliced views (such as pooled Node `Buffer` slabs).
+ *
+ * @param {Uint8Array | null | undefined} bytes
+ */
+function releaseInternalBuffer(bytes) {
+  if (
+    bytes &&
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength &&
+    typeof bytes.buffer.transfer === 'function' &&
+    !bytes.buffer.detached
+  ) {
+    bytes.buffer.transfer(0);
+  }
+}
 
 /**
  * Returns the exact host capability profile for this Wasm runtime.
@@ -70,7 +91,12 @@ export async function init(input = undefined) {
           const fs = process.getBuiltinModule('node:fs');
           const urlMod = process.getBuiltinModule('node:url');
           const bytes = fs.readFileSync(urlMod.fileURLToPath(wasmUrl));
-          const exportsObj = wasmBindings.initSync({ module: bytes });
+          let exportsObj;
+          try {
+            exportsObj = wasmBindings.initSync({ module: bytes });
+          } finally {
+            releaseInternalBuffer(bytes);
+          }
           wasmMemory = exportsObj?.memory ?? null;
           initialized = true;
           initPromise = null;
@@ -81,7 +107,12 @@ export async function init(input = undefined) {
         const fs = await import(/* @vite-ignore */ fsModuleName);
         const urlMod = await import(/* @vite-ignore */ urlModuleName);
         const bytes = await fs.readFile(urlMod.fileURLToPath(wasmUrl));
-        const exportsObj = await wasmBindings.default({ module_or_path: bytes });
+        let exportsObj;
+        try {
+          exportsObj = await wasmBindings.default({ module_or_path: bytes });
+        } finally {
+          releaseInternalBuffer(bytes);
+        }
         wasmMemory = exportsObj?.memory ?? null;
         initialized = true;
         initPromise = null;
@@ -112,7 +143,12 @@ export function ensureInitSync() {
     const urlMod = process.getBuiltinModule('node:url');
     const wasmUrl = new URL('./wasm/pkl_wasm_bg.wasm', import.meta.url);
     const bytes = fs.readFileSync(urlMod.fileURLToPath(wasmUrl));
-    const exportsObj = wasmBindings.initSync({ module: bytes });
+    let exportsObj;
+    try {
+      exportsObj = wasmBindings.initSync({ module: bytes });
+    } finally {
+      releaseInternalBuffer(bytes);
+    }
     wasmMemory = exportsObj?.memory ?? null;
     initialized = true;
     return;

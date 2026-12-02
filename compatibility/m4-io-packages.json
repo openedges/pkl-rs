@@ -1,10 +1,10 @@
 {
   "baseline": {
     "checkout": "external/pkl",
-    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408",
-    "source_url_template": "https://github.com/apple/pkl/blob/5ee1f296e3503abd8ac8e9b27d197b2f779ea408/{path}#L{line}",
+    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b",
+    "source_url_template": "https://github.com/apple/pkl/blob/98b6f96b697292a9aadfb7632e1892efa838a12b/{path}#L{line}",
     "url": "https://github.com/apple/pkl.git",
-    "version": "0.33.0"
+    "version": "0.33.1"
   },
   "counts": {
     "bundled_ca_roots_exact_match": true,
@@ -407,12 +407,12 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/modules/analyze.rs",
-          "sha256": "964b71d9cd7cda543328a988091fed91d65f1de331733869ac9a621e6672cd00",
+          "sha256": "94383f9e1dd0a6895bd4a6cfd0d01671d35e129b8af54a9d151d42822a443ad8",
           "symbol": "ImportGraphAnalysis"
         },
         {
           "path": "crates/pkl-runtime/src/host.rs",
-          "sha256": "a2c4703bd290bbf6f27ac45045f25907fe25bc81ddce0fe331eed84a4b850ea0",
+          "sha256": "cf2dfa3797cffd6c642500e8cb578851f03d3938cedcc2292625baa1c2e7d515",
           "symbol": "format_timeout_message"
         },
         {
@@ -422,7 +422,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "f8bc68774c82613dd4950a52247f094ee2c8db912db238b6c79a482cc5468b59",
+          "sha256": "ea821c627cf207a8ec18ad5ab458666833dcc8a120e2f1acba2f0b8f490b15a6",
           "symbol": "CleanupReport"
         }
       ],
@@ -443,12 +443,12 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "d8a866f50e17e4856c51942455e4e7a35f00e30096350140fa35232f81fe3ca4",
+          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
           "symbol": "ParsedHttpUri"
         },
         {
           "path": "crates/pkl-runtime/src/host/resources.rs",
-          "sha256": "a9630e50d58fe36031f5f49bd221db086b6f6524124d26eb0b28e656e6734879",
+          "sha256": "0fc3040cf67948011c9ae601833d254d7c17f3b72b4d3e6039874de988aa04b4",
           "symbol": "try_configured_scalar_read_with_policy"
         },
         {
@@ -458,7 +458,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "f8bc68774c82613dd4950a52247f094ee2c8db912db238b6c79a482cc5468b59",
+          "sha256": "ea821c627cf207a8ec18ad5ab458666833dcc8a120e2f1acba2f0b8f490b15a6",
           "symbol": "NativeHost"
         }
       ],
@@ -477,17 +477,17 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "d8a866f50e17e4856c51942455e4e7a35f00e30096350140fa35232f81fe3ca4",
+          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
           "symbol": "RewriteRule"
         },
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "d8a866f50e17e4856c51942455e4e7a35f00e30096350140fa35232f81fe3ca4",
+          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
           "symbol": "HeaderRule"
         },
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "d8a866f50e17e4856c51942455e4e7a35f00e30096350140fa35232f81fe3ca4",
+          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
           "symbol": "HeaderGlobMatcher"
         }
       ],
@@ -507,12 +507,12 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "d8a866f50e17e4856c51942455e4e7a35f00e30096350140fa35232f81fe3ca4",
+          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
           "symbol": "ProxyConfig"
         },
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "d8a866f50e17e4856c51942455e4e7a35f00e30096350140fa35232f81fe3ca4",
+          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
           "symbol": "NoProxyRule"
         },
         {
@@ -541,7 +541,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "d8a866f50e17e4856c51942455e4e7a35f00e30096350140fa35232f81fe3ca4",
+          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
           "symbol": "RewritingHttpClient"
         },
         {
@@ -665,7 +665,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/packages/resolver.rs",
-          "sha256": "57b92f5f202adf5c39e654b4db99a91b98b604bb58c0e3116c13407cf7f12676",
+          "sha256": "19c489ef522b03faa55e0e67a4bd409f6aa5d1cb75c957bc672d3403b7a63cd7",
           "symbol": "PackageResolver"
         },
         {
@@ -709,12 +709,12 @@
         },
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "f8bc68774c82613dd4950a52247f094ee2c8db912db238b6c79a482cc5468b59",
+          "sha256": "ea821c627cf207a8ec18ad5ab458666833dcc8a120e2f1acba2f0b8f490b15a6",
           "symbol": "NativeHost"
         },
         {
           "path": "crates/pkl-host-native/src/cli.rs",
-          "sha256": "88c6127564a76aebf4a1280bde5217b8b16234cb9ec89abeab2188e8b5bc1746",
+          "sha256": "53e567b020d6c70ea65e64df186ac7c447c8c6ac1596871dada66464e98c55e3",
           "symbol": "run_cli"
         },
         {
@@ -733,7 +733,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/packages/resolver.rs",
-          "sha256": "57b92f5f202adf5c39e654b4db99a91b98b604bb58c0e3116c13407cf7f12676",
+          "sha256": "19c489ef522b03faa55e0e67a4bd409f6aa5d1cb75c957bc672d3403b7a63cd7",
           "symbol": "PackageResolver"
         },
         {
@@ -861,7 +861,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/cli.rs",
-          "sha256": "88c6127564a76aebf4a1280bde5217b8b16234cb9ec89abeab2188e8b5bc1746",
+          "sha256": "53e567b020d6c70ea65e64df186ac7c447c8c6ac1596871dada66464e98c55e3",
           "symbol": "ParsedCliOptions"
         }
       ],
@@ -871,13 +871,13 @@
   "schema_version": 1,
   "scope": "Complete M4 Host I/O, URI, modulepath, HTTP/HTTPS/CA/redirect/proxy/headers/rewrites, security/rootDir, external readers (0x26-0x32), PklProject/settings/resolve/package/cache, and offline Pantry dev+packaged inventory & case manifest. Freshness checks never claim runtime compatibility passes (`coverage_gate: null`).",
   "sources": {
-    "compatibility/corpus.json": "3442a1a80e99225a1b876a4e13437f52a6e492ddfa593d23582ce7d1d82a1846",
-    "compatibility/inventory.json": "7cd0976825da90a1f6e1647432c3f4e20ceb4410793b7fbbc529c9bcae2b78f9",
-    "compatibility/m4-mappings.json": "0d9c8fddeb9334740d7fcafc8c46f8b21105e11ad16cc87b41fba6eed2db4bde",
+    "compatibility/corpus.json": "e51369adedbece062f71decee55def915bb2014297fb07ad8d0ae35e13423a08",
+    "compatibility/inventory.json": "faf77b487f902c2e380994e008c949a0b5122981e6f2fe3bbbd7630f3d3e6e86",
+    "compatibility/m4-mappings.json": "15dfb4d847c64c2918ba5116f4cf8c556bb4ef944420a2397a44f593fcc8713d",
     "crates/pkl-host-native/assets/PklCARoots.pem": "19c1f34f73dc4fcb8bfd98bef696d93c0e01c1e8f7c1e6bb242661cde9470b1b",
     "reports/m0/pantry-evidence.tar.gz": "7794a0721c935696291fd62bf6936ebe40f9bccf47c26111fd0226a577d2549d",
-    "tests/fixtures/m4/cases.json": "236fa869d562666e739d7333ae31d1a6ca2472a0a46ad3a83cef839a602ab954",
+    "tests/fixtures/m4/cases.json": "59677bb43d203c75f7fcee9e915c42e2b8bed640cd1d7eadf7e3ced45e91fe5f",
     "tests/fixtures/m4/readers/m4_ext_reader.py": "4014892c06a898537cd31e8826dfd8a058acd84fd27189681c855620ce4b8837",
-    "tools/java/M4HttpFixtureServer.java": "cdd9c2ccfd87bba466ad8dafcd76a719ad5a4b507474c175b54e09ce9f09bec8"
+    "tools/java/M4HttpFixtureServer.java": "ad5b8636b65c261763b559451f7243405cf50319985925fdab38aa342e241248"
   }
 }

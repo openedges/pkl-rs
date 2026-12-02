@@ -446,9 +446,6 @@ impl Run {
 impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn begin_reflection(&mut self, operation: Operation) -> Result<(), RuntimeError> {
-        if !self.program.base_full_metadata_loaded {
-            self.ensure_base_full_metadata()?;
-        }
         let frame = self
             .frames
             .last()
@@ -467,7 +464,7 @@ impl Vm {
                     && let Ok(obj) = self.heap.get(id)
                     && obj.module_unit.is_some()
                 {
-                    if let Some(cached) = obj.module_mirror {
+                    if let Some(cached) = obj.module_mirror() {
                         self.stack.push(Value::Object(cached));
                         return Ok(());
                     }
@@ -492,11 +489,11 @@ impl Vm {
                     let needs_standard_force = !self.in_stdlib_bootstrap()
                         && self.reflect_standard_const_for_class(*id).is_some()
                         && !proto
-                            .declaration_mirror
+                            .declaration_mirror()
                             .and_then(|m| self.heap.get(m).ok())
                             .is_some_and(|m| m.forced);
                     if !needs_standard_force {
-                        if let Some(cached) = proto.declaration_mirror {
+                        if let Some(cached) = proto.declaration_mirror() {
                             self.stack.push(Value::Object(cached));
                             return Ok(());
                         }
@@ -521,11 +518,11 @@ impl Vm {
                     let needs_standard_force = !self.in_stdlib_bootstrap()
                         && self.reflect_standard_const_for_alias(*id).is_some()
                         && !obj
-                            .declaration_mirror
+                            .declaration_mirror()
                             .and_then(|m| self.heap.get(m).ok())
                             .is_some_and(|m| m.forced);
                     if !needs_standard_force {
-                        if let Some(cached) = obj.declaration_mirror {
+                        if let Some(cached) = obj.declaration_mirror() {
                             self.stack.push(Value::Object(cached));
                             return Ok(());
                         }
@@ -563,11 +560,11 @@ impl Vm {
         let payload = self
             .heap
             .get(owner)?
-            .mirror
-            .clone()
+            .mirror()
+            .cloned()
             .ok_or_else(|| invalid("missing mirror factory payload"))?;
         self.frames.last_mut().unwrap().reflection =
-            Some(Box::new(Run::new(Task::Field(*payload, name))));
+            Some(Box::new(Run::new(Task::Field(payload, name))));
         Ok(())
     }
 
@@ -717,13 +714,12 @@ impl Vm {
             }
             Task::Annotations(declaration) => {
                 let object = self.heap.get(declaration.owner)?;
-                if object.builtin_type.is_none() && declaration.code.is_some() {
+                if object.builtin_type().is_none() && declaration.code.is_some() {
                     let values = self.reflection_existing_annotations(&declaration)?;
                     run.values.extend(values.iter().cloned());
                     run.tasks.push(Task::BuildList(values.len()));
                 } else if let Some(values) = object
-                    .mirror_annotations
-                    .get(&declaration.syntax.header_span)
+                    .mirror_annotations_get(&declaration.syntax.header_span)
                     .cloned()
                 {
                     run.values.extend(values.iter().cloned());
@@ -775,6 +771,7 @@ impl Vm {
                 } else {
                     self.heap
                         .get_mut(declaration.owner)?
+                        .cold_mut()
                         .mirror_annotations
                         .insert(declaration.syntax.header_span, Vec::new());
                     run.tasks.push(Task::BuildList(0));
@@ -786,9 +783,10 @@ impl Vm {
                     .pop()
                     .and_then(|value| value.heap_id())
                     .ok_or_else(|| invalid("annotation collector missing"))?;
-                let values = self.heap.get(collector)?.annotations.to_vec();
+                let values = self.heap.get(collector)?.annotations().to_vec();
                 self.heap
                     .get_mut(declaration.owner)?
+                    .cold_mut()
                     .mirror_annotations
                     .insert(declaration.syntax.header_span, values.clone());
                 run.values.extend(values.iter().cloned());
@@ -1048,7 +1046,7 @@ impl Vm {
     fn reflect_standard_const_for_class(&self, class: ObjectId) -> Option<&'static str> {
         let proto_id = self.heap.get_class(class).ok()?.prototype;
         let proto = self.heap.get(proto_id).ok()?;
-        if proto.declaration_code.is_some() {
+        if proto.declaration_code().is_some() {
             return None;
         }
         let def = proto.class_definition.as_ref()?;
@@ -1081,10 +1079,10 @@ impl Vm {
     /// `ReflectModule.doLoad()` eagerly forces for a `pkl:base` type alias.
     fn reflect_standard_const_for_alias(&self, alias: ObjectId) -> Option<&'static str> {
         let obj = self.heap.get(alias).ok()?;
-        if obj.declaration_code.is_some() {
+        if obj.declaration_code().is_some() {
             return None;
         }
-        let qualified = obj.type_alias.as_ref()?.as_str()?;
+        let qualified = obj.type_alias()?.as_str()?;
         match qualified.strip_prefix("pkl.base#")? {
             "Int8" => Some("int8Type"),
             "Int16" => Some("int16Type"),
@@ -1145,13 +1143,12 @@ impl Vm {
         data: &Data,
     ) -> Result<Option<ObjectId>, RuntimeError> {
         Ok(match data {
-            Data::Module(owner) => self.heap.get(*owner)?.module_mirror,
-            Data::TypeAlias(owner) => self.heap.get(*owner)?.declaration_mirror,
-            Data::Class(owner) => {
-                self.heap
-                    .get(self.heap.get_class(*owner)?.prototype)?
-                    .declaration_mirror
-            }
+            Data::Module(owner) => self.heap.get(*owner)?.module_mirror(),
+            Data::TypeAlias(owner) => self.heap.get(*owner)?.declaration_mirror(),
+            Data::Class(owner) => self
+                .heap
+                .get(self.heap.get_class(*owner)?.prototype)?
+                .declaration_mirror(),
             _ => None,
         })
     }
@@ -1176,15 +1173,18 @@ impl Vm {
             parent: Some(prototype),
             instance_class: Some(class),
             members,
-            mirror: Some(Box::new(payload)),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                mirror: Some(Box::new(payload)),
+                ..crate::heap::ObjectCold::default()
+            })),
             ..Object::default()
         });
         match data_tag {
-            Some((0, owner)) => self.heap.get_mut(owner)?.module_mirror = Some(id),
-            Some((1, owner)) => self.heap.get_mut(owner)?.declaration_mirror = Some(id),
+            Some((0, owner)) => self.heap.get_mut(owner)?.cold_mut().module_mirror = Some(id),
+            Some((1, owner)) => self.heap.get_mut(owner)?.cold_mut().declaration_mirror = Some(id),
             Some((2, owner)) => {
                 let proto = self.heap.get_class(owner)?.prototype;
-                self.heap.get_mut(proto)?.declaration_mirror = Some(id);
+                self.heap.get_mut(proto)?.cold_mut().declaration_mirror = Some(id);
             }
             _ => (),
         }
@@ -1195,8 +1195,7 @@ impl Vm {
         let payload = self
             .heap
             .get(value.heap_id().ok_or_else(|| invalid("mirror receiver"))?)?
-            .mirror
-            .as_deref()
+            .mirror()
             .ok_or_else(|| invalid("missing direct mirror payload"))?;
         if let Data::Class(id) = payload.data {
             Ok(id)
@@ -1213,8 +1212,7 @@ impl Vm {
                     .heap_id()
                     .ok_or_else(|| invalid("type declaration mirror"))?,
             )?
-            .mirror
-            .as_deref()
+            .mirror()
             .ok_or_else(|| invalid("missing type declaration payload"))?;
         if let Data::Class(id) = payload.data
             && self.heap.get(self.heap.get_class(id)?.prototype)?.is_module
@@ -1222,12 +1220,11 @@ impl Vm {
             return Ok(0);
         }
         let code = match payload.data {
-            Data::Class(id) => {
-                self.heap
-                    .get(self.heap.get_class(id)?.prototype)?
-                    .declaration_code
-            }
-            Data::TypeAlias(id) => self.heap.get(id)?.declaration_code,
+            Data::Class(id) => self
+                .heap
+                .get(self.heap.get_class(id)?.prototype)?
+                .declaration_code(),
+            Data::TypeAlias(id) => self.heap.get(id)?.declaration_code(),
             _ => return Err(invalid("type declaration payload kind")),
         };
         let declaration = code.and_then(|code| self.program.declaration_source(code));

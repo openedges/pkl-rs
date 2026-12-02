@@ -294,7 +294,7 @@ struct CollectionState {
     items: Vec<CollectionItem>,
     index: usize,
     eager: bool,
-    replacements: Vec<(PklString, Value)>,
+    replacements: Vec<(usize, Value)>,
 }
 #[derive(Clone)]
 struct PairState {
@@ -788,10 +788,10 @@ fn try_fast_strict_list_check(
     };
     let object = heap.get(*id).ok()?;
     if object.collection_kind != crate::heap::CollectionKind::List
-        || object.foreign_map_entry.is_some()
+        || object.foreign_map_entry().is_some()
         || object.is_module
-        || object.reference.is_some()
-        || object.ref_module
+        || object.reference().is_some()
+        || object.ref_module()
     {
         return Some(false);
     }
@@ -838,10 +838,10 @@ fn try_fast_strict_set_check(
     };
     let object = heap.get(*id).ok()?;
     if object.collection_kind != crate::heap::CollectionKind::Set
-        || object.foreign_map_entry.is_some()
+        || object.foreign_map_entry().is_some()
         || object.is_module
-        || object.reference.is_some()
-        || object.ref_module
+        || object.reference().is_some()
+        || object.ref_module()
     {
         return Some(false);
     }
@@ -858,7 +858,7 @@ fn try_fast_strict_set_check(
     if order.len() != object.length {
         return None;
     }
-    for &idx in order {
+    for &idx in order.iter() {
         let val = object.set_entries.get(idx)?;
         match try_fast_type_with_heap_depth(elem_ty, val, heap, depth + 1, budget) {
             Some(true) => continue,
@@ -891,10 +891,10 @@ fn try_fast_strict_map_check(
     };
     let object = heap.get(*id).ok()?;
     if object.collection_kind != crate::heap::CollectionKind::Map
-        || object.foreign_map_entry.is_some()
+        || object.foreign_map_entry().is_some()
         || object.is_module
-        || object.reference.is_some()
-        || object.ref_module
+        || object.reference().is_some()
+        || object.ref_module()
     {
         return Some(false);
     }
@@ -907,59 +907,45 @@ fn try_fast_strict_map_check(
     if key_noop && val_noop {
         return Some(true);
     }
-    let mut check_member =
-        |member: &crate::heap::CollectionMember, slot_hint: Option<usize>| -> Option<bool> {
-            if member.kind == crate::heap::CollectionMemberKind::Property {
-                return Some(true);
+    let map_index = object.map_index();
+    let mut check_kv = |key: &Value, val: &Value| -> Option<bool> {
+        if !key_noop {
+            match try_fast_type_with_heap_depth(key_ty, key, heap, depth + 1, budget) {
+                Some(true) => {}
+                other => return other,
             }
-            if !key_noop {
-                match try_fast_type_with_heap_depth(key_ty, &member.key, heap, depth + 1, budget) {
-                    Some(true) => {}
-                    other => return other,
-                }
+        }
+        if !val_noop {
+            if matches!(key, Value::Object(_)) {
+                return None;
             }
-            if !val_noop {
-                if matches!(member.key, Value::Object(_)) {
-                    return None;
-                }
-                let val = if let Some(hint) = slot_hint
-                    && let Some(slot) = object.cache_slots.get(hint)
-                    && slot.key.entry
-                    && slot.key.owner.is_none()
-                    && !slot.key.method
-                    && slot.key.name == member.name
-                {
-                    &slot.value
-                } else {
-                    object.cache_get_completed(&CacheKey {
-                        owner: None,
-                        name: member.name.clone(),
-                        method: false,
-                        entry: true,
-                    })?
-                };
-                match try_fast_type_with_heap_depth(val_ty, val, heap, depth + 1, budget) {
-                    Some(true) => {}
-                    other => return other,
-                }
+            match try_fast_type_with_heap_depth(val_ty, val, heap, depth + 1, budget) {
+                Some(true) => {}
+                other => return other,
             }
-            Some(true)
-        };
-    if let Some(order) = object.map_key_order.as_deref() {
+        }
+        Some(true)
+    };
+    if let Some(order) = object.map_key_order() {
         for member in order {
-            match check_member(member, None) {
+            if member.kind == crate::heap::CollectionMemberKind::Property {
+                continue;
+            }
+            let slot = collections::parse_entry_slot(&member.name)?;
+            let entry = map_index.entry(slot)?;
+            match check_kv(&member.key, &entry.value) {
                 Some(true) => continue,
                 other => return other,
             }
         }
     } else {
-        let order = object.map_index().insertion_order();
+        let order = map_index.insertion_order();
         if order.len() != object.length {
             return None;
         }
-        for &idx in order {
-            let member = object.collection_members.get(idx)?;
-            match check_member(member, Some(idx)) {
+        for &idx in order.iter() {
+            let entry = map_index.entry(idx)?;
+            match check_kv(&entry.key, &entry.value) {
                 Some(true) => continue,
                 other => return other,
             }
@@ -1242,17 +1228,12 @@ impl Vm {
             .last()
             .is_some_and(|frame| !frame.environment.method_type_arguments.is_empty());
         if val_ty.noop()
-            || self
-                .heap
-                .get(id)?
-                .collection_cast
-                .as_ref()
-                .is_some_and(|cast| {
-                    cast.ty.equivalent(val_ty)
-                        && (!needs_custom_this(val_ty) || cast.node == child)
-                        && !current_has_method_type_args
-                        && cast.environment.method_type_arguments.is_empty()
-                })
+            || self.heap.get(id)?.collection_cast().is_some_and(|cast| {
+                cast.ty.equivalent(val_ty)
+                    && (!needs_custom_this(val_ty) || cast.node == child)
+                    && !current_has_method_type_args
+                    && cast.environment.method_type_arguments.is_empty()
+            })
         {
             return Ok(Some(Value::Object(id)));
         }
@@ -1267,13 +1248,16 @@ impl Vm {
             environment: object.environment.clone(),
             collection_kind: *kind,
             length: object.length,
-            collection_cast: Some(Box::new(crate::heap::CollectionCast {
-                source: cast_source,
-                node: child,
-                ty: val_ty.clone(),
-                span: *val_span,
-                member: cast_member,
-                environment,
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                collection_cast: Some(Box::new(crate::heap::CollectionCast {
+                    source: cast_source,
+                    node: child,
+                    ty: val_ty.clone(),
+                    span: *val_span,
+                    member: cast_member,
+                    environment,
+                })),
+                ..crate::heap::ObjectCold::default()
             })),
             ..Object::default()
         };
@@ -2053,7 +2037,7 @@ impl Vm {
                                 return Err(invalid("Pair original value"));
                             };
                             let result = if run.eager
-                                || self.heap.get(id)?.pair.as_deref() == Some(&state.components)
+                                || self.heap.get(id)?.pair() == Some(&state.components)
                             {
                                 state.value.clone()
                             } else {
@@ -2084,7 +2068,7 @@ impl Vm {
                 };
                 let reified_domain = reference::reify_method_params(domain, &run.environment);
                 let reified_referent = reference::reify_method_params(referent, &run.environment);
-                let reference = self.heap.get(id)?.reference.as_ref().expect("reference");
+                let reference = self.heap.get(id)?.reference().expect("reference");
                 let accepted = run.outcome.as_ref().is_some_and(Result::is_ok)
                     && reference::is_subtype(
                         &reference.referent,
@@ -2188,9 +2172,7 @@ impl Vm {
                         crate::heap::CollectionKind::List | crate::heap::CollectionKind::Map
                     ) && *value != run.value
                     {
-                        state
-                            .replacements
-                            .push((state.items[state.index].member.name.clone(), value.clone()));
+                        state.replacements.push((state.index, value.clone()));
                     }
                     state.index += 1;
                     restore_collection(&mut run, &state);
@@ -2385,12 +2367,12 @@ impl Vm {
             }
             TypeCheck::Pair { arguments }
                 if !arguments.is_empty()
-                    && matches!(&run.value, Value::Object(id) if self.heap.get(*id)?.pair.is_some()) =>
+                    && matches!(&run.value, Value::Object(id) if self.heap.get(*id)?.pair().is_some()) =>
             {
                 let Value::Object(id) = run.value else {
                     unreachable!()
                 };
-                let components = *self.heap.get(id)?.pair.clone().unwrap();
+                let components = self.heap.get(id)?.pair().cloned().unwrap();
                 let state = PairState {
                     value: run.value.clone(),
                     checked: run.checked.clone(),
@@ -2404,7 +2386,7 @@ impl Vm {
                 run.tasks.push(Task::PairResult(state));
                 self.push_type_child(run, ty, span, 0)?;
             }
-            ty @ TypeCheck::Reference { .. } if matches!(&run.value, Value::Object(id) if self.heap.get(*id)?.reference.is_some()) =>
+            ty @ TypeCheck::Reference { .. } if matches!(&run.value, Value::Object(id) if self.heap.get(*id)?.reference().is_some()) =>
             {
                 let TypeCheck::Reference { domain, .. } = &ty else {
                     unreachable!()
@@ -2413,7 +2395,7 @@ impl Vm {
                 let Value::Object(id) = run.value else {
                     unreachable!()
                 };
-                let reference = self.heap.get(id)?.reference.as_ref().expect("reference");
+                let reference = self.heap.get(id)?.reference().expect("reference");
                 let value = std::mem::replace(&mut run.value, reference.domain.clone());
                 run.tasks
                     .push(Task::ReferenceDomainResult { value, ty, span });
@@ -2996,19 +2978,24 @@ impl Vm {
         }
         if receiver_obj.parent.is_none()
             && item.owner == receiver
-            && matches!(
-                state.kind,
-                crate::heap::CollectionKind::Map | crate::heap::CollectionKind::List
-            )
             && !matches!(item.member.key, Value::Object(_))
-            && let Some(value) = receiver_obj.cache_get_completed(&CacheKey {
-                owner: None,
-                name: item.member.name.clone(),
-                method: false,
-                entry: true,
-            })
+            && let Some(value) = match state.kind {
+                crate::heap::CollectionKind::Map => {
+                    collections::parse_entry_slot(&item.member.name)
+                        .and_then(|slot| receiver_obj.map_index().entry(slot))
+                        .map(|entry| entry.value.clone())
+                }
+                crate::heap::CollectionKind::List => receiver_obj
+                    .cache_get_completed(&CacheKey {
+                        owner: None,
+                        name: item.member.name.clone(),
+                        method: false,
+                        entry: true,
+                    })
+                    .cloned(),
+                _ => None,
+            }
         {
-            let value = value.clone();
             let mut run = run;
             run.eager = state.eager;
             run.tasks.push(Task::CollectionValueReady(state));
@@ -3079,7 +3066,8 @@ impl Vm {
                 object.structural_key = None;
                 object.java_hash = None;
                 if let Some(elems) = &mut object.list_elements {
-                    for (name, value) in state.replacements {
+                    for (item_idx, value) in state.replacements {
+                        let name = &state.items[item_idx].member.name;
                         if let Some(idx) = name
                             .as_str()
                             .and_then(|s| s.rsplit_once(':'))
@@ -3089,16 +3077,35 @@ impl Vm {
                             elems[idx] = value;
                         }
                     }
+                } else if state.kind == crate::heap::CollectionKind::Map {
+                    if let Some(map_index) = object.map_index.as_deref_mut() {
+                        for (item_idx, value) in state.replacements {
+                            let member = &state.items[item_idx].member;
+                            let slot = collections::parse_entry_slot(&member.name)
+                                .filter(|&slot| slot < map_index.entries_len())
+                                .or_else(|| {
+                                    let hash = self.java_hash(&member.key).ok()?;
+                                    map_index.candidates(hash).find(|&slot| {
+                                        map_index.entry(slot).is_some_and(|e| {
+                                            equality::same_key(&self.heap, &member.key, &e.key)
+                                        })
+                                    })
+                                });
+                            if let Some(slot) = slot {
+                                map_index.set_entry_value(slot, value);
+                            }
+                        }
+                    }
                 } else {
                     // Preserves virtual repeated lists (`repeat_base_len`) in O(base_len):
                     // `complete_cache` updates `cache_slots[idx]` in place, so all
                     // `0..object.length` virtual accesses see the cast values without
                     // materializing or losing replacements past `base_len`.
-                    for (name, value) in state.replacements {
+                    for (item_idx, value) in state.replacements {
                         let key = CacheKey {
                             entry: true,
                             owner: None,
-                            name,
+                            name: state.items[item_idx].member.name.clone(),
                             method: false,
                         };
                         object.member_values.insert(key.clone(), value.clone());
@@ -3117,19 +3124,14 @@ impl Vm {
                 ExecutionSite::TypeChild(state.arguments.len() - 1),
             )?));
             if ty.noop()
-                || self
-                    .heap
-                    .get(id)?
-                    .collection_cast
-                    .as_ref()
-                    .is_some_and(|cast| {
-                        // ConstrainedTypeNode is equivalent only to itself. Shared
-                        // bytecode (especially let roots) is not type-node identity.
-                        cast.ty.equivalent(&ty)
-                            && (!needs_custom_this(&ty) || cast.node == node)
-                            && run.environment.method_type_arguments.is_empty()
-                            && cast.environment.method_type_arguments.is_empty()
-                    })
+                || self.heap.get(id)?.collection_cast().is_some_and(|cast| {
+                    // ConstrainedTypeNode is equivalent only to itself. Shared
+                    // bytecode (especially let roots) is not type-node identity.
+                    cast.ty.equivalent(&ty)
+                        && (!needs_custom_this(&ty) || cast.node == node)
+                        && run.environment.method_type_arguments.is_empty()
+                        && cast.environment.method_type_arguments.is_empty()
+                })
             {
                 Value::Object(id)
             } else {
@@ -3142,21 +3144,24 @@ impl Vm {
                     environment: object.environment.clone(),
                     collection_kind: state.kind,
                     length: object.length,
-                    collection_cast: Some(Box::new(crate::heap::CollectionCast {
-                        source: match run.frames.first() {
-                            // An explicit None denotes the primary module source.
-                            Some(frame) => frame.source.clone(),
-                            None => self
-                                .frames
-                                .last()
-                                .and_then(|frame| self.program.metadata.get(frame.block))
-                                .and_then(|metadata| metadata.source.clone()),
-                        },
-                        node,
-                        ty,
-                        span,
-                        member: run.member.clone(),
-                        environment,
+                    cold: Some(Box::new(crate::heap::ObjectCold {
+                        collection_cast: Some(Box::new(crate::heap::CollectionCast {
+                            source: match run.frames.first() {
+                                // An explicit None denotes the primary module source.
+                                Some(frame) => frame.source.clone(),
+                                None => self
+                                    .frames
+                                    .last()
+                                    .and_then(|frame| self.program.metadata.get(frame.block))
+                                    .and_then(|metadata| metadata.source.clone()),
+                            },
+                            node,
+                            ty,
+                            span,
+                            member: run.member.clone(),
+                            environment,
+                        })),
+                        ..crate::heap::ObjectCold::default()
                     })),
                     ..Object::default()
                 };

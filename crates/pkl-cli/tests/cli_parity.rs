@@ -80,7 +80,7 @@ fn version_flags_emit_honest_native_banner() {
         assert!(out.stderr.is_empty(), "stderr not empty for {flag}");
         let stdout = String::from_utf8(out.stdout).expect("utf8");
         assert!(
-            stdout.starts_with("pkl-rs 0.33.0 (") && stdout.ends_with(", native)\n"),
+            stdout.starts_with("pkl-rs 0.33.1 (") && stdout.ends_with(", native)\n"),
             "unexpected version banner for {flag}: {stdout:?}"
         );
     }
@@ -117,7 +117,7 @@ fn root_and_subcommand_help_and_unknown_subcommand() {
             "missing Usage header for {args:?}: {stdout:?}"
         );
         assert!(
-            stdout.ends_with("https://pkl-lang.org/main/0.33.0/pkl-cli/index.html#usage\n"),
+            stdout.ends_with("https://pkl-lang.org/main/0.33.1/pkl-cli/index.html#usage\n"),
             "missing epilog for {args:?}"
         );
     }
@@ -250,7 +250,7 @@ fn eval_color_power_assertions_trace_separator_and_stdlib() {
     ]);
     assert_eq!(doc.status.code(), Some(0));
     let doc_out = String::from_utf8(doc.stdout).unwrap();
-    assert!(doc_out.contains("name = \"pkl\"\nversion = \"0.33.0\"\n"));
+    assert!(doc_out.contains("name = \"pkl\"\nversion = \"0.33.1\"\n"));
 }
 
 #[test]
@@ -1400,5 +1400,337 @@ command {
         "shared timeout took too long: {:?}",
         started.elapsed()
     );
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn pkl_0_33_1_multi_project_package_with_api_tests() {
+    // Upstream Apple Pkl 0.33.1 (#1981 / SubprocessProjectPackagerTest.kt):
+    // packaging multiple projects with `apiTests` in a single `pkl project package` invocation.
+    let tmp = make_temp_dir("multi-project-package-0331");
+    for name in ["project1", "project2"] {
+        let dir = tmp.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("PklProject"),
+            format!(
+                r#"amends "pkl:Project"
+
+package {{
+  name = "{name}"
+  baseUri = "package://example.com/{name}"
+  version = "1.0.0"
+  packageZipUrl = "https://example.com/{name}@\(version).zip"
+  apiTests {{ "test.pkl" }}
+}}
+"#
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("test.pkl"),
+            r#"amends "pkl:test"
+
+facts {
+  ["ok"] { true }
+}
+"#,
+        )
+        .unwrap();
+    }
+
+    let out = std::process::Command::new(pkl_bin())
+        .current_dir(&tmp)
+        .args([
+            "project",
+            "package",
+            "--skip-publish-check",
+            "--output-path",
+            ".out",
+            "project1",
+            "project2",
+        ])
+        .output()
+        .expect("run pkl project package");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "multi-project package failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(tmp.join(".out/project1@1.0.0.zip").is_file(), "{stdout}");
+    assert!(tmp.join(".out/project2@1.0.0.zip").is_file(), "{stdout}");
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn pkl_0_33_1_analyze_imports_local_package_glob() {
+    // Upstream Apple Pkl 0.33.1 (#1992): `pkl analyze imports` and `pkl::Analyzer::import_graph`
+    // resolving `import*("@a/mods/*.pkl")` into a local `projectpackage://` dependency.
+    let tmp = make_temp_dir("analyze-local-pkg-glob-0331");
+    let dep_dir = tmp.join("dep_a");
+    let dep_mods = dep_dir.join("mods");
+    let app_dir = tmp.join("app");
+    std::fs::create_dir_all(&dep_mods).unwrap();
+    std::fs::create_dir_all(&app_dir).unwrap();
+
+    std::fs::write(
+        dep_dir.join("PklProject"),
+        r#"amends "pkl:Project"
+
+package {
+  name = "a"
+  baseUri = "package://example.com/a"
+  version = "1.0.0"
+  packageZipUrl = "https://example.com/a.zip"
+}
+"#,
+    )
+    .unwrap();
+    std::fs::write(dep_mods.join("one.pkl"), "x = 1\n").unwrap();
+    std::fs::write(dep_mods.join("two.pkl"), "x = 2\n").unwrap();
+
+    std::fs::write(
+        app_dir.join("PklProject"),
+        "amends \"pkl:Project\"\ndependencies { [\"a\"] = import(\"../dep_a/PklProject\") }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        app_dir.join("PklProject.deps.json"),
+        r#"{
+  "schemaVersion": 1,
+  "resolvedDependencies": {
+    "package://example.com/a@1": {
+      "type": "local",
+      "uri": "projectpackage://example.com/a@1.0.0",
+      "path": "../dep_a"
+    }
+  }
+}
+"#,
+    )
+    .unwrap();
+    let glob_file = app_dir.join("glob.pkl");
+    std::fs::write(
+        &glob_file,
+        "res = import*(\"@a/mods/*.pkl\").toMap().mapValues((_, m) -> m.x)\n",
+    )
+    .unwrap();
+
+    // 1. CLI `pkl analyze imports --project-dir`
+    let out = run_pkl(&[
+        "analyze",
+        "imports",
+        "--project-dir",
+        app_dir.to_str().unwrap(),
+        glob_file.to_str().unwrap(),
+    ]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "pkl analyze imports failed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(
+        stdout.contains("uri = \"projectpackage://example.com/a@1.0.0#/mods/one.pkl\""),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("uri = \"projectpackage://example.com/a@1.0.0#/mods/two.pkl\""),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("[\"projectpackage://example.com/a@1.0.0#/mods/one.pkl\"] = \"file:///"),
+        "resolvedImports must use canonical file:/// URI:\n{stdout}"
+    );
+
+    // 2. Public Rust `pkl::Analyzer::import_graph` with project dependencies
+    let project = pkl::Project::load_from_path(app_dir.join("PklProject")).unwrap();
+    let analyzer = pkl::Analyzer::builder()
+        .with_project(&project)
+        .build()
+        .unwrap();
+    let canonical_glob = glob_file.canonicalize().unwrap();
+    let glob_uri = pkl_host_native::path_to_file_uri(&canonical_glob).to_java_utf8();
+    let graph = analyzer.import_graph([glob_uri.as_str()]).unwrap();
+    let root_imports = graph.imports.get(&glob_uri).expect("root imports");
+    let uris: Vec<&str> = root_imports.iter().map(|i| i.uri.as_str()).collect();
+    assert_eq!(
+        uris,
+        vec![
+            "projectpackage://example.com/a@1.0.0#/mods/one.pkl",
+            "projectpackage://example.com/a@1.0.0#/mods/two.pkl",
+        ]
+    );
+    let one_resolved = graph
+        .resolved_imports
+        .get("projectpackage://example.com/a@1.0.0#/mods/one.pkl")
+        .expect("resolved one.pkl");
+    assert!(
+        one_resolved.starts_with("file:///"),
+        "expected canonical file:/// URI, got: {one_resolved}"
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn wave1a_cli_test_batching_eval_m_dir_cache_and_analyze_glob_parity() {
+    let tmp = make_temp_dir("wave1a-cli");
+
+    // 1. `pkl test` optimistic batching: passing, power-assertion failure, and throwing fact isolation.
+    let test_file = tmp.join("batch_test.pkl");
+    std::fs::write(
+        &test_file,
+        r#"amends "pkl:test"
+
+facts {
+  ["ok_group"] {
+    1 + 1 == 2
+    "hi".length == 2
+  }
+  ["mixed_group"] {
+    true
+    throw("isolated-boom")
+    (1 + 2) == 4
+  }
+}
+"#,
+    )
+    .unwrap();
+    let test_out = run_pkl(&[
+        "test",
+        "--no-project",
+        "--color=never",
+        test_file.to_str().unwrap(),
+    ]);
+    let test_stdout = String::from_utf8_lossy(&test_out.stdout);
+    let test_stderr = String::from_utf8_lossy(&test_out.stderr);
+    assert_eq!(
+        test_out.status.code(),
+        Some(1),
+        "stdout:\n{test_stdout}\nstderr:\n{test_stderr}"
+    );
+    assert!(test_stdout.contains("ok_group"), "{test_stdout}");
+    assert!(test_stdout.contains("mixed_group"), "{test_stdout}");
+    assert!(test_stdout.contains("isolated-boom"), "{test_stdout}");
+    assert!(test_stdout.contains("(1 + 2) == 4"), "{test_stdout}");
+
+    // 2. `pkl eval -m` caches verified parent dirs across multiple files while staying confined.
+    let multi_mod = tmp.join("multi.pkl");
+    let multi_out_dir = tmp.join("multi_out");
+    std::fs::write(
+        &multi_mod,
+        r#"output {
+  files {
+    ["a.txt"] { text = "alpha\n" }
+    ["b.txt"] { text = "beta\n" }
+    ["sub/c.txt"] { text = "gamma\n" }
+    ["sub/d.txt"] { text = "delta\n" }
+  }
+}
+"#,
+    )
+    .unwrap();
+    let multi_out = run_pkl(&[
+        "eval",
+        "--no-project",
+        "--color=never",
+        "-m",
+        multi_out_dir.to_str().unwrap(),
+        multi_mod.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        multi_out.status.code(),
+        Some(0),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&multi_out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(multi_out_dir.join("a.txt")).unwrap(),
+        "alpha\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(multi_out_dir.join("b.txt")).unwrap(),
+        "beta\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(multi_out_dir.join("sub/c.txt")).unwrap(),
+        "gamma\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(multi_out_dir.join("sub/d.txt")).unwrap(),
+        "delta\n"
+    );
+
+    // 3. `pkl analyze imports` inside bracketed enclosing dir (`app[1]/`) with `--root-dir`.
+    let bracket_dir = tmp.join("app[1]");
+    std::fs::create_dir_all(&bracket_dir).unwrap();
+    std::fs::write(bracket_dir.join("main.pkl"), "import* \"*.pkl\"\n").unwrap();
+    std::fs::write(bracket_dir.join("leaf.pkl"), "v = 1\n").unwrap();
+    let analyze_out = run_pkl(&[
+        "analyze",
+        "imports",
+        "--no-project",
+        "--color=never",
+        "--root-dir",
+        bracket_dir.to_str().unwrap(),
+        bracket_dir.join("main.pkl").to_str().unwrap(),
+    ]);
+    let analyze_stdout = String::from_utf8_lossy(&analyze_out.stdout);
+    let analyze_stderr = String::from_utf8_lossy(&analyze_out.stderr);
+    assert_eq!(
+        analyze_out.status.code(),
+        Some(0),
+        "stdout:\n{analyze_stdout}\nstderr:\n{analyze_stderr}"
+    );
+    assert!(analyze_stdout.contains("leaf.pkl"), "{analyze_stdout}");
+
+    // 4. `pkl test` evaluates throwing facts strictly once (no duplicated `trace()` side effects).
+    let single_exec_test = tmp.join("single_exec_test.pkl");
+    std::fs::write(
+        &single_exec_test,
+        r#"amends "pkl:test"
+
+facts {
+  ["g"] {
+    trace("ok0") == "ok0"
+    trace("boom1") == "boom1" && throw("err")
+  }
+}
+"#,
+    )
+    .unwrap();
+    let test_out = run_pkl(&[
+        "test",
+        "--no-project",
+        "--color=never",
+        single_exec_test.to_str().unwrap(),
+    ]);
+    assert_eq!(test_out.status.code(), Some(1));
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&test_out.stdout),
+        String::from_utf8_lossy(&test_out.stderr)
+    );
+    let ok0_lines = combined
+        .lines()
+        .filter(|l| l.contains("\"ok0\" = \"ok0\""))
+        .count();
+    let boom1_lines = combined
+        .lines()
+        .filter(|l| l.contains("\"boom1\" = \"boom1\""))
+        .count();
+    assert_eq!(
+        ok0_lines, 1,
+        "passing fact trace must appear once:\n{combined}"
+    );
+    assert_eq!(
+        boom1_lines, 1,
+        "throwing fact trace must appear strictly once:\n{combined}"
+    );
+
     let _ = std::fs::remove_dir_all(&tmp);
 }

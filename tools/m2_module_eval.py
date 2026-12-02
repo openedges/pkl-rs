@@ -156,7 +156,7 @@ def capture_process(root, workspace, case, prefix, environment, directory, timeo
                 return None
             return dict(type=f'{type(error).__module__}.{type(error).__qualname__}',
                         message=str(error), representation=repr(error),
-                        traceback=''.join(traceback.format_exception(error)))
+                        traceback=''.join(traceback.format_exception(type(error), error, error.__traceback__)))
 
         primary = capture_error if capture_error is not None else restoration_error
         record = dict(schema_version=1, status='acquisition-failure', case_id=case['id'],
@@ -204,9 +204,17 @@ def capture_process(root, workspace, case, prefix, environment, directory, timeo
                 record['files_sha256'][name] = compat.digest(data)
             compat.write_json(directory / 'acquisition-failure.json', record)
         except BaseException as error:
-            primary.add_note(f'Could not retain module-eval acquisition failure evidence: {error!r}')
+            note = f'Could not retain module-eval acquisition failure evidence: {error!r}'
+            if hasattr(primary, 'add_note'):
+                primary.add_note(note)
+            else:
+                setattr(primary, '__notes__', [*getattr(primary, '__notes__', []), note])
         if capture_error is not None and restoration_error is not None:
-            capture_error.add_note(f'Module-eval workspace restoration also failed: {restoration_error!r}')
+            note = f'Module-eval workspace restoration also failed: {restoration_error!r}'
+            if hasattr(capture_error, 'add_note'):
+                capture_error.add_note(note)
+            else:
+                setattr(capture_error, '__notes__', [*getattr(capture_error, '__notes__', []), note])
         raise primary
     captured['files'] = {**{f'generated/{name}': data for name, data in captured['files'].items()}, **secondary}
     captured['workspace_changes'] = changes

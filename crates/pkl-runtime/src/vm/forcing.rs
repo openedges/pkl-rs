@@ -128,7 +128,11 @@ impl Vm {
     pub(super) fn force_stdlib_frame(&mut self, root: Value) -> Result<(), RuntimeError> {
         let annotations = root
             .heap_id()
-            .map(|id| self.heap.get(id).map(|object| object.annotations.to_vec()))
+            .map(|id| {
+                self.heap
+                    .get(id)
+                    .map(|object| object.annotations().to_vec())
+            })
             .transpose()?
             .unwrap_or_default();
         self.force_value_frame(root)?;
@@ -268,7 +272,7 @@ impl Vm {
         };
         match task {
             Task::Value(Value::Object(id)) => {
-                if let Some(pair) = self.heap.get(id)?.pair.clone() {
+                if let Some(pair) = self.heap.get(id)?.pair().cloned() {
                     if !self.heap.get(id)?.forced {
                         self.heap.get_mut(id)?.forced = true;
                         run.active.push(id);
@@ -280,7 +284,12 @@ impl Vm {
                                 .map(Task::Value),
                         );
                     }
-                } else if let Some(reference) = self.heap.get_mut(id)?.reference.as_mut() {
+                } else if let Some(reference) = self
+                    .heap
+                    .get_mut(id)?
+                    .cold_opt_mut()
+                    .and_then(|c| c.reference.as_mut())
+                {
                     if !reference.forced {
                         reference.forced = true;
                         run.active.push(id);
@@ -346,7 +355,7 @@ impl Vm {
                 if run.incomplete.remove(&id) {
                     let obj = self.heap.get_mut(id)?;
                     obj.forced = false;
-                    if let Some(reference) = &mut obj.reference {
+                    if let Some(reference) = obj.cold_opt_mut().and_then(|c| c.reference.as_mut()) {
                         reference.forced = false;
                     }
                 }
@@ -398,7 +407,7 @@ impl Vm {
                                         flag
                                     }
                                 };
-                                if (has_explicit_hidden || member.name.as_str() == Some("default"))
+                                if (has_explicit_hidden || member.name == "default")
                                     && collections::hidden_property(
                                         &self.heap,
                                         owner,
@@ -415,17 +424,26 @@ impl Vm {
                             } else if !member.entry {
                                 if recv_obj.cache_map.is_empty() && !recv_obj.has_evaluating_keys()
                                 {
-                                    recv_obj
-                                        .cache_slots
-                                        .iter()
-                                        .rev()
-                                        .find(|slot| {
-                                            !slot.key.entry
-                                                && !slot.key.method
-                                                && slot.key.owner.is_none()
-                                                && slot.key.name == member.name
-                                        })
-                                        .map(|slot| &slot.value)
+                                    if let Some(slot) = recv_obj.cache_slots.get(index - 1)
+                                        && !slot.key.entry
+                                        && !slot.key.method
+                                        && slot.key.owner.is_none()
+                                        && slot.key.name == member.name
+                                    {
+                                        Some(&slot.value)
+                                    } else {
+                                        recv_obj
+                                            .cache_slots
+                                            .iter()
+                                            .rev()
+                                            .find(|slot| {
+                                                !slot.key.entry
+                                                    && !slot.key.method
+                                                    && slot.key.owner.is_none()
+                                                    && slot.key.name == member.name
+                                            })
+                                            .map(|slot| &slot.value)
+                                    }
                                 } else {
                                     let key = CacheKey {
                                         entry: false,
@@ -527,7 +545,9 @@ impl Vm {
                 for id in run.active.drain(..) {
                     if let Ok(object) = self.heap.get_mut(id) {
                         object.forced = false;
-                        if let Some(reference) = &mut object.reference {
+                        if let Some(reference) =
+                            object.cold_opt_mut().and_then(|c| c.reference.as_mut())
+                        {
                             reference.forced = false;
                         }
                     }

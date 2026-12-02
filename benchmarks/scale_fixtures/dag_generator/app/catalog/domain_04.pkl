@@ -1,0 +1,14 @@
+/// Synthetic catalog domain 04.
+module synthapp.catalog.Domain04
+
+import "../model.pkl"
+import "domain_03.pkl" as prevDom
+
+const domainName: String = "domain-04"
+const namespace: String = "ns-04"
+seedOffsets: List<Int> = List(44, 47, 51) + prevDom.seedOffsets.take(2)
+
+function buildDomainNodes(stageName: String, baseIdx: Int): List<Dynamic> =
+  seedOffsets.mapIndexed((k, off) ->
+    model.makeNodeRaw(stageName, domainName, namespace, baseIdx + off + k, 2 + (k % 2))
+  )

@@ -1036,7 +1036,7 @@ impl TypeCheck {
                     accepted = false;
                     if let Value::Object(id) = value
                         && let Ok(object) = heap.get(*id)
-                        && let Some(reference) = &object.reference
+                        && let Some(reference) = &object.reference()
                     {
                         pending.push(Work::Reference(referent, reference));
                         pending.push(Work::Check(domain, &reference.domain));
@@ -1060,7 +1060,7 @@ impl TypeCheck {
             ),
             Self::ClassType(inner) => classes::accepts_class_type(inner, value, heap),
             Self::Function { parameters, .. } => {
-                matches!(value, Value::Function(id) if heap.get(*id).is_ok_and(|object| parameters.as_ref().is_none_or(|parameters| object.function.as_ref().is_some_and(|function| function.arity == parameters.len()) || object.native_function.as_ref().is_some_and(|function| parameters.len() == match function.name.as_ref() { "Reference" => 3, "containsKey" | "getOrNull" | "contains" => 1, _ => 0 }))))
+                matches!(value, Value::Function(id) if heap.get(*id).is_ok_and(|object| parameters.as_ref().is_none_or(|parameters| object.function.as_ref().is_some_and(|function| function.arity == parameters.len()) || object.native_function().is_some_and(|function| parameters.len() == match function.name.as_ref() { "Reference" => 3, "containsKey" | "getOrNull" | "contains" => 1, _ => 0 }))))
             }
             Self::RefDomain => Self::Class {
                 module: None,
@@ -1082,10 +1082,10 @@ impl TypeCheck {
             Self::String => matches!(value, Value::String(_)),
             Self::Bytes => matches!(value, Value::Bytes(_)),
             Self::Pair { .. } => {
-                matches!(value, Value::Object(id) if heap.get(*id).is_ok_and(|o|o.pair.is_some()))
+                matches!(value, Value::Object(id) if heap.get(*id).is_ok_and(|o|o.pair().is_some()))
             }
             Self::Collection(kind) => {
-                matches!(value, Value::Object(id) if heap.get(*id).is_ok_and(|object| object.collection_kind == *kind && object.foreign_map_entry.is_none() && !object.is_module && object.reference.is_none() && !object.ref_module) && collections::is_typed_class(heap, *id).is_ok_and(|typed| !typed))
+                matches!(value, Value::Object(id) if heap.get(*id).is_ok_and(|object| object.collection_kind == *kind && object.foreign_map_entry().is_none() && !object.is_module && object.reference().is_none() && !object.ref_module()) && collections::is_typed_class(heap, *id).is_ok_and(|typed| !typed))
             }
             Self::ParameterizedCollection { kind, .. } => {
                 Self::Collection(*kind).accepts(value, heap)
@@ -1212,6 +1212,8 @@ pub(super) const MIN_GC_THRESHOLD: usize = 32_768;
 
 pub(crate) type ClassDeclarationMap = BTreeMap<usize, (crate::modules::UnitId, PklString, bool)>;
 
+type ConstraintOriginsMap = BTreeMap<usize, (Vec<RuntimeFrame>, Vec<RuntimeFrame>)>;
+
 #[derive(Clone, Debug)]
 pub struct Program {
     /// Immutable declaration source descriptors keyed by compiled member body.
@@ -1253,6 +1255,7 @@ pub struct Program {
     pub(crate) pair_constructor_block: usize,
     primitive_methods: Arc<PrimitiveMethodsMap>,
     pub(crate) list_fold_block: usize,
+    pub(crate) map_put_block: usize,
     pub(crate) amended_function_block: usize,
     pub(crate) identity_mixin_block: usize,
     pub(crate) public_warm_blocks: [usize; 8],
@@ -1261,7 +1264,8 @@ pub struct Program {
     pub(crate) builtin_members: Arc<BTreeMap<usize, Vec<Member>>>,
     pub(crate) class_declarations: ClassDeclarationMap,
     pub(crate) base_class_declarations: Option<Arc<ClassDeclarationMap>>,
-    pub(crate) constraint_origins: BTreeMap<usize, (Vec<RuntimeFrame>, Vec<RuntimeFrame>)>,
+    pub(crate) constraint_origins: ConstraintOriginsMap,
+    pub(crate) base_constraint_origins: Option<Arc<ConstraintOriginsMap>>,
     pub(crate) base_full_metadata_loaded: bool,
     pub(crate) base_reflection_annotations_loaded: bool,
     pub(crate) require_base_full_metadata: bool,
@@ -1560,6 +1564,9 @@ impl Program {
             list_fold_block: primitive_methods
                 .get("List", "fold")
                 .expect("List.fold primitive block"),
+            map_put_block: primitive_methods
+                .get("Map", "put")
+                .expect("Map.put primitive block"),
             primitive_methods: Arc::new(primitive_methods),
             amended_function_block,
             identity_mixin_block,
@@ -1570,6 +1577,7 @@ impl Program {
             class_declarations: BTreeMap::new(),
             base_class_declarations: None,
             constraint_origins: BTreeMap::new(),
+            base_constraint_origins: None,
             base_full_metadata_loaded: false,
             base_reflection_annotations_loaded: false,
             require_base_full_metadata: false,
@@ -2292,11 +2300,18 @@ impl ExecutableRoots {
     }
 }
 
-/// Compact Fibonacci-hashed open-addressed cache of compiled `FastIntBlock` entries keyed
-/// by bytecode block ID. Memory stays `O(live)` regardless of monotonic block IDs.
+#[derive(Clone)]
+enum FastCompiledBlock {
+    Int(Box<fast_int::FastIntBlock>),
+    StringInterp(Box<fast_int::FastStringInterpBlock>),
+}
+
+/// Compact Fibonacci-hashed open-addressed cache of compiled `FastIntBlock` /
+/// `FastStringInterpBlock` entries keyed by bytecode block ID. Memory stays `O(live)`
+/// regardless of monotonic block IDs.
 #[derive(Default)]
 struct FastIntCache {
-    slots: Vec<Option<(usize, Option<Box<fast_int::FastIntBlock>>)>>,
+    slots: Vec<Option<(usize, Option<FastCompiledBlock>)>>,
     count: usize,
 }
 
@@ -2319,8 +2334,8 @@ impl FastIntCache {
         &mut self,
         block_id: usize,
         builtin_end: usize,
-        compile: impl FnOnce() -> Option<Box<fast_int::FastIntBlock>>,
-    ) -> Option<&fast_int::FastIntBlock> {
+        compile: impl FnOnce() -> Option<FastCompiledBlock>,
+    ) -> Option<&FastCompiledBlock> {
         if block_id < builtin_end {
             return None;
         }
@@ -2341,17 +2356,31 @@ impl FastIntCache {
                 }
             }
             if let Some(found) = hit {
-                return self.slots[found].as_ref().and_then(|(_, v)| v.as_deref());
+                return self.slots[found].as_ref().and_then(|(_, v)| v.as_ref());
             }
         }
         self.insert_slow(block_id, compile())
+    }
+    #[inline]
+    fn get_or_compile_int(
+        &mut self,
+        block_id: usize,
+        builtin_end: usize,
+        compile: impl FnOnce() -> Option<Box<fast_int::FastIntBlock>>,
+    ) -> Option<&fast_int::FastIntBlock> {
+        match self.get_or_compile(block_id, builtin_end, || {
+            compile().map(FastCompiledBlock::Int)
+        }) {
+            Some(FastCompiledBlock::Int(fb)) => Some(fb),
+            _ => None,
+        }
     }
     #[cold]
     fn insert_slow(
         &mut self,
         block_id: usize,
-        compiled: Option<Box<fast_int::FastIntBlock>>,
-    ) -> Option<&fast_int::FastIntBlock> {
+        compiled: Option<FastCompiledBlock>,
+    ) -> Option<&FastCompiledBlock> {
         if (self.count + 1).saturating_mul(2) > self.slots.len() {
             let new_cap = self.slots.len().saturating_mul(2).max(16);
             self.rehash(new_cap);
@@ -2374,7 +2403,7 @@ impl FastIntCache {
                 Some(_) => idx = (idx + 1) & mask,
             }
         }
-        self.slots[idx].as_ref().and_then(|(_, v)| v.as_deref())
+        self.slots[idx].as_ref().and_then(|(_, v)| v.as_ref())
     }
     fn rehash(&mut self, new_cap: usize) {
         if new_cap == 0 {
@@ -2438,6 +2467,9 @@ type CustomThisDeclMap = crate::heap::FastMap<
     type_resolution::DeclarationValue,
 >;
 
+type ModuleMemberCacheSlot = Option<(usize, usize, ObjectId, bool, Value)>;
+type ModuleMemberCache = [ModuleMemberCacheSlot; 4];
+
 pub struct Vm {
     program: Arc<Program>,
     context: EvaluationContext,
@@ -2466,11 +2498,11 @@ pub struct Vm {
     /// Reentering or restarting a declaration retains its first captured environment.
     public_primary: Option<ObjectId>,
     modules_original: modules::ModuleCache,
-    modules_stdlib: modules::ModuleCache,
+    modules_stdlib: Arc<modules::ModuleCache>,
     modules_resolved: modules::ModuleCache,
     resources: BTreeMap<crate::host::resources::CacheKey, Option<Value>>,
     glob_list_threshold: u32,
-    class_singletons: BTreeMap<usize, ObjectId>,
+    class_singletons: Arc<BTreeMap<usize, ObjectId>>,
     class_init_frames: Vec<usize>,
     pending_classes: std::collections::VecDeque<(
         ObjectId,
@@ -2478,22 +2510,22 @@ pub struct Vm {
         Option<Arc<crate::value::RuntimeSource>>,
         usize,
     )>,
-    builtin_classes: BTreeMap<classes::BuiltinClass, ObjectId>,
+    builtin_classes: Arc<BTreeMap<classes::BuiltinClass, ObjectId>>,
     builtin_fast_classes: FastBuiltinClasses,
-    alias_singletons: BTreeMap<usize, ObjectId>,
+    alias_singletons: Arc<BTreeMap<usize, ObjectId>>,
     /// Weak handles: live empty strict values share Java's EMPTY identity, but
     /// this lookup does not keep discarded values or producer scopes alive.
     empty_collections: [Option<ObjectId>; 3],
     empty_objects: [Option<ObjectId>; 3],
     resolved_declarations:
-        crate::heap::FastMap<(usize, ObjectId), type_resolution::DeclarationValue>,
+        Arc<crate::heap::FastMap<(usize, ObjectId), type_resolution::DeclarationValue>>,
     /// Site-scoped `this` type resolutions for `custom_this` constraints (`Any(this is this)`),
     /// keyed by `(recipe, owner, site)` so distinct `typealias` use sites do not share a
     /// closed `DeclarationValue::Value` while repeated checks at the same use site do.
     custom_this_declarations: CustomThisDeclMap,
     resolved_instruction_types: crate::heap::FastMap<(usize, usize, ObjectId, bool), TypeCheck>,
     resolved_property_types: crate::heap::FastMap<(usize, ObjectId), TypeCheck>,
-    type_parent_defaults: crate::heap::FastMap<(usize, usize), Value>,
+    type_parent_defaults: Arc<crate::heap::FastMap<(usize, usize), Value>>,
     /// Verified nominal types for immutable strict List/Set/Map values (`len >= 4`).
     verified_strict_collections: crate::heap::FastMap<(ObjectId, FastStrictTypeKey), ()>,
     /// Static call targets own code state, never captured receivers/environments.
@@ -2501,7 +2533,7 @@ pub struct Vm {
     code_arenas: Vec<query_lifecycle::CodeArena>,
     declaration_roots_dirty: bool,
     declaration_roots_lens: (usize, usize, usize, usize, usize, usize),
-    unowned_declaration_roots: Vec<Value>,
+    unowned_declaration_roots: Arc<Vec<Value>>,
     public_operation_entries: BTreeSet<usize>,
     query_cache: Vec<CachedQuery>,
     auto_gc: bool,
@@ -2515,6 +2547,9 @@ pub struct Vm {
     /// 1-entry MRU cache for warm persistent public operations (bypasses BTreeMap URI compares).
     last_warm_module: Option<(PklString, ObjectId)>,
     fast_int_cache: FastIntCache,
+    /// Per-block summary cache for `rendering::is_pure_shallow_member_block`.
+    /// 0 = impure, `1 | (mask << 1)` = pure requiring scalar locals at set bit depths.
+    pure_shallow_blocks: crate::heap::FastMap<usize, u64>,
     fast_int_captured: Vec<i64>,
     fast_int_vals: Vec<i64>,
     fast_int_locals: Vec<i64>,
@@ -2590,29 +2625,29 @@ impl Vm {
             fact_tracker: None,
             public_primary: None,
             modules_original: modules::ModuleCache::default(),
-            modules_stdlib: modules::ModuleCache::default(),
+            modules_stdlib: empty_module_cache_arc(),
             modules_resolved: modules::ModuleCache::default(),
             resources: BTreeMap::new(),
             glob_list_threshold: 16384,
-            class_singletons: BTreeMap::new(),
+            class_singletons: empty_singleton_map_arc(),
             class_init_frames: Vec::new(),
             pending_classes: std::collections::VecDeque::new(),
-            builtin_classes: BTreeMap::new(),
+            builtin_classes: empty_builtin_classes_arc(),
             builtin_fast_classes: FastBuiltinClasses::default(),
-            alias_singletons: BTreeMap::new(),
+            alias_singletons: empty_singleton_map_arc(),
             empty_collections: [None; 3],
             empty_objects: [None; 3],
-            resolved_declarations: crate::heap::FastMap::default(),
+            resolved_declarations: empty_resolved_decls_arc(),
             custom_this_declarations: crate::heap::FastMap::default(),
             resolved_instruction_types: crate::heap::FastMap::default(),
             resolved_property_types: crate::heap::FastMap::default(),
-            type_parent_defaults: crate::heap::FastMap::default(),
+            type_parent_defaults: empty_type_parent_defaults_arc(),
             verified_strict_collections: crate::heap::FastMap::default(),
             executable_roots: ExecutableRoots::new(),
             code_arenas: Vec::new(),
             declaration_roots_dirty: true,
             declaration_roots_lens: (0, 0, 0, 0, 0, 0),
-            unowned_declaration_roots: Vec::new(),
+            unowned_declaration_roots: empty_value_vec_arc(),
             public_operation_entries: BTreeSet::new(),
             query_cache: Vec::new(),
             auto_gc: false,
@@ -2625,6 +2660,7 @@ impl Vm {
             cached_module_uris: BTreeSet::new(),
             last_warm_module: None,
             fast_int_cache: FastIntCache::default(),
+            pure_shallow_blocks: crate::heap::FastMap::default(),
             fast_int_captured: Vec::new(),
             fast_int_vals: Vec::new(),
             fast_int_locals: Vec::new(),
@@ -3158,6 +3194,15 @@ impl Vm {
             self.state = context.state;
             self.recompute_active_type_trackers();
         }
+    }
+
+    #[inline]
+    pub(crate) fn has_pending_requests(&self) -> bool {
+        matches!(self.state, State::Waiting(_))
+            || self
+                .suspended
+                .iter()
+                .any(|context| matches!(context.state, State::Waiting(_)))
     }
 
     pub(crate) fn pending_requests(&self) -> Vec<Option<PendingRequest>> {
@@ -3705,6 +3750,7 @@ impl Vm {
         heap: &mut Heap,
         program: &'a Program,
         executable_roots: &ExecutableRoots,
+        verified_strict_collections: &mut VerifiedStrictMap,
         fast_int_cache: &mut FastIntCache,
         fast_int_captured: &mut Vec<i64>,
         fast_int_vals: &mut Vec<i64>,
@@ -3726,7 +3772,7 @@ impl Vm {
         let Ok(object) = heap.get(id) else {
             return None;
         };
-        if object.native_function.is_some() || object.amendment.is_some() {
+        if object.native_function().is_some() || object.amendment().is_some() {
             return None;
         }
         let function = object.function.as_ref()?;
@@ -3734,6 +3780,41 @@ impl Vm {
             return None;
         }
         let target_block = function.block;
+        // Inline single-hash fast path for `Map.put(k, v)` on plain strict Maps with scalar keys.
+        if arity == 2
+            && method
+            && target_block == program.map_put_block
+            && active_type_trackers == 0
+            && !profiling_enabled
+            && *consumed + 4 <= max_steps
+            && let Some(Value::Object(source)) = function.captured_this
+            && matches!(
+                stack[fn_idx + 1],
+                Value::String(_) | Value::Int(_) | Value::Bool(_)
+            )
+            && let Ok(old) = heap.get(source)
+            && old.collection_kind == CollectionKind::Map
+            && old.parent.is_none()
+            && !old.has_object_collection_key
+            && old.map_key_order().is_none()
+        {
+            let target = fast_map_put_inline(
+                heap,
+                verified_strict_collections,
+                source,
+                &stack[fn_idx + 1],
+                &stack[fn_idx + 2],
+            )?;
+            let _ = stack.pop();
+            let _ = stack.pop();
+            let Some(Value::Function(_)) = stack.pop() else {
+                unreachable!()
+            };
+            stack.push_raw(Value::Object(target));
+            *pc += 1;
+            *consumed += 4;
+            return Some(true);
+        }
         // Speculative pure-i64 FastIntBlock path for hot recursive / arithmetic functions.
         if active_type_trackers == 0
             && !profiling_enabled
@@ -3926,8 +4007,8 @@ impl Vm {
         // `executable_roots`, `local_kind`, `obj.cache`, or `method_call_caches`.
         let mut cur_exec_block: usize = usize::MAX;
         let mut cur_exec_root: Option<ExecutableOwnerId> = None;
-        let mut last_bind_ok: Option<(ExecutableOwnerId, usize, usize, identity::SlotKind, bool)> =
-            None;
+        let mut last_bind_ok: [Option<BindOkCacheEntry>; 2] = [None, None];
+        let mut last_bind_next: usize = 0;
         let mut method_cache: [(usize, usize, ObjectId, ObjectId); 2] = [(
             usize::MAX,
             usize::MAX,
@@ -3946,6 +4027,8 @@ impl Vm {
         let mut prep_method_cache: [Option<(ExecutableOwnerId, usize, usize, ObjectId)>; 4] =
             [None; 4];
         let mut prep_method_next: usize = 0;
+        let mut module_member_cache: ModuleMemberCache = [None, None, None, None];
+        let mut module_member_next: usize = 0;
 
         let mut consumed = 0usize;
         while consumed < max_steps {
@@ -4118,6 +4201,96 @@ impl Vm {
                     if stack.len() <= base {
                         break;
                     }
+                    if active_type_trackers == 0
+                        && !profiling_enabled
+                        && name.as_utf8_bytes() == Some(b"keys")
+                        && frames.last().unwrap().method_call_site.is_none()
+                        && let Some(&Value::Object(recv_id)) = stack.last()
+                        && let Ok(obj) = heap.get(recv_id)
+                        && obj.collection_kind == CollectionKind::Map
+                        && obj.parent.is_none()
+                        && obj.map_key_order().is_none()
+                        && matches!(
+                            code.get(pc + 1),
+                            Some(Instruction::GetMethod(m)) if m.as_utf8_bytes() == Some(b"toList")
+                        )
+                    {
+                        let method_pc = pc + 1;
+                        let skip = match (
+                            code.get(method_pc + 1),
+                            code.get(method_pc + 2),
+                            code.get(method_pc + 3),
+                        ) {
+                            (
+                                Some(Instruction::PrepareMethodCall {
+                                    lookup,
+                                    arity: 0,
+                                    after_arguments: false,
+                                }),
+                                Some(Instruction::PrepareMethodCall {
+                                    lookup: l2,
+                                    arity: 0,
+                                    after_arguments: true,
+                                }),
+                                Some(Instruction::Call {
+                                    arity: 0,
+                                    method: true,
+                                }),
+                            ) if *lookup == method_pc && *l2 == method_pc => 5,
+                            (
+                                Some(Instruction::PrepareMethodCall {
+                                    lookup, arity: 0, ..
+                                }),
+                                Some(Instruction::Call {
+                                    arity: 0,
+                                    method: true,
+                                }),
+                                _,
+                            ) if *lookup == method_pc => 4,
+                            (
+                                Some(Instruction::Call {
+                                    arity: 0,
+                                    method: true,
+                                }),
+                                _,
+                                _,
+                            ) => 3,
+                            _ => 0,
+                        };
+                        if skip > 0 && consumed + skip <= max_steps {
+                            let map_index = obj.map_index();
+                            let order = map_index.insertion_order();
+                            if order.len() == obj.length {
+                                let mut keys = Vec::with_capacity(order.len());
+                                let mut approx_bytes =
+                                    order.len().saturating_mul(std::mem::size_of::<Value>());
+                                let mut ok = true;
+                                for &idx in order.iter() {
+                                    if let Some(entry) = map_index.entry(idx) {
+                                        if let Value::String(s) = &entry.key {
+                                            approx_bytes =
+                                                approx_bytes.saturating_add(s.len_bytes());
+                                        }
+                                        keys.push(entry.key.clone());
+                                    } else {
+                                        ok = false;
+                                        break;
+                                    }
+                                }
+                                if ok {
+                                    heap.note_external_allocation(approx_bytes);
+                                    let list_id = heap.allocate_strict_list(keys);
+                                    let Some(Value::Object(_)) = stack.pop() else {
+                                        unreachable!()
+                                    };
+                                    stack.push_raw(Value::Object(list_id));
+                                    pc += skip;
+                                    consumed += skip;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
                     if poll_fast_get_member(heap, stack, name) {
                         pc += 1;
                     } else {
@@ -4129,7 +4302,18 @@ impl Vm {
                     owner_depth,
                     local,
                 } => {
-                    if poll_fast_get_property(frames, stack, heap, name, *owner_depth, *local) {
+                    if poll_fast_get_property(
+                        frames,
+                        stack,
+                        heap,
+                        name,
+                        *owner_depth,
+                        *local,
+                        block,
+                        pc,
+                        &mut module_member_cache,
+                        &mut module_member_next,
+                    ) {
                         pc += 1;
                     } else {
                         break;
@@ -4153,7 +4337,7 @@ impl Vm {
                     if stack.len() <= base || frames.last().unwrap().method_call_site.is_some() {
                         break;
                     }
-                    let Some(skip) = poll_fast_get_method(
+                    let Some((skip, extra_steps)) = poll_fast_get_method(
                         name,
                         code,
                         pc,
@@ -4161,18 +4345,29 @@ impl Vm {
                         consumed,
                         max_steps,
                         active_type_trackers,
+                        profiling_enabled,
                         frames,
                         stack,
                         heap,
                         program,
                         executable_roots,
+                        verified_strict_collections,
                         &mut cur_exec_block,
                         &mut cur_exec_root,
+                        &mut prep_method_cache,
+                        &mut prep_method_next,
+                        &mut module_member_cache,
+                        &mut module_member_next,
+                        fast_int_cache,
+                        fast_int_captured,
+                        fast_int_vals,
+                        fast_int_locals,
+                        fast_int_calls,
                     ) else {
                         break;
                     };
                     pc += skip;
-                    consumed += skip;
+                    consumed += skip + extra_steps;
                     continue;
                 }
                 Instruction::MakeFunction {
@@ -4220,6 +4415,7 @@ impl Vm {
                         builtin_fast_classes,
                         None,
                         Some(&mut *verified_strict_collections),
+                        active_type_trackers == 0,
                         0,
                     ) == Some(true)
                     {
@@ -4243,6 +4439,7 @@ impl Vm {
                         builtin_fast_classes,
                         None,
                         Some(&mut *verified_strict_collections),
+                        active_type_trackers == 0,
                         0,
                     ) {
                         let _ = stack.pop();
@@ -4268,6 +4465,7 @@ impl Vm {
                         ty,
                         block,
                         pc,
+                        active_type_trackers,
                         frames,
                         stack,
                         heap,
@@ -4279,6 +4477,7 @@ impl Vm {
                         &mut cur_exec_block,
                         &mut cur_exec_root,
                         &mut last_bind_ok,
+                        &mut last_bind_next,
                     ) {
                         pc += 1;
                     } else {
@@ -4376,6 +4575,7 @@ impl Vm {
                         heap,
                         program,
                         executable_roots,
+                        verified_strict_collections,
                         fast_int_cache,
                         fast_int_captured,
                         fast_int_vals,
@@ -4560,7 +4760,36 @@ impl Vm {
         self.log_buffer.clear();
         self.callback_closing = false;
     }
+}
 
+fn empty_module_cache_arc() -> Arc<modules::ModuleCache> {
+    static EMPTY: std::sync::OnceLock<Arc<modules::ModuleCache>> = std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(modules::ModuleCache::default())))
+}
+fn empty_singleton_map_arc() -> Arc<BTreeMap<usize, ObjectId>> {
+    static EMPTY: std::sync::OnceLock<Arc<BTreeMap<usize, ObjectId>>> = std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(BTreeMap::new())))
+}
+fn empty_builtin_classes_arc() -> Arc<BTreeMap<classes::BuiltinClass, ObjectId>> {
+    static EMPTY: std::sync::OnceLock<Arc<BTreeMap<classes::BuiltinClass, ObjectId>>> =
+        std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(BTreeMap::new())))
+}
+fn empty_resolved_decls_arc() -> Arc<ResolvedDeclMap> {
+    static EMPTY: std::sync::OnceLock<Arc<ResolvedDeclMap>> = std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(crate::heap::FastMap::default())))
+}
+fn empty_type_parent_defaults_arc() -> Arc<crate::heap::FastMap<(usize, usize), Value>> {
+    static EMPTY: std::sync::OnceLock<Arc<crate::heap::FastMap<(usize, usize), Value>>> =
+        std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(crate::heap::FastMap::default())))
+}
+fn empty_value_vec_arc() -> Arc<Vec<Value>> {
+    static EMPTY: std::sync::OnceLock<Arc<Vec<Value>>> = std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::new(Vec::new())))
+}
+
+impl Vm {
     pub fn close(&mut self) {
         self.suspended = Vec::new();
         self.frames = Vec::new();
@@ -4572,28 +4801,28 @@ impl Vm {
         self.context = EvaluationContext::default();
         self.public_primary = None;
         self.modules_original.clear();
-        self.modules_stdlib.clear();
+        self.modules_stdlib = empty_module_cache_arc();
         self.modules_resolved.clear();
         self.resources.clear();
-        self.class_singletons.clear();
+        self.class_singletons = empty_singleton_map_arc();
         self.class_init_frames.clear();
         self.pending_classes.clear();
-        self.builtin_classes.clear();
+        self.builtin_classes = empty_builtin_classes_arc();
         self.builtin_fast_classes = FastBuiltinClasses::default();
-        self.alias_singletons.clear();
+        self.alias_singletons = empty_singleton_map_arc();
         self.empty_collections = [None; 3];
         self.empty_objects = [None; 3];
-        self.resolved_declarations.clear();
+        self.resolved_declarations = empty_resolved_decls_arc();
         self.custom_this_declarations.clear();
         self.resolved_instruction_types.clear();
         self.resolved_property_types.clear();
-        self.type_parent_defaults.clear();
+        self.type_parent_defaults = empty_type_parent_defaults_arc();
         self.verified_strict_collections.clear();
         self.executable_roots.clear();
         self.code_arenas = Vec::new();
         self.declaration_roots_dirty = true;
         self.declaration_roots_lens = (0, 0, 0, 0, 0, 0);
-        self.unowned_declaration_roots = Vec::new();
+        self.unowned_declaration_roots = empty_value_vec_arc();
         self.public_operation_entries.clear();
         self.query_cache = Vec::new();
         self.fact_tracker = None;
@@ -4604,6 +4833,7 @@ impl Vm {
         self.cached_module_uris.clear();
         self.last_warm_module = None;
         self.fast_int_cache.clear();
+        self.pure_shallow_blocks.clear();
         self.fast_int_captured = Vec::new();
         self.fast_int_vals = Vec::new();
         self.fast_int_locals = Vec::new();
@@ -4632,7 +4862,7 @@ impl Vm {
     }
 
     pub(crate) fn is_reference(&self, value: &Value) -> bool {
-        matches!(value,Value::Object(id) if self.heap.get(*id).is_ok_and(|object| object.reference.is_some()))
+        matches!(value,Value::Object(id) if self.heap.get(*id).is_ok_and(|object| object.reference().is_some()))
     }
 
     pub fn heap_stats(&self) -> HeapStats {
@@ -4651,7 +4881,13 @@ impl Vm {
         if !self.auto_gc || !self.frames.is_empty() || !self.suspended.is_empty() {
             return;
         }
+        #[cfg(target_arch = "wasm32")]
+        const BETWEEN_OP_GC_THRESHOLD: usize = 2048;
+        #[cfg(not(target_arch = "wasm32"))]
         const BETWEEN_OP_GC_THRESHOLD: usize = 8192;
+        #[cfg(target_arch = "wasm32")]
+        const EXTERNAL_GC_THRESHOLD_BYTES: usize = 2 * 1024 * 1024;
+        #[cfg(not(target_arch = "wasm32"))]
         const EXTERNAL_GC_THRESHOLD_BYTES: usize = 8 * 1024 * 1024;
         if self.heap.allocations_since_gc() < BETWEEN_OP_GC_THRESHOLD
             && self.heap.external_bytes_since_gc() < EXTERNAL_GC_THRESHOLD_BYTES
@@ -5053,6 +5289,28 @@ impl Vm {
     }
 
     fn fail(&mut self, mut error: RuntimeError) {
+        // Glob expansion invoked from `pkl:analyze#importGraph` runs directly
+        // on the `importGraph` frame; if it fails before returning to
+        // `step_analysis`, attach the analyzed `import*` source frame just like
+        // `analysis_error` so diagnostics point at the offending import line.
+        if error.frames.is_empty()
+            && let Some(frame) = self.frames.last()
+            && let Some(analysis) = &frame.analysis
+            && let Some(site) = analysis.active_glob_site()
+        {
+            // Upstream `VmImportAnalyzer.java:127-131` omits `.withHint(...)`
+            // on `invalidGlobPattern`, unlike `ImportGlobNode.java:104-108`.
+            if error.kind == ErrorKind::Type && error.message.starts_with("Invalid glob pattern `")
+            {
+                error.hint = None;
+            }
+            analyze::attach_analysis_site_frame(
+                &mut error,
+                Some(site),
+                self.program.metadata.get(frame.block),
+            );
+            error.unavailable_origin = true;
+        }
         // Capture the original activations before catches, header relocation or
         // diagnostic filtering. A cached/rethrown cause retains its first origin.
         if error
@@ -5487,8 +5745,7 @@ impl Vm {
             ) && let Some(owner) = frame.function_owner
                 && let Ok(object) = self.heap.get(owner)
                 && let Some(origin) = object
-                    .amendment
-                    .as_ref()
+                    .amendment()
                     .and_then(|amendment| amendment.origin.clone())
             {
                 error.frames.push(origin);
@@ -5764,11 +6021,20 @@ impl Vm {
                     .modules_original
                     .values_mut()
                     .chain(self.modules_resolved.values_mut())
-                    .chain(self.modules_stdlib.values_mut())
                 {
                     if matches!(cached, modules::CachedModule::Failed(previous) if previous.module_failure_id.as_ref() == Some(key))
                     {
                         *cached = modules::CachedModule::Failed(error.clone());
+                    }
+                }
+                if self.modules_stdlib.values().any(|cached| {
+                    matches!(cached, modules::CachedModule::Failed(previous) if previous.module_failure_id.as_ref() == Some(key))
+                }) {
+                    for cached in Arc::make_mut(&mut self.modules_stdlib).values_mut() {
+                        if matches!(cached, modules::CachedModule::Failed(previous) if previous.module_failure_id.as_ref() == Some(key))
+                        {
+                            *cached = modules::CachedModule::Failed(error.clone());
+                        }
                     }
                 }
             }
@@ -5783,7 +6049,7 @@ impl Vm {
                 && self
                     .heap
                     .get(receiver)
-                    .is_ok_and(|module| module.module_initializing)
+                    .is_ok_and(|module| module.module_initializing())
                 && let Some(unit) = self
                     .program
                     .metadata
@@ -5795,7 +6061,7 @@ impl Vm {
             {
                 if is_abort_unwind {
                     if let Some(key) = unit.singleton_cache_key() {
-                        self.modules_stdlib.remove(PklString::from(key));
+                        Arc::make_mut(&mut self.modules_stdlib).remove(PklString::from(key));
                     } else {
                         self.modules_original.remove(&identity.original_uri);
                         self.modules_resolved.remove(&identity.resolved_uri);
@@ -5812,7 +6078,7 @@ impl Vm {
                         error.cached_module_frames = catch_boundary.is_none();
                     }
                     if let Some(key) = unit.singleton_cache_key() {
-                        self.modules_stdlib
+                        Arc::make_mut(&mut self.modules_stdlib)
                             .insert(key.into(), modules::CachedModule::Failed(error.clone()));
                     } else {
                         self.modules_original.insert(
@@ -5833,7 +6099,7 @@ impl Vm {
             {
                 if is_abort_unwind {
                     if run.is_singleton() {
-                        self.modules_stdlib.remove(&resolved.original_uri);
+                        Arc::make_mut(&mut self.modules_stdlib).remove(&resolved.original_uri);
                     } else {
                         self.modules_original.remove(&resolved.original_uri);
                         self.modules_resolved.remove(&resolved.resolved_uri);
@@ -5850,7 +6116,7 @@ impl Vm {
                         error.cached_module_frames = catch_boundary.is_none();
                     }
                     if run.is_singleton() {
-                        self.modules_stdlib.insert(
+                        Arc::make_mut(&mut self.modules_stdlib).insert(
                             resolved.original_uri.clone(),
                             modules::CachedModule::Failed(error.clone()),
                         );
@@ -5888,18 +6154,27 @@ impl Vm {
             self.apply_output_benchmark_restore(*restore);
         }
         if is_abort_unwind {
-            let before_aliases = self.alias_singletons.len();
-            for decl in aborted_aliases {
-                self.alias_singletons.remove(&decl);
-            }
             let heap = &self.heap;
-            self.alias_singletons.retain(|_, alias_id| {
-                heap.get(*alias_id)
-                    .ok()
-                    .is_some_and(|obj| obj.type_alias_initialized || !obj.annotations.is_empty())
-            });
-            if self.alias_singletons.len() != before_aliases {
-                self.declaration_roots_dirty = true;
+            let needs_prune = !aborted_aliases.is_empty()
+                || self.alias_singletons.values().any(|alias_id| {
+                    !heap.get(*alias_id).ok().is_some_and(|obj| {
+                        obj.type_alias_initialized() || !obj.annotations().is_empty()
+                    })
+                });
+            if needs_prune {
+                let before_aliases = self.alias_singletons.len();
+                let aliases = Arc::make_mut(&mut self.alias_singletons);
+                for decl in aborted_aliases {
+                    aliases.remove(&decl);
+                }
+                aliases.retain(|_, alias_id| {
+                    heap.get(*alias_id).ok().is_some_and(|obj| {
+                        obj.type_alias_initialized() || !obj.annotations().is_empty()
+                    })
+                });
+                if aliases.len() != before_aliases {
+                    self.declaration_roots_dirty = true;
+                }
             }
         }
         for (orig, res) in failed_uncached {
@@ -6196,26 +6471,27 @@ impl Vm {
         hash_prepared: bool,
         entry_probe: Option<Value>,
     ) -> Result<Option<Option<Value>>, RuntimeError> {
-        if entry
-            && !method
-            && !local
-            && let Some(elems) = &self.heap.get(receiver)?.list_elements
-        {
-            let idx = if let Some(Value::Int(index)) = &entry_probe {
-                usize::try_from(index.get()).ok()
-            } else if let Some(name_str) = name.as_str()
-                && let Some(rest) = name_str.strip_prefix('\0')
-                && let Some((_, idx_str)) = rest.split_once(':')
-            {
-                idx_str.parse::<usize>().ok()
-            } else {
-                None
-            };
-            if let Some(idx) = idx
-                && let Some(val) = elems.get(idx)
-            {
-                self.stack.push(val.clone());
-                return Ok(None);
+        if entry && !method && !local {
+            let recv_obj = self.heap.get(receiver)?;
+            if recv_obj.collection_kind == CollectionKind::Map {
+                if let Some(slot) = collections::parse_entry_slot(name)
+                    && let Some(e) = recv_obj.map_index().entry(slot)
+                {
+                    self.stack.push(e.value.clone());
+                    return Ok(None);
+                }
+            } else if let Some(elems) = &recv_obj.list_elements {
+                let idx = if let Some(Value::Int(index)) = &entry_probe {
+                    usize::try_from(index.get()).ok()
+                } else {
+                    collections::parse_entry_slot(name)
+                };
+                if let Some(idx) = idx
+                    && let Some(val) = elems.get(idx)
+                {
+                    self.stack.push(val.clone());
+                    return Ok(None);
+                }
             }
         }
         let entry_probe = if entry && entry_probe.is_none() {
@@ -6345,7 +6621,7 @@ impl Vm {
         if stolen_value.is_some() {
             // getCachedValue already selected this exact parent value. An empty
             // wrapper applies only its own cast and never relooks up/reexecutes it.
-            collection_casts.extend(self.heap.get(receiver)?.collection_cast.as_deref().cloned());
+            collection_casts.extend(self.heap.get(receiver)?.collection_cast().cloned());
         } else if memoize && entry && !local && !method && !predicate {
             constant_value = self.force_collect_entry_casts(
                 receiver,
@@ -6371,8 +6647,8 @@ impl Vm {
         }
         let owner_object = self.heap.get(owner)?;
         let owner_is_dynamic = !owner_object.is_module
-            && owner_object.reference.is_none()
-            && owner_object.pair.is_none()
+            && owner_object.reference().is_none()
+            && owner_object.pair().is_none()
             && owner_object.collection_kind == crate::heap::CollectionKind::Dynamic
             && !collections::is_typed_class(&self.heap, owner)?;
         let is_constant_member = constant_value.is_some()
@@ -6416,7 +6692,7 @@ impl Vm {
             && !local
             && !method
             && member.ty.is_none()
-            && self.heap.get(owner)?.mirror.is_none()
+            && self.heap.get(owner)?.mirror().is_none()
         {
             self.force_find_inherited_owner(owner, &name, entry)?
         } else {
@@ -6740,7 +7016,7 @@ impl Vm {
                 cached = Some(value);
                 break;
             }
-            if let Some(cast) = object.collection_cast.as_deref() {
+            if let Some(cast) = object.collection_cast() {
                 collection_casts.push(cast.clone());
             }
             if current == owner {
@@ -6754,7 +7030,7 @@ impl Vm {
                 current = parent;
                 while current != owner {
                     let object = self.heap.get(current)?;
-                    if let Some(cast) = object.collection_cast.as_deref() {
+                    if let Some(cast) = object.collection_cast() {
                         collection_casts.push(cast.clone());
                     }
                     current = object
@@ -6795,7 +7071,7 @@ impl Vm {
                 return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
             }
             let object = self.heap.get(id)?;
-            if entry && object.builtin_type.is_some() {
+            if entry && object.builtin_type().is_some() {
                 break;
             }
             if object.members.iter().any(|inherited| {
@@ -6944,14 +7220,14 @@ impl Vm {
                 None if method
                     && name == "ifNonNull"
                     && (current_obj.class_definition.is_none()
-                        || current_obj.class_superclass_initialized) =>
+                        || current_obj.class_superclass_initialized()) =>
                 {
                     self.any_method(Value::Object(receiver));
                     return Ok(SlowMemberResolution::Pushed);
                 }
                 None if method
                     && name == "getClass"
-                    && current_obj.class_superclass_initialized =>
+                    && current_obj.class_superclass_initialized() =>
                 {
                     let function =
                         self.native_reference_method(Value::Object(receiver), "getClass");
@@ -6961,7 +7237,7 @@ impl Vm {
                 None if method
                     && name == "toString"
                     && (current_obj.class_definition.is_none()
-                        || current_obj.class_superclass_initialized) =>
+                        || current_obj.class_superclass_initialized()) =>
                 {
                     let function =
                         self.native_reference_method(Value::Object(receiver), "objectToString");
@@ -7023,6 +7299,7 @@ impl Vm {
         enum TrivialVal {
             Val(Value),
             EmptyList,
+            EmptyMap,
         }
         let code_len = self.program.blocks.get(member.code)?.len();
         if code_len == 0 {
@@ -7030,16 +7307,18 @@ impl Vm {
         }
         let (trivial, check_ty_instr_idx) = {
             let code = &self.program.blocks[member.code];
-            let mut ops: [Option<(usize, &Instruction)>; 4] = [None; 4];
+            let mut ops: [Option<(usize, &Instruction)>; 12] = [None; 12];
             let mut count = 0usize;
             for (idx, instr) in code.iter().enumerate() {
                 if matches!(
                     instr,
-                    Instruction::Observe(_) | Instruction::ObserveNativeLiteral { .. }
+                    Instruction::Observe(_)
+                        | Instruction::ObserveNativeLiteral { .. }
+                        | Instruction::PrepareMethodCall { .. }
                 ) {
                     continue;
                 }
-                if count < 4 {
+                if count < ops.len() {
                     ops[count] = Some((idx, instr));
                     count += 1;
                 } else {
@@ -7085,12 +7364,12 @@ impl Vm {
                 |obj_id: ObjectId, prop_owner: Option<ObjectId>, prop: &PklString| {
                     let obj = self.heap.get(obj_id).ok()?;
                     if obj.collection_kind == crate::heap::CollectionKind::Dynamic
-                        && obj.reference.is_none()
-                        && obj.pair.is_none()
+                        && obj.reference().is_none()
+                        && obj.pair().is_none()
                         && obj.function.is_none()
-                        && obj.native_function.is_none()
+                        && obj.native_function().is_none()
                         && (obj.class_definition.is_none() || obj.is_module)
-                        && obj.member_deprecations.is_empty()
+                        && obj.member_deprecations_is_empty()
                     {
                         fast_lookup_cached(obj, prop_owner, prop, false).cloned()
                     } else {
@@ -7153,6 +7432,169 @@ impl Vm {
                     }
                     _ => None,
                 },
+                3 => match (ops[0]?.1, ops[1]?.1, ops[2]?.1) {
+                    (
+                        Instruction::LoadLocal(depth),
+                        Instruction::Constant(key),
+                        Instruction::Subscript { .. },
+                    ) if matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_)) => {
+                        get_member_env()
+                            .filter(|env| !env.restore_for_bindings)
+                            .and_then(|env| {
+                                let idx = depth
+                                    .checked_add(1)
+                                    .and_then(|off| env.locals.len().checked_sub(off))?;
+                                let Value::Object(map_id) = &env.locals[idx] else {
+                                    return None;
+                                };
+                                let map_obj = self.heap.get(*map_id).ok()?;
+                                if map_obj.collection_kind != crate::heap::CollectionKind::Map
+                                    || map_obj.parent.is_some()
+                                    || map_obj.has_object_collection_key
+                                    || map_obj.instance_class.is_some()
+                                    || map_obj.pair().is_some()
+                                    || map_obj.reference().is_some()
+                                    || map_obj.foreign_map_entry().is_some()
+                                {
+                                    return None;
+                                }
+                                let hash = equality::java_hash_on_heap(&self.heap, key).ok()?;
+                                let map_index = map_obj.map_index();
+                                for slot in map_index.candidates(hash) {
+                                    if let Some(entry) = map_index.entry(slot)
+                                        && equality::same_key(&self.heap, key, &entry.key)
+                                    {
+                                        return Some(TrivialVal::Val(entry.value.clone()));
+                                    }
+                                }
+                                None
+                            })
+                    }
+                    _ => None,
+                },
+                8 => match (
+                    ops[0]?.1, ops[1]?.1, ops[2]?.1, ops[3]?.1, ops[4]?.1, ops[5]?.1, ops[6]?.1,
+                    ops[7]?.1,
+                ) {
+                    (
+                        Instruction::LoadLocal(depth),
+                        Instruction::GetMethod(method_name),
+                        Instruction::Constant(key),
+                        Instruction::Call {
+                            arity: 1,
+                            method: true,
+                        },
+                        Instruction::Duplicate,
+                        Instruction::JumpIfNotNull(_),
+                        Instruction::Pop,
+                        default_instr,
+                    ) if method_name.as_utf8_bytes() == Some(b"getOrNull")
+                        && matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_)) =>
+                    {
+                        get_member_env()
+                            .filter(|env| !env.restore_for_bindings)
+                            .and_then(|env| {
+                                let idx = depth
+                                    .checked_add(1)
+                                    .and_then(|off| env.locals.len().checked_sub(off))?;
+                                let Value::Object(map_id) = &env.locals[idx] else {
+                                    return None;
+                                };
+                                let map_obj = self.heap.get(*map_id).ok()?;
+                                if map_obj.collection_kind != crate::heap::CollectionKind::Map
+                                    || map_obj.parent.is_some()
+                                    || map_obj.has_object_collection_key
+                                    || map_obj.instance_class.is_some()
+                                    || map_obj.pair().is_some()
+                                    || map_obj.reference().is_some()
+                                    || map_obj.foreign_map_entry().is_some()
+                                {
+                                    return None;
+                                }
+                                let hash = equality::java_hash_on_heap(&self.heap, key).ok()?;
+                                let map_index = map_obj.map_index();
+                                for slot in map_index.candidates(hash) {
+                                    if let Some(entry) = map_index.entry(slot)
+                                        && equality::same_key(&self.heap, key, &entry.key)
+                                    {
+                                        if !entry.value.is_null() {
+                                            return Some(TrivialVal::Val(entry.value.clone()));
+                                        }
+                                        break;
+                                    }
+                                }
+                                match default_instr {
+                                    Instruction::Constant(v) => Some(TrivialVal::Val(box_val(v))),
+                                    Instruction::MakeList { length: 0 } => {
+                                        Some(TrivialVal::EmptyList)
+                                    }
+                                    _ => None,
+                                }
+                            })
+                    }
+                    _ => None,
+                },
+                9 => match (
+                    ops[0]?.1, ops[1]?.1, ops[2]?.1, ops[3]?.1, ops[4]?.1, ops[5]?.1, ops[6]?.1,
+                    ops[7]?.1, ops[8]?.1,
+                ) {
+                    (
+                        Instruction::LoadLocal(depth),
+                        Instruction::GetMethod(method_name),
+                        Instruction::Constant(key),
+                        Instruction::Call {
+                            arity: 1,
+                            method: true,
+                        },
+                        Instruction::Duplicate,
+                        Instruction::JumpIfNotNull(_),
+                        Instruction::Pop,
+                        Instruction::BeginCollection {
+                            kind: crate::heap::CollectionKind::Map,
+                            has_parent: false,
+                            ..
+                        },
+                        Instruction::EndCollection,
+                    ) if method_name.as_utf8_bytes() == Some(b"getOrNull")
+                        && matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_)) =>
+                    {
+                        get_member_env()
+                            .filter(|env| !env.restore_for_bindings)
+                            .and_then(|env| {
+                                let idx = depth
+                                    .checked_add(1)
+                                    .and_then(|off| env.locals.len().checked_sub(off))?;
+                                let Value::Object(map_id) = &env.locals[idx] else {
+                                    return None;
+                                };
+                                let map_obj = self.heap.get(*map_id).ok()?;
+                                if map_obj.collection_kind != crate::heap::CollectionKind::Map
+                                    || map_obj.parent.is_some()
+                                    || map_obj.has_object_collection_key
+                                    || map_obj.instance_class.is_some()
+                                    || map_obj.pair().is_some()
+                                    || map_obj.reference().is_some()
+                                    || map_obj.foreign_map_entry().is_some()
+                                {
+                                    return None;
+                                }
+                                let hash = equality::java_hash_on_heap(&self.heap, key).ok()?;
+                                let map_index = map_obj.map_index();
+                                for slot in map_index.candidates(hash) {
+                                    if let Some(entry) = map_index.entry(slot)
+                                        && equality::same_key(&self.heap, key, &entry.key)
+                                    {
+                                        if !entry.value.is_null() {
+                                            return Some(TrivialVal::Val(entry.value.clone()));
+                                        }
+                                        break;
+                                    }
+                                }
+                                Some(TrivialVal::EmptyMap)
+                            })
+                    }
+                    _ => None,
+                },
                 _ => None,
             }?;
             (val, check_ty_instr_idx)
@@ -7162,8 +7604,12 @@ impl Vm {
             TrivialVal::EmptyList => {
                 Value::Object(self.empty_strict_collection(crate::heap::CollectionKind::List))
             }
+            TrivialVal::EmptyMap => {
+                Value::Object(self.empty_strict_collection(crate::heap::CollectionKind::Map))
+            }
         };
         let builtin_fast_classes = self.builtin_fast_classes;
+        let allow_constraints = self.active_type_trackers == 0;
         if let Some(ty_idx) = check_ty_instr_idx {
             let need_resolve = {
                 let Instruction::CheckType(ty) = &self.program.blocks[member.code][ty_idx] else {
@@ -7196,6 +7642,7 @@ impl Vm {
                     builtin_fast_classes,
                     owner_obj.is_module.then_some(owner),
                     Some(&mut self.verified_strict_collections),
+                    allow_constraints,
                     0,
                 ) {
                     Some(true) => None,
@@ -7222,6 +7669,7 @@ impl Vm {
                     builtin_fast_classes,
                     owner_obj.is_module.then_some(owner),
                     Some(&mut self.verified_strict_collections),
+                    allow_constraints,
                     0,
                 ) != Some(true)
                 {
@@ -7253,6 +7701,7 @@ impl Vm {
                                 builtin_fast_classes,
                                 inh_obj.is_module.then_some(inh_owner),
                                 Some(&mut self.verified_strict_collections),
+                                allow_constraints,
                                 0,
                             ) {
                                 Some(true) => {}
@@ -7281,6 +7730,7 @@ impl Vm {
                         builtin_fast_classes,
                         inh_obj.is_module.then_some(inh_owner),
                         Some(&mut self.verified_strict_collections),
+                        allow_constraints,
                         0,
                     ) != Some(true)
                     {
@@ -7301,6 +7751,7 @@ impl Vm {
                         builtin_fast_classes,
                         None,
                         Some(&mut self.verified_strict_collections),
+                        allow_constraints,
                         0,
                     ) != Some(true)
                 {
@@ -7321,7 +7772,7 @@ impl Vm {
             || member.local
             || member.method
             || member.entry
-            || member.name.as_str() == Some("default")
+            || member.name == "default"
             || self.frames.last().is_some_and(|f| f.equality_run.is_some())
         {
             return Ok(None);
@@ -7333,7 +7784,7 @@ impl Vm {
             return Ok(None);
         }
         let owner_obj = self.heap.get(owner)?;
-        if !owner_obj.member_values.is_empty() || owner_obj.mirror.is_some() {
+        if !owner_obj.member_values.is_empty() || owner_obj.mirror().is_some() {
             return Ok(None);
         }
         let key = CacheKey {
@@ -7390,7 +7841,7 @@ impl Vm {
         method: bool,
     ) -> Result<(), RuntimeError> {
         let mut owner = Some(initial);
-        let mut visited = BTreeSet::new();
+        let mut visited = SmallObjectIdSet::new();
         while let Some(id) = owner {
             if !visited.insert(id) {
                 return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
@@ -7482,8 +7933,8 @@ impl Vm {
             let mut declared_methods = Vec::new();
             for member in object.members.iter().filter(|member| {
                 !member.entry
-                    && (!object.module_initializing
-                        || object.published_module_members.contains(&member.code))
+                    && (!object.module_initializing()
+                        || object.published_module_members_contains(&member.code))
             }) {
                 if !member.method
                     || (member.local && !object.is_module && object.class_definition.is_none())
@@ -7560,8 +8011,8 @@ impl Vm {
             for member in object.members.iter().filter(|member| {
                 !member.entry
                     && !member.local
-                    && (!object.module_initializing
-                        || object.published_module_members.contains(&member.code))
+                    && (!object.module_initializing()
+                        || object.published_module_members_contains(&member.code))
             }) {
                 if !member.method {
                     candidates.push(MemberSuggestion::Property(member.name.clone()));
@@ -7627,8 +8078,8 @@ impl Vm {
                     for member in object.members.iter().filter(|member| {
                         !member.local
                             && !member.entry
-                            && (!object.module_initializing
-                                || object.published_module_members.contains(&member.code))
+                            && (!object.module_initializing()
+                                || object.published_module_members_contains(&member.code))
                     }) {
                         if !member.method {
                             properties.push(member.name.clone());
@@ -7700,13 +8151,16 @@ impl Vm {
                 .filter(|member| {
                     !member.local
                         && member.method == method
-                        && (!self.heap.get(receiver).expect("module").module_initializing
+                        && (!self
+                            .heap
+                            .get(receiver)
+                            .expect("module")
+                            .module_initializing()
                             || self
                                 .heap
                                 .get(receiver)
                                 .expect("module")
-                                .published_module_members
-                                .contains(&member.code))
+                                .published_module_members_contains(&member.code))
                 })
                 .map(|member| member.name.clone())
                 .collect::<Vec<_>>();
@@ -7729,17 +8183,17 @@ impl Vm {
         }
         let class = collections::typed_class(&self.heap, receiver)?;
         let object = self.heap.get(receiver)?;
-        if object.pair.is_some() {
+        if object.pair().is_some() {
             // Pair stores its fields outside ordinary object members. Diagnostic
             // candidates still come from its pinned class declarations.
             return Ok(self.builtin_member_error("Pair", name, method));
         }
         let dynamic = class.is_none()
             && object.collection_kind == crate::heap::CollectionKind::Dynamic
-            && object.reference.is_none()
-            && !object.ref_module;
+            && object.reference().is_none()
+            && !object.ref_module();
         if class.is_none() && !dynamic {
-            if object.pair.is_none() && object.reference.is_none() && !object.ref_module {
+            if object.pair().is_none() && object.reference().is_none() && !object.ref_module() {
                 let class_name = format!("{:?}", object.collection_kind);
                 let (properties, methods) =
                     crate::diagnostic_names::collection_members(&class_name);
@@ -7851,7 +8305,7 @@ impl Vm {
             }
             method_groups.push(methods);
             // Diagnostic metadata follows the same explicit builtin ancestry.
-            if let Some(ty) = &object.builtin_type {
+            if let Some(ty) = &object.builtin_type() {
                 let inherited = match classes::BuiltinClass::from_type(ty) {
                     Some(classes::BuiltinClass::Any) => {
                         &crate::diagnostic_names::TYPED_METHODS[..3]
@@ -8256,7 +8710,7 @@ impl Vm {
                 let object = self.heap.get(id)?;
                 if !has_class_name && object.class_definition.is_some() {
                     class_parent = Some(id);
-                    class_initializing = object.class_initializing;
+                    class_initializing = object.class_initializing();
                     has_class_name = true;
                 }
                 if !found_decl
@@ -8287,6 +8741,7 @@ impl Vm {
         members: &[Member],
     ) -> Result<bool, RuntimeError> {
         let mut class_parent = None;
+        let mut class_parent_idx = 0usize;
         let mut class_initializing = false;
         let mut has_class_name = false;
         let mut ancestor = Some(parent);
@@ -8299,6 +8754,7 @@ impl Vm {
             if !visited.insert(id) {
                 return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
             }
+            let cur_idx = chain_overflow.as_ref().map_or(chain_len, Vec::len);
             if let Some(vec) = &mut chain_overflow {
                 vec.push(id);
             } else if chain_len < chain_inline.len() {
@@ -8312,7 +8768,8 @@ impl Vm {
             let object = self.heap.get(id)?;
             if !has_class_name && object.class_definition.is_some() {
                 class_parent = Some(id);
-                class_initializing = object.class_initializing;
+                class_parent_idx = cur_idx;
+                class_initializing = object.class_initializing();
                 has_class_name = true;
             }
             ancestor = object.parent;
@@ -8326,26 +8783,44 @@ impl Vm {
         let chain: &[ObjectId] = chain_overflow
             .as_deref()
             .unwrap_or(&chain_inline[..chain_len]);
+        let mut need_override_error = false;
         for member in members.iter().filter(|m| !m.local) {
             if class_initializing && !member.method {
+                need_override_error = true;
                 continue;
             }
-            let found = chain.iter().any(|&id| {
-                self.heap.get(id).is_ok_and(|obj| {
-                    obj.members.iter().any(|old| {
+            let mut found = false;
+            for (idx, &id) in chain.iter().enumerate() {
+                if let Ok(obj) = self.heap.get(id)
+                    && let Some(old) = obj.members.iter().find(|old| {
                         !old.local && old.name == member.name && old.method == member.method
                     })
-                })
-            });
+                {
+                    found = true;
+                    if idx >= class_parent_idx {
+                        let forbidden = if member.method {
+                            old.constant && !member.constant
+                        } else {
+                            old.constant || old.fixed
+                        };
+                        if forbidden {
+                            need_override_error = true;
+                        }
+                        break;
+                    }
+                }
+            }
             if !found {
                 all_found = false;
                 break;
             }
         }
         if all_found {
-            let target = class_parent.unwrap_or(parent);
-            for member in members.iter().filter(|m| !m.local) {
-                self.validate_object_override(target, member)?;
+            if need_override_error {
+                let target = class_parent.unwrap_or(parent);
+                for member in members.iter().filter(|m| !m.local) {
+                    self.validate_object_override(target, member)?;
+                }
             }
             return Ok(true);
         }
@@ -8374,7 +8849,7 @@ impl Vm {
             if class_name.is_none() {
                 if object.class_definition.is_some() {
                     class_parent = Some(id);
-                    class_initializing = object.class_initializing;
+                    class_initializing = object.class_initializing();
                 }
                 class_name = object
                     .class_definition
@@ -8645,7 +9120,7 @@ impl Vm {
         method: bool,
         type_args: Option<Vec<RuntimeTypeArgument>>,
     ) -> Result<(), RuntimeError> {
-        if let Some(native) = self.heap.get(id)?.native_function.as_deref().cloned() {
+        if let Some(native) = self.heap.get(id)?.native_function().cloned() {
             if native.name.as_ref() == "contains" {
                 return self.invoke_set_contains(id, native, arguments);
             }
@@ -8672,8 +9147,7 @@ impl Vm {
         // frame in diagnostics.
         if function.arity != arity
             && object
-                .amendment
-                .as_ref()
+                .amendment()
                 .is_none_or(|amendment| amendment.parameter_count > 0 && amendment.initial)
         {
             let mut error = RuntimeError::new(
@@ -8681,15 +9155,9 @@ impl Vm {
                 expected_function_arguments_msg(function.arity, arity),
             );
             if let Some(origin) = object
-                .amendment
-                .as_ref()
+                .amendment()
                 .and_then(|amendment| amendment.origin.clone())
-                .or_else(|| {
-                    object
-                        .mixin
-                        .as_deref()
-                        .and_then(|(_, _, origin)| origin.clone())
-                })
+                .or_else(|| object.mixin().and_then(|(_, _, origin)| origin.clone()))
             {
                 error.frames.push(origin);
             } else if let Some(metadata) = self.program.metadata.get(function.block)
@@ -8711,8 +9179,7 @@ impl Vm {
             ));
         }
         let amendment_arguments = object
-            .amendment
-            .as_ref()
+            .amendment()
             .filter(|amendment| amendment.initial && amendment.parameter_count > 0)
             .map(|_| arguments.clone());
         let mut environment = object.environment.clone();
@@ -9580,23 +10047,24 @@ impl Vm {
             Instruction::EndCollection => {
                 Some(self.collection_instruction(Instruction::EndCollection))
             }
-            Instruction::AddCollectionProperty(member) => Some(
-                self.collection_instruction(Instruction::AddCollectionProperty(member.clone())),
-            ),
+            Instruction::AddCollectionProperty(member) => {
+                let member = (**member).clone();
+                Some(self.col_add_property(member))
+            }
             Instruction::AddCollectionElement(member) => {
-                Some(self.collection_instruction(Instruction::AddCollectionElement(member.clone())))
+                let member = (**member).clone();
+                Some(self.col_add_element(member))
             }
             Instruction::AddCollectionEntry {
                 member,
                 check_index,
                 span,
-            } => Some(
-                self.collection_instruction(Instruction::AddCollectionEntry {
-                    member: member.clone(),
-                    check_index: *check_index,
-                    span: *span,
-                }),
-            ),
+            } => {
+                let member = (**member).clone();
+                let check_index = *check_index;
+                let span = *span;
+                Some(self.col_add_collection_entry_parts(member, check_index, span))
+            }
             Instruction::GetMember(name) => {
                 Some(self.member_access_instruction(Instruction::GetMember(name.clone())))
             }
@@ -9691,6 +10159,7 @@ impl Vm {
             &Instruction::CollectionTransformProject { next } => {
                 Some(self.collection_transform_project(next))
             }
+            &Instruction::CollectionFlatMapNext { end } => Some(self.collection_flat_map_next(end)),
             Instruction::AppendStrictElement => Some(self.append_strict_element()),
             Instruction::EndCollectionTransform => Some(self.end_collection_transform()),
             &Instruction::ObjectLookup(op) => Some(self.object_lookup(op)),
@@ -10843,7 +11312,7 @@ impl Vm {
                     self.validate_class_override(parent, &member)?;
                 }
                 let object = self.heap.get_mut(owner)?;
-                if object.published_module_members.insert(code) {
+                if object.cold_mut().published_module_members.insert(code) {
                     object.members.push(member);
                 }
             }
@@ -10855,8 +11324,10 @@ impl Vm {
                     .as_object()?;
                 let object = self.heap.get_mut(owner)?;
                 let has_class = object.class_definition.is_some();
-                object.module_initializing = false;
-                object.class_initializing = false;
+                if let Some(cold) = object.cold_opt_mut() {
+                    cold.module_initializing = false;
+                    cold.class_initializing = false;
+                }
                 if has_class {
                     self.end_class_init()?;
                 }
@@ -10926,13 +11397,16 @@ impl Vm {
                         .clone();
                     let name = self.current_module_name().concat(&name);
                     let id = self.heap.allocate(Object {
-                        type_alias: Some(name),
-                        type_alias_declaration: Some(declaration),
-                        declaration_code: self.frames.last().map(|frame| frame.block),
+                        cold: Some(Box::new(crate::heap::ObjectCold {
+                            type_alias: Some(name),
+                            type_alias_declaration: Some(declaration),
+                            declaration_code: self.frames.last().map(|frame| frame.block),
+                            ..crate::heap::ObjectCold::default()
+                        })),
                         environment,
                         ..Object::default()
                     });
-                    self.alias_singletons.insert(declaration, id);
+                    Arc::make_mut(&mut self.alias_singletons).insert(declaration, id);
                     self.frames
                         .last_mut()
                         .expect("active frame")
@@ -10945,7 +11419,7 @@ impl Vm {
                 let Some(Value::TypeAlias(id)) = self.stack.last().cloned() else {
                     return Err(invalid("missing alias initialization target"));
                 };
-                self.heap.get_mut(id)?.type_alias_initialized = true;
+                self.heap.get_mut(id)?.cold_mut().type_alias_initialized = true;
                 if let Some(frame) = self.frames.last_mut() {
                     frame.initializing_alias = None;
                 }
@@ -10954,7 +11428,7 @@ impl Vm {
                 let Value::TypeAlias(id) = self.pop()? else {
                     return Err(invalid("missing alias type"));
                 };
-                if !self.heap.get(id)?.type_alias_initialized {
+                if !self.heap.get(id)?.type_alias_initialized() {
                     return Err(RuntimeError::new(
                         ErrorKind::Cycle,
                         "Type alias definitions must not be cyclic.",
@@ -10964,8 +11438,11 @@ impl Vm {
             Instruction::BuiltinTypeAlias(name) => {
                 let id = self.heap.find_type_alias(&name).unwrap_or_else(|| {
                     self.heap.allocate(Object {
-                        type_alias: Some(name),
-                        type_alias_initialized: true,
+                        cold: Some(Box::new(crate::heap::ObjectCold {
+                            type_alias: Some(name),
+                            type_alias_initialized: true,
+                            ..crate::heap::ObjectCold::default()
+                        })),
                         ..Object::default()
                     })
                 });
@@ -11063,7 +11540,9 @@ impl Vm {
                     return Err(invalid("missing class initialization target"));
                 };
                 let prototype = self.heap.get_class(id)?.prototype;
-                self.heap.get_mut(prototype)?.class_initializing = false;
+                if let Some(cold) = self.heap.get_mut(prototype)?.cold_opt_mut() {
+                    cold.class_initializing = false;
+                }
                 self.end_class_init()?;
             }
             Instruction::DefaultClassInstance => {
@@ -11469,8 +11948,7 @@ impl Vm {
                 let domain = self
                     .heap
                     .get(id)?
-                    .reference
-                    .as_ref()
+                    .reference()
                     .ok_or_else(|| invalid("reference render receiver"))?
                     .domain
                     .as_object()?;
@@ -11602,7 +12080,7 @@ impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn push_string_value(&mut self, value: Value) -> Result<(), RuntimeError> {
         if let Value::Object(id) = value
-            && let Some(entry) = self.heap.get(id)?.foreign_map_entry.clone()
+            && let Some(entry) = self.heap.get(id)?.foreign_map_entry()
         {
             // Apple Pkl 0.33.0 (#1872): List/Set/Listing.join and interpolation use
             // ToStringNode -> UnaryExpressionNode fallback -> VmUtils.getClass(operand),
@@ -11646,7 +12124,7 @@ impl Vm {
             ));
         }
         if let Value::Object(id) = value
-            && self.heap.get(id)?.reference.is_some()
+            && self.heap.get(id)?.reference().is_some()
         {
             self.render_reference(id)?;
         } else if self.is_set(&value) || self.is_list(&value) {
@@ -11740,18 +12218,11 @@ impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn check_method_overrides(&self, class_id: ObjectId) -> Result<(), RuntimeError> {
         let prototype = self.heap.get_class(class_id)?.prototype;
-        let Some(parent) = self.heap.get(prototype)?.parent else {
+        let proto_obj = self.heap.get(prototype)?;
+        let Some(parent) = proto_obj.parent else {
             return Ok(());
         };
-        let declared_methods: Vec<Member> = self
-            .heap
-            .get(prototype)?
-            .members
-            .iter()
-            .filter(|m| m.method && !m.local)
-            .cloned()
-            .collect();
-        for member in &declared_methods {
+        for member in proto_obj.members.iter().filter(|m| m.method && !m.local) {
             let inherited = self.inherited_member(parent, member)?;
             let (parent_name, parent_count) = if let Some(inherited) = inherited {
                 let parent_block = self.method_function_block(inherited.code);
@@ -11808,20 +12279,61 @@ impl Vm {
         if class_def.abstract_ {
             return Ok(());
         }
-        let mut chain = Vec::new();
+        let mut stack_chain = [class_id; 8];
+        let mut stack_len = 0usize;
+        let mut heap_chain: Option<Vec<ObjectId>> = None;
         let mut current = Some(class_id);
         let mut seen = SmallObjectIdSet::new();
+        let mut has_any_abstract = false;
         while let Some(cid) = current {
             if !seen.insert(cid) {
                 break;
             }
-            chain.push(cid);
-            current = self.heap.get_class(cid)?.superclass;
+            let cls = self.heap.get_class(cid)?;
+            let proto_obj = self.heap.get(cls.prototype)?;
+            // Canonical `pkl:base` Module/Typed/Object/Any declare zero abstract methods.
+            if collections::is_canonical_object_root(proto_obj)
+                || matches!(
+                    proto_obj
+                        .builtin_type()
+                        .and_then(classes::BuiltinClass::from_type),
+                    Some(classes::BuiltinClass::Ordinary(output::MODULE))
+                )
+            {
+                break;
+            }
+            if !has_any_abstract
+                && proto_obj
+                    .members
+                    .iter()
+                    .any(|m| m.method && !m.local && m.abstract_member())
+            {
+                has_any_abstract = true;
+            }
+            if let Some(vec) = &mut heap_chain {
+                vec.push(cid);
+            } else if stack_len < stack_chain.len() {
+                stack_chain[stack_len] = cid;
+                stack_len += 1;
+            } else {
+                let mut vec = Vec::with_capacity(16);
+                vec.extend_from_slice(&stack_chain);
+                vec.push(cid);
+                heap_chain = Some(vec);
+            }
+            current = cls.superclass;
         }
+        if !has_any_abstract {
+            return Ok(());
+        }
+        let chain_slice: &[ObjectId] = match &heap_chain {
+            Some(vec) => vec.as_slice(),
+            None => &stack_chain[..stack_len],
+        };
         let mut method_order: Vec<PklString> = Vec::new();
         let mut methods: crate::heap::FastMap<PklString, (bool, Option<PklString>)> =
             crate::heap::FastMap::default();
-        for cid in chain.into_iter().rev() {
+        for &cid in chain_slice.iter().rev() {
             let proto = self.heap.get_class(cid)?.prototype;
             let obj = self.heap.get(proto)?;
             for member in &obj.members {
@@ -11945,13 +12457,16 @@ impl Vm {
                 .or_else(|| Some(self.current_module_name().into()));
             let id = self.heap.allocate(Object {
                 class_definition: Some(class),
-                class_initializing: true,
-                declaration_code,
+                cold: Some(Box::new(crate::heap::ObjectCold {
+                    class_initializing: true,
+                    declaration_code,
+                    ..crate::heap::ObjectCold::default()
+                })),
                 environment,
                 ..Object::default()
             });
             let class = self.heap.allocate_class(id);
-            self.class_singletons.insert(template, class);
+            Arc::make_mut(&mut self.class_singletons).insert(template, class);
             self.declaration_roots_dirty = true;
             self.begin_class_init(class, header_span, source);
             self.stack.push(Value::Class(class));
@@ -12080,18 +12595,16 @@ impl Vm {
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn step_make_object(&mut self, template: usize, has_parent: bool) -> Result<(), RuntimeError> {
-        let module = self
+        let unit_idx = self
             .program
             .units
-            .iter()
-            .find(|unit| unit.template == template)
-            .cloned();
+            .iter_with_ids()
+            .find(|(_, unit)| unit.template == template)
+            .map(|(id, _)| id);
+        let module_mode = unit_idx.map(|i| self.program.units[i].mode);
         let parent = if has_parent {
             Some(self.pop()?.as_object()?)
-        } else if module
-            .as_ref()
-            .is_some_and(|unit| unit.mode == modules::ModuleMode::Plain)
-        {
+        } else if module_mode == Some(modules::ModuleMode::Plain) {
             let class =
                 self.canonical_builtin_class(classes::BuiltinClass::Ordinary(output::MODULE));
             Some(self.heap.get_class(class)?.prototype)
@@ -12099,15 +12612,16 @@ impl Vm {
             None
         };
         if let Some(id) = parent
-            && self.heap.get(id)?.reference.is_some()
+            && self.heap.get(id)?.reference().is_some()
         {
             return Err(collections::external_amendment_error("pkl.ref#Reference"));
         }
-        let members = if let Some(module) = &module {
-            if module.mode == modules::ModuleMode::Amends {
+        let members = if let Some(idx) = unit_idx {
+            let unit = &self.program.units[idx];
+            if unit.mode == modules::ModuleMode::Amends {
                 Vec::new()
             } else {
-                module.initial_members.clone()
+                unit.initial_members.clone()
             }
         } else {
             self.program
@@ -12117,7 +12631,7 @@ impl Vm {
                 .clone()
         };
         if let Some(parent) = parent
-            && module.is_none()
+            && unit_idx.is_none()
         {
             self.validate_object_members(parent, &members)?;
             if members.is_empty() {
@@ -12131,20 +12645,11 @@ impl Vm {
             .expect("active frame")
             .environment
             .clone();
+        let unit_ref = unit_idx.map(|idx| &self.program.units[idx]);
         let definition = Object {
-            ref_module: module.as_ref().is_some_and(|unit| {
-                unit.standard_library
-                    && unit
-                        .identity
-                        .as_ref()
-                        .is_some_and(|identity| identity.original_uri == "pkl:ref")
-            }),
-            is_module: module
-                .as_ref()
-                .is_some_and(|unit| unit.mode != modules::ModuleMode::Amends),
-            module_unit: module.as_ref().map(|unit| unit.id),
-            class_definition: module
-                .as_ref()
+            is_module: unit_ref.is_some_and(|unit| unit.mode != modules::ModuleMode::Amends),
+            module_unit: unit_ref.map(|unit| unit.id),
+            class_definition: unit_ref
                 .filter(|unit| unit.mode != modules::ModuleMode::Amends)
                 .map(|unit| {
                     Box::new(Class {
@@ -12165,18 +12670,20 @@ impl Vm {
                             != 0,
                     })
                 }),
-            class_initializing: module
-                .as_ref()
-                .is_some_and(|unit| unit.mode == modules::ModuleMode::Extends),
-            class_superclass_initialized: module
-                .as_ref()
-                .is_some_and(|unit| unit.mode == modules::ModuleMode::Plain),
-            module_initializing: module.is_some(),
-            published_module_members: if module.is_some() {
-                members.iter().map(|m| m.code).collect()
-            } else {
-                crate::heap::ThinBTreeSet::default()
-            },
+            cold: unit_ref.map(|unit| {
+                Box::new(crate::heap::ObjectCold {
+                    ref_module: unit.standard_library
+                        && unit
+                            .identity
+                            .as_ref()
+                            .is_some_and(|identity| identity.original_uri == "pkl:ref"),
+                    class_initializing: unit.mode == modules::ModuleMode::Extends,
+                    class_superclass_initialized: unit.mode == modules::ModuleMode::Plain,
+                    module_initializing: true,
+                    published_module_members: members.iter().map(|m| m.code).collect(),
+                    ..crate::heap::ObjectCold::default()
+                })
+            }),
             parent,
             members: members.into(),
             environment,
@@ -12186,14 +12693,16 @@ impl Vm {
             .frames
             .last()
             .and_then(|frame| frame.module_receiver)
-            .filter(|_| module.is_some());
+            .filter(|_| unit_idx.is_some());
         let object = if let Some(receiver) = existing {
             let module_unit = definition.module_unit;
             *self.heap.get_mut(receiver)? = definition;
             // Replacing a pre-allocated module placeholder in place changes
             // its runtime kind/class (e.g. Dynamic -> Typed), invalidating
             // any cached strict-collection checks that observed it.
-            self.verified_strict_collections.clear();
+            if !self.verified_strict_collections.is_empty() {
+                self.verified_strict_collections.clear();
+            }
             if let Some(unit_id) = module_unit {
                 self.heap.register_module(unit_id, receiver);
             }
@@ -12211,39 +12720,58 @@ impl Vm {
                 self.heap.link_superclass(class, Some(superclass))?;
             }
             if self.heap.get(object)?.is_module {
-                let header_span = module
-                    .as_ref()
-                    .and_then(|unit| unit.syntax.as_ref())
-                    .and_then(|syntax| syntax.declaration.as_ref())
-                    .map_or(Span::new(0, 0), |decl| decl.span);
-                let source = module.as_ref().and_then(|unit| unit.source.clone());
+                let (header_span, source) = if let Some(idx) = unit_idx {
+                    let unit = &self.program.units[idx];
+                    (
+                        unit.syntax
+                            .as_ref()
+                            .and_then(|syntax| syntax.declaration.as_ref())
+                            .map_or(Span::new(0, 0), |decl| decl.span),
+                        unit.source.clone(),
+                    )
+                } else {
+                    (Span::new(0, 0), None)
+                };
                 self.begin_class_init(class, header_span, source);
             }
         } else if let Some(parent) = parent {
             let class = self.heap.object_class(parent)?;
             self.heap.get_mut(object)?.instance_class = class;
         }
-        if let Some(unit) = &module {
+        if let Some(idx) = unit_idx {
             self.frames.last_mut().unwrap().module_receiver = Some(object);
-            if let Some(identity) = &unit.identity {
-                if let Some(key) = unit.singleton_cache_key() {
-                    self.modules_stdlib
-                        .insert(key.into(), modules::CachedModule::Value(object));
-                } else {
-                    self.modules_original.insert(
-                        identity.original_uri.clone(),
-                        modules::CachedModule::Value(object),
-                    );
-                    self.last_warm_module = None;
-                    self.modules_resolved.insert(
-                        identity.resolved_uri.clone(),
-                        modules::CachedModule::Value(object),
-                    );
+            let cache_update = {
+                let unit = &self.program.units[idx];
+                unit.identity.as_ref().map(|identity| {
+                    if let Some(key) = unit.singleton_cache_key() {
+                        (Some(key.into()), None)
+                    } else {
+                        (
+                            None,
+                            Some((identity.original_uri.clone(), identity.resolved_uri.clone())),
+                        )
+                    }
+                })
+            };
+            if let Some(update) = cache_update {
+                match update {
+                    (Some(key), _) => {
+                        Arc::make_mut(&mut self.modules_stdlib)
+                            .insert(key, modules::CachedModule::Value(object));
+                    }
+                    (None, Some((orig, res))) => {
+                        self.modules_original
+                            .insert(orig, modules::CachedModule::Value(object));
+                        self.last_warm_module = None;
+                        self.modules_resolved
+                            .insert(res, modules::CachedModule::Value(object));
+                    }
+                    _ => {}
                 }
             }
         }
         self.stack.push(Value::Object(object));
-        if module.is_some() {
+        if unit_idx.is_some() {
             self.frames
                 .last_mut()
                 .expect("module frame")
@@ -12374,6 +12902,7 @@ impl Vm {
             force.stolen_cast = None;
         }
         let builtin_fast_classes = self.builtin_fast_classes;
+        let allow_constraints = self.active_type_trackers == 0;
         while let Some(force) = &mut self.frames.last_mut().expect("active frame").force
             && !force.skip_typecheck
             && !force.inherited_types.is_empty()
@@ -12394,6 +12923,7 @@ impl Vm {
                             builtin_fast_classes,
                             owner_obj.is_module.then_some(owner),
                             Some(&mut self.verified_strict_collections),
+                            allow_constraints,
                             0,
                         ) == Some(true)
                 })
@@ -12427,6 +12957,7 @@ impl Vm {
                             builtin_fast_classes,
                             owner_obj.is_module.then_some(owner),
                             Some(&mut self.verified_strict_collections),
+                            allow_constraints,
                             0,
                         ) == Some(true)
                 }) {
@@ -12552,6 +13083,7 @@ impl Vm {
                         builtin_fast_classes,
                         None,
                         Some(&mut self.verified_strict_collections),
+                        allow_constraints,
                         0,
                     ) == Some(true)
             };
@@ -12729,9 +13261,30 @@ struct FastBuiltinClasses {
     set: Option<ObjectId>,
     map: Option<ObjectId>,
     collection: Option<ObjectId>,
+    module: Option<ObjectId>,
+    dynamic: Option<ObjectId>,
+    typed: Option<ObjectId>,
+    object: Option<ObjectId>,
+    any: Option<ObjectId>,
 }
 
 impl FastBuiltinClasses {
+    #[inline]
+    fn get(&self, key: classes::BuiltinClass) -> Option<ObjectId> {
+        match key {
+            classes::BuiltinClass::List => self.list,
+            classes::BuiltinClass::Set => self.set,
+            classes::BuiltinClass::Map => self.map,
+            classes::BuiltinClass::Collection => self.collection,
+            classes::BuiltinClass::Ordinary(output::MODULE) => self.module,
+            classes::BuiltinClass::Dynamic => self.dynamic,
+            classes::BuiltinClass::Typed => self.typed,
+            classes::BuiltinClass::Object => self.object,
+            classes::BuiltinClass::Any => self.any,
+            _ => None,
+        }
+    }
+
     #[inline]
     fn record(&mut self, key: classes::BuiltinClass, id: ObjectId) {
         match key {
@@ -12739,6 +13292,11 @@ impl FastBuiltinClasses {
             classes::BuiltinClass::Set => self.set = Some(id),
             classes::BuiltinClass::Map => self.map = Some(id),
             classes::BuiltinClass::Collection => self.collection = Some(id),
+            classes::BuiltinClass::Ordinary(output::MODULE) => self.module = Some(id),
+            classes::BuiltinClass::Dynamic => self.dynamic = Some(id),
+            classes::BuiltinClass::Typed => self.typed = Some(id),
+            classes::BuiltinClass::Object => self.object = Some(id),
+            classes::BuiltinClass::Any => self.any = Some(id),
             _ => {}
         }
     }
@@ -12762,6 +13320,9 @@ enum FastStrictTypeKey {
     List(Box<FastStrictTypeKey>),
     Set(Box<FastStrictTypeKey>),
     Map(Box<FastStrictTypeKey>, Box<FastStrictTypeKey>),
+    MapStrAny,
+    MapStrStr,
+    MapStrInt,
 }
 
 type VerifiedStrictMap = crate::heap::FastMap<(ObjectId, FastStrictTypeKey), ()>;
@@ -12962,10 +13523,10 @@ fn fast_strict_type_key(
                     if arguments.is_empty() =>
                 {
                     let alias = heap.get(*alias_id).ok()?;
-                    if !alias.type_alias_initialized {
+                    if !alias.type_alias_initialized() {
                         return None;
                     }
-                    if let Some(decl) = alias.type_alias_declaration {
+                    if let Some(decl) = alias.type_alias_declaration() {
                         let meta = program.alias_definition(decl)?;
                         if !meta.parameters.is_empty() {
                             return None;
@@ -12980,9 +13541,7 @@ fn fast_strict_type_key(
                             None,
                             depth + 1,
                         )
-                    } else if alias.type_alias.as_ref().and_then(PklString::as_str)
-                        == Some("NonNull")
-                    {
+                    } else if alias.type_alias().and_then(PklString::as_str) == Some("NonNull") {
                         Some(FastStrictTypeKey::NonNull)
                     } else {
                         None
@@ -13167,10 +13726,10 @@ fn fast_type_is_resolved(
                     let Ok(alias) = heap.get(*alias_id) else {
                         return false;
                     };
-                    if !alias.type_alias_initialized {
+                    if !alias.type_alias_initialized() {
                         return false;
                     }
-                    let Some(decl) = alias.type_alias_declaration else {
+                    let Some(decl) = alias.type_alias_declaration() else {
                         return true;
                     };
                     let Some(meta) = program.alias_definition(decl) else {
@@ -13220,6 +13779,7 @@ fn fast_eval_strict_list_in_poll(
     builtin_classes: FastBuiltinClasses,
     fallback_module: Option<ObjectId>,
     mut verified: Option<&mut VerifiedStrictMap>,
+    allow_constraints: bool,
     depth: u8,
     budget: &mut usize,
 ) -> Option<bool> {
@@ -13240,10 +13800,10 @@ fn fast_eval_strict_list_in_poll(
     };
     let obj = heap.get(*id).ok()?;
     if obj.collection_kind != crate::heap::CollectionKind::List
-        || obj.foreign_map_entry.is_some()
+        || obj.foreign_map_entry().is_some()
         || obj.is_module
-        || obj.reference.is_some()
-        || obj.ref_module
+        || obj.reference().is_some()
+        || obj.ref_module()
     {
         let mut struct_budget = (*budget).min(FAST_POLL_TYPE_STRUCT_BUDGET);
         return fast_type_is_resolved(
@@ -13315,6 +13875,7 @@ fn fast_eval_strict_list_in_poll(
             builtin_classes,
             fallback_module,
             verified.as_deref_mut(),
+            allow_constraints,
             depth,
             budget,
         ) {
@@ -13342,6 +13903,7 @@ fn fast_eval_strict_set_in_poll(
     builtin_classes: FastBuiltinClasses,
     fallback_module: Option<ObjectId>,
     mut verified: Option<&mut VerifiedStrictMap>,
+    allow_constraints: bool,
     depth: u8,
     budget: &mut usize,
 ) -> Option<bool> {
@@ -13362,10 +13924,10 @@ fn fast_eval_strict_set_in_poll(
     };
     let obj = heap.get(*id).ok()?;
     if obj.collection_kind != crate::heap::CollectionKind::Set
-        || obj.foreign_map_entry.is_some()
+        || obj.foreign_map_entry().is_some()
         || obj.is_module
-        || obj.reference.is_some()
-        || obj.ref_module
+        || obj.reference().is_some()
+        || obj.ref_module()
     {
         let mut struct_budget = (*budget).min(FAST_POLL_TYPE_STRUCT_BUDGET);
         return fast_type_is_resolved(
@@ -13426,7 +13988,7 @@ fn fast_eval_strict_set_in_poll(
     {
         return Some(true);
     }
-    for &idx in order {
+    for &idx in order.iter() {
         let elem = obj.set_entries.get(idx)?;
         match fast_eval_type_in_poll_budget(
             elem_ty,
@@ -13438,6 +14000,7 @@ fn fast_eval_strict_set_in_poll(
             builtin_classes,
             fallback_module,
             verified.as_deref_mut(),
+            allow_constraints,
             depth,
             budget,
         ) {
@@ -13466,6 +14029,7 @@ fn fast_eval_strict_map_in_poll(
     builtin_classes: FastBuiltinClasses,
     fallback_module: Option<ObjectId>,
     mut verified: Option<&mut VerifiedStrictMap>,
+    allow_constraints: bool,
     depth: u8,
     budget: &mut usize,
 ) -> Option<bool> {
@@ -13498,10 +14062,10 @@ fn fast_eval_strict_map_in_poll(
     };
     let obj = heap.get(*id).ok()?;
     if obj.collection_kind != crate::heap::CollectionKind::Map
-        || obj.foreign_map_entry.is_some()
+        || obj.foreign_map_entry().is_some()
         || obj.is_module
-        || obj.reference.is_some()
-        || obj.ref_module
+        || obj.reference().is_some()
+        || obj.ref_module()
     {
         return resolved_both(budget).then_some(false);
     }
@@ -13519,7 +14083,7 @@ fn fast_eval_strict_map_in_poll(
     if obj.length == 0 {
         return Some(true);
     }
-    let cache_key = if obj.length >= 4 && verified.is_some() {
+    let cache_key = if verified.is_some() {
         let kk = fast_strict_type_key(
             key_ty,
             env,
@@ -13541,7 +14105,21 @@ fn fast_eval_strict_map_in_poll(
                 fallback_module,
                 depth,
             )
-            .map(|vk| (*id, FastStrictTypeKey::Map(Box::new(kk), Box::new(vk))))
+            .and_then(|vk| match (kk, vk) {
+                (FastStrictTypeKey::String, FastStrictTypeKey::Any) => {
+                    Some((*id, FastStrictTypeKey::MapStrAny))
+                }
+                (FastStrictTypeKey::String, FastStrictTypeKey::String) => {
+                    Some((*id, FastStrictTypeKey::MapStrStr))
+                }
+                (FastStrictTypeKey::String, FastStrictTypeKey::Int) => {
+                    Some((*id, FastStrictTypeKey::MapStrInt))
+                }
+                (kk, vk) if obj.length >= 4 => {
+                    Some((*id, FastStrictTypeKey::Map(Box::new(kk), Box::new(vk))))
+                }
+                _ => None,
+            })
         })
     } else {
         None
@@ -13551,18 +14129,16 @@ fn fast_eval_strict_map_in_poll(
     {
         return Some(true);
     }
-    let check_member = |member: &crate::heap::CollectionMember,
-                        slot_hint: Option<usize>,
-                        verified: &mut Option<&mut VerifiedStrictMap>,
-                        budget: &mut usize|
+    let map_index = obj.map_index();
+    let check_kv = |key: &Value,
+                    entry_val: &Value,
+                    verified: &mut Option<&mut VerifiedStrictMap>,
+                    budget: &mut usize|
      -> Option<bool> {
-        if member.kind == crate::heap::CollectionMemberKind::Property {
-            return Some(true);
-        }
         if !key_noop {
             match fast_eval_type_in_poll_budget(
                 key_ty,
-                &member.key,
+                key,
                 env,
                 heap,
                 resolved_declarations,
@@ -13570,6 +14146,7 @@ fn fast_eval_strict_map_in_poll(
                 builtin_classes,
                 fallback_module,
                 verified.as_deref_mut(),
+                allow_constraints,
                 depth,
                 budget,
             ) {
@@ -13578,25 +14155,9 @@ fn fast_eval_strict_map_in_poll(
             }
         }
         if !val_noop {
-            if matches!(member.key, Value::Object(_)) {
+            if matches!(key, Value::Object(_)) {
                 return None;
             }
-            let entry_val = if let Some(hint) = slot_hint
-                && let Some(slot) = obj.cache_slots.get(hint)
-                && slot.key.entry
-                && slot.key.owner.is_none()
-                && !slot.key.method
-                && slot.key.name == member.name
-            {
-                &slot.value
-            } else {
-                obj.cache_get_completed(&CacheKey {
-                    owner: None,
-                    name: member.name.clone(),
-                    method: false,
-                    entry: true,
-                })?
-            };
             match fast_eval_type_in_poll_budget(
                 val_ty,
                 entry_val,
@@ -13607,6 +14168,7 @@ fn fast_eval_strict_map_in_poll(
                 builtin_classes,
                 fallback_module,
                 verified.as_deref_mut(),
+                allow_constraints,
                 depth,
                 budget,
             ) {
@@ -13616,21 +14178,26 @@ fn fast_eval_strict_map_in_poll(
         }
         Some(true)
     };
-    if let Some(order) = obj.map_key_order.as_deref() {
+    if let Some(order) = obj.map_key_order() {
         for member in order {
-            match check_member(member, None, &mut verified, budget) {
+            if member.kind == crate::heap::CollectionMemberKind::Property {
+                continue;
+            }
+            let slot = collections::parse_entry_slot(&member.name)?;
+            let entry = map_index.entry(slot)?;
+            match check_kv(&member.key, &entry.value, &mut verified, budget) {
                 Some(true) => continue,
                 other => return other,
             }
         }
     } else {
-        let order = obj.map_index().insertion_order();
+        let order = map_index.insertion_order();
         if order.len() != obj.length {
             return None;
         }
-        for &idx in order {
-            let member = obj.collection_members.get(idx)?;
-            match check_member(member, Some(idx), &mut verified, budget) {
+        for &idx in order.iter() {
+            let entry = map_index.entry(idx)?;
+            match check_kv(&entry.key, &entry.value, &mut verified, budget) {
                 Some(true) => continue,
                 other => return other,
             }
@@ -13657,6 +14224,7 @@ fn fast_eval_type_in_poll(
     builtin_classes: FastBuiltinClasses,
     fallback_module: Option<ObjectId>,
     verified: Option<&mut VerifiedStrictMap>,
+    allow_constraints: bool,
     depth: u8,
 ) -> Option<bool> {
     let mut budget = FAST_POLL_TYPE_EVAL_BUDGET;
@@ -13670,6 +14238,7 @@ fn fast_eval_type_in_poll(
         builtin_classes,
         fallback_module,
         verified,
+        allow_constraints,
         depth,
         &mut budget,
     )
@@ -13688,6 +14257,7 @@ fn fast_eval_type_in_poll_budget(
     builtin_classes: FastBuiltinClasses,
     fallback_module: Option<ObjectId>,
     verified: Option<&mut VerifiedStrictMap>,
+    allow_constraints: bool,
     depth: u8,
     budget: &mut usize,
 ) -> Option<bool> {
@@ -13708,9 +14278,164 @@ fn fast_eval_type_in_poll_budget(
         builtin_classes,
         fallback_module,
         verified,
+        allow_constraints,
         depth,
         budget,
     )
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn fast_eval_primitive_constraint(code: &[Instruction], val: &Value) -> Option<bool> {
+    let mut ops: [&Instruction; 10] = [&Instruction::Return; 10];
+    let mut count = 0usize;
+    for instr in code {
+        if matches!(
+            instr,
+            Instruction::Observe(_)
+                | Instruction::ObserveNativeLiteral { .. }
+                | Instruction::PrepareMethodCall { .. }
+        ) {
+            continue;
+        }
+        if count >= ops.len() {
+            return None;
+        }
+        ops[count] = instr;
+        count += 1;
+    }
+    if count < 2 || !matches!(ops[count - 1], Instruction::Return) {
+        return None;
+    }
+    let core = &ops[..count - 1];
+    match core {
+        [
+            Instruction::LoadCustomThis,
+            Instruction::GetImplicitCustomProperty(name) | Instruction::GetMember(name),
+        ]
+        | [
+            Instruction::LoadCustomThis,
+            Instruction::GetImplicitCustomProperty(name) | Instruction::GetMember(name),
+            Instruction::Not,
+        ] => {
+            let negated = core.len() == 3;
+            let raw = match (val, name.as_utf8_bytes()?) {
+                (Value::String(s), b"isEmpty") => Some(s.is_empty()),
+                (Value::String(s), b"isNotEmpty") => Some(!s.is_empty()),
+                (Value::String(s), b"isBlank") => Some(s.is_blank()),
+                (Value::String(s), b"isNotBlank") => Some(!s.is_blank()),
+                (Value::Int(n), b"isPositive") => Some(n.get() >= 0),
+                (Value::Int(n), b"isNonZero") => Some(n.get() != 0),
+                (Value::Int(n), b"isEven") => Some(n.get() & 1 == 0),
+                (Value::Int(n), b"isOdd") => Some(n.get() & 1 != 0),
+                (Value::Int(_), b"isFinite") => Some(true),
+                (Value::Int(_), b"isInfinite" | b"isNaN") => Some(false),
+                (Value::Float(f), b"isPositive") => Some(f.get() >= 0.0),
+                (Value::Float(f), b"isNonZero") => Some(f.get() != 0.0),
+                (Value::Float(f), b"isFinite") => Some(f.is_finite()),
+                (Value::Float(f), b"isInfinite") => Some(f.is_infinite()),
+                (Value::Float(f), b"isNaN") => Some(f.is_nan()),
+                _ => None,
+            }?;
+            Some(if negated { !raw } else { raw })
+        }
+        [Instruction::LoadCustomThis, Instruction::Constant(rhs), op] => match (val, rhs) {
+            (Value::Int(a), Value::Int(b)) => match op {
+                Instruction::Less => Some(a.get() < b.get()),
+                Instruction::LessEqual => Some(a.get() <= b.get()),
+                Instruction::Greater => Some(a.get() > b.get()),
+                Instruction::GreaterEqual => Some(a.get() >= b.get()),
+                Instruction::Equal => Some(a.get() == b.get()),
+                Instruction::NotEqual => Some(a.get() != b.get()),
+                _ => None,
+            },
+            (Value::Float(a), Value::Float(b)) => match op {
+                Instruction::Less => Some(a.get() < b.get()),
+                Instruction::LessEqual => Some(a.get() <= b.get()),
+                Instruction::Greater => Some(a.get() > b.get()),
+                Instruction::GreaterEqual => Some(a.get() >= b.get()),
+                _ => None,
+            },
+            (Value::Float(a), Value::Int(b)) if b.get().unsigned_abs() <= (1u64 << 53) => {
+                let bf = b.get() as f64;
+                match op {
+                    Instruction::Less => Some(a.get() < bf),
+                    Instruction::LessEqual => Some(a.get() <= bf),
+                    Instruction::Greater => Some(a.get() > bf),
+                    Instruction::GreaterEqual => Some(a.get() >= bf),
+                    _ => None,
+                }
+            }
+            _ => None,
+        },
+        [
+            Instruction::LoadCustomThis,
+            Instruction::GetImplicitCustomMethod(name) | Instruction::GetMethod(name),
+            Instruction::Constant(lo),
+            Instruction::Constant(hi),
+            Instruction::Call {
+                arity: 2,
+                method: true,
+            },
+        ] if name.as_utf8_bytes() == Some(b"isBetween")
+            && matches!(val, Value::Int(_) | Value::Float(_))
+            && matches!(lo, Value::Int(_) | Value::Float(_))
+            && matches!(hi, Value::Int(_) | Value::Float(_)) =>
+        {
+            let ordered = |a: &Value, b: &Value, lower: bool| match (a, b) {
+                (Value::Int(a), Value::Int(b)) => {
+                    if lower {
+                        a >= b
+                    } else {
+                        a <= b
+                    }
+                }
+                _ => {
+                    let number = |v: &Value| match v {
+                        Value::Int(n) => n.get() as f64,
+                        Value::Float(n) => n.get(),
+                        _ => unreachable!(),
+                    };
+                    let (a, b) = (number(a), number(b));
+                    if lower { a >= b } else { a <= b }
+                }
+            };
+            Some(ordered(val, lo, true) && ordered(val, hi, false))
+        }
+        [
+            Instruction::LoadCustomThis,
+            Instruction::GetImplicitCustomMethod(name) | Instruction::GetMethod(name),
+            Instruction::RegexConstructor,
+            Instruction::Constant(Value::String(pat)),
+            Instruction::Call { arity: 1, .. },
+            Instruction::Call {
+                arity: 1,
+                method: true,
+            },
+        ]
+        | [
+            Instruction::LoadCustomThis,
+            Instruction::GetImplicitCustomMethod(name) | Instruction::GetMethod(name),
+            Instruction::RegexConstructor,
+            Instruction::Constant(Value::String(pat)),
+            Instruction::Call { arity: 1, .. },
+            Instruction::Call {
+                arity: 1,
+                method: true,
+            },
+            Instruction::Not,
+        ] if name.as_utf8_bytes() == Some(b"matches") => {
+            let Value::String(text) = val else {
+                return None;
+            };
+            let negated = core.len() == 7;
+            let regex = crate::pkl_regex::PklRegex::compile(pat.clone()).ok()?;
+            let matched = regex
+                .string_predicate(text, crate::pkl_regex::StringPredicate::Matches)
+                .ok()?;
+            Some(if negated { !matched } else { matched })
+        }
+        _ => None,
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", inline(never))]
@@ -13725,6 +14450,7 @@ fn fast_eval_type_in_poll_slow(
     builtin_classes: FastBuiltinClasses,
     fallback_module: Option<ObjectId>,
     mut verified: Option<&mut VerifiedStrictMap>,
+    allow_constraints: bool,
     depth: u8,
     budget: &mut usize,
 ) -> Option<bool> {
@@ -13750,9 +14476,9 @@ fn fast_eval_type_in_poll_slow(
             if *id != classes::TYPED
                 && let Value::Object(val_id) = val
                 && let Ok(obj) = heap.get(*val_id)
-                && obj.foreign_map_entry.is_none()
-                && obj.pair.is_none()
-                && obj.reference.is_none()
+                && obj.foreign_map_entry().is_none()
+                && obj.pair().is_none()
+                && obj.reference().is_none()
                 && let Some(cls) = obj.instance_class
             {
                 Some(heap.class_has_ancestor_id(cls, *id))
@@ -13789,6 +14515,7 @@ fn fast_eval_type_in_poll_slow(
                     builtin_classes,
                     fallback_module,
                     verified,
+                    allow_constraints,
                     depth + 1,
                     budget,
                 )
@@ -13804,6 +14531,7 @@ fn fast_eval_type_in_poll_slow(
             builtin_classes,
             fallback_module,
             verified,
+            allow_constraints,
             depth + 1,
             budget,
         ),
@@ -13822,9 +14550,39 @@ fn fast_eval_type_in_poll_slow(
                 builtin_classes,
                 fallback_module,
                 verified,
+                allow_constraints,
                 depth + 1,
                 budget,
             )
+        }
+        TypeCheck::Constrained {
+            base, constraints, ..
+        } if allow_constraints && !constraints.is_empty() && constraints.len() <= 4 => {
+            let base_ok = match base.resolved() {
+                TypeCheck::String => matches!(val, Value::String(_)),
+                TypeCheck::Int => matches!(val, Value::Int(_)),
+                TypeCheck::Float => matches!(val, Value::Float(_)),
+                TypeCheck::Number => matches!(val, Value::Int(_) | Value::Float(_)),
+                _ => return None,
+            };
+            if !base_ok {
+                return Some(false);
+            }
+            for constraint in constraints {
+                if !constraint.arguments.is_empty() {
+                    return None;
+                }
+                let meta = program.metadata.get(constraint.block)?;
+                if meta.constraint_root.is_some() {
+                    return None;
+                }
+                let code = program.blocks.get(constraint.block)?;
+                match fast_eval_primitive_constraint(code, val)? {
+                    true => continue,
+                    false => return Some(false),
+                }
+            }
+            Some(true)
         }
         TypeCheck::Union {
             string_literals: true,
@@ -13854,6 +14612,7 @@ fn fast_eval_type_in_poll_slow(
                     builtin_classes,
                     fallback_module,
                     verified.as_deref_mut(),
+                    allow_constraints,
                     depth + 1,
                     budget,
                 ) {
@@ -13895,6 +14654,7 @@ fn fast_eval_type_in_poll_slow(
             builtin_classes,
             fallback_module,
             verified,
+            allow_constraints,
             depth + 1,
             budget,
         ),
@@ -13911,6 +14671,7 @@ fn fast_eval_type_in_poll_slow(
             builtin_classes,
             fallback_module,
             verified,
+            allow_constraints,
             depth + 1,
             budget,
         ),
@@ -13928,6 +14689,7 @@ fn fast_eval_type_in_poll_slow(
             builtin_classes,
             fallback_module,
             verified,
+            allow_constraints,
             depth + 1,
             budget,
         ),
@@ -13966,6 +14728,7 @@ fn fast_eval_type_in_poll_slow(
                     builtin_classes,
                     fallback_module,
                     verified,
+                    allow_constraints,
                     depth + 1,
                     budget,
                 ),
@@ -13979,6 +14742,7 @@ fn fast_eval_type_in_poll_slow(
                     builtin_classes,
                     fallback_module,
                     verified,
+                    allow_constraints,
                     depth + 1,
                     budget,
                 ),
@@ -14009,8 +14773,8 @@ fn fast_eval_type_in_poll_slow(
         {
             if let Value::Function(fid) = val {
                 if let Ok(obj) = heap.get(*fid)
-                    && obj.amendment.is_none()
-                    && obj.native_function.is_none()
+                    && obj.amendment().is_none()
+                    && obj.native_function().is_none()
                     && let Some(f) = obj.function.as_ref()
                 {
                     Some(parameters.as_ref().is_none_or(|ps| f.arity == ps.len()))
@@ -14044,15 +14808,16 @@ fn fast_eval_type_in_poll_slow(
                                 builtin_classes,
                                 fallback_module,
                                 verified,
+                                allow_constraints,
                                 depth + 1,
                                 budget,
                             )
                         } else if class.id != classes::TYPED
                             && let Value::Object(val_id) = val
                             && let Ok(obj) = heap.get(*val_id)
-                            && obj.foreign_map_entry.is_none()
-                            && obj.pair.is_none()
-                            && obj.reference.is_none()
+                            && obj.foreign_map_entry().is_none()
+                            && obj.pair().is_none()
+                            && obj.reference().is_none()
                             && let Some(cls) = obj.instance_class
                         {
                             Some(heap.class_has_ancestor_id(cls, class.id))
@@ -14070,6 +14835,7 @@ fn fast_eval_type_in_poll_slow(
                             builtin_classes,
                             fallback_module,
                             verified,
+                            allow_constraints,
                             depth + 1,
                             budget,
                         )
@@ -14084,6 +14850,7 @@ fn fast_eval_type_in_poll_slow(
                             builtin_classes,
                             fallback_module,
                             verified,
+                            allow_constraints,
                             depth + 1,
                             budget,
                         )
@@ -14099,6 +14866,7 @@ fn fast_eval_type_in_poll_slow(
                             builtin_classes,
                             fallback_module,
                             verified,
+                            allow_constraints,
                             depth + 1,
                             budget,
                         )
@@ -14132,6 +14900,7 @@ fn fast_eval_type_in_poll_slow(
                                 builtin_classes,
                                 fallback_module,
                                 verified,
+                                allow_constraints,
                                 depth + 1,
                                 budget,
                             ),
@@ -14145,6 +14914,7 @@ fn fast_eval_type_in_poll_slow(
                                 builtin_classes,
                                 fallback_module,
                                 verified,
+                                allow_constraints,
                                 depth + 1,
                                 budget,
                             ),
@@ -14172,10 +14942,10 @@ fn fast_eval_type_in_poll_slow(
                     if arguments.is_empty() =>
                 {
                     let alias = heap.get(*alias_id).ok()?;
-                    if !alias.type_alias_initialized {
+                    if !alias.type_alias_initialized() {
                         return None;
                     }
-                    if let Some(decl) = alias.type_alias_declaration {
+                    if let Some(decl) = alias.type_alias_declaration() {
                         let meta = program.alias_definition(decl)?;
                         if !meta.parameters.is_empty() {
                             return None;
@@ -14190,11 +14960,12 @@ fn fast_eval_type_in_poll_slow(
                             builtin_classes,
                             None,
                             verified,
+                            allow_constraints,
                             depth + 1,
                             budget,
                         )
                     } else {
-                        let name = alias.type_alias.as_ref().and_then(PklString::as_str)?;
+                        let name = alias.type_alias().and_then(PklString::as_str)?;
                         match name {
                             "NonNull" => Some(!val.is_null()),
                             "Int8" => Some(
@@ -14231,6 +15002,7 @@ fn fast_eval_type_in_poll_slow(
                         builtin_classes,
                         fallback_module,
                         verified,
+                        allow_constraints,
                         depth + 1,
                         budget,
                     )
@@ -14261,19 +15033,13 @@ fn poll_fast_subscript_map(
         return false;
     };
     let key_ref = &stack[len - 1];
+    let map_index = obj.map_index();
     let mut found = None;
-    for slot in obj.map_index().candidates(hash) {
-        let member = &obj.collection_members[slot];
-        if equality::same_key(heap, key_ref, &member.key) {
-            let ck = CacheKey {
-                owner: None,
-                name: member.name.clone(),
-                method: false,
-                entry: true,
-            };
-            if let Some(val) = obj.cache_get_completed(&ck) {
-                found = Some(val.clone());
-            }
+    for slot in map_index.candidates(hash) {
+        if let Some(entry) = map_index.entry(slot)
+            && equality::same_key(heap, key_ref, &entry.key)
+        {
+            found = Some(entry.value.clone());
             break;
         }
     }
@@ -14296,27 +15062,24 @@ fn poll_fast_map_values(
     let Ok(obj) = heap.get(recv_id) else {
         return false;
     };
-    let order = obj.map_index().insertion_order();
+    let map_index = obj.map_index();
+    let order = map_index.insertion_order();
     if order.is_empty() {
         return false;
     }
     let mut values = Vec::with_capacity(order.len());
     let mut approx_bytes = order.len().saturating_mul(std::mem::size_of::<Value>());
-    for &idx in order {
-        let member = &obj.collection_members[idx];
-        let slot = &obj.cache_slots[idx];
-        if matches!(
-            member.key,
-            Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
-        ) && slot.key.entry
-            && slot.key.owner.is_none()
-            && !slot.key.method
-            && slot.key.name == member.name
+    for &idx in order.iter() {
+        if let Some(entry) = map_index.entry(idx)
+            && matches!(
+                entry.key,
+                Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
+            )
         {
-            if let Value::String(s) = &slot.value {
-                approx_bytes = approx_bytes.saturating_add(s.as_str().map_or(16, str::len));
+            if let Value::String(s) = &entry.value {
+                approx_bytes = approx_bytes.saturating_add(s.len_bytes());
             }
-            values.push(slot.value.clone());
+            values.push(entry.value.clone());
         } else {
             return false;
         }
@@ -14352,56 +15115,102 @@ fn poll_fast_int_seq_bulk(
     if let Some(fn_id) = cb_fn_id {
         let mut compiled_fast = false;
         if let Ok(cb_obj) = heap.get(fn_id)
-            && cb_obj.native_function.is_none()
-            && cb_obj.amendment.is_none()
+            && cb_obj.native_function().is_none()
+            && cb_obj.amendment().is_none()
             && let Some(func) = cb_obj.function.as_ref()
         {
             let cb_block = func.block;
             let cb_arity = func.arity;
-            if let Some(fast_block) =
+            if let Some(compiled) =
                 fast_int_cache.get_or_compile(cb_block, program.builtin_block_range.end, || {
-                    program
-                        .blocks
-                        .get(cb_block)
-                        .and_then(|c| fast_int::FastIntBlock::compile(c, cb_arity))
-                        .map(Box::new)
+                    let c = program.blocks.get(cb_block)?;
+                    if let Some(fb) = fast_int::FastIntBlock::compile(c, cb_arity) {
+                        Some(FastCompiledBlock::Int(Box::new(fb)))
+                    } else {
+                        fast_int::FastStringInterpBlock::compile(c, cb_arity)
+                            .map(|fi| FastCompiledBlock::StringInterp(Box::new(fi)))
+                    }
                 })
             {
                 compiled_fast = true;
-                if fast_int::verify_fast_int_invocation(
-                    fast_block,
-                    cb_block,
-                    fn_id,
-                    cb_obj,
-                    heap,
-                    executable_roots,
-                    fast_int_captured,
-                ) {
-                    let frame = frames.last_mut().unwrap();
-                    let builder = frame.builders.last().copied();
-                    let run = frame.int_seq_run.as_mut().unwrap();
-                    let budget = max_steps.saturating_sub(*consumed);
-                    match run.try_fast_int_bulk(
-                        heap,
-                        builder,
-                        fast_block,
-                        fast_int_captured,
-                        budget,
-                        fast_int_vals,
-                        fast_int_locals,
-                        fast_int_calls,
-                    ) {
-                        Ok(steps) => {
-                            *consumed = consumed.saturating_add(steps);
-                            return true;
-                        }
-                        Err(steps) => {
-                            *consumed = consumed.saturating_add(steps);
-                            run.mark_fast_int_done();
+                match compiled {
+                    FastCompiledBlock::Int(fast_block) => {
+                        if fast_int::verify_fast_int_invocation(
+                            fast_block,
+                            cb_block,
+                            fn_id,
+                            cb_obj,
+                            heap,
+                            executable_roots,
+                            fast_int_captured,
+                        ) {
+                            let frame = frames.last_mut().unwrap();
+                            let builder = frame.builders.last().copied();
+                            let run = frame.int_seq_run.as_mut().unwrap();
+                            let budget = max_steps.saturating_sub(*consumed);
+                            match run.try_fast_int_bulk(
+                                heap,
+                                builder,
+                                fast_block,
+                                fast_int_captured,
+                                budget,
+                                fast_int_vals,
+                                fast_int_locals,
+                                fast_int_calls,
+                            ) {
+                                Ok(steps) => {
+                                    *consumed = consumed.saturating_add(steps);
+                                    return true;
+                                }
+                                Err(steps) => {
+                                    *consumed = consumed.saturating_add(steps);
+                                    run.mark_fast_int_done();
+                                }
+                            }
+                        } else if let Some(run) =
+                            frames.last_mut().and_then(|f| f.int_seq_run.as_mut())
+                        {
+                            run.note_fast_int_unverified();
                         }
                     }
-                } else if let Some(run) = frames.last_mut().and_then(|f| f.int_seq_run.as_mut()) {
-                    run.note_fast_int_unverified();
+                    FastCompiledBlock::StringInterp(fast_interp) => {
+                        if fast_int::verify_fast_interp_invocation(
+                            fast_interp,
+                            cb_block,
+                            cb_obj,
+                            heap,
+                            executable_roots,
+                            fast_int_captured,
+                        ) {
+                            let frame = frames.last_mut().unwrap();
+                            let builder = frame.builders.last().copied();
+                            let run = frame.int_seq_run.as_mut().unwrap();
+                            let budget = max_steps.saturating_sub(*consumed);
+                            match run.try_fast_interp_bulk(
+                                heap,
+                                builder,
+                                fast_interp,
+                                fast_int_captured,
+                                budget,
+                                fast_int_vals,
+                                fast_int_locals,
+                                fast_int_calls,
+                            ) {
+                                Ok(steps) => {
+                                    *consumed = consumed.saturating_add(steps);
+                                    return true;
+                                }
+                                Err(steps) => {
+                                    *consumed = consumed.saturating_add(steps);
+                                    run.mark_fast_int_done();
+                                }
+                            }
+                        } else if let Some(run) =
+                            frames.last_mut().and_then(|f| f.int_seq_run.as_mut())
+                        {
+                            run.note_fast_int_unverified();
+                        }
+                    }
                 }
             }
         }
@@ -14413,6 +15222,8 @@ fn poll_fast_int_seq_bulk(
     false
 }
 
+type BindOkCacheEntry = (ExecutableOwnerId, usize, usize, identity::SlotKind, bool);
+
 #[allow(clippy::too_many_arguments, clippy::vec_box)]
 #[cfg_attr(target_arch = "wasm32", inline(never))]
 fn poll_fast_bind_local(
@@ -14420,6 +15231,7 @@ fn poll_fast_bind_local(
     ty: &TypeCheck,
     block: usize,
     pc: usize,
+    active_type_trackers: usize,
     frames: &mut [Box<Frame>],
     stack: &mut identity::OperandStack,
     heap: &Heap,
@@ -14433,7 +15245,8 @@ fn poll_fast_bind_local(
     builtin_fast_classes: FastBuiltinClasses,
     cur_exec_block: &mut usize,
     cur_exec_root: &mut Option<ExecutableOwnerId>,
-    last_bind_ok: &mut Option<(ExecutableOwnerId, usize, usize, identity::SlotKind, bool)>,
+    last_bind_ok: &mut [Option<BindOkCacheEntry>; 2],
+    last_bind_next: &mut usize,
 ) -> bool {
     let frame = frames.last().unwrap();
     if !frame.generator_scopes.is_empty() {
@@ -14452,39 +15265,60 @@ fn poll_fast_bind_local(
         o
     };
     let site = (block, pc);
-    // Ultra-fast repeat hit for hot loop/lambda Int bindings.
-    // Only valid when `ty` unconditionally accepts every `i64` (never
-    // range-checked aliases like `Int8`/`UInt8`, constrained types, unions, etc.).
-    if let Some((co, cb, cp, identity::SlotKind::Long, true)) = *last_bind_ok
-        && co == owner
-        && cb == block
-        && cp == pc
-        && let Some(Value::Int(v)) = stack.last()
-    {
-        let unboxed = v.unboxed();
-        let index = match depth {
-            Some(d) => match frame.environment.locals.len().checked_sub(d + 1) {
-                Some(i) => i,
-                None => return false,
-            },
-            None => frame.environment.locals.len(),
-        };
-        let Some(Value::Int(_)) = stack.pop() else {
-            unreachable!()
-        };
-        let env = &mut frames.last_mut().unwrap().environment;
-        if depth.is_some() {
-            if let Value::Int(slot) = &mut env.locals[index] {
-                *slot = unboxed;
+    let cached_hit = last_bind_ok
+        .iter()
+        .flatten()
+        .find(|&&(co, cb, cp, _, _)| co == owner && cb == block && cp == pc)
+        .copied();
+    // Ultra-fast repeat hit for hot loop/lambda Int or Object bindings.
+    if let Some((_, _, _, cached_kind, true)) = cached_hit {
+        if cached_kind == identity::SlotKind::Long
+            && let Some(Value::Int(v)) = stack.last()
+        {
+            let unboxed = v.unboxed();
+            let index = match depth {
+                Some(d) => match frame.environment.locals.len().checked_sub(d + 1) {
+                    Some(i) => i,
+                    None => return false,
+                },
+                None => frame.environment.locals.len(),
+            };
+            let Some(Value::Int(_)) = stack.pop() else {
+                unreachable!()
+            };
+            let env = &mut frames.last_mut().unwrap().environment;
+            if depth.is_some() {
+                if let Value::Int(slot) = &mut env.locals[index] {
+                    *slot = unboxed;
+                } else {
+                    env.locals[index] = Value::Int(unboxed);
+                }
             } else {
-                env.locals[index] = Value::Int(unboxed);
+                env.locals.push(Value::Int(unboxed));
             }
-        } else {
-            env.locals.push(Value::Int(unboxed));
+            env.local_owners.insert(index, (owner, site));
+            env.copy_locals.insert(index);
+            return true;
         }
-        env.local_owners.insert(index, (owner, site));
-        env.copy_locals.insert(index);
-        return true;
+        if cached_kind == identity::SlotKind::Object {
+            let index = match depth {
+                Some(d) => match frame.environment.locals.len().checked_sub(d + 1) {
+                    Some(i) => i,
+                    None => return false,
+                },
+                None => frame.environment.locals.len(),
+            };
+            let stored = stack.pop().unwrap().boxed();
+            let env = &mut frames.last_mut().unwrap().environment;
+            if depth.is_some() {
+                env.locals[index] = stored;
+            } else {
+                env.locals.push(stored);
+            }
+            env.local_owners.insert(index, (owner, site));
+            env.copy_locals.insert(index);
+            return true;
+        }
     }
     let top_val = stack.last().unwrap();
     if fast_eval_type_in_poll(
@@ -14497,6 +15331,7 @@ fn poll_fast_bind_local(
         builtin_fast_classes,
         None,
         Some(verified_strict_collections),
+        active_type_trackers == 0,
         0,
     ) != Some(true)
     {
@@ -14519,10 +15354,7 @@ fn poll_fast_bind_local(
                 Value::Bool(_) => identity::SlotKind::Boolean,
                 _ => identity::SlotKind::Object,
             };
-            if let Some((co, cb, cp, ck, _)) = *last_bind_ok
-                && co == owner
-                && cb == block
-                && cp == pc
+            if let Some((_, _, _, ck, _)) = cached_hit
                 && (ck == actual || ck == identity::SlotKind::Object)
             {
                 ck
@@ -14535,12 +15367,18 @@ fn poll_fast_bind_local(
             }
         }
     };
-    let unconditional_int = kind == identity::SlotKind::Long && fast_int::is_int_accepting_type(ty);
-    if *last_bind_ok != Some((owner, block, pc, kind, unconditional_int)) {
+    let unconditional = match kind {
+        identity::SlotKind::Long => fast_int::is_int_accepting_type(ty),
+        identity::SlotKind::Object => matches!(ty.resolved(), TypeCheck::Any | TypeCheck::Unknown),
+        _ => false,
+    };
+    let entry = (owner, block, pc, kind, unconditional);
+    if cached_hit != Some(entry) {
         if !matches!(heap.local_kind(owner, site), Ok(Some(existing)) if existing == kind) {
             return false;
         }
-        *last_bind_ok = Some((owner, block, pc, kind, unconditional_int));
+        last_bind_ok[*last_bind_next] = Some(entry);
+        *last_bind_next ^= 1;
     }
     let stored = match (kind, stack.last().unwrap()) {
         (identity::SlotKind::Long, Value::Int(v)) => {
@@ -14591,7 +15429,7 @@ fn poll_fast_call_speculative_int(
     max_steps: usize,
 ) -> bool {
     let Some(fast_block) =
-        fast_int_cache.get_or_compile(target_block, program.builtin_block_range.end, || {
+        fast_int_cache.get_or_compile_int(target_block, program.builtin_block_range.end, || {
             program
                 .blocks
                 .get(target_block)
@@ -14660,7 +15498,7 @@ fn poll_fast_subscript(heap: &Heap, stack: &mut identity::OperandStack) -> bool 
     let Ok(obj) = heap.get(recv_id) else {
         return false;
     };
-    if obj.parent.is_none() && obj.reference.is_none() {
+    if obj.parent.is_none() && obj.reference().is_none() {
         if obj.collection_kind == CollectionKind::List
             && let Value::Int(idx) = &stack[len - 1]
             && let Ok(index) = usize::try_from(idx.get())
@@ -14685,7 +15523,7 @@ fn poll_fast_subscript(heap: &Heap, stack: &mut identity::OperandStack) -> bool 
     }
 }
 
-#[allow(clippy::vec_box)]
+#[allow(clippy::too_many_arguments, clippy::vec_box)]
 #[cfg_attr(target_arch = "wasm32", inline(never))]
 fn poll_fast_get_property(
     frames: &[Box<Frame>],
@@ -14694,26 +15532,44 @@ fn poll_fast_get_property(
     name: &PklString,
     owner_depth: usize,
     local: bool,
+    block: usize,
+    pc: usize,
+    module_member_cache: &mut ModuleMemberCache,
+    module_member_next: &mut usize,
 ) -> bool {
     let frame = frames.last().unwrap();
     let Some(&scope) = frame.environment.scopes.get(owner_depth) else {
         return false;
     };
+    if !local {
+        for slot in module_member_cache.iter().flatten() {
+            if slot.0 == block && slot.1 == pc && slot.2 == scope.receiver && !slot.3 {
+                stack.push_raw(slot.4.clone());
+                return true;
+            }
+        }
+    }
     let Ok(obj) = heap.get(scope.receiver) else {
         return false;
     };
     if obj.collection_kind == CollectionKind::Dynamic
-        && obj.reference.is_none()
-        && obj.pair.is_none()
+        && obj.reference().is_none()
+        && obj.pair().is_none()
         && obj.function.is_none()
-        && obj.native_function.is_none()
+        && obj.native_function().is_none()
         && (obj.class_definition.is_none() || obj.is_module)
-        && obj.member_deprecations.is_empty()
+        && obj.member_deprecations_is_empty()
     {
         let Some(val) = fast_lookup_cached(obj, local.then_some(scope.owner), name, false) else {
             return false;
         };
-        stack.push_raw(val.clone());
+        let cloned = val.clone();
+        if !local && obj.is_module {
+            module_member_cache[*module_member_next] =
+                Some((block, pc, scope.receiver, false, cloned.clone()));
+            *module_member_next = (*module_member_next + 1) & 3;
+        }
+        stack.push_raw(cloned);
         true
     } else {
         false
@@ -14745,12 +15601,12 @@ fn poll_fast_get_implicit(
         return false;
     };
     if obj.collection_kind == CollectionKind::Dynamic
-        && obj.reference.is_none()
-        && obj.pair.is_none()
+        && obj.reference().is_none()
+        && obj.pair().is_none()
         && obj.function.is_none()
-        && obj.native_function.is_none()
+        && obj.native_function().is_none()
         && (obj.class_definition.is_none() || obj.is_module)
-        && obj.member_deprecations.is_empty()
+        && obj.member_deprecations_is_empty()
     {
         let Some(val) = fast_lookup_cached(obj, None, name, method) else {
             return false;
@@ -14909,17 +15765,17 @@ fn poll_fast_get_member(
     name: &PklString,
 ) -> bool {
     if let Some(Value::String(text)) = stack.last() {
-        let out = match name.as_str() {
-            Some("isEmpty") => Some(Value::Bool(text.is_empty())),
-            Some("isNotEmpty") => Some(Value::Bool(!text.is_empty())),
-            Some("isBlank") => Some(Value::Bool(text.is_blank())),
-            Some("isNotBlank") => Some(Value::Bool(!text.is_blank())),
-            Some("length") => text
-                .as_str()
-                .filter(|s| s.is_ascii())
-                .map(|s| Value::Int(crate::value_identity::Number::from(s.len() as i64).boxed())),
-            Some("lastIndex") => text.as_str().filter(|s| s.is_ascii()).map(|s| {
-                Value::Int(crate::value_identity::Number::from(s.len() as i64 - 1).boxed())
+        let out = match name.as_utf8_bytes() {
+            Some(b"isEmpty") => Some(Value::Bool(text.is_empty())),
+            Some(b"isNotEmpty") => Some(Value::Bool(!text.is_empty())),
+            Some(b"isBlank") => Some(Value::Bool(text.is_blank())),
+            Some(b"isNotBlank") => Some(Value::Bool(!text.is_blank())),
+            Some(b"length") => text
+                .as_utf8_bytes()
+                .filter(|b| b.is_ascii())
+                .map(|b| Value::Int(crate::value_identity::Number::from(b.len() as i64).boxed())),
+            Some(b"lastIndex") => text.as_utf8_bytes().filter(|b| b.is_ascii()).map(|b| {
+                Value::Int(crate::value_identity::Number::from(b.len() as i64 - 1).boxed())
             }),
             _ => None,
         };
@@ -14940,14 +15796,17 @@ fn poll_fast_get_member(
         obj.collection_kind,
         CollectionKind::List | CollectionKind::Map | CollectionKind::Set
     ) && obj.parent.is_none()
-        && matches!(name.as_str(), Some("length" | "isEmpty" | "isNotEmpty"))
+        && matches!(
+            name.as_utf8_bytes(),
+            Some(b"length" | b"isEmpty" | b"isNotEmpty")
+        )
     {
-        let val = match name.as_str() {
-            Some("length") => {
+        let val = match name.as_utf8_bytes() {
+            Some(b"length") => {
                 Value::Int(crate::value_identity::Number::from(obj.length as i64).boxed())
             }
-            Some("isEmpty") => Value::Bool(obj.length == 0),
-            Some("isNotEmpty") => Value::Bool(obj.length != 0),
+            Some(b"isEmpty") => Value::Bool(obj.length == 0),
+            Some(b"isNotEmpty") => Value::Bool(obj.length != 0),
             _ => unreachable!(),
         };
         let Some(Value::Object(_)) = stack.pop() else {
@@ -14958,18 +15817,17 @@ fn poll_fast_get_member(
     } else if name == "values"
         && obj.collection_kind == CollectionKind::Map
         && obj.parent.is_none()
-        && obj.map_key_order.is_none()
-        && obj.cache_slots.len() >= obj.collection_members.len()
-        && !obj.collection_members.is_empty()
+        && obj.map_key_order().is_none()
+        && obj.length > 0
     {
         poll_fast_map_values(heap, stack, recv_id)
     } else if obj.collection_kind == CollectionKind::Dynamic
-        && obj.reference.is_none()
-        && obj.pair.is_none()
+        && obj.reference().is_none()
+        && obj.pair().is_none()
         && obj.function.is_none()
-        && obj.native_function.is_none()
+        && obj.native_function().is_none()
         && (obj.class_definition.is_none() || obj.is_module)
-        && obj.member_deprecations.is_empty()
+        && obj.member_deprecations_is_empty()
     {
         let Some(val) = fast_lookup_cached(obj, None, name, false) else {
             return false;
@@ -15071,17 +15929,17 @@ fn poll_fast_reflect_call(
             .heap_id()
             .and_then(|id| heap.get(id).ok())
             .filter(|obj| obj.module_unit.is_some())
-            .and_then(|obj| obj.module_mirror),
+            .and_then(|obj| obj.module_mirror()),
         reflection::Operation::Class => match arg {
             Value::Class(id) => heap
                 .get_class(*id)
                 .ok()
                 .and_then(|cls| heap.get(cls.prototype).ok())
-                .and_then(|proto| proto.declaration_mirror),
+                .and_then(|proto| proto.declaration_mirror()),
             _ => None,
         },
         reflection::Operation::TypeAlias => match arg {
-            Value::TypeAlias(id) => heap.get(*id).ok().and_then(|obj| obj.declaration_mirror),
+            Value::TypeAlias(id) => heap.get(*id).ok().and_then(|obj| obj.declaration_mirror()),
             _ => None,
         },
         _ => None,
@@ -15332,9 +16190,9 @@ fn poll_fast_return_inplace(
             .int_seq_run
             .as_mut()
             .unwrap()
-            .try_inplace_accept_and_next(heap, builder, result.clone());
+            .try_inplace_accept_and_next(heap, builder, result);
         match inplace {
-            Some(Some((a0, opt_a1))) => {
+            Ok(Some((a0, opt_a1))) => {
                 let f = frames.last_mut().unwrap();
                 let cap = f.captured_locals_len;
                 if opt_a1.is_none() && f.environment.locals.len() == cap + 1 {
@@ -15358,7 +16216,7 @@ fn poll_fast_return_inplace(
                 *consumed += 4;
                 Some(None)
             }
-            Some(None) => {
+            Ok(None) => {
                 let mut finished = frames.pop().unwrap();
                 if frame_pool.len() < 64 {
                     finished.fast_reset_for_pool();
@@ -15372,7 +16230,7 @@ fn poll_fast_return_inplace(
                 *consumed += 4;
                 Some(Some(caller_block))
             }
-            None => {
+            Err(result) => {
                 stack.push_raw(result);
                 None
             }
@@ -15382,9 +16240,9 @@ fn poll_fast_return_inplace(
             .collection_transform
             .as_mut()
             .unwrap()
-            .try_inplace_map_accept_and_next(heap, builder, result.clone());
+            .try_inplace_map_accept_and_next(heap, builder, result);
         match inplace {
-            Some(Some(a0)) => {
+            Ok(Some(a0)) => {
                 let f = frames.last_mut().unwrap();
                 let cap = f.captured_locals_len;
                 if f.environment.locals.len() == cap + 1 {
@@ -15399,7 +16257,7 @@ fn poll_fast_return_inplace(
                 *consumed += 5;
                 Some(None)
             }
-            Some(None) => {
+            Ok(None) => {
                 let mut finished = frames.pop().unwrap();
                 if frame_pool.len() < 64 {
                     finished.fast_reset_for_pool();
@@ -15413,12 +16271,86 @@ fn poll_fast_return_inplace(
                 *consumed += 5;
                 Some(Some(caller_block))
             }
-            None => {
+            Err(result) => {
                 stack.push_raw(result);
                 None
             }
         }
     }
+}
+
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+fn fast_map_put_inline(
+    heap: &mut Heap,
+    verified_strict_collections: &mut VerifiedStrictMap,
+    source: ObjectId,
+    key: &Value,
+    value: &Value,
+) -> Option<ObjectId> {
+    if !matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_)) {
+        return None;
+    }
+    let old = heap.get(source).ok()?;
+    if old.collection_kind != CollectionKind::Map
+        || old.parent.is_some()
+        || old.has_object_collection_key
+        || old.map_key_order().is_some()
+    {
+        return None;
+    }
+    let key_hash = equality::java_hash_on_heap(heap, key).ok()?;
+    let old_len = old.length;
+    let replacing = {
+        let map_index = old.map_index();
+        map_index.assoc_candidates(key_hash).find(|slot| {
+            map_index
+                .entry(*slot)
+                .is_some_and(|e| equality::same_key(heap, key, &e.key))
+        })
+    };
+    let mut map_index = old.map_index.clone().unwrap_or_default();
+    let key_is_str = matches!(key, Value::String(_));
+    let val_is_str = matches!(value, Value::String(_));
+    let val_is_int = matches!(value, Value::Int(_));
+    let new_len = if let Some(slot) = replacing {
+        map_index.set_entry_value(slot, value.clone());
+        old_len
+    } else {
+        map_index
+            .insert_map_entry(key_hash, true, key.clone(), value.clone(), |existing_key| {
+                equality::java_hash_on_heap(heap, existing_key)
+            })
+            .ok()?;
+        map_index.insertion_order().len()
+    };
+    let target = heap.allocate(Object {
+        collection_kind: CollectionKind::Map,
+        length: new_len,
+        has_object_collection_key: false,
+        map_index: Some(map_index),
+        ..Default::default()
+    });
+    if key_is_str && verified_strict_collections.len() < 16384 {
+        if old_len == 0
+            || verified_strict_collections.contains_key(&(source, FastStrictTypeKey::MapStrAny))
+        {
+            verified_strict_collections.insert((target, FastStrictTypeKey::MapStrAny), ());
+        }
+        if val_is_str
+            && (old_len == 0
+                || verified_strict_collections
+                    .contains_key(&(source, FastStrictTypeKey::MapStrStr)))
+        {
+            verified_strict_collections.insert((target, FastStrictTypeKey::MapStrStr), ());
+        } else if val_is_int
+            && (old_len == 0
+                || verified_strict_collections
+                    .contains_key(&(source, FastStrictTypeKey::MapStrInt)))
+        {
+            verified_strict_collections.insert((target, FastStrictTypeKey::MapStrInt), ());
+        }
+    }
+    Some(target)
 }
 
 #[allow(clippy::too_many_arguments, clippy::vec_box)]
@@ -15431,14 +16363,25 @@ fn poll_fast_get_method(
     consumed: usize,
     max_steps: usize,
     active_type_trackers: usize,
+    profiling_enabled: bool,
     frames: &[Box<Frame>],
     stack: &mut identity::OperandStack,
     heap: &mut Heap,
     program: &Program,
     executable_roots: &ExecutableRoots,
+    verified_strict_collections: &mut VerifiedStrictMap,
     cur_exec_block: &mut usize,
     cur_exec_root: &mut Option<ExecutableOwnerId>,
-) -> Option<usize> {
+    prep_method_cache: &mut [Option<(ExecutableOwnerId, usize, usize, ObjectId)>; 4],
+    prep_method_next: &mut usize,
+    module_member_cache: &mut ModuleMemberCache,
+    module_member_next: &mut usize,
+    fast_int_cache: &mut FastIntCache,
+    fast_int_captured: &mut Vec<i64>,
+    fast_int_vals: &mut Vec<i64>,
+    fast_int_locals: &mut Vec<i64>,
+    fast_int_calls: &mut Vec<(u32, u32)>,
+) -> Option<(usize, usize)> {
     if name == "toString"
         && active_type_trackers == 0
         && let Some(Value::Int(n)) = stack.last()
@@ -15524,7 +16467,7 @@ fn poll_fast_get_method(
                     unreachable!()
                 };
                 stack.push_raw(Value::String(combined));
-                return Some(skip + 2);
+                return Some((skip + 2, 0));
             } else {
                 format_i64_pkl_string(n.get())
             };
@@ -15532,14 +16475,21 @@ fn poll_fast_get_method(
                 unreachable!()
             };
             stack.push_raw(Value::String(s));
-            return Some(skip);
+            return Some((skip, 0));
         }
         return None;
     }
     if active_type_trackers == 0
         && let Some(Value::String(text)) = stack.last()
     {
-        if name == "toString" {
+        if name == "toString"
+            || (name == "trim"
+                && text.as_utf8_bytes().is_some_and(|b| {
+                    !b.is_empty()
+                        && (0x21..=0x7e).contains(&b[0])
+                        && (0x21..=0x7e).contains(&b[b.len() - 1])
+                }))
+        {
             let skip = match (code.get(pc + 1), code.get(pc + 2), code.get(pc + 3)) {
                 (
                     Some(Instruction::PrepareMethodCall {
@@ -15597,11 +16547,13 @@ fn poll_fast_get_method(
                                 || c.contains_builtin_class(classes::BuiltinClass::String)
                         })
                 }) {
-                    return Some(skip);
+                    return Some((skip, 0));
                 }
             }
-        } else if matches!(name.as_str(), Some("startsWith" | "endsWith" | "contains"))
-            && consumed + 5 <= max_steps
+        } else if matches!(
+            name.as_utf8_bytes(),
+            Some(b"startsWith" | b"endsWith" | b"contains")
+        ) && consumed + 5 <= max_steps
             && let (
                 Some(Instruction::PrepareMethodCall {
                     lookup: l1,
@@ -15640,7 +16592,7 @@ fn poll_fast_get_method(
                 _ => None,
             };
             if let Some(pat) = arg_str
-                && let (Some(t), Some(p)) = (text.as_str(), pat.as_str())
+                && let (Some(tb), Some(pb)) = (text.as_utf8_bytes(), pat.as_utf8_bytes())
             {
                 let exec_owner = if let Some(o) = frame.environment.executable_owner {
                     Some(o)
@@ -15660,14 +16612,16 @@ fn poll_fast_get_method(
                                 || c.contains_builtin_class(classes::BuiltinClass::String)
                         })
                 }) {
-                    let res = match name.as_str() {
-                        Some("startsWith") => t.starts_with(p),
-                        Some("endsWith") => t.ends_with(p),
-                        _ => t.contains(p),
+                    let res = match name.as_utf8_bytes() {
+                        Some(b"startsWith") => Some(tb.starts_with(pb)),
+                        Some(b"endsWith") => Some(tb.ends_with(pb)),
+                        _ => text.as_str().zip(pat.as_str()).map(|(t, p)| t.contains(p)),
                     };
-                    stack.pop();
-                    stack.push_raw(Value::Bool(res));
-                    return Some(5);
+                    if let Some(res) = res {
+                        stack.pop();
+                        stack.push_raw(Value::Bool(res));
+                        return Some((5, 0));
+                    }
                 }
             }
         }
@@ -15676,30 +16630,186 @@ fn poll_fast_get_method(
     let &Value::Object(recv_id) = stack.last()? else {
         return None;
     };
+    let mut cached_module_val: Option<Value> = None;
+    for slot in module_member_cache.iter().flatten() {
+        if slot.0 == block && slot.1 == pc && slot.2 == recv_id && slot.3 {
+            cached_module_val = Some(slot.4.clone());
+            break;
+        }
+    }
     let obj = heap.get(recv_id).ok()?;
-    if obj.collection_kind == CollectionKind::Dynamic
-        && obj.reference.is_none()
-        && obj.pair.is_none()
+    let resolved_dyn_method = if let Some(v) = cached_module_val {
+        Some((v, true))
+    } else if obj.collection_kind == CollectionKind::Dynamic
+        && obj.reference().is_none()
+        && obj.pair().is_none()
         && obj.function.is_none()
-        && obj.native_function.is_none()
+        && obj.native_function().is_none()
         && (obj.class_definition.is_none() || obj.is_module)
-        && obj.member_deprecations.is_empty()
+        && obj.member_deprecations_is_empty()
     {
         let val = fast_lookup_cached(obj, None, name, true)?;
         let cloned = val.clone();
+        let is_mod = obj.is_module;
+        if is_mod {
+            module_member_cache[*module_member_next] =
+                Some((block, pc, recv_id, true, cloned.clone()));
+            *module_member_next = (*module_member_next + 1) & 3;
+        }
+        Some((cloned, is_mod))
+    } else {
+        None
+    };
+    if let Some((val, is_mod)) = resolved_dyn_method {
+        // Fused 1-arg `Int` direct call for immutable module methods backed by a verified `FastIntBlock`
+        // (eliminates `PrepareMethodCall` x2 + `Call` + frame push/bind/return on cross-module calls).
+        if is_mod
+            && active_type_trackers == 0
+            && !profiling_enabled
+            && consumed + 6 <= max_steps
+            && let Value::Function(fn_id) = val
+            && let Some(recv_cls) = obj.instance_class
+            && let (
+                Some(Instruction::PrepareMethodCall {
+                    lookup: l1,
+                    arity: 0,
+                    after_arguments: false,
+                }),
+                Some(arg_instr),
+                Some(Instruction::PrepareMethodCall {
+                    lookup: l2,
+                    arity: 1,
+                    after_arguments: true,
+                }),
+                Some(Instruction::Call {
+                    arity: 1,
+                    method: true,
+                }),
+            ) = (
+                code.get(pc + 1),
+                code.get(pc + 2),
+                code.get(pc + 3),
+                code.get(pc + 4),
+            )
+            && *l1 == pc
+            && *l2 == pc
+        {
+            let frame = frames.last().unwrap();
+            let arg_int = match arg_instr {
+                Instruction::Constant(Value::Int(n)) => Some(n.get()),
+                Instruction::LoadLocal(depth) => depth
+                    .checked_add(1)
+                    .and_then(|off| frame.environment.locals.len().checked_sub(off))
+                    .and_then(|idx| match &frame.environment.locals[idx] {
+                        Value::Int(n) => Some(n.get()),
+                        _ => None,
+                    }),
+                _ => None,
+            };
+            if let Some(arg0) = arg_int
+                && let Ok(fn_obj) = heap.get(fn_id)
+                && fn_obj.native_function().is_none()
+                && fn_obj.amendment().is_none()
+                && let Some(func) = fn_obj.function.as_ref()
+                && func.arity == 1
+                && fn_obj
+                    .method_declaration
+                    .is_none_or(|(decl_owner, decl_code)| {
+                        heap.get(decl_owner)
+                            .is_ok_and(|o| !o.member_deprecations_contains(&decl_code))
+                    })
+            {
+                let exec_owner = if let Some(o) = frame.environment.executable_owner {
+                    Some(o)
+                } else {
+                    if *cur_exec_block != block {
+                        *cur_exec_block = block;
+                        *cur_exec_root = executable_roots.get(&block).copied();
+                    }
+                    *cur_exec_root
+                };
+                let prep_ok = exec_owner.is_some_and(|owner| {
+                    let key = Some((owner, block, pc, recv_cls));
+                    if prep_method_cache[0] == key
+                        || prep_method_cache[1] == key
+                        || prep_method_cache[2] == key
+                        || prep_method_cache[3] == key
+                    {
+                        true
+                    } else if heap
+                        .existing_method_call_cache(owner, (block, pc))
+                        .ok()
+                        .flatten()
+                        .is_some_and(|c| c.is_megamorphic() || c.contains_declared_class(recv_cls))
+                    {
+                        prep_method_cache[*prep_method_next] = key;
+                        *prep_method_next = (*prep_method_next + 1) & 3;
+                        true
+                    } else {
+                        false
+                    }
+                });
+                let target_block = func.block;
+                if prep_ok
+                    && let Some(fast_block) = fast_int_cache.get_or_compile_int(
+                        target_block,
+                        program.builtin_block_range.end,
+                        || {
+                            program
+                                .blocks
+                                .get(target_block)
+                                .and_then(|c| fast_int::FastIntBlock::compile(c, 1))
+                                .map(Box::new)
+                        },
+                    )
+                    && fast_block.returns_int
+                    && fast_int::verify_fast_int_invocation(
+                        fast_block,
+                        target_block,
+                        fn_id,
+                        fn_obj,
+                        heap,
+                        executable_roots,
+                        fast_int_captured,
+                    )
+                {
+                    let budget = max_steps.saturating_sub(consumed + 5);
+                    if budget >= 2
+                        && let Ok((out, steps)) = fast_block.execute(
+                            fast_int_captured,
+                            &[arg0],
+                            budget,
+                            fast_int_vals,
+                            fast_int_locals,
+                            fast_int_calls,
+                        )
+                    {
+                        let Some(Value::Object(_)) = stack.pop() else {
+                            unreachable!()
+                        };
+                        stack
+                            .push_raw(Value::Int(crate::value_identity::Number::from(out).boxed()));
+                        return Some((5, steps));
+                    }
+                }
+            }
+        }
         let Some(Value::Object(_)) = stack.pop() else {
             unreachable!()
         };
-        stack.push_raw(cloned);
-        return Some(1);
+        stack.push_raw(val);
+        return Some((1, 0));
     }
     if obj.collection_kind == CollectionKind::List
         && obj.parent.is_none()
         && obj.instance_class.is_none()
-        && obj.pair.is_none()
-        && obj.reference.is_none()
-        && obj.foreign_map_entry.is_none()
-        && matches!(name.as_str(), Some("map" | "fold" | "toList" | "contains"))
+        && obj.pair().is_none()
+        && obj.reference().is_none()
+        && obj.foreign_map_entry().is_none()
+        && matches!(
+            name.as_utf8_bytes(),
+            Some(b"map" | b"fold" | b"toList" | b"contains")
+        )
     {
         let frame = frames.last().unwrap();
         let exec_owner = if let Some(o) = frame.environment.executable_owner {
@@ -15761,7 +16871,7 @@ fn poll_fast_get_method(
                 _ => 0,
             };
             if skip > 0 && consumed + skip <= max_steps {
-                return Some(skip);
+                return Some((skip, 0));
             }
             return None;
         }
@@ -15810,7 +16920,7 @@ fn poll_fast_get_method(
                 let found = elems.iter().any(|e| equality::same_key(heap, e, needle));
                 stack.pop();
                 stack.push_raw(Value::Bool(found));
-                return Some(5);
+                return Some((5, 0));
             }
             return None;
         }
@@ -15834,7 +16944,296 @@ fn poll_fast_get_method(
                 unreachable!()
             };
             stack.push_raw(Value::Function(id));
-            return Some(1);
+            return Some((1, 0));
+        }
+        return None;
+    }
+    if obj.collection_kind == CollectionKind::Set
+        && name == "toList"
+        && active_type_trackers == 0
+        && !profiling_enabled
+        && obj.parent.is_none()
+        && obj.instance_class.is_none()
+        && obj.pair().is_none()
+        && obj.reference().is_none()
+        && obj.foreign_map_entry().is_none()
+        && obj.map_key_order().is_none()
+    {
+        let skip = match (code.get(pc + 1), code.get(pc + 2), code.get(pc + 3)) {
+            (
+                Some(Instruction::PrepareMethodCall {
+                    lookup,
+                    arity: 0,
+                    after_arguments: false,
+                }),
+                Some(Instruction::PrepareMethodCall {
+                    lookup: l2,
+                    arity: 0,
+                    after_arguments: true,
+                }),
+                Some(Instruction::Call {
+                    arity: 0,
+                    method: true,
+                }),
+            ) if *lookup == pc && *l2 == pc => 4,
+            (
+                Some(Instruction::PrepareMethodCall {
+                    lookup, arity: 0, ..
+                }),
+                Some(Instruction::Call {
+                    arity: 0,
+                    method: true,
+                }),
+                _,
+            ) if *lookup == pc => 3,
+            (
+                Some(Instruction::Call {
+                    arity: 0,
+                    method: true,
+                }),
+                _,
+                _,
+            ) => 2,
+            _ => 0,
+        };
+        let frame = frames.last().unwrap();
+        let exec_owner = if let Some(o) = frame.environment.executable_owner {
+            Some(o)
+        } else {
+            if *cur_exec_block != block {
+                *cur_exec_block = block;
+                *cur_exec_root = executable_roots.get(&block).copied();
+            }
+            *cur_exec_root
+        };
+        if skip > 0
+            && consumed + skip <= max_steps
+            && obj.collection_members.len() == obj.length
+            && obj.cache_slots.len() >= obj.collection_members.len()
+            && exec_owner.is_some_and(|owner| {
+                heap.existing_method_call_cache(owner, (block, pc))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|c| {
+                        c.is_megamorphic() || c.contains_builtin_class(classes::BuiltinClass::Set)
+                    })
+            })
+        {
+            let mut values = Vec::with_capacity(obj.collection_members.len());
+            let mut approx_bytes = obj
+                .collection_members
+                .len()
+                .saturating_mul(std::mem::size_of::<Value>());
+            let mut ok = true;
+            for (idx, cm) in obj.collection_members.iter().enumerate() {
+                if cm.kind != crate::heap::CollectionMemberKind::Element {
+                    ok = false;
+                    break;
+                }
+                let cached = if let Some(slot) = obj.cache_slots.get(idx)
+                    && slot.key.entry
+                    && slot.key.owner.is_none()
+                    && !slot.key.method
+                    && slot.key.name == cm.name
+                {
+                    Some(&slot.value)
+                } else {
+                    fast_lookup_cached(obj, None, &cm.name, true)
+                };
+                let Some(val) = cached else {
+                    ok = false;
+                    break;
+                };
+                if let Value::String(s) = val {
+                    approx_bytes = approx_bytes.saturating_add(s.len_bytes());
+                }
+                values.push(val.clone());
+            }
+            if ok {
+                heap.note_external_allocation(approx_bytes);
+                let list_id = heap.allocate_strict_list(values);
+                stack.pop();
+                stack.push_raw(Value::Object(list_id));
+                return Some((skip, 0));
+            }
+        }
+        return None;
+    }
+    if obj.collection_kind == CollectionKind::Map
+        && active_type_trackers == 0
+        && obj.parent.is_none()
+        && obj.instance_class.is_none()
+        && obj.pair().is_none()
+        && obj.reference().is_none()
+        && obj.foreign_map_entry().is_none()
+        && name.as_utf8_bytes() == Some(b"put")
+    {
+        let frame = frames.last().unwrap();
+        let exec_owner = if let Some(o) = frame.environment.executable_owner {
+            Some(o)
+        } else {
+            if *cur_exec_block != block {
+                *cur_exec_block = block;
+                *cur_exec_root = executable_roots.get(&block).copied();
+            }
+            *cur_exec_root
+        };
+        if exec_owner.is_some_and(|owner| {
+            heap.existing_method_call_cache(owner, (block, pc))
+                .ok()
+                .flatten()
+                .is_some_and(|c| {
+                    c.is_megamorphic() || c.contains_builtin_class(classes::BuiltinClass::Map)
+                })
+        }) {
+            if !profiling_enabled && !obj.has_object_collection_key && obj.map_key_order().is_none()
+            {
+                fn eval_simple<'a>(
+                    instr: &'a Instruction,
+                    locals: &'a [Value],
+                ) -> Option<&'a Value> {
+                    match instr {
+                        Instruction::Constant(v) => Some(v),
+                        Instruction::LoadLocal(depth) => depth
+                            .checked_add(1)
+                            .and_then(|off| locals.len().checked_sub(off))
+                            .map(|idx| &locals[idx]),
+                        _ => None,
+                    }
+                }
+                let locals = &frame.environment.locals;
+                // Pattern 1: `m.put(k, v)` with simple Constant/LoadLocal args (6 instructions)
+                if consumed + 6 <= max_steps
+                    && let (
+                        Some(Instruction::PrepareMethodCall {
+                            lookup: l1,
+                            arity: 0,
+                            after_arguments: false,
+                        }),
+                        Some(k_instr),
+                        Some(v_instr),
+                        Some(Instruction::PrepareMethodCall {
+                            lookup: l2,
+                            arity: 2,
+                            after_arguments: true,
+                        }),
+                        Some(Instruction::Call {
+                            arity: 2,
+                            method: true,
+                        }),
+                    ) = (
+                        code.get(pc + 1),
+                        code.get(pc + 2),
+                        code.get(pc + 3),
+                        code.get(pc + 4),
+                        code.get(pc + 5),
+                    )
+                    && *l1 == pc
+                    && *l2 == pc
+                    && let (Some(k_ref), Some(v_ref)) =
+                        (eval_simple(k_instr, locals), eval_simple(v_instr, locals))
+                    && matches!(k_ref, Value::String(_) | Value::Int(_) | Value::Bool(_))
+                    && let Some(target) = fast_map_put_inline(
+                        heap,
+                        verified_strict_collections,
+                        recv_id,
+                        k_ref,
+                        v_ref,
+                    )
+                {
+                    stack.pop();
+                    stack.push_raw(Value::Object(target));
+                    return Some((6, 2));
+                }
+                // Pattern 2: `m.put(k, src[k2])` (e.g. `mergeMaps` / patch folds, 8 instructions)
+                if consumed + 8 <= max_steps
+                    && let (
+                        Some(Instruction::PrepareMethodCall {
+                            lookup: l1,
+                            arity: 0,
+                            after_arguments: false,
+                        }),
+                        Some(k_instr),
+                        Some(Instruction::LoadLocal(src_depth)),
+                        Some(sub_k_instr),
+                        Some(Instruction::Subscript { .. }),
+                        Some(Instruction::PrepareMethodCall {
+                            lookup: l2,
+                            arity: 2,
+                            after_arguments: true,
+                        }),
+                        Some(Instruction::Call {
+                            arity: 2,
+                            method: true,
+                        }),
+                    ) = (
+                        code.get(pc + 1),
+                        code.get(pc + 2),
+                        code.get(pc + 3),
+                        code.get(pc + 4),
+                        code.get(pc + 5),
+                        code.get(pc + 6),
+                        code.get(pc + 7),
+                    )
+                    && *l1 == pc
+                    && *l2 == pc
+                    && let (Some(k_ref), Some(sub_k_ref)) = (
+                        eval_simple(k_instr, locals),
+                        eval_simple(sub_k_instr, locals),
+                    )
+                    && matches!(k_ref, Value::String(_) | Value::Int(_) | Value::Bool(_))
+                    && matches!(sub_k_ref, Value::String(_) | Value::Int(_) | Value::Bool(_))
+                    && let Some(src_idx) = src_depth
+                        .checked_add(1)
+                        .and_then(|off| frame.environment.locals.len().checked_sub(off))
+                    && let Value::Object(src_map_id) = frame.environment.locals[src_idx]
+                    && let Ok(src_obj) = heap.get(src_map_id)
+                    && src_obj.collection_kind == CollectionKind::Map
+                    && src_obj.parent.is_none()
+                    && !src_obj.has_object_collection_key
+                    && src_obj.instance_class.is_none()
+                    && src_obj.pair().is_none()
+                    && src_obj.reference().is_none()
+                    && src_obj.foreign_map_entry().is_none()
+                    && let Ok(sub_hash) = equality::java_hash_on_heap(heap, sub_k_ref)
+                {
+                    let src_index = src_obj.map_index();
+                    let found_val = src_index.candidates(sub_hash).find_map(|slot| {
+                        src_index
+                            .entry(slot)
+                            .filter(|e| equality::same_key(heap, sub_k_ref, &e.key))
+                            .map(|e| e.value.clone())
+                    });
+                    if let Some(val) = found_val
+                        && let Some(target) = fast_map_put_inline(
+                            heap,
+                            verified_strict_collections,
+                            recv_id,
+                            k_ref,
+                            &val,
+                        )
+                    {
+                        stack.pop();
+                        stack.push_raw(Value::Object(target));
+                        return Some((8, 2));
+                    }
+                }
+            }
+            let id = heap.allocate_function(
+                Function {
+                    block: program.map_put_block,
+                    arity: 2,
+                    method: true,
+                    captured_this: Some(Value::Object(recv_id)),
+                },
+                None,
+                Environment::default(),
+            );
+            let Some(Value::Object(_)) = stack.pop() else {
+                unreachable!()
+            };
+            stack.push_raw(Value::Function(id));
+            return Some((1, 0));
         }
         return None;
     }
@@ -15843,10 +17242,10 @@ fn poll_fast_get_method(
         && obj.parent.is_none()
         && !obj.has_object_collection_key
         && obj.instance_class.is_none()
-        && obj.pair.is_none()
-        && obj.reference.is_none()
-        && obj.foreign_map_entry.is_none()
-        && matches!(name.as_str(), Some("getOrNull" | "containsKey"))
+        && obj.pair().is_none()
+        && obj.reference().is_none()
+        && obj.foreign_map_entry().is_none()
+        && matches!(name.as_utf8_bytes(), Some(b"getOrNull" | b"containsKey"))
         && consumed + 5 <= max_steps
         && let (
             Some(Instruction::PrepareMethodCall {
@@ -15903,9 +17302,12 @@ fn poll_fast_get_method(
             })
             && let Ok(hash) = equality::java_hash_on_heap(heap, key_ref)
         {
+            let map_index = obj.map_index();
             let mut matched_slot = None;
-            for slot in obj.map_index().candidates(hash) {
-                if equality::same_key(heap, key_ref, &obj.collection_members[slot].key) {
+            for slot in map_index.candidates(hash) {
+                if let Some(entry) = map_index.entry(slot)
+                    && equality::same_key(heap, key_ref, &entry.key)
+                {
                     matched_slot = Some(slot);
                     break;
                 }
@@ -15913,30 +17315,14 @@ fn poll_fast_get_method(
             let result = if name == "containsKey" {
                 Some(Value::Bool(matched_slot.is_some()))
             } else if let Some(slot) = matched_slot {
-                let member = &obj.collection_members[slot];
-                if let Some(cs) = obj.cache_slots.get(slot)
-                    && cs.key.entry
-                    && cs.key.owner.is_none()
-                    && !cs.key.method
-                    && cs.key.name == member.name
-                {
-                    Some(cs.value.clone())
-                } else {
-                    let ck = CacheKey {
-                        owner: None,
-                        name: member.name.clone(),
-                        method: false,
-                        entry: true,
-                    };
-                    obj.cache_get_completed(&ck).cloned()
-                }
+                map_index.entry(slot).map(|entry| entry.value.clone())
             } else {
                 Some(Value::Null)
             };
             if let Some(val) = result {
                 stack.pop();
                 stack.push_raw(val);
-                return Some(5);
+                return Some((5, 0));
             }
         }
         return None;
@@ -15944,12 +17330,12 @@ fn poll_fast_get_method(
     if obj.collection_kind == CollectionKind::Listing
         && name == "toList"
         && active_type_trackers == 0
-        && obj.collection_cast.is_none()
-        && obj.reference.is_none()
-        && obj.pair.is_none()
+        && obj.collection_cast().is_none()
+        && obj.reference().is_none()
+        && obj.pair().is_none()
         && obj.class_definition.is_none()
         && !obj.is_module
-        && obj.foreign_map_entry.is_none()
+        && obj.foreign_map_entry().is_none()
         && !obj.has_object_collection_key
         && !obj.collection_members.is_empty()
         && obj.collection_members.len() <= 512
@@ -16005,7 +17391,8 @@ fn poll_fast_get_method(
         };
         if skip > 0
             && consumed + skip <= max_steps
-            && obj.cache_slots.len() >= obj.collection_members.len()
+            && (obj.cache_slots.len() >= obj.collection_members.len()
+                || !obj.member_values.is_empty())
             && exec_owner.is_some_and(|owner| {
                 heap.existing_method_call_cache(owner, (block, pc))
                     .ok()
@@ -16025,22 +17412,41 @@ fn poll_fast_get_method(
             for idx in 0..obj.collection_members.len() {
                 let cm = &obj.collection_members[idx];
                 let m = &obj.members[idx];
-                let slot = &obj.cache_slots[idx];
                 if cm.kind == crate::heap::CollectionMemberKind::Element
                     && !m.local
                     && !m.method
                     && !m.hidden()
                     && !m.external()
                     && !m.definition()
-                    && slot.key.entry
-                    && slot.key.owner.is_none()
-                    && !slot.key.method
-                    && slot.key.name == cm.name
                 {
-                    if let Value::String(s) = &slot.value {
-                        approx_bytes = approx_bytes.saturating_add(s.as_str().map_or(16, str::len));
+                    let val_opt = if let Some(slot) = obj.cache_slots.get(idx)
+                        && slot.key.entry
+                        && slot.key.owner.is_none()
+                        && !slot.key.method
+                        && slot.key.name == cm.name
+                    {
+                        Some(&slot.value)
+                    } else {
+                        fast_lookup_cached(obj, None, &cm.name, true).or_else(|| {
+                            (m.code == usize::MAX && m.ty.is_none()).then(|| {
+                                obj.member_values.get(&CacheKey {
+                                    owner: None,
+                                    name: cm.name.clone(),
+                                    method: false,
+                                    entry: true,
+                                })
+                            })?
+                        })
+                    };
+                    if let Some(val) = val_opt {
+                        if let Value::String(s) = val {
+                            approx_bytes = approx_bytes.saturating_add(s.len_bytes());
+                        }
+                        values.push(val.clone());
+                    } else {
+                        ok = false;
+                        break;
                     }
-                    values.push(slot.value.clone());
                 } else {
                     ok = false;
                     break;
@@ -16051,7 +17457,222 @@ fn poll_fast_get_method(
                 let list_id = heap.allocate_strict_list(values);
                 stack.pop();
                 stack.push_raw(Value::Object(list_id));
-                return Some(skip);
+                return Some((skip, 0));
+            }
+        }
+    }
+    if matches!(
+        obj.collection_kind,
+        CollectionKind::Dynamic | CollectionKind::Mapping
+    ) && name == "toMap"
+        && active_type_trackers == 0
+        && !profiling_enabled
+        && obj.collection_cast().is_none()
+        && obj.reference().is_none()
+        && obj.pair().is_none()
+        && obj.class_definition.is_none()
+        && obj.instance_class.is_none_or(|cls| {
+            heap.get_class(cls).ok().is_some_and(|c| {
+                heap.get(c.prototype).ok().is_some_and(|p| {
+                    matches!(p.builtin_type(), Some(TypeCheck::Collection(k)) if *k == obj.collection_kind)
+                })
+            })
+        })
+        && !obj.is_module
+        && obj.foreign_map_entry().is_none()
+        && !obj.has_object_collection_key
+        && obj.members.len() <= 256
+        && obj.collection_members.len() == obj.members.len()
+        && collections::is_single_level_leaf_collection(heap, obj)
+    {
+        let skip = match (code.get(pc + 1), code.get(pc + 2), code.get(pc + 3)) {
+            (
+                Some(Instruction::PrepareMethodCall {
+                    lookup,
+                    arity: 0,
+                    after_arguments: false,
+                }),
+                Some(Instruction::PrepareMethodCall {
+                    lookup: l2,
+                    arity: 0,
+                    after_arguments: true,
+                }),
+                Some(Instruction::Call {
+                    arity: 0,
+                    method: true,
+                }),
+            ) if *lookup == pc && *l2 == pc => 4,
+            (
+                Some(Instruction::PrepareMethodCall {
+                    lookup, arity: 0, ..
+                }),
+                Some(Instruction::Call {
+                    arity: 0,
+                    method: true,
+                }),
+                _,
+            ) if *lookup == pc => 3,
+            (
+                Some(Instruction::Call {
+                    arity: 0,
+                    method: true,
+                }),
+                _,
+                _,
+            ) => 2,
+            _ => 0,
+        };
+        let frame = frames.last().unwrap();
+        let exec_owner = if let Some(o) = frame.environment.executable_owner {
+            Some(o)
+        } else {
+            if *cur_exec_block != block {
+                *cur_exec_block = block;
+                *cur_exec_root = executable_roots.get(&block).copied();
+            }
+            *cur_exec_root
+        };
+        let expected_builtin = if obj.collection_kind == CollectionKind::Dynamic {
+            classes::BuiltinClass::Dynamic
+        } else {
+            classes::BuiltinClass::Mapping
+        };
+        if skip > 0
+            && consumed + skip <= max_steps
+            && exec_owner.is_some_and(|owner| {
+                heap.existing_method_call_cache(owner, (block, pc))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|c| c.is_megamorphic() || c.contains_builtin_class(expected_builtin))
+            })
+        {
+            let mut entries: Vec<(Value, Value)> = Vec::with_capacity(obj.members.len());
+            let mut ok = true;
+            for (idx, m) in obj.members.iter().enumerate() {
+                if m.local || m.method {
+                    continue;
+                }
+                let cm = &obj.collection_members[idx];
+                if cm.name != m.name || (cm.kind != crate::heap::CollectionMemberKind::Property) != m.entry
+                {
+                    ok = false;
+                    break;
+                }
+                if m.hidden()
+                    || m.external()
+                    || m.definition()
+                    || m.abstract_member()
+                    || (!m.entry && m.name == "default")
+                {
+                    continue;
+                }
+                if cm.kind == crate::heap::CollectionMemberKind::Element {
+                    if !obj.forced {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
+                if !matches!(cm.key, Value::String(_) | Value::Int(_) | Value::Bool(_)) {
+                    ok = false;
+                    break;
+                }
+                let cached = if let Some(slot) = obj.cache_slots.get(idx)
+                    && slot.key.entry == m.entry
+                    && slot.key.owner.is_none()
+                    && !slot.key.method
+                    && slot.key.name == cm.name
+                {
+                    Some(&slot.value)
+                } else {
+                    fast_lookup_cached(obj, None, &cm.name, m.entry).or_else(|| {
+                        (m.code == usize::MAX && m.ty.is_none()).then(|| {
+                            obj.member_values.get(&CacheKey {
+                                owner: None,
+                                name: cm.name.clone(),
+                                method: false,
+                                entry: m.entry,
+                            })
+                        })?
+                    })
+                };
+                let Some(val) = cached else {
+                    ok = false;
+                    break;
+                };
+                entries.push((cm.key.clone(), val.clone()));
+            }
+            if ok {
+                let mut map_index = crate::strict_map::MapIndex::default();
+                let mut all_str_keys = true;
+                let mut all_str_vals = true;
+                let mut all_int_vals = true;
+                let mut approx_bytes = entries
+                    .len()
+                    .saturating_mul(std::mem::size_of::<Value>() * 2);
+                for (key, value) in entries {
+                    let Ok(key_hash) = equality::java_hash_on_heap(heap, &key) else {
+                        ok = false;
+                        break;
+                    };
+                    let duplicate = map_index.assoc_candidates(key_hash).any(|slot| {
+                        map_index
+                            .entry(slot)
+                            .is_some_and(|e| equality::same_key(heap, &key, &e.key))
+                    });
+                    if duplicate {
+                        ok = false;
+                        break;
+                    }
+                    if let Value::String(s) = &key {
+                        approx_bytes = approx_bytes.saturating_add(s.len_bytes());
+                    } else {
+                        all_str_keys = false;
+                    }
+                    if let Value::String(s) = &value {
+                        approx_bytes = approx_bytes.saturating_add(s.len_bytes());
+                        all_int_vals = false;
+                    } else if matches!(value, Value::Int(_)) {
+                        all_str_vals = false;
+                    } else {
+                        all_str_vals = false;
+                        all_int_vals = false;
+                    }
+                    if map_index
+                        .insert_map_entry(key_hash, true, key, value, |existing_key| {
+                            equality::java_hash_on_heap(heap, existing_key)
+                        })
+                        .is_err()
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok {
+                    let length = map_index.insertion_order().len();
+                    heap.note_external_allocation(approx_bytes);
+                    let map_id = heap.allocate(Object {
+                        collection_kind: CollectionKind::Map,
+                        length,
+                        has_object_collection_key: false,
+                        map_index: Some(Box::new(map_index)),
+                        ..Default::default()
+                    });
+                    if all_str_keys && length > 0 && verified_strict_collections.len() < 16384 {
+                        verified_strict_collections
+                            .insert((map_id, FastStrictTypeKey::MapStrAny), ());
+                        if all_str_vals {
+                            verified_strict_collections
+                                .insert((map_id, FastStrictTypeKey::MapStrStr), ());
+                        } else if all_int_vals {
+                            verified_strict_collections
+                                .insert((map_id, FastStrictTypeKey::MapStrInt), ());
+                        }
+                    }
+                    stack.pop();
+                    stack.push_raw(Value::Object(map_id));
+                    return Some((skip, 0));
+                }
             }
         }
     }
@@ -16088,7 +17709,7 @@ fn poll_fast_prepare_method_call(
     if !has_method {
         return true;
     }
-    let has_receiver = obj.native_function.is_some()
+    let has_receiver = obj.native_function().is_some()
         || obj
             .function
             .as_ref()
@@ -16120,7 +17741,7 @@ fn poll_fast_prepare_method_call(
             if let Some((decl_owner, decl_code)) = obj.method_declaration
                 && heap
                     .get(decl_owner)
-                    .is_ok_and(|o| o.member_deprecations.contains_key(&decl_code))
+                    .is_ok_and(|o| o.member_deprecations_contains(&decl_code))
             {
                 return false;
             }
@@ -16137,13 +17758,12 @@ fn poll_fast_prepare_method_call(
             if let Some((decl_owner, decl_code)) = obj.method_declaration
                 && heap
                     .get(decl_owner)
-                    .is_ok_and(|o| o.member_deprecations.contains_key(&decl_code))
+                    .is_ok_and(|o| o.member_deprecations_contains(&decl_code))
             {
                 return false;
             }
             let recv_val = obj
-                .native_function
-                .as_ref()
+                .native_function()
                 .map(|n| &n.receiver)
                 .or_else(|| obj.function.as_ref().and_then(|f| f.captured_this.as_ref()))
                 .or(obj.environment.this_value.as_ref());
@@ -16192,9 +17812,9 @@ fn poll_fast_prepare_method_call(
                         }
                     } else if recv_obj.class_definition.is_none()
                         && !recv_obj.is_module
-                        && recv_obj.pair.is_none()
-                        && recv_obj.reference.is_none()
-                        && recv_obj.foreign_map_entry.is_none()
+                        && recv_obj.pair().is_none()
+                        && recv_obj.reference().is_none()
+                        && recv_obj.foreign_map_entry().is_none()
                     {
                         let builtin_cls = match recv_obj.collection_kind {
                             CollectionKind::List if recv_obj.parent.is_none() => {
@@ -16212,7 +17832,7 @@ fn poll_fast_prepare_method_call(
                                 if recv_obj.parent.is_none_or(|p| {
                                     heap.get_fast(p).is_some_and(|pobj| {
                                         matches!(
-                                            pobj.builtin_type.as_deref(),
+                                            pobj.builtin_type(),
                                             Some(TypeCheck::Collection(_))
                                         )
                                     })
@@ -17039,6 +18659,8 @@ fn compile_unit_body_at_with_syntax(
         replaying_prefix_error: false,
         type_compile_depth: 0,
         type_compile_nodes: 0,
+        zero_arg_alias_cache: crate::heap::FastMap::default(),
+        precompiled_fallback_args: Vec::new(),
     };
     let module_name = resolved
         .module
@@ -17355,10 +18977,67 @@ struct Compiler<'a> {
     replaying_prefix_error: bool,
     type_compile_depth: usize,
     type_compile_nodes: usize,
+    zero_arg_alias_cache: crate::heap::FastMap<Span, (TypeCheck, usize)>,
+    precompiled_fallback_args: Vec<(Span, TypeCheck)>,
 }
 
 const MAX_TYPE_COMPILE_DEPTH: usize = 128;
 const MAX_TYPE_COMPILE_NODES: usize = 65_536;
+
+fn type_has_constraints(ty: &TypeCheck) -> bool {
+    let mut stack = vec![ty];
+    let mut visited = crate::heap::FastMap::default();
+    while let Some(mut cur) = stack.pop() {
+        let mut already_seen = false;
+        while let TypeCheck::Shared(shared) = cur {
+            if visited.insert(shared.as_ptr_id(), ()).is_some() {
+                already_seen = true;
+                break;
+            }
+            cur = shared.inner();
+        }
+        if already_seen {
+            continue;
+        }
+        match cur {
+            TypeCheck::Constrained { .. } => return true,
+            TypeCheck::Nullable(inner)
+            | TypeCheck::Alias(inner)
+            | TypeCheck::GenericAlias(inner)
+            | TypeCheck::ClassType(inner)
+            | TypeCheck::VarArgs { element: inner, .. } => stack.push(inner),
+            TypeCheck::NamedAlias {
+                arguments,
+                expanded,
+                ..
+            } => {
+                stack.extend(arguments.iter());
+                stack.push(expanded);
+            }
+            TypeCheck::Union { types, .. } => stack.extend(types.iter()),
+            TypeCheck::Function {
+                parameters, result, ..
+            } => {
+                if let Some(params) = parameters {
+                    stack.extend(params.iter());
+                }
+                stack.push(result);
+            }
+            TypeCheck::Reference { domain, referent } => {
+                stack.push(domain);
+                stack.push(referent);
+            }
+            TypeCheck::ParameterizedCollection { arguments, .. }
+            | TypeCheck::Pair { arguments }
+            | TypeCheck::CollectionBase { arguments } => {
+                stack.extend(arguments.iter().map(|(t, _)| t));
+            }
+            TypeCheck::Declared { arguments, .. } => stack.extend(arguments.iter()),
+            _ => {}
+        }
+    }
+    false
+}
 
 fn authored_type_constraints(ty: &crate::syntax::Type) -> bool {
     use crate::syntax::TypeKind;
@@ -19004,7 +20683,7 @@ fn type_error_at_width(
         ));
     }
     let actual_reference = if let Value::Object(id) = actual {
-        heap.get(*id)?.reference.as_ref()
+        heap.get(*id)?.reference()
     } else {
         None
     };
@@ -19532,6 +21211,23 @@ impl<'a> Compiler<'a> {
             );
             return Ok(());
         }
+        if let Some(check) = compiled {
+            // `compile_type_at(ty)` already succeeded and produced no `Declared`
+            // references, so no child can fail or introduce a runtime type recipe.
+            // Walk only the syntax tree to emit declaration-resolution instructions
+            // without recompiling every child or recompiling `ty` at the bottom.
+            self.emit_resolved_type_declarations(ty, parameters, output);
+            if check.has_deferred_reference_validation() {
+                output.push_at(
+                    Instruction::ValidateTypeArguments {
+                        ty: Box::new(check.clone()),
+                        aliases: self.alias_frames.clone(),
+                    },
+                    ty.span,
+                );
+            }
+            return Ok(());
+        }
         match &ty.kind {
             TypeKind::Named {
                 path,
@@ -19640,6 +21336,85 @@ impl<'a> Compiler<'a> {
             );
         }
         Ok(())
+    }
+
+    fn emit_resolved_type_declarations(
+        &self,
+        ty: &crate::syntax::Type,
+        parameters: &BTreeMap<PklString, TypeCheck>,
+        output: &mut Code,
+    ) {
+        use crate::syntax::{ExprKind, TypeKind};
+        match &ty.kind {
+            TypeKind::Named {
+                path,
+                arguments,
+                name_spans,
+            } => {
+                let parameter = path.len() == 1
+                    && arguments.is_empty()
+                    && (parameters.contains_key(&path[0])
+                        || self
+                            .method_type_parameters
+                            .iter()
+                            .rev()
+                            .any(|scope| scope.contains_key(&path[0])));
+                let declaration = (!parameter && path.len() == 1)
+                    .then(|| self.find_type(&path[0], self.type_scopes.len()))
+                    .flatten()
+                    .map(|(member, _)| member);
+                let alias = declaration
+                    .as_ref()
+                    .is_some_and(|member| matches!(member.expr.kind, ExprKind::TypeAlias { .. }));
+                if let Some(member) = &declaration
+                    && matches!(
+                        member.expr.kind,
+                        ExprKind::Class { .. } | ExprKind::TypeAlias { .. }
+                    )
+                {
+                    output.push_at(
+                        Instruction::ResolveClassType {
+                            name: member.name.clone(),
+                            local: crate::syntax::modifier_flags(&member.modifiers)
+                                & crate::syntax::ModifierKind::Local.flag()
+                                != 0,
+                        },
+                        name_spans[0],
+                    );
+                    if !alias {
+                        output.push(Instruction::Pop);
+                    }
+                }
+                let erases_arguments =
+                    !parameter && declaration.is_none() && path.len() == 1 && path[0] == "Class";
+                if !erases_arguments {
+                    for argument in arguments {
+                        self.emit_resolved_type_declarations(argument, parameters, output);
+                    }
+                }
+                if alias {
+                    output.push_at(Instruction::CheckTypeAliasInitialized, ty.span);
+                }
+            }
+            TypeKind::Nullable(inner) | TypeKind::Constrained { base: inner, .. } => {
+                self.emit_resolved_type_declarations(inner, parameters, output);
+            }
+            TypeKind::Union { types, .. } => {
+                for item in types {
+                    self.emit_resolved_type_declarations(item, parameters, output);
+                }
+            }
+            TypeKind::Function {
+                parameters: arguments,
+                return_type,
+            } => {
+                for item in arguments {
+                    self.emit_resolved_type_declarations(item, parameters, output);
+                }
+                self.emit_resolved_type_declarations(return_type, parameters, output);
+            }
+            _ => {}
+        }
     }
 
     fn resolve_expression_type(
@@ -19924,6 +21699,14 @@ impl<'a> Compiler<'a> {
         aliases: &mut BTreeSet<Span>,
         parameters: &BTreeMap<PklString, TypeCheck>,
     ) -> Result<TypeCheck, RuntimeError> {
+        if !self.precompiled_fallback_args.is_empty()
+            && let Some(pos) = self
+                .precompiled_fallback_args
+                .iter()
+                .position(|(span, _)| *span == ty.span)
+        {
+            return Ok(self.precompiled_fallback_args.swap_remove(pos).1);
+        }
         if self.type_compile_depth >= MAX_TYPE_COMPILE_DEPTH {
             return Err(RuntimeError::new(
                 ErrorKind::Type,
@@ -19992,7 +21775,22 @@ impl<'a> Compiler<'a> {
                 .is_some_and(crate::diagnostic_names::is_base_property)
             {
                 let previous = self.runtime_type_fallback.replace(ty.span);
+                let prev_args = if !arguments.is_empty() {
+                    Some(std::mem::replace(
+                        &mut self.precompiled_fallback_args,
+                        arguments
+                            .iter()
+                            .zip(actuals.iter().cloned())
+                            .map(|(arg, compiled)| (arg.span, compiled))
+                            .collect(),
+                    ))
+                } else {
+                    None
+                };
                 let result = self.compile_type_at(ty, limit, aliases, parameters);
+                if let Some(prev_args) = prev_args {
+                    self.precompiled_fallback_args = prev_args;
+                }
                 self.runtime_type_fallback = previous;
                 Some(result)
             } else {
@@ -20242,6 +22040,37 @@ impl<'a> Compiler<'a> {
                                     ),
                                 ));
                             }
+                            let cacheable_zero_arg = arguments.is_empty()
+                                && type_parameters.is_empty()
+                                && !self.runtime_type_owner;
+                            if cacheable_zero_arg
+                                && !aliases.contains(&member.expr.span)
+                                && let Some((cached, delta)) =
+                                    self.zero_arg_alias_cache.get(&member.expr.span)
+                            {
+                                self.type_compile_nodes =
+                                    self.type_compile_nodes.saturating_add(*delta);
+                                if self.type_compile_nodes > MAX_TYPE_COMPILE_NODES {
+                                    return Err(RuntimeError::new(
+                                        ErrorKind::Type,
+                                        "Type expression expansion exceeds maximum complexity budget.",
+                                    ));
+                                }
+                                return Ok(TypeCheck::NamedAlias {
+                                    declaration: self.declaration_base + member.expr.span.start,
+                                    name: self
+                                        .resolved
+                                        .module
+                                        .source
+                                        .entire()
+                                        .range(member.name_span.start..member.name_span.end)
+                                        .to_pkl_string(),
+                                    arguments: Vec::new(),
+                                    default_origin: None,
+                                    expanded: Box::new(TypeCheck::Alias(Box::new(cached.clone()))),
+                                });
+                            }
+                            let nodes_before = self.type_compile_nodes;
                             // Resolve actual arguments at the use site before entering the alias's lexical scope.
                             let actual = arguments
                                 .iter()
@@ -20356,6 +22185,14 @@ impl<'a> Compiler<'a> {
                             self.argument_spans = previous_argument_spans;
                             let result = result?;
                             aliases.remove(&member.expr.span);
+                            if cacheable_zero_arg
+                                && !result.has_declared()
+                                && !type_has_constraints(&result)
+                            {
+                                let delta = self.type_compile_nodes.saturating_sub(nodes_before);
+                                self.zero_arg_alias_cache
+                                    .insert(member.expr.span, (result.clone(), delta));
+                            }
                             TypeCheck::NamedAlias {
                                 declaration: self.declaration_base + member.expr.span.start,
                                 name: self

@@ -93,6 +93,7 @@ pub struct SourceSession {
     awaiting_query_resolve: bool,
     primary_source_cache: Option<Arc<RuntimeSource>>,
     primary_source_id: Option<crate::value::ObjectId>,
+    pending_source: Option<(PklString, Option<SourceText>)>,
 }
 
 impl SourceSession {
@@ -146,6 +147,7 @@ impl SourceSession {
             awaiting_query_resolve: false,
             primary_source_cache: None,
             primary_source_id: None,
+            pending_source: None,
         }
     }
 
@@ -182,6 +184,20 @@ impl SourceSession {
         self
     }
 
+    fn resolved_source(&self) -> std::borrow::Cow<'_, Source> {
+        if let Some((uri, text)) = &self.pending_source {
+            let mut sources = SourceMap::default();
+            let id = sources.add(uri.clone(), text.clone().unwrap_or_else(|| "".into()));
+            return std::borrow::Cow::Owned(sources.get(id).unwrap().clone());
+        }
+        if let Some(cached) = &self.primary_source_cache {
+            let mut sources = SourceMap::default();
+            let id = sources.add(cached.uri.clone(), cached.text.clone());
+            return std::borrow::Cow::Owned(sources.get(id).unwrap().clone());
+        }
+        std::borrow::Cow::Borrowed(&self.source)
+    }
+
     fn sync_primary_source(&mut self) {
         let id = self.host.public_primary_id();
         if id.is_some() && self.primary_source_id == id {
@@ -196,11 +212,9 @@ impl SourceSession {
                 self.primary_source_id = id;
                 return;
             }
-            let mut sources = SourceMap::default();
-            let src_id = sources.add(source.uri.clone(), source.text.clone());
-            self.source = sources.get(src_id).unwrap().clone();
             self.uri = source.uri.clone();
             self.name = source.module_name.clone();
+            self.pending_source = None;
             self.primary_source_cache = Some(source);
             self.primary_source_id = id;
         }
@@ -215,12 +229,7 @@ impl SourceSession {
         {
             return;
         }
-        let mut sources = SourceMap::default();
-        let id = sources.add(
-            source.uri.clone(),
-            source.contents.clone().unwrap_or_else(|| "".into()),
-        );
-        self.source = sources.get(id).unwrap().clone();
+        self.pending_source = Some((source.uri.clone(), source.contents.clone()));
         self.uri = source.uri.clone();
         self.name = PklString::default();
         self.primary_source_cache = None;
@@ -1160,6 +1169,7 @@ impl SourceSession {
             awaiting_query_resolve: false,
             primary_source_cache: None,
             primary_source_id: None,
+            pending_source: None,
         })
     }
 
@@ -1766,8 +1776,9 @@ impl SourceSession {
             .and_then(|index| self.paths.get(index))
             .cloned()
             .unwrap_or_else(|| "".into());
+        let source = self.resolved_source();
         super::runtime_error_text_with_profile_and_color(
-            &self.source,
+            &source,
             &self.uri,
             &self.name,
             expression,
@@ -1809,8 +1820,9 @@ impl SourceSession {
         )
     }
     pub fn output_failure_text(&self, error: RuntimeError) -> ModuleFrontendFailure {
+        let source = self.resolved_source();
         render_module_runtime_failure_text_colored(
-            &self.source,
+            &source,
             &self.uri,
             &self.name,
             self.output_profile,
@@ -1830,8 +1842,9 @@ impl SourceSession {
             .and_then(|index| self.paths.get(index))
             .cloned()
         {
+            let source = self.resolved_source();
             failure.text = super::runtime_error_text_with_profile_and_color(
-                &self.source,
+                &source,
                 &self.uri,
                 &self.name,
                 expression,
@@ -1915,6 +1928,7 @@ impl SourceSession {
         self.awaiting_query_resolve = false;
         self.primary_source_cache = None;
         self.primary_source_id = None;
+        self.pending_source = None;
         if self.public_lifecycle {
             self.paths.clear();
         }

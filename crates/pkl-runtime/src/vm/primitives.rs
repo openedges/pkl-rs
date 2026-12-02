@@ -549,7 +549,7 @@ impl Vm {
                         Ok(point) => point.to_string().into(),
                         Err(point) => PklString::from_utf16(vec![point.unpaired_surrogate()]),
                     };
-                    extra_bytes = extra_bytes.saturating_add(s.as_str().map_or(16, str::len));
+                    extra_bytes = extra_bytes.saturating_add(s.len_bytes());
                     Value::String(s)
                 } else {
                     Value::Int(

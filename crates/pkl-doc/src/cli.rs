@@ -46,7 +46,7 @@ use std::path::{Component, Path, PathBuf};
 
 type HttpHeaderMap = BTreeMap<String, Vec<(String, String)>>;
 
-/// Exact `--help` text emitted by Apple Pkl 0.33.0 `org.pkl.doc.Main`.
+/// Exact `--help` text emitted by Apple Pkl 0.33.1 `org.pkl.doc.Main`.
 pub const PKLDOC_HELP_TEXT: &str = concat!(
     "Usage: pkldoc [<options>] [<modules>]...\n",
     "\n",
@@ -116,7 +116,7 @@ pub const PKLDOC_HELP_TEXT: &str = concat!(
     "  <modules>  Module paths/uris, or package uris to generate documentation for\n",
     "\n",
     "For more information, visit\n",
-    "https://pkl-lang.org/main/0.33.0/pkl-doc/index.html#cli\n",
+    "https://pkl-lang.org/main/0.33.1/pkl-doc/index.html#cli\n",
 );
 
 /// Honest native-flavor version string identifying `pkldoc-rs` (`pkldoc-rs 0.32.0 (<os>, native)`).
@@ -808,7 +808,7 @@ impl CliDocGenerator {
             self.options.is_test_mode,
             self.options.no_symlinks,
         );
-        generator.run(console_out)
+        generator.run_owned(console_out)
     }
 }
 

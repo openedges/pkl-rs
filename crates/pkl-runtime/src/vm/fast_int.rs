@@ -53,6 +53,7 @@ pub(super) struct SelfCallSite {
 #[derive(Clone, Copy, Debug)]
 enum FastExpr {
     Arg(u8),
+    CapturedFromEnd(u8),
     Const(i64),
     Add(u16, u16),
     Sub(u16, u16),
@@ -107,17 +108,27 @@ struct FastIntTree {
 }
 
 impl FastIntTree {
-    fn lower(ops: &[FastIntOp], consts: &[i64], arity: usize) -> Option<Self> {
+    fn lower(
+        ops: &[FastIntOp],
+        consts: &[i64],
+        arity: usize,
+        has_self_calls: bool,
+    ) -> Option<Self> {
         if arity == 0 || arity > 4 {
             return None;
         }
-        // Only acyclic expression bodies reading direct arguments (no local writes/captures).
+        // Acyclic expression bodies reading direct arguments and (for non-recursive blocks)
+        // up to 16 captured `i64` locals.
         for op in ops {
             match op {
                 FastIntOp::BindNewLocal | FastIntOp::StoreLocal(_) | FastIntOp::PopLocal => {
                     return None;
                 }
-                FastIntOp::LoadLocal(d) if (*d as usize) >= arity => return None,
+                FastIntOp::LoadLocal(d) if (*d as usize) >= arity => {
+                    if has_self_calls || (*d as usize - arity) >= 16 {
+                        return None;
+                    }
+                }
                 FastIntOp::CallSelf(a) if (*a as usize) != arity => return None,
                 _ => {}
             }
@@ -156,8 +167,13 @@ impl FastIntTree {
             let op = *ops.get(pc)?;
             match op {
                 FastIntOp::LoadLocal(d) => {
-                    let arg = (arity - 1 - (d as usize)) as u8;
-                    let id = Self::push_node(nodes, FastExpr::Arg(arg))?;
+                    let d = d as usize;
+                    let expr = if d < arity {
+                        FastExpr::Arg((arity - 1 - d) as u8)
+                    } else {
+                        FastExpr::CapturedFromEnd((d - arity) as u8)
+                    };
+                    let id = Self::push_node(nodes, expr)?;
                     stack.push(id);
                     pc += 1;
                 }
@@ -401,17 +417,33 @@ impl FastIntTree {
     }
 
     #[inline]
-    fn execute(&self, args: &[i64], max_steps: usize) -> TreeResult {
+    fn execute(&self, captured: &[i64], args: &[i64], max_steps: usize) -> TreeResult {
         if max_steps == 0 {
             return TreeResult::Abort(0);
         }
         let mut budget = max_steps;
         let res = if self.arity == 1 {
-            eval_tree_1(&self.nodes, self.root, self.root, args[0], 0, &mut budget)
+            eval_tree_1(
+                &self.nodes,
+                self.root,
+                self.root,
+                args[0],
+                captured,
+                0,
+                &mut budget,
+            )
         } else {
             let mut a = [0i64; 4];
             a[..args.len()].copy_from_slice(args);
-            eval_tree_n(&self.nodes, self.root, self.root, &a, 0, &mut budget)
+            eval_tree_n(
+                &self.nodes,
+                self.root,
+                self.root,
+                &a,
+                captured,
+                0,
+                &mut budget,
+            )
         };
         let consumed = max_steps.saturating_sub(budget).max(1);
         match res {
@@ -457,6 +489,7 @@ fn eval_tree_1(
     root: u16,
     mut id: u16,
     arg0: i64,
+    captured: &[i64],
     depth: u16,
     budget: &mut usize,
 ) -> TreeEval {
@@ -467,6 +500,12 @@ fn eval_tree_1(
     loop {
         match nodes[id as usize] {
             FastExpr::Arg(_) => return TreeEval::Ok(arg0),
+            FastExpr::CapturedFromEnd(c) => {
+                let Some(idx) = captured.len().checked_sub(1 + c as usize) else {
+                    return TreeEval::Abort;
+                };
+                return TreeEval::Ok(captured[idx]);
+            }
             FastExpr::Const(k) => return TreeEval::Ok(k),
             FastExpr::ArgAddConst(_, k) => {
                 return match arg0.checked_add(i64::from(k)) {
@@ -513,91 +552,141 @@ fn eval_tree_1(
                 then_id,
                 else_id,
             } => {
-                let c = try_tree!(eval_tree_1(nodes, root, cond, arg0, next_depth, budget));
+                let c = try_tree!(eval_tree_1(
+                    nodes, root, cond, arg0, captured, next_depth, budget
+                ));
                 id = if c != 0 { then_id } else { else_id };
             }
             FastExpr::Add(l, r) => {
-                let lv = try_tree!(eval_tree_1(nodes, root, l, arg0, next_depth, budget));
-                let rv = try_tree!(eval_tree_1(nodes, root, r, arg0, next_depth, budget));
+                let lv = try_tree!(eval_tree_1(
+                    nodes, root, l, arg0, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_1(
+                    nodes, root, r, arg0, captured, next_depth, budget
+                ));
                 return match lv.checked_add(rv) {
                     Some(v) => TreeEval::Ok(v),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::Sub(l, r) => {
-                let lv = try_tree!(eval_tree_1(nodes, root, l, arg0, next_depth, budget));
-                let rv = try_tree!(eval_tree_1(nodes, root, r, arg0, next_depth, budget));
+                let lv = try_tree!(eval_tree_1(
+                    nodes, root, l, arg0, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_1(
+                    nodes, root, r, arg0, captured, next_depth, budget
+                ));
                 return match lv.checked_sub(rv) {
                     Some(v) => TreeEval::Ok(v),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::Mul(l, r) => {
-                let lv = try_tree!(eval_tree_1(nodes, root, l, arg0, next_depth, budget));
-                let rv = try_tree!(eval_tree_1(nodes, root, r, arg0, next_depth, budget));
+                let lv = try_tree!(eval_tree_1(
+                    nodes, root, l, arg0, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_1(
+                    nodes, root, r, arg0, captured, next_depth, budget
+                ));
                 return match lv.checked_mul(rv) {
                     Some(v) => TreeEval::Ok(v),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::AddConst(x, k) => {
-                let v = try_tree!(eval_tree_1(nodes, root, x, arg0, next_depth, budget));
+                let v = try_tree!(eval_tree_1(
+                    nodes, root, x, arg0, captured, next_depth, budget
+                ));
                 return match v.checked_add(i64::from(k)) {
                     Some(r) => TreeEval::Ok(r),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::SubConst(x, k) => {
-                let v = try_tree!(eval_tree_1(nodes, root, x, arg0, next_depth, budget));
+                let v = try_tree!(eval_tree_1(
+                    nodes, root, x, arg0, captured, next_depth, budget
+                ));
                 return match v.checked_sub(i64::from(k)) {
                     Some(r) => TreeEval::Ok(r),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::Lt(l, r) => {
-                let lv = try_tree!(eval_tree_1(nodes, root, l, arg0, next_depth, budget));
-                let rv = try_tree!(eval_tree_1(nodes, root, r, arg0, next_depth, budget));
+                let lv = try_tree!(eval_tree_1(
+                    nodes, root, l, arg0, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_1(
+                    nodes, root, r, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv < rv));
             }
             FastExpr::Le(l, r) => {
-                let lv = try_tree!(eval_tree_1(nodes, root, l, arg0, next_depth, budget));
-                let rv = try_tree!(eval_tree_1(nodes, root, r, arg0, next_depth, budget));
+                let lv = try_tree!(eval_tree_1(
+                    nodes, root, l, arg0, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_1(
+                    nodes, root, r, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv <= rv));
             }
             FastExpr::Gt(l, r) => {
-                let lv = try_tree!(eval_tree_1(nodes, root, l, arg0, next_depth, budget));
-                let rv = try_tree!(eval_tree_1(nodes, root, r, arg0, next_depth, budget));
+                let lv = try_tree!(eval_tree_1(
+                    nodes, root, l, arg0, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_1(
+                    nodes, root, r, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv > rv));
             }
             FastExpr::Ge(l, r) => {
-                let lv = try_tree!(eval_tree_1(nodes, root, l, arg0, next_depth, budget));
-                let rv = try_tree!(eval_tree_1(nodes, root, r, arg0, next_depth, budget));
+                let lv = try_tree!(eval_tree_1(
+                    nodes, root, l, arg0, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_1(
+                    nodes, root, r, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv >= rv));
             }
             FastExpr::Eq(l, r) => {
-                let lv = try_tree!(eval_tree_1(nodes, root, l, arg0, next_depth, budget));
-                let rv = try_tree!(eval_tree_1(nodes, root, r, arg0, next_depth, budget));
+                let lv = try_tree!(eval_tree_1(
+                    nodes, root, l, arg0, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_1(
+                    nodes, root, r, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv == rv));
             }
             FastExpr::Ne(l, r) => {
-                let lv = try_tree!(eval_tree_1(nodes, root, l, arg0, next_depth, budget));
-                let rv = try_tree!(eval_tree_1(nodes, root, r, arg0, next_depth, budget));
+                let lv = try_tree!(eval_tree_1(
+                    nodes, root, l, arg0, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_1(
+                    nodes, root, r, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv != rv));
             }
             FastExpr::LtConst(x, k) => {
-                let v = try_tree!(eval_tree_1(nodes, root, x, arg0, next_depth, budget));
+                let v = try_tree!(eval_tree_1(
+                    nodes, root, x, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(v < i64::from(k)));
             }
             FastExpr::LeConst(x, k) => {
-                let v = try_tree!(eval_tree_1(nodes, root, x, arg0, next_depth, budget));
+                let v = try_tree!(eval_tree_1(
+                    nodes, root, x, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(v <= i64::from(k)));
             }
             FastExpr::GtConst(x, k) => {
-                let v = try_tree!(eval_tree_1(nodes, root, x, arg0, next_depth, budget));
+                let v = try_tree!(eval_tree_1(
+                    nodes, root, x, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(v > i64::from(k)));
             }
             FastExpr::GeConst(x, k) => {
-                let v = try_tree!(eval_tree_1(nodes, root, x, arg0, next_depth, budget));
+                let v = try_tree!(eval_tree_1(
+                    nodes, root, x, arg0, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(v >= i64::from(k)));
             }
             FastExpr::CallSelf1ArgSub(k) => {
@@ -608,15 +697,17 @@ fn eval_tree_1(
                 let Some(next_arg) = arg0.checked_sub(i64::from(k)) else {
                     return TreeEval::Abort;
                 };
-                return eval_tree_1(nodes, root, root, next_arg, next_depth, budget);
+                return eval_tree_1(nodes, root, root, next_arg, captured, next_depth, budget);
             }
             FastExpr::CallSelf1(a) => {
                 if *budget < 4 {
                     return TreeEval::Abort;
                 }
                 *budget -= 4;
-                let next_arg = try_tree!(eval_tree_1(nodes, root, a, arg0, next_depth, budget));
-                return eval_tree_1(nodes, root, root, next_arg, next_depth, budget);
+                let next_arg = try_tree!(eval_tree_1(
+                    nodes, root, a, arg0, captured, next_depth, budget
+                ));
+                return eval_tree_1(nodes, root, root, next_arg, captured, next_depth, budget);
             }
             _ => return TreeEval::Abort,
         }
@@ -629,6 +720,7 @@ fn eval_tree_n(
     root: u16,
     mut id: u16,
     args: &[i64; 4],
+    captured: &[i64],
     depth: u16,
     budget: &mut usize,
 ) -> TreeEval {
@@ -639,6 +731,12 @@ fn eval_tree_n(
     loop {
         match nodes[id as usize] {
             FastExpr::Arg(a) => return TreeEval::Ok(args[a as usize]),
+            FastExpr::CapturedFromEnd(c) => {
+                let Some(idx) = captured.len().checked_sub(1 + c as usize) else {
+                    return TreeEval::Abort;
+                };
+                return TreeEval::Ok(captured[idx]);
+            }
             FastExpr::Const(k) => return TreeEval::Ok(k),
             FastExpr::ArgAddConst(a, k) => {
                 return match args[a as usize].checked_add(i64::from(k)) {
@@ -693,91 +791,141 @@ fn eval_tree_n(
                 then_id,
                 else_id,
             } => {
-                let c = try_tree!(eval_tree_n(nodes, root, cond, args, next_depth, budget));
+                let c = try_tree!(eval_tree_n(
+                    nodes, root, cond, args, captured, next_depth, budget
+                ));
                 id = if c != 0 { then_id } else { else_id };
             }
             FastExpr::Add(l, r) => {
-                let lv = try_tree!(eval_tree_n(nodes, root, l, args, next_depth, budget));
-                let rv = try_tree!(eval_tree_n(nodes, root, r, args, next_depth, budget));
+                let lv = try_tree!(eval_tree_n(
+                    nodes, root, l, args, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_n(
+                    nodes, root, r, args, captured, next_depth, budget
+                ));
                 return match lv.checked_add(rv) {
                     Some(v) => TreeEval::Ok(v),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::Sub(l, r) => {
-                let lv = try_tree!(eval_tree_n(nodes, root, l, args, next_depth, budget));
-                let rv = try_tree!(eval_tree_n(nodes, root, r, args, next_depth, budget));
+                let lv = try_tree!(eval_tree_n(
+                    nodes, root, l, args, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_n(
+                    nodes, root, r, args, captured, next_depth, budget
+                ));
                 return match lv.checked_sub(rv) {
                     Some(v) => TreeEval::Ok(v),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::Mul(l, r) => {
-                let lv = try_tree!(eval_tree_n(nodes, root, l, args, next_depth, budget));
-                let rv = try_tree!(eval_tree_n(nodes, root, r, args, next_depth, budget));
+                let lv = try_tree!(eval_tree_n(
+                    nodes, root, l, args, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_n(
+                    nodes, root, r, args, captured, next_depth, budget
+                ));
                 return match lv.checked_mul(rv) {
                     Some(v) => TreeEval::Ok(v),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::AddConst(x, k) => {
-                let v = try_tree!(eval_tree_n(nodes, root, x, args, next_depth, budget));
+                let v = try_tree!(eval_tree_n(
+                    nodes, root, x, args, captured, next_depth, budget
+                ));
                 return match v.checked_add(i64::from(k)) {
                     Some(r) => TreeEval::Ok(r),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::SubConst(x, k) => {
-                let v = try_tree!(eval_tree_n(nodes, root, x, args, next_depth, budget));
+                let v = try_tree!(eval_tree_n(
+                    nodes, root, x, args, captured, next_depth, budget
+                ));
                 return match v.checked_sub(i64::from(k)) {
                     Some(r) => TreeEval::Ok(r),
                     None => TreeEval::Abort,
                 };
             }
             FastExpr::Lt(l, r) => {
-                let lv = try_tree!(eval_tree_n(nodes, root, l, args, next_depth, budget));
-                let rv = try_tree!(eval_tree_n(nodes, root, r, args, next_depth, budget));
+                let lv = try_tree!(eval_tree_n(
+                    nodes, root, l, args, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_n(
+                    nodes, root, r, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv < rv));
             }
             FastExpr::Le(l, r) => {
-                let lv = try_tree!(eval_tree_n(nodes, root, l, args, next_depth, budget));
-                let rv = try_tree!(eval_tree_n(nodes, root, r, args, next_depth, budget));
+                let lv = try_tree!(eval_tree_n(
+                    nodes, root, l, args, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_n(
+                    nodes, root, r, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv <= rv));
             }
             FastExpr::Gt(l, r) => {
-                let lv = try_tree!(eval_tree_n(nodes, root, l, args, next_depth, budget));
-                let rv = try_tree!(eval_tree_n(nodes, root, r, args, next_depth, budget));
+                let lv = try_tree!(eval_tree_n(
+                    nodes, root, l, args, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_n(
+                    nodes, root, r, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv > rv));
             }
             FastExpr::Ge(l, r) => {
-                let lv = try_tree!(eval_tree_n(nodes, root, l, args, next_depth, budget));
-                let rv = try_tree!(eval_tree_n(nodes, root, r, args, next_depth, budget));
+                let lv = try_tree!(eval_tree_n(
+                    nodes, root, l, args, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_n(
+                    nodes, root, r, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv >= rv));
             }
             FastExpr::Eq(l, r) => {
-                let lv = try_tree!(eval_tree_n(nodes, root, l, args, next_depth, budget));
-                let rv = try_tree!(eval_tree_n(nodes, root, r, args, next_depth, budget));
+                let lv = try_tree!(eval_tree_n(
+                    nodes, root, l, args, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_n(
+                    nodes, root, r, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv == rv));
             }
             FastExpr::Ne(l, r) => {
-                let lv = try_tree!(eval_tree_n(nodes, root, l, args, next_depth, budget));
-                let rv = try_tree!(eval_tree_n(nodes, root, r, args, next_depth, budget));
+                let lv = try_tree!(eval_tree_n(
+                    nodes, root, l, args, captured, next_depth, budget
+                ));
+                let rv = try_tree!(eval_tree_n(
+                    nodes, root, r, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(lv != rv));
             }
             FastExpr::LtConst(x, k) => {
-                let v = try_tree!(eval_tree_n(nodes, root, x, args, next_depth, budget));
+                let v = try_tree!(eval_tree_n(
+                    nodes, root, x, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(v < i64::from(k)));
             }
             FastExpr::LeConst(x, k) => {
-                let v = try_tree!(eval_tree_n(nodes, root, x, args, next_depth, budget));
+                let v = try_tree!(eval_tree_n(
+                    nodes, root, x, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(v <= i64::from(k)));
             }
             FastExpr::GtConst(x, k) => {
-                let v = try_tree!(eval_tree_n(nodes, root, x, args, next_depth, budget));
+                let v = try_tree!(eval_tree_n(
+                    nodes, root, x, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(v > i64::from(k)));
             }
             FastExpr::GeConst(x, k) => {
-                let v = try_tree!(eval_tree_n(nodes, root, x, args, next_depth, budget));
+                let v = try_tree!(eval_tree_n(
+                    nodes, root, x, args, captured, next_depth, budget
+                ));
                 return TreeEval::Ok(i64::from(v >= i64::from(k)));
             }
             FastExpr::CallSelf2(a0, a1) => {
@@ -786,12 +934,16 @@ fn eval_tree_n(
                 }
                 *budget -= 4;
                 let next = [
-                    try_tree!(eval_tree_n(nodes, root, a0, args, next_depth, budget)),
-                    try_tree!(eval_tree_n(nodes, root, a1, args, next_depth, budget)),
+                    try_tree!(eval_tree_n(
+                        nodes, root, a0, args, captured, next_depth, budget
+                    )),
+                    try_tree!(eval_tree_n(
+                        nodes, root, a1, args, captured, next_depth, budget
+                    )),
                     0,
                     0,
                 ];
-                return eval_tree_n(nodes, root, root, &next, next_depth, budget);
+                return eval_tree_n(nodes, root, root, &next, captured, next_depth, budget);
             }
             FastExpr::CallSelf3(a0, a1, a2) => {
                 if *budget < 4 {
@@ -799,12 +951,18 @@ fn eval_tree_n(
                 }
                 *budget -= 4;
                 let next = [
-                    try_tree!(eval_tree_n(nodes, root, a0, args, next_depth, budget)),
-                    try_tree!(eval_tree_n(nodes, root, a1, args, next_depth, budget)),
-                    try_tree!(eval_tree_n(nodes, root, a2, args, next_depth, budget)),
+                    try_tree!(eval_tree_n(
+                        nodes, root, a0, args, captured, next_depth, budget
+                    )),
+                    try_tree!(eval_tree_n(
+                        nodes, root, a1, args, captured, next_depth, budget
+                    )),
+                    try_tree!(eval_tree_n(
+                        nodes, root, a2, args, captured, next_depth, budget
+                    )),
                     0,
                 ];
-                return eval_tree_n(nodes, root, root, &next, next_depth, budget);
+                return eval_tree_n(nodes, root, root, &next, captured, next_depth, budget);
             }
             FastExpr::CallSelf4(a0, a1, a2, a3) => {
                 if *budget < 4 {
@@ -812,12 +970,20 @@ fn eval_tree_n(
                 }
                 *budget -= 4;
                 let next = [
-                    try_tree!(eval_tree_n(nodes, root, a0, args, next_depth, budget)),
-                    try_tree!(eval_tree_n(nodes, root, a1, args, next_depth, budget)),
-                    try_tree!(eval_tree_n(nodes, root, a2, args, next_depth, budget)),
-                    try_tree!(eval_tree_n(nodes, root, a3, args, next_depth, budget)),
+                    try_tree!(eval_tree_n(
+                        nodes, root, a0, args, captured, next_depth, budget
+                    )),
+                    try_tree!(eval_tree_n(
+                        nodes, root, a1, args, captured, next_depth, budget
+                    )),
+                    try_tree!(eval_tree_n(
+                        nodes, root, a2, args, captured, next_depth, budget
+                    )),
+                    try_tree!(eval_tree_n(
+                        nodes, root, a3, args, captured, next_depth, budget
+                    )),
                 ];
-                return eval_tree_n(nodes, root, root, &next, next_depth, budget);
+                return eval_tree_n(nodes, root, root, &next, captured, next_depth, budget);
             }
             _ => return TreeEval::Abort,
         }
@@ -885,16 +1051,44 @@ impl FastIntBlock {
         if code.is_empty() || code.len() > 4096 {
             return None;
         }
-        let mut is_jump_target = vec![false; code.len() + 1];
+        // Fast zero-allocation pre-scan: reject blocks outside the pure-i64 subset
+        // (e.g. String-returning functions or member lookups) before allocating scratch Vecs.
         for instr in code {
             match instr {
-                Instruction::Jump(t) | Instruction::JumpIfFalse(t) => {
-                    if *t >= code.len() {
-                        return None;
-                    }
-                    is_jump_target[*t] = true;
-                }
-                _ => {}
+                Instruction::Observe(_)
+                | Instruction::ObserveNativeLiteral { .. }
+                | Instruction::LoadLocal(_)
+                | Instruction::StoreLocal(_)
+                | Instruction::PopLocal
+                | Instruction::Constant(Value::Int(_) | Value::Bool(_))
+                | Instruction::Pop
+                | Instruction::Duplicate
+                | Instruction::Swap
+                | Instruction::AddIntConstant(_)
+                | Instruction::Add
+                | Instruction::Subtract
+                | Instruction::Multiply
+                | Instruction::Less
+                | Instruction::LessEqual
+                | Instruction::Greater
+                | Instruction::GreaterEqual
+                | Instruction::Equal
+                | Instruction::NotEqual
+                | Instruction::GetMethodProperty { .. }
+                | Instruction::PrepareMethodCall { .. }
+                | Instruction::Return => {}
+                Instruction::BindLocal { ty, .. } if is_int_accepting_type(ty) => {}
+                Instruction::CheckType(ty)
+                    if is_int_accepting_type(ty) || is_bool_accepting_type(ty) => {}
+                Instruction::Call { arity, method } if *method && *arity <= 4 => {}
+                Instruction::Jump(t) | Instruction::JumpIfFalse(t) if *t < code.len() => {}
+                _ => return None,
+            }
+        }
+        let mut is_jump_target = vec![false; code.len() + 1];
+        for instr in code {
+            if let Instruction::Jump(t) | Instruction::JumpIfFalse(t) = instr {
+                is_jump_target[*t] = true;
             }
         }
 
@@ -1275,11 +1469,10 @@ impl FastIntBlock {
         if has_self_calls && (!returns_int || self_calls.iter().any(|c| c.arity != arity)) {
             return None;
         }
-        // Only lower to the expression-tree IR when recursion or 2-arg fold matching
-        // will amortize the lowering allocation; non-recursive 1-shot helpers execute
-        // directly on the compact bytecode ops.
-        let tree = if has_self_calls || arity == 2 {
-            FastIntTree::lower(&ops, &consts, arity)
+        // Lower acyclic 1-arg / 2-arg / recursive blocks to the flat expression-tree IR
+        // (supporting up to 16 captured `i64` locals for non-recursive lambdas like `(x) -> x * x + seed`).
+        let tree = if has_self_calls || arity == 1 || arity == 2 {
+            FastIntTree::lower(&ops, &consts, arity, has_self_calls)
         } else {
             None
         };
@@ -1346,11 +1539,11 @@ impl FastIntBlock {
         call_stack: &mut Vec<(u32, u32)>,
     ) -> Result<(i64, usize), usize> {
         let mut prior_steps = 0usize;
-        if captured.is_empty()
-            && let Some(tree) = &self.tree
+        if let Some(tree) = &self.tree
             && args.len() == tree.arity as usize
+            && (captured.is_empty() || (!self.has_self_calls && captured.len() <= 16))
         {
-            match tree.execute(args, max_steps) {
+            match tree.execute(captured, args, max_steps) {
                 TreeResult::Done(val, consumed) => return Ok((val, consumed)),
                 TreeResult::Abort(consumed) => return Err(consumed),
                 TreeResult::DepthExceeded(consumed) => {
@@ -1369,6 +1562,387 @@ impl FastIntBlock {
             Some(val) => Ok((val, prior_steps.saturating_add(steps).max(1))),
             None => Err(prior_steps.saturating_add(steps).max(1)),
         }
+    }
+
+    /// Executes a non-recursive `FastIntBlock` across an entire `IntSeq.map` loop directly
+    /// into pre-reserved `elems`, hoisting captured locals into a fixed stack array once
+    /// before the loop to eliminate per-element `Vec` clears/copies and Wasm call overhead.
+    #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn execute_map_int_seq(
+        &self,
+        cursor: &mut crate::int_seq::Cursor,
+        captured: &[i64],
+        max_steps: usize,
+        elems: &mut Vec<Value>,
+        val_stack: &mut Vec<i64>,
+        locals_buf: &mut Vec<i64>,
+        call_stack: &mut Vec<(u32, u32)>,
+    ) -> Result<usize, usize> {
+        let mut total_steps = 0usize;
+        if !self.has_self_calls && captured.len() <= 16 {
+            let mut cap_arr = [0i64; 16];
+            let cap_len = captured.len();
+            cap_arr[..cap_len].copy_from_slice(captured);
+            let cap_slice = &cap_arr[..cap_len];
+            if let Some(tree) = &self.tree
+                && tree.arity == 1
+            {
+                let step_cost = self.ops.len().max(1);
+                let nodes = &tree.nodes;
+                let root = tree.root;
+                let mut dummy_budget = usize::MAX;
+                while let Some((_, v)) = cursor.next() {
+                    let next_steps = total_steps.saturating_add(step_cost);
+                    if next_steps > max_steps {
+                        return Err(total_steps);
+                    }
+                    total_steps = next_steps;
+                    let TreeEval::Ok(out) =
+                        eval_tree_1(nodes, root, root, v, cap_slice, 0, &mut dummy_budget)
+                    else {
+                        return Err(total_steps);
+                    };
+                    if elems.len() == elems.capacity() && elems.try_reserve(1).is_err() {
+                        return Err(total_steps);
+                    }
+                    elems.push(Value::Int(crate::value_identity::Number::from(out).boxed()));
+                }
+                return Ok(total_steps.max(1));
+            }
+            if cap_len < 16 {
+                while let Some((_, v)) = cursor.next() {
+                    let rem = max_steps.saturating_sub(total_steps);
+                    if rem == 0 {
+                        return Err(total_steps);
+                    }
+                    let mut steps = 0usize;
+                    let Some(out) = self.execute_ops_fixed(cap_slice, &[v], rem, &mut steps) else {
+                        return Err(total_steps.saturating_add(steps.max(1)));
+                    };
+                    total_steps = total_steps.saturating_add(steps.max(1));
+                    if elems.len() == elems.capacity() && elems.try_reserve(1).is_err() {
+                        return Err(total_steps);
+                    }
+                    elems.push(Value::Int(crate::value_identity::Number::from(out).boxed()));
+                }
+                return Ok(total_steps.max(1));
+            }
+        }
+        while let Some((_, v)) = cursor.next() {
+            let rem = max_steps.saturating_sub(total_steps);
+            if rem == 0 {
+                return Err(total_steps);
+            }
+            let (out, steps) =
+                match self.execute(captured, &[v], rem, val_stack, locals_buf, call_stack) {
+                    Ok(res) => res,
+                    Err(steps) => return Err(total_steps.saturating_add(steps)),
+                };
+            total_steps = total_steps.saturating_add(steps);
+            if elems.len() == elems.capacity() && elems.try_reserve(1).is_err() {
+                return Err(total_steps);
+            }
+            elems.push(Value::Int(crate::value_identity::Number::from(out).boxed()));
+        }
+        Ok(total_steps.max(1))
+    }
+
+    /// Executes a `FastIntBlock` across an entire `IntSeq.fold` loop with hoisted `[i64; 16]`
+    /// captures and zero per-element `Vec` churn.
+    #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn execute_fold_int_seq(
+        &self,
+        cursor: &mut crate::int_seq::Cursor,
+        mut acc: i64,
+        captured: &[i64],
+        max_steps: usize,
+        val_stack: &mut Vec<i64>,
+        locals_buf: &mut Vec<i64>,
+        call_stack: &mut Vec<(u32, u32)>,
+    ) -> Result<(i64, usize), usize> {
+        let mut total_steps = 0usize;
+        if !self.has_self_calls && captured.len() <= 16 {
+            let mut cap_arr = [0i64; 16];
+            let cap_len = captured.len();
+            cap_arr[..cap_len].copy_from_slice(captured);
+            let cap_slice = &cap_arr[..cap_len];
+            if let Some(tree) = &self.tree
+                && tree.arity == 2
+            {
+                let step_cost = self.ops.len().max(1);
+                let nodes = &tree.nodes;
+                let root = tree.root;
+                let mut dummy_budget = usize::MAX;
+                while let Some((_, v)) = cursor.next() {
+                    let next_steps = total_steps.saturating_add(step_cost);
+                    if next_steps > max_steps {
+                        return Err(total_steps);
+                    }
+                    total_steps = next_steps;
+                    let args = [acc, v, 0, 0];
+                    let TreeEval::Ok(out) =
+                        eval_tree_n(nodes, root, root, &args, cap_slice, 0, &mut dummy_budget)
+                    else {
+                        return Err(total_steps);
+                    };
+                    acc = out;
+                }
+                return Ok((acc, total_steps.max(1)));
+            }
+        }
+        while let Some((_, v)) = cursor.next() {
+            let rem = max_steps.saturating_sub(total_steps);
+            if rem == 0 {
+                return Err(total_steps);
+            }
+            let (out, steps) =
+                match self.execute(captured, &[acc, v], rem, val_stack, locals_buf, call_stack) {
+                    Ok(res) => res,
+                    Err(steps) => return Err(total_steps.saturating_add(steps)),
+                };
+            total_steps = total_steps.saturating_add(steps);
+            acc = out;
+        }
+        Ok((acc, total_steps.max(1)))
+    }
+
+    /// Stack-allocated non-recursive `FastIntOp` executor for blocks with <= 16 locals and <= 16 stack depth.
+    fn execute_ops_fixed(
+        &self,
+        captured: &[i64],
+        args: &[i64],
+        max_steps: usize,
+        steps_out: &mut usize,
+    ) -> Option<i64> {
+        let mut locals = [0i64; 16];
+        let mut l_len = captured.len();
+        if l_len + args.len() > 16 {
+            return None;
+        }
+        locals[..l_len].copy_from_slice(captured);
+        locals[l_len..l_len + args.len()].copy_from_slice(args);
+        l_len += args.len();
+
+        let mut stack = [0i64; 16];
+        let mut s_len = 0usize;
+        let ops = self.ops.as_slice();
+        let consts = self.consts.as_slice();
+        let mut pc = 0usize;
+
+        while *steps_out < max_steps {
+            let op = *ops.get(pc)?;
+            *steps_out += 1;
+            match op {
+                FastIntOp::LoadLocal(depth) => {
+                    let idx = l_len.checked_sub(1 + depth as usize)?;
+                    if s_len >= 16 {
+                        return None;
+                    }
+                    stack[s_len] = locals[idx];
+                    s_len += 1;
+                    pc += 1;
+                }
+                FastIntOp::StoreLocal(depth) => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    let idx = l_len.checked_sub(1 + depth as usize)?;
+                    locals[idx] = stack[s_len];
+                    pc += 1;
+                }
+                FastIntOp::BindNewLocal => {
+                    if s_len == 0 || l_len >= 16 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    locals[l_len] = stack[s_len];
+                    l_len += 1;
+                    pc += 1;
+                }
+                FastIntOp::PopLocal => {
+                    if l_len == 0 {
+                        return None;
+                    }
+                    l_len -= 1;
+                    pc += 1;
+                }
+                FastIntOp::ConstSmall(k) => {
+                    if s_len >= 16 {
+                        return None;
+                    }
+                    stack[s_len] = i64::from(k);
+                    s_len += 1;
+                    pc += 1;
+                }
+                FastIntOp::ConstPool(idx) => {
+                    if s_len >= 16 {
+                        return None;
+                    }
+                    stack[s_len] = *consts.get(idx as usize)?;
+                    s_len += 1;
+                    pc += 1;
+                }
+                FastIntOp::Add => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    stack[s_len - 1] = stack[s_len - 1].checked_add(stack[s_len])?;
+                    pc += 1;
+                }
+                FastIntOp::Sub => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    stack[s_len - 1] = stack[s_len - 1].checked_sub(stack[s_len])?;
+                    pc += 1;
+                }
+                FastIntOp::Mul => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    stack[s_len - 1] = stack[s_len - 1].checked_mul(stack[s_len])?;
+                    pc += 1;
+                }
+                FastIntOp::AddConst(k) => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    stack[s_len - 1] = stack[s_len - 1].checked_add(i64::from(k))?;
+                    pc += 1;
+                }
+                FastIntOp::SubConst(k) => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    stack[s_len - 1] = stack[s_len - 1].checked_sub(i64::from(k))?;
+                    pc += 1;
+                }
+                FastIntOp::Lt => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] < stack[s_len]);
+                    pc += 1;
+                }
+                FastIntOp::Le => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] <= stack[s_len]);
+                    pc += 1;
+                }
+                FastIntOp::Gt => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] > stack[s_len]);
+                    pc += 1;
+                }
+                FastIntOp::Ge => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] >= stack[s_len]);
+                    pc += 1;
+                }
+                FastIntOp::Eq => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] == stack[s_len]);
+                    pc += 1;
+                }
+                FastIntOp::Ne => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] != stack[s_len]);
+                    pc += 1;
+                }
+                FastIntOp::LtConst(k) => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] < i64::from(k));
+                    pc += 1;
+                }
+                FastIntOp::LeConst(k) => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] <= i64::from(k));
+                    pc += 1;
+                }
+                FastIntOp::GtConst(k) => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] > i64::from(k));
+                    pc += 1;
+                }
+                FastIntOp::GeConst(k) => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    stack[s_len - 1] = i64::from(stack[s_len - 1] >= i64::from(k));
+                    pc += 1;
+                }
+                FastIntOp::Jump(target) => pc = target as usize,
+                FastIntOp::JumpIfFalse(target) => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    pc = if stack[s_len] != 0 {
+                        pc + 1
+                    } else {
+                        target as usize
+                    };
+                }
+                FastIntOp::Pop => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    s_len -= 1;
+                    pc += 1;
+                }
+                FastIntOp::Dup => {
+                    if s_len == 0 || s_len >= 16 {
+                        return None;
+                    }
+                    stack[s_len] = stack[s_len - 1];
+                    s_len += 1;
+                    pc += 1;
+                }
+                FastIntOp::Swap => {
+                    if s_len < 2 {
+                        return None;
+                    }
+                    stack.swap(s_len - 1, s_len - 2);
+                    pc += 1;
+                }
+                FastIntOp::CallSelf(_) => return None,
+                FastIntOp::Return => {
+                    if s_len == 0 {
+                        return None;
+                    }
+                    return Some(stack[s_len - 1]);
+                }
+            }
+        }
+        None
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1628,7 +2202,7 @@ pub(super) fn verify_fast_int_invocation(
         if let Some((decl_owner, decl_code)) = object.method_declaration
             && heap
                 .get(decl_owner)
-                .is_ok_and(|o| o.member_deprecations.contains_key(&decl_code))
+                .is_ok_and(|o| o.member_deprecations_contains(&decl_code))
         {
             return false;
         }
@@ -1667,6 +2241,353 @@ pub(super) fn verify_fast_int_invocation(
             };
             match recv_obj.cache_get_completed(&key) {
                 Some(Value::Function(resolved_id)) if *resolved_id == fn_id => {}
+                _ => return false,
+            }
+        }
+    }
+    true
+}
+
+#[inline]
+fn is_string_accepting_type(ty: &TypeCheck) -> bool {
+    match ty.resolved() {
+        TypeCheck::Any | TypeCheck::Unknown | TypeCheck::String | TypeCheck::NonNull => true,
+        TypeCheck::Alias(inner) | TypeCheck::GenericAlias(inner) => is_string_accepting_type(inner),
+        TypeCheck::NamedAlias {
+            arguments,
+            expanded: inner,
+            ..
+        } if arguments.is_empty() => is_string_accepting_type(inner),
+        TypeCheck::Nullable(inner) => is_string_accepting_type(inner),
+        _ => false,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum InterpPart {
+    Literal(Box<str>),
+    IntExpr(FastIntBlock),
+}
+
+/// Compact accelerator for 1-arg lambdas producing an interpolated string of
+/// UTF-8 string literals and pure-`i64` subexpressions (e.g. `(x) -> "row \(x + seed): ok"`).
+#[derive(Clone, Debug)]
+pub(super) struct FastStringInterpBlock {
+    pub parts: Box<[InterpPart]>,
+    pub bind_sites: Vec<usize>,
+    pub min_arity_no_capture: usize,
+    pub steps_per_iter: usize,
+    pub base_literal_bytes: usize,
+}
+
+impl FastStringInterpBlock {
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn compile(code: &[Instruction], arity: usize) -> Option<Self> {
+        if arity != 1 || code.is_empty() || code.len() > 256 {
+            return None;
+        }
+        // Reject any jumps in the outer interpolation frame (subexpressions are compiled below).
+        let mut pc = 0usize;
+        let mut bind_sites = Vec::new();
+        while pc < code.len() {
+            match &code[pc] {
+                Instruction::Observe(_) | Instruction::ObserveNativeLiteral { .. } => {
+                    pc += 1;
+                }
+                Instruction::LoadLocal(0) => {
+                    let mut next = pc + 1;
+                    while next < code.len()
+                        && matches!(
+                            code[next],
+                            Instruction::Observe(_) | Instruction::ObserveNativeLiteral { .. }
+                        )
+                    {
+                        next += 1;
+                    }
+                    if let Some(Instruction::BindLocal { depth: Some(0), ty }) = code.get(next) {
+                        if !is_int_accepting_type(ty) {
+                            return None;
+                        }
+                        bind_sites.push(next);
+                        pc = next + 1;
+                    } else {
+                        break;
+                    }
+                }
+                Instruction::BindLocal { depth: Some(0), ty } => {
+                    if !is_int_accepting_type(ty) {
+                        return None;
+                    }
+                    bind_sites.push(pc);
+                    pc += 1;
+                }
+                _ => break,
+            }
+        }
+        // Find trailing Return (preceded only by Observe / CheckType accepting String).
+        let mut end = code.len();
+        if !matches!(code.get(end.checked_sub(1)?), Some(Instruction::Return)) {
+            return None;
+        }
+        end -= 1;
+        while end > pc {
+            match &code[end - 1] {
+                Instruction::Observe(_) | Instruction::ObserveNativeLiteral { .. } => {
+                    end -= 1;
+                }
+                Instruction::CheckType(ty) if is_string_accepting_type(ty) => {
+                    end -= 1;
+                }
+                _ => break,
+            }
+        }
+        if end <= pc {
+            return None;
+        }
+        let mut parts = Vec::new();
+        let mut min_arity_no_capture = 0usize;
+        let mut base_literal_bytes = 0usize;
+
+        match &code[end - 1] {
+            Instruction::FinishInterpolation(expected_parts) => {
+                let finish_pc = end - 1;
+                let expected = *expected_parts;
+                if expected == 0 || expected > 32 {
+                    return None;
+                }
+                let mut cur = pc;
+                while cur < finish_pc {
+                    while cur < finish_pc
+                        && matches!(
+                            code[cur],
+                            Instruction::Observe(_) | Instruction::ObserveNativeLiteral { .. }
+                        )
+                    {
+                        cur += 1;
+                    }
+                    if cur >= finish_pc {
+                        break;
+                    }
+                    if let Instruction::Constant(Value::String(lit)) = &code[cur] {
+                        let s = lit.as_str()?;
+                        let mut next = cur + 1;
+                        while next < finish_pc
+                            && matches!(
+                                code[next],
+                                Instruction::Observe(_) | Instruction::ObserveNativeLiteral { .. }
+                            )
+                        {
+                            next += 1;
+                        }
+                        if next < finish_pc && matches!(code[next], Instruction::CheckInterpolate) {
+                            next += 1;
+                        }
+                        base_literal_bytes = base_literal_bytes.saturating_add(s.len());
+                        parts.push(InterpPart::Literal(Box::from(s)));
+                        cur = next;
+                        continue;
+                    }
+                    // Otherwise scan forward to the next CheckInterpolate boundary.
+                    let mut interp_pc = cur;
+                    while interp_pc < finish_pc
+                        && !matches!(code[interp_pc], Instruction::CheckInterpolate)
+                    {
+                        if matches!(
+                            code[interp_pc],
+                            Instruction::Jump(_)
+                                | Instruction::JumpIfFalse(_)
+                                | Instruction::FinishInterpolation(_)
+                        ) {
+                            return None;
+                        }
+                        interp_pc += 1;
+                    }
+                    if interp_pc >= finish_pc || interp_pc == cur {
+                        return None;
+                    }
+                    let mut sub = Vec::with_capacity(interp_pc - cur + 1);
+                    sub.extend_from_slice(&code[cur..interp_pc]);
+                    sub.push(Instruction::Return);
+                    let fb = FastIntBlock::compile(&sub, 1)?;
+                    if fb.has_self_calls || !fb.returns_int || !fb.bind_sites.is_empty() {
+                        return None;
+                    }
+                    min_arity_no_capture = min_arity_no_capture.max(fb.min_arity_no_capture);
+                    parts.push(InterpPart::IntExpr(fb));
+                    cur = interp_pc + 1;
+                }
+                if parts.len() != expected {
+                    return None;
+                }
+            }
+            Instruction::ToString => {
+                let to_str_pc = end - 1;
+                if to_str_pc <= pc {
+                    return None;
+                }
+                if code[pc..to_str_pc]
+                    .iter()
+                    .any(|i| matches!(i, Instruction::Jump(_) | Instruction::JumpIfFalse(_)))
+                {
+                    return None;
+                }
+                let mut sub = Vec::with_capacity(to_str_pc - pc + 1);
+                sub.extend_from_slice(&code[pc..to_str_pc]);
+                sub.push(Instruction::Return);
+                let fb = FastIntBlock::compile(&sub, 1)?;
+                if fb.has_self_calls || !fb.returns_int || !fb.bind_sites.is_empty() {
+                    return None;
+                }
+                min_arity_no_capture = fb.min_arity_no_capture;
+                parts.push(InterpPart::IntExpr(fb));
+            }
+            _ => return None,
+        }
+
+        Some(Self {
+            parts: parts.into_boxed_slice(),
+            bind_sites,
+            min_arity_no_capture,
+            steps_per_iter: (code.len() + 3).max(4),
+            base_literal_bytes,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn execute_map_int_seq(
+        &self,
+        cursor: &mut crate::int_seq::Cursor,
+        captured: &[i64],
+        max_steps: usize,
+        elems: &mut Vec<Value>,
+        val_stack: &mut Vec<i64>,
+        locals_buf: &mut Vec<i64>,
+        call_stack: &mut Vec<(u32, u32)>,
+    ) -> Result<(usize, usize), usize> {
+        let mut cap_arr = [0i64; 16];
+        let cap_len = captured.len();
+        let use_stack_cap = cap_len <= 16;
+        if use_stack_cap {
+            cap_arr[..cap_len].copy_from_slice(captured);
+        }
+        let cap_slice = if use_stack_cap {
+            &cap_arr[..cap_len]
+        } else {
+            captured
+        };
+        let mut total_steps = 0usize;
+        let mut total_str_bytes = 0usize;
+        let mut row_buf = String::with_capacity(self.base_literal_bytes.saturating_add(32));
+        let mut int_buf = [0u8; 24];
+        let mut dummy_budget = usize::MAX;
+        let step_cost = self.steps_per_iter;
+
+        while let Some((_, v)) = cursor.next() {
+            let next_steps = total_steps.saturating_add(step_cost);
+            if next_steps > max_steps {
+                return Err(total_steps);
+            }
+            total_steps = next_steps;
+            row_buf.clear();
+
+            for part in self.parts.iter() {
+                let chunk: &str = match part {
+                    InterpPart::Literal(lit) => lit,
+                    InterpPart::IntExpr(fb) => {
+                        let out = if use_stack_cap
+                            && let Some(tree) = &fb.tree
+                            && tree.arity == 1
+                        {
+                            match eval_tree_1(
+                                &tree.nodes,
+                                tree.root,
+                                tree.root,
+                                v,
+                                cap_slice,
+                                0,
+                                &mut dummy_budget,
+                            ) {
+                                TreeEval::Ok(n) => n,
+                                _ => return Err(total_steps),
+                            }
+                        } else if use_stack_cap && cap_len < 16 {
+                            let mut sub_steps = 0usize;
+                            match fb.execute_ops_fixed(cap_slice, &[v], 256, &mut sub_steps) {
+                                Some(n) => n,
+                                None => return Err(total_steps),
+                            }
+                        } else {
+                            match fb.execute(
+                                cap_slice,
+                                &[v],
+                                256,
+                                val_stack,
+                                locals_buf,
+                                call_stack,
+                            ) {
+                                Ok((n, _)) => n,
+                                Err(_) => return Err(total_steps),
+                            }
+                        };
+                        super::format_i64_buf(out, &mut int_buf)
+                    }
+                };
+                if row_buf.len().saturating_add(chunk.len()) > super::MAX_STRING_CONCAT_BYTES {
+                    return Err(total_steps);
+                }
+                row_buf.push_str(chunk);
+            }
+            total_str_bytes = total_str_bytes.saturating_add(row_buf.len());
+            let rendered = PklString::from(row_buf.as_str());
+            if elems.len() == elems.capacity() && elems.try_reserve(1).is_err() {
+                return Err(total_steps);
+            }
+            elems.push(Value::String(rendered));
+        }
+        Ok((total_steps.max(1), total_str_bytes))
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), inline)]
+#[cfg_attr(target_arch = "wasm32", inline(never))]
+pub(super) fn verify_fast_interp_invocation(
+    fast_interp: &FastStringInterpBlock,
+    block_id: usize,
+    object: &Object,
+    heap: &Heap,
+    executable_roots: &super::ExecutableRoots,
+    captured_out: &mut Vec<i64>,
+) -> bool {
+    captured_out.clear();
+    let arity = object.function.as_ref().map_or(0, |f| f.arity);
+    if arity != 1 {
+        return false;
+    }
+    if fast_interp.min_arity_no_capture > arity {
+        if fast_interp.min_arity_no_capture > arity.saturating_add(object.environment.locals.len())
+        {
+            return false;
+        }
+        for local in &object.environment.locals {
+            if let Value::Int(n) = local {
+                captured_out.push(n.get());
+            } else {
+                return false;
+            }
+        }
+    }
+    if !fast_interp.bind_sites.is_empty() {
+        let Some(owner) = object
+            .environment
+            .executable_owner
+            .or_else(|| executable_roots.get(&block_id).copied())
+        else {
+            return false;
+        };
+        for &site_pc in &fast_interp.bind_sites {
+            match heap.local_kind(owner, (block_id, site_pc)) {
+                Ok(Some(identity::SlotKind::Long | identity::SlotKind::Object)) => {}
                 _ => return false,
             }
         }

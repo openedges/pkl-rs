@@ -677,6 +677,11 @@ impl ImportGraphAnalysis {
     pub fn take_pending_glob(&mut self) -> Option<PendingGlobInfo> {
         self.pending_glob.take()
     }
+    pub fn active_glob_site(&self) -> Option<ImportSite> {
+        self.active_glob
+            .as_ref()
+            .map(|active| Self::site(&active.node, &active.entry))
+    }
     pub fn complete_glob(&mut self, matched_uris: Vec<PklString>) {
         let Some(ActiveGlob { mut node, entry: _ }) = self.active_glob.take() else {
             return;

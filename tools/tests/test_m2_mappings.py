@@ -91,7 +91,7 @@ class ReviewedMappingTests(unittest.TestCase):
 
     def test_baseline_and_schema_cannot_be_silently_changed(self):
         for field, value in [('schema_version', True), ('schema_version', 2),
-                             ('baseline', dict(self.baseline, version='0.33.0')),
+                             ('baseline', dict(self.baseline, version='0.33.1')),
                              ('requirements', {}), ('allow_incomplete', True)]:
             mapping = copy.deepcopy(self.mapping)
             mapping[field] = value

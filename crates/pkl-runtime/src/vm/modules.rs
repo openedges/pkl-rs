@@ -130,11 +130,13 @@ pub(super) enum CachedModule {
 
 #[inline(always)]
 fn is_clean_cache_uri(uri: &PklString) -> bool {
-    uri.as_str().is_some_and(|s| {
-        crate::host::resources::is_clean_file_uri(s)
-            || (s.starts_with("pkl:")
-                && s.is_ascii()
-                && !s.bytes().any(|b| matches!(b, b'%' | b'?' | b'#' | b'\\')))
+    uri.as_utf8_bytes().is_some_and(|bytes| {
+        crate::host::resources::is_clean_file_uri_bytes(bytes)
+            || bytes == b"repl:text"
+            || (bytes.starts_with(b"pkl:")
+                && bytes
+                    .iter()
+                    .all(|&b| b.is_ascii() && !matches!(b, b'%' | b'?' | b'#' | b'\\')))
     })
 }
 
@@ -180,6 +182,9 @@ impl ModuleCache {
     #[inline]
     pub fn get_ref(&self, uri: &PklString) -> Option<&CachedModule> {
         if self.all_clean {
+            if self.small.is_empty() {
+                return None;
+            }
             for (u, v) in self.small.iter().rev() {
                 if u == uri {
                     return Some(v);
@@ -343,7 +348,10 @@ pub(crate) fn source_text_hash(text: &SourceText) -> u64 {
     hash
 }
 
-const MAX_FRONTEND_ENTRIES: usize = 32;
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_FRONTEND_ENTRIES: usize = 128;
+#[cfg(target_arch = "wasm32")]
+const MAX_FRONTEND_ENTRIES: usize = 64;
 
 fn frontend_cache() -> &'static std::sync::Mutex<Vec<CachedFrontendEntry>> {
     static CACHE: std::sync::OnceLock<std::sync::Mutex<Vec<CachedFrontendEntry>>> =
@@ -438,8 +446,14 @@ struct CachedCompiledUnit {
 }
 
 const MAX_CACHED_UNIT_BLOCKS: usize = 8192;
-const MAX_TOTAL_CACHED_UNIT_BLOCKS: usize = 32768;
-const MAX_CACHED_UNITS: usize = 32;
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_TOTAL_CACHED_UNIT_BLOCKS: usize = 262_144;
+#[cfg(target_arch = "wasm32")]
+const MAX_TOTAL_CACHED_UNIT_BLOCKS: usize = 65_536;
+#[cfg(not(target_arch = "wasm32"))]
+const MAX_CACHED_UNITS: usize = 256;
+#[cfg(target_arch = "wasm32")]
+const MAX_CACHED_UNITS: usize = 64;
 
 fn compiled_unit_cache() -> &'static std::sync::Mutex<Vec<CachedCompiledUnit>> {
     static CACHE: std::sync::OnceLock<std::sync::Mutex<Vec<CachedCompiledUnit>>> =
@@ -688,6 +702,9 @@ struct CachedCompiledQuery {
     raw_value: bool,
     power_assertions: bool,
     unit_id: u32,
+    units_start: usize,
+    primary_template: usize,
+    primary_class_id: usize,
     blocks_start: usize,
     objects_start: usize,
     recipes_start: usize,
@@ -698,6 +715,7 @@ struct CachedCompiledQuery {
     metadata: Arc<Vec<BlockMetadata>>,
     objects: Arc<Vec<Vec<Member>>>,
     type_recipes: Arc<Vec<type_resolution::TypeRecipe>>,
+    unit_delta: Option<ModuleUnit>,
     declaration_sources: Arc<[(usize, crate::syntax::DeclarationSource)]>,
     reflection_annotations: Vec<((PklString, Span), usize)>,
     alias_definitions: Vec<(usize, type_resolution::AliasDefinition)>,
@@ -773,17 +791,21 @@ impl Vm {
         crate::host::resources::validate_module_key_uri(&source.uri)?;
         let program = Arc::make_mut(&mut self.program);
         program.seal_code_segment();
-        let mut code = vec![Instruction::LoadPrimary(Arc::new(source))];
-        if expression.original() == "output.text" {
-            code.extend([
+        let code = if expression.original() == "output.text" {
+            vec![
+                Instruction::LoadPrimary(Arc::new(source)),
                 Instruction::GetMember("output".into()),
                 Instruction::CheckModuleOutput,
                 Instruction::GetMember("text".into()),
-            ]);
+                Instruction::Return,
+            ]
         } else {
-            code.push(Instruction::EvaluateQuery(Box::new(expression)));
-        }
-        code.push(Instruction::Return);
+            vec![
+                Instruction::LoadPrimary(Arc::new(source)),
+                Instruction::EvaluateQuery(Box::new(expression)),
+                Instruction::Return,
+            ]
+        };
         let entry = program.alloc_block(code, BlockMetadata::default())?;
         program.seal_code_segment();
         self.public_operation_entries.insert(entry);
@@ -802,7 +824,8 @@ impl Vm {
         crate::host::resources::validate_module_key_uri(&source.uri)?;
         let program = Arc::make_mut(&mut self.program);
         program.seal_code_segment();
-        let mut code = vec![Instruction::LoadPrimary(Arc::new(source))];
+        let mut code = Vec::with_capacity(6);
+        code.push(Instruction::LoadPrimary(Arc::new(source)));
         match expression.original().as_str() {
             Some("module") => {}
             Some("output.text") => code.extend([
@@ -1037,10 +1060,14 @@ impl Vm {
             self.state = State::Running;
             return Ok(());
         }
-        let declaration = self.program.units[unit.0 as usize].clone();
-        let source = declaration
-            .source
-            .ok_or_else(|| invalid("query module has no source"))?;
+        let (source, primary_template, primary_class_id) = {
+            let decl = &self.program.units[unit.0 as usize];
+            let source = decl
+                .source
+                .clone()
+                .ok_or_else(|| invalid("query module has no source"))?;
+            (source, decl.template, decl.class_id)
+        };
         let program = Arc::make_mut(&mut self.program);
         program.align_metadata()?;
         let arena = query_lifecycle::CodeArena::begin(program);
@@ -1068,6 +1095,9 @@ impl Vm {
                 e.expr_hash == expr_hash
                     && e.module_text_hash == mod_hash
                     && e.unit_id == unit.0
+                    && e.units_start == units_start
+                    && e.primary_template == primary_template
+                    && e.primary_class_id == primary_class_id
                     && e.raw_value == raw_value
                     && e.power_assertions == power_assertions
                     && e.blocks_start == blocks_start
@@ -1086,6 +1116,7 @@ impl Vm {
                 Arc::clone(&cached.metadata),
                 Arc::clone(&cached.objects),
                 Arc::clone(&cached.type_recipes),
+                cached.unit_delta.clone(),
                 Arc::clone(&cached.declaration_sources),
                 cached.reflection_annotations.clone(),
                 cached.alias_definitions.clone(),
@@ -1103,6 +1134,7 @@ impl Vm {
             metadata_seg,
             objects_seg,
             recipes_seg,
+            unit_delta,
             decl_sources,
             refl_annots,
             alias_defs,
@@ -1115,6 +1147,9 @@ impl Vm {
             program.metadata.push_sealed_segment(metadata_seg)?;
             program.objects.push_sealed_segment(objects_seg)?;
             program.type_recipes.push_sealed_segment(recipes_seg)?;
+            if let Some(unit_delta) = unit_delta {
+                program.units.try_push(unit_delta)?;
+            }
             program.next_declaration = next_decl_after;
             if !decl_sources.is_empty() {
                 program
@@ -1135,6 +1170,7 @@ impl Vm {
             }
             entry
         } else {
+            let declaration = self.program.units[unit.0 as usize].clone();
             let parsed_owned;
             let module: &crate::syntax::Module = match declaration
                 .build
@@ -1152,6 +1188,10 @@ impl Vm {
                 }
             };
             let program = Arc::make_mut(&mut self.program);
+            program.blocks.seal();
+            program.metadata.seal();
+            program.objects.seal();
+            program.type_recipes.seal();
             let before_decl_len = program.declaration_sources.len();
             let before_refl_len = program.reflection_annotations.len();
             let before_alias_len = program.alias_definitions.len();
@@ -1196,12 +1236,15 @@ impl Vm {
             let blocks_end = program.blocks.next_id();
             let objects_end = program.objects.next_id();
             let recipes_end = program.type_recipes.next_id();
+            let units_end = program.units.next_id();
             if cacheable_query
-                && program.units.next_id() == units_start
+                && (units_end == units_start || units_end == units_start + 1)
                 && blocks_end.saturating_sub(blocks_start) <= 128
                 && program.base_mixin_declaration == before_base_mixin
                 && program.metadata.next_id() == blocks_end
             {
+                let unit_delta =
+                    (units_end == units_start + 1).then(|| program.units[units_start].clone());
                 let decl_delta: Vec<_> = program
                     .declaration_sources
                     .range(blocks_start..blocks_end)
@@ -1262,6 +1305,9 @@ impl Vm {
                         raw_value,
                         power_assertions,
                         unit_id: unit.0,
+                        units_start,
+                        primary_template,
+                        primary_class_id,
                         blocks_start,
                         objects_start,
                         recipes_start,
@@ -1272,6 +1318,7 @@ impl Vm {
                         metadata: metadata_seg,
                         objects: objects_seg,
                         type_recipes: recipes_seg,
+                        unit_delta,
                         declaration_sources: Arc::from(decl_delta),
                         reflection_annotations: refl_delta,
                         alias_definitions: alias_delta,

@@ -1215,3 +1215,627 @@ zwCap = Regex("(|a){2}b").matchEntire("ab").groups[1].value
     );
     assert!(String::from_utf8_lossy(&interp.stdout).contains("res = \"2\""));
 }
+
+#[test]
+fn wave3_strict_map_value_replacement_and_immutability() {
+    let assert_type_err = |uri: &str, src: &str, label: &str| {
+        let out = eval_single(uri, src);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_ne!(
+            out.exit_code,
+            0,
+            "{label}: expected type error, got exit 0 with stdout:\n{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(
+            stderr.contains("Expected value of type `Int`, but got type `String`."),
+            "{label}: unexpected stderr:\n{stderr}"
+        );
+    };
+
+    // 1. Map<String, Listing<Int>>: subscript, direct rendering, and .values.toList()
+    assert_type_err(
+        "file:///wave3_map_listing_sub.pkl",
+        r#"
+local raw = Map("a", new Listing { "NOT_AN_INT" })
+local m: Map<String, Listing<Int>> = raw
+res = m["a"][0]
+"#,
+        "Map<String, Listing<Int>> subscript",
+    );
+    assert_type_err(
+        "file:///wave3_map_listing_render.pkl",
+        r#"
+local raw = Map("a", new Listing { "NOT_AN_INT" })
+m: Map<String, Listing<Int>> = raw
+"#,
+        "Map<String, Listing<Int>> direct render",
+    );
+    assert_type_err(
+        "file:///wave3_map_listing_values.pkl",
+        r#"
+local raw = Map("a", new Listing { "NOT_AN_INT" })
+local m: Map<String, Listing<Int>> = raw
+res = m.values.toList()[0][0]
+"#,
+        "Map<String, Listing<Int>> .values.toList()",
+    );
+
+    // 2. Map<String, Mapping<String, Int>>
+    assert_type_err(
+        "file:///wave3_map_mapping.pkl",
+        r#"
+local raw = Map("a", new Mapping { ["k"] = "NOT_AN_INT" })
+local m: Map<String, Mapping<String, Int>> = raw
+res = m["a"]["k"]
+"#,
+        "Map<String, Mapping<String, Int>>",
+    );
+
+    // 3. Nested List<Listing<Int>>, Map<String, Listing<Int>>, Pair<Int, Listing<Int>>
+    assert_type_err(
+        "file:///wave3_map_list_listing.pkl",
+        r#"
+local raw = Map("a", List(new Listing { "NOT_AN_INT" }))
+local m: Map<String, List<Listing<Int>>> = raw
+res = m["a"][0][0]
+"#,
+        "Map<String, List<Listing<Int>>>",
+    );
+    assert_type_err(
+        "file:///wave3_map_map_listing.pkl",
+        r#"
+local raw = Map("a", Map("b", new Listing { "NOT_AN_INT" }))
+local m: Map<String, Map<String, Listing<Int>>> = raw
+res = m["a"]["b"][0]
+"#,
+        "Map<String, Map<String, Listing<Int>>>",
+    );
+    assert_type_err(
+        "file:///wave3_map_pair_listing.pkl",
+        r#"
+local raw = Map("a", Pair(1, new Listing { "NOT_AN_INT" }))
+local m: Map<String, Pair<Int, Listing<Int>>> = raw
+res = m["a"].second[0]
+"#,
+        "Map<String, Pair<Int, Listing<Int>>>",
+    );
+
+    // 4. Post-remove() Map cast to Map<String, Listing<Int>>
+    assert_type_err(
+        "file:///wave3_map_remove_cast.pkl",
+        r#"
+local raw = Map("x", new Listing { 1 }, "a", new Listing { "NOT_AN_INT" }, "b", new Listing { 2 }).remove("x")
+local m: Map<String, Listing<Int>> = raw
+res = if (m["b"][0] == 2) m["a"][0] else 0
+"#,
+        "post-remove Map<String, Listing<Int>>",
+    );
+    // Also post-put() replacement Map cast
+    assert_type_err(
+        "file:///wave3_map_put_cast.pkl",
+        r#"
+local raw = Map("a", new Listing { 1 }).put("a", new Listing { "NOT_AN_INT" })
+local m: Map<String, Listing<Int>> = raw
+res = m["a"][0]
+"#,
+        "post-put Map<String, Listing<Int>>",
+    );
+
+    // 5. Immutability (COW): casting `raw` to `m: Map<String, Listing<Int>>` must NOT mutate `raw`
+    let immut = eval_single(
+        "file:///wave3_map_immut_raw.pkl",
+        r#"
+local raw = Map("a", new Listing { "NOT_AN_INT" }, "b", new Listing { 7 })
+local m: Map<String, Listing<Int>> = raw
+mLen = m.length
+mValid = m["b"][0]
+rawVal = raw["a"][0]
+"#,
+    );
+    assert_eq!(
+        immut.exit_code,
+        0,
+        "stderr:\n{}",
+        String::from_utf8_lossy(&immut.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&immut.stdout);
+    assert!(stdout.contains("mLen = 2"), "{stdout}");
+    assert!(stdout.contains("mValid = 7"), "{stdout}");
+    assert!(stdout.contains("rawVal = \"NOT_AN_INT\""), "{stdout}");
+
+    // And in the same module, verifying `raw["a"][0]` stays "NOT_AN_INT" while `m["a"][0]` rejects
+    assert_type_err(
+        "file:///wave3_map_immut_both.pkl",
+        r#"
+local raw = Map("a", new Listing { "NOT_AN_INT" })
+local m: Map<String, Listing<Int>> = raw
+local rawOk = raw["a"][0] == "NOT_AN_INT"
+res = if (rawOk) m["a"][0] else 0
+"#,
+        "immutability: raw stays uncast while cast m enforces Int",
+    );
+}
+
+#[test]
+fn round5_fast_string_interp_prologue_utf8_and_captured_local() {
+    let res = eval_single(
+        "file:///round5_fast_interp.pkl",
+        r#"
+local seed = 100
+rows = IntSeq(1, 5).map((i) -> "row \(i + seed): 한글 😀").join("\n")
+empty = IntSeq(5, 1).map((i) -> "v=\(i)").join(",")
+single = IntSeq(3, 3).map((i) -> "v=\(i)").join(",")
+rev = IntSeq(3, 1).step(-1).map((i) -> "n\(i)").join("-")
+"#,
+    );
+    assert_eq!(
+        res.exit_code,
+        0,
+        "stderr:\n{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&res.stdout);
+    let expected_rows = "\
+rows = \"\"\"
+  row 101: 한글 😀
+  row 102: 한글 😀
+  row 103: 한글 😀
+  row 104: 한글 😀
+  row 105: 한글 😀
+  \"\"\"";
+    assert!(stdout.contains(expected_rows), "unexpected rows:\n{stdout}");
+    assert!(stdout.contains("empty = \"\""), "{stdout}");
+    assert!(stdout.contains("single = \"v=3\""), "{stdout}");
+    assert!(stdout.contains("rev = \"n3-n2-n1\""), "{stdout}");
+}
+
+#[test]
+fn round5_set_to_list_and_map_keys_to_list_preserve_insertion_order() {
+    let res = eval_single(
+        "file:///round5_set_order.pkl",
+        r#"
+local built = IntSeq(1, 16).fold(Map(), (acc, i) -> acc.put("key_\(i * 17 % 19)_\(i)", i))
+fused = built.keys.toList().join(",")
+local keySet = built.keys
+separate = keySet.toList().join(",")
+sameOrder = fused == separate
+expected = IntSeq(1, 16).map((i) -> "key_\(i * 17 % 19)_\(i)").join(",")
+matchesExpected = fused == expected
+"#,
+    );
+    assert_eq!(
+        res.exit_code,
+        0,
+        "stderr:\n{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&res.stdout);
+    assert!(stdout.contains("sameOrder = true"), "{stdout}");
+    assert!(stdout.contains("matchesExpected = true"), "{stdout}");
+}
+
+#[test]
+fn round5_dynamic_to_map_fast_path_edge_cases() {
+    let res = eval_single(
+        "file:///round5_dynamic_to_map.pkl",
+        r#"
+import "pkl:yaml"
+
+local d1 = new Dynamic {
+  a = 1
+  b = List(2, 3)
+  c = Map("x", 4)
+}
+// First call forces shallowly via conversion_next; second call hits already-cached fast path.
+m1First = d1.toMap()
+m1Second = d1.toMap()
+sameBoth = m1First == m1Second
+
+local d2 = new Dynamic {
+  local secret = 99
+  default = "fallback"
+  alpha = 10
+  ["beta"] = 20
+}
+m2Keys = d2.toMap().keys.toList().join(",")
+m2Alpha = d2.toMap()["alpha"]
+m2Beta = d2.toMap()["beta"]
+
+class WithHidden {
+  hidden secret = 99
+  alpha = 10
+}
+mTypedKeys = new WithHidden {}.toMap().keys.toList().join(",")
+
+local d3 = new Dynamic {
+  dup = 1
+  ["dup"] = 2
+}
+m3Dup = d3.toMap()["dup"]
+
+local parsed = new yaml.Parser {}.parse("first: 1\nsecond: two\nthird: true\n")
+mYaml = parsed.toMap()
+mYamlKeys = mYaml.keys.toList().join(",")
+"#,
+    );
+    assert_eq!(
+        res.exit_code,
+        0,
+        "stderr:\n{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&res.stdout);
+    assert!(stdout.contains("sameBoth = true"), "{stdout}");
+    assert!(stdout.contains("m2Keys = \"alpha,beta\""), "{stdout}");
+    assert!(stdout.contains("m2Alpha = 10"), "{stdout}");
+    assert!(stdout.contains("m2Beta = 20"), "{stdout}");
+    assert!(stdout.contains("mTypedKeys = \"alpha\""), "{stdout}");
+    assert!(stdout.contains("m3Dup = 2"), "{stdout}");
+    assert!(
+        stdout.contains("mYamlKeys = \"first,second,third\""),
+        "{stdout}"
+    );
+
+    // An element throwing inside Dynamic must still throw during `.toMap()` even if a property was cached first.
+    let err = eval_single(
+        "file:///round5_dynamic_to_map_elem_err.pkl",
+        r#"
+local d = new Dynamic {
+  throw("boom-elem")
+  ok = 42
+}
+local pre = d.ok
+res = if (pre == 42) d.toMap() else Map()
+"#,
+    );
+    assert_ne!(err.exit_code, 0, "expected element error to fire");
+    let stderr = String::from_utf8_lossy(&err.stderr);
+    assert!(stderr.contains("boom-elem"), "unexpected stderr:\n{stderr}");
+}
+
+#[test]
+fn round5_constrained_type_fast_path_and_diagnostics() {
+    let ok = eval_single(
+        "file:///round5_constraints_ok.pkl",
+        r#"
+class Record {
+  name: String(!isEmpty && !isBlank)
+  slug: String(matches(Regex("^[a-z0-9-]+$")))
+  port: Int(isBetween(1, 65535))
+  count: Int(isPositive && this >= 1 && isOdd)
+  ratio: Float(isFinite && isBetween(0.0, 10.0) && this >= 1.0)
+}
+rec = new Record {
+  name = "alpha"
+  slug = "svc-01"
+  port = 8080
+  count = 3
+  ratio = 1.5
+}
+"#,
+    );
+    assert_eq!(
+        ok.exit_code,
+        0,
+        "stderr:\n{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+
+    // Constraint violation must still produce full Pkl constraint diagnostic.
+    let bad_port = eval_single(
+        "file:///round5_constraints_bad_port.pkl",
+        "port: Int(isBetween(1, 65535)) = 70000\n",
+    );
+    assert_ne!(bad_port.exit_code, 0);
+    let stderr = String::from_utf8_lossy(&bad_port.stderr);
+    assert!(
+        stderr.contains("Type constraint `isBetween(1, 65535)` violated."),
+        "unexpected stderr:\n{stderr}"
+    );
+
+    let bad_regex = eval_single(
+        "file:///round5_constraints_bad_regex.pkl",
+        "slug: String(matches(Regex(\"^[a-z]+$\"))) = \"BAD_123\"\n",
+    );
+    assert_ne!(bad_regex.exit_code, 0);
+    let stderr = String::from_utf8_lossy(&bad_regex.stderr);
+    assert!(
+        stderr.contains("Type constraint `matches(Regex(\"^[a-z]+$\"))` violated."),
+        "unexpected stderr:\n{stderr}"
+    );
+
+    // Lexical shadowing of `isPositive` must NOT be bypassed by the primitive constraint fast path.
+    let shadowed = eval_single(
+        "file:///round5_constraints_shadowed.pkl",
+        "local isPositive = false\nx: Int(isPositive) = 5\n",
+    );
+    assert_ne!(
+        shadowed.exit_code, 0,
+        "shadowed local isPositive = false must reject 5"
+    );
+    let stderr = String::from_utf8_lossy(&shadowed.stderr);
+    assert!(
+        stderr.contains("Type constraint `isPositive` violated."),
+        "unexpected stderr:\n{stderr}"
+    );
+}
+
+#[test]
+fn round5_strict_map_spread_and_for_generators() {
+    // 1. Exact minimized fuzz reproducer (#156) + Dynamic/Mapping/amended/double-map/empty/null/non-string/object-key/put/remove/nested/when spreads & for-generators
+    let res = eval_single(
+        "file:///round5_map_spread.pkl",
+        r#"
+local baseMap = Map("k1", 9, "k2", 11)
+dyn = new Dynamic { ...baseMap }
+mapping = new Mapping { ...baseMap }
+
+local m2 = Map("k3", 13, "k4", null)
+doubleDyn = new Dynamic {
+  ...baseMap
+  ...m2
+}
+amended = (new Mapping { ["k0"] = 0; ["k2"] = 999 }) {
+  ...baseMap
+}
+emptySpread = new Dynamic { ...Map() }
+
+local mutated = Map("a", 1, "b", 2, "c", 3).put("a", 10).put("d", 4).remove("b")
+mutatedSpread = new Mapping { ...mutated }
+mutatedForKv = new Mapping {
+  for (k, v in mutated) {
+    ["p_" + k] = v * 2
+  }
+}
+mutatedForV = new Listing {
+  for (v in mutated) {
+    v
+  }
+}
+
+// Non-string scalar keys + >5 object keys (exercises prepare_keys retry during spread)
+local intKeys = Map(1, "one", 2, null, 3, "three")
+intSpread = new Mapping { ...intKeys }
+
+local objMap = Map(
+  new Dynamic { a = 1 }, 10,
+  new Dynamic { a = 2 }, 20,
+  new Dynamic { a = 3 }, 30,
+  new Dynamic { a = 4 }, 40,
+  new Dynamic { a = 5 }, 50,
+  new Dynamic { a = 6 }, 60
+)
+objDyn = new Dynamic { ...objMap }
+objMapLen = objDyn.toMap().length
+objSum = new Listing {
+  for (k, v in objMap) {
+    k.a + v
+  }
+}.fold(0, (acc, x) -> acc + x)
+
+// Cast Map<String, Listing<Int>> spread + nested spread + when + ...set + ...list + ...repeat
+local typedMap: Map<String, Listing<Int>> = Map("x", new Listing { 7 }, "y", new Listing { 8 })
+typedSpread = new Mapping { ...typedMap }
+typedSum = typedSpread["x"][0] + typedSpread["y"][0]
+
+nestedWhen = new Dynamic {
+  when (true) {
+    ...baseMap
+    ...new Mapping {
+      ...Map("nested", 42)
+    }
+  }
+  when (false) {
+    ...Map("skipped", 99)
+  }
+}
+
+local baseSet = Set("s1", "s2", "s3")
+local baseList = List(10, 20)
+setSpread = new Listing { ...baseSet }
+listSpread = new Listing { ...baseList; ...baseList.repeat(2) }
+"#,
+    );
+    assert_eq!(
+        res.exit_code,
+        0,
+        "stderr:\n{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&res.stdout);
+    assert!(
+        stdout.contains("dyn {\n  [\"k1\"] = 9\n  [\"k2\"] = 11\n}"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("mapping {\n  [\"k1\"] = 9\n  [\"k2\"] = 11\n}"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(
+            "doubleDyn {\n  [\"k1\"] = 9\n  [\"k2\"] = 11\n  [\"k3\"] = 13\n  [\"k4\"] = null\n}"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("amended {\n  [\"k0\"] = 0\n  [\"k2\"] = 11\n  [\"k1\"] = 9\n}"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("emptySpread {}"), "{stdout}");
+    assert!(
+        stdout.contains("mutatedSpread {\n  [\"a\"] = 10\n  [\"c\"] = 3\n  [\"d\"] = 4\n}"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("mutatedForKv {\n  [\"p_a\"] = 20\n  [\"p_c\"] = 6\n  [\"p_d\"] = 8\n}"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("mutatedForV {\n  10\n  3\n  4\n}"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("intSpread {\n  [1] = \"one\"\n  [2] = null\n  [3] = \"three\"\n}"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("objMapLen = 6"), "{stdout}");
+    assert!(stdout.contains("objSum = 231"), "{stdout}");
+    assert!(stdout.contains("typedSum = 15"), "{stdout}");
+    assert!(
+        stdout.contains("nestedWhen {\n  [\"k1\"] = 9\n  [\"k2\"] = 11\n  [\"nested\"] = 42\n}"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("setSpread {\n  \"s1\"\n  \"s2\"\n  \"s3\"\n}"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("listSpread {\n  10\n  20\n  10\n  20\n  10\n  20\n}"),
+        "{stdout}"
+    );
+
+    // 2. Duplicate entry key when spreading a Map must error with exact Pkl diagnostic
+    let dup = eval_single(
+        "file:///round5_map_spread_dup.pkl",
+        r#"dyn = new Dynamic { ["k1"] = 1; ...Map("k1", 2) }"#,
+    );
+    assert_ne!(dup.exit_code, 0);
+    let dup_err = String::from_utf8_lossy(&dup.stderr);
+    assert!(
+        dup_err.contains(
+            "Cannot spread object because the enclosing object already has a declaration of entry key `\"k1\"`."
+        ),
+        "unexpected stderr:\n{dup_err}"
+    );
+
+    // 3. Spreading a Map into a Typed class or Listing must error with exact Pkl diagnostic
+    let typed_err = eval_single(
+        "file:///round5_map_spread_typed.pkl",
+        "class C { k1: Int = 1 }\nc = new C { ...Map(\"k1\", 2) }\n",
+    );
+    assert_ne!(typed_err.exit_code, 0);
+    let typed_stderr = String::from_utf8_lossy(&typed_err.stderr);
+    assert!(
+        typed_stderr.contains("Cannot spread value of type `Map` into object of type `test#C`."),
+        "unexpected stderr:\n{typed_stderr}"
+    );
+    assert!(
+        typed_stderr
+            .contains("`Map` can only be spread into objects of type `Dynamic` and `Mapping`."),
+        "unexpected stderr:\n{typed_stderr}"
+    );
+}
+
+#[test]
+fn round5_compiled_query_cache_hits_and_isolates_modules() {
+    let eval_fresh_expr = |uri: &str, src: &str, expr: &str| -> String {
+        let mut session = SourceSession::module_evaluator(SourceSessionOptions::default());
+        let spec = ModuleSourceSpec {
+            uri: PklString::from(uri),
+            contents: None,
+        };
+        session
+            .start_evaluation(spec, expr, 0, Some(5_000))
+            .unwrap();
+        let out = loop {
+            match session.poll(0, 4096) {
+                HostPoll::Yielded => {}
+                HostPoll::Ready(Ok(val)) => {
+                    break SourceSession::result_string(val).unwrap().to_string();
+                }
+                HostPoll::Ready(Err(err)) => panic!("unexpected eval error: {err:?}"),
+                HostPoll::Read { token, .. } => {
+                    session
+                        .complete_read(&token, Ok(pkl_runtime::resources::ReadResult::Missing), 0)
+                        .unwrap();
+                }
+                HostPoll::Module { token, request } => {
+                    let comp = if let Some(d) = default_completion(&request) {
+                        d
+                    } else {
+                        match &request.kind {
+                            ModuleRequestKind::SelectKey { id, uri, .. } => {
+                                ModuleCompletion::KeySelected(Ok(ModuleKey {
+                                    id: *id,
+                                    uri: uri.clone(),
+                                    kind: ModuleKeyKind::Host,
+                                    handle: "test".into(),
+                                }))
+                            }
+                            ModuleRequestKind::QueryCachePolicy { .. } => {
+                                ModuleCompletion::CachePolicy(Ok(true))
+                            }
+                            ModuleRequestKind::QueryFragmentPaths { .. } => {
+                                ModuleCompletion::FragmentPaths(Ok(false))
+                            }
+                            ModuleRequestKind::ResolveKey {
+                                key,
+                                resolved_key_id,
+                                ..
+                            }
+                            | ModuleRequestKind::Resolve {
+                                key,
+                                resolved_key_id,
+                                ..
+                            } => ModuleCompletion::KeyResolved(Ok(ResolvedModuleKey {
+                                id: *resolved_key_id,
+                                key: key.clone(),
+                                handle: "".into(),
+                                module: ResolvedModule {
+                                    original_uri: key.uri.clone(),
+                                    resolved_uri: key.uri.clone(),
+                                    source_uri: key.uri.clone(),
+                                },
+                            })),
+                            ModuleRequestKind::LoadSource { .. } => {
+                                ModuleCompletion::Source(Ok(ModuleSource {
+                                    text: SourceText::from(src),
+                                    inferred_name: "query_cache_test".into(),
+                                }))
+                            }
+                            _ => ModuleCompletion::Source(Err(ModuleHostError::NotFound)),
+                        }
+                    };
+                    session.complete_module(&token, comp, 0).unwrap();
+                }
+                other => panic!("unexpected poll: {other:?}"),
+            }
+        };
+        session.close();
+        out
+    };
+
+    let mod_a = "function run(x: Int) = x + 42\n";
+    let mod_b = "function run(x: Int) = x + 99\n";
+    let mod_c = "local k = 7\nfunction run(x: Int) = x + k\n";
+
+    // First call populates compiled_query_cache; second fresh evaluator hits it.
+    assert_eq!(
+        eval_fresh_expr("file:///round5_qcache_a.pkl", mod_a, "run(0)"),
+        "42"
+    );
+    assert_eq!(
+        eval_fresh_expr("file:///round5_qcache_a.pkl", mod_a, "run(0)"),
+        "42"
+    );
+    // Same URI & expression but different module text MUST NOT reuse stale cached code.
+    assert_eq!(
+        eval_fresh_expr("file:///round5_qcache_a.pkl", mod_b, "run(0)"),
+        "99"
+    );
+    // Different expression on same module text MUST evaluate independently.
+    assert_eq!(
+        eval_fresh_expr("file:///round5_qcache_a.pkl", mod_a, "run(1)"),
+        "43"
+    );
+    // Different module with extra local binding + repeated hit.
+    assert_eq!(
+        eval_fresh_expr("file:///round5_qcache_c.pkl", mod_c, "run(5)"),
+        "12"
+    );
+    assert_eq!(
+        eval_fresh_expr("file:///round5_qcache_c.pkl", mod_c, "run(5)"),
+        "12"
+    );
+}

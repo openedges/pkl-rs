@@ -21,7 +21,7 @@ class ManifestTests(unittest.TestCase):
         self.assertTrue(m2_manifest.full_gate_failures(manifest, []))
         self.assertEqual(sum(row['kind'] == 'semantic-family' for row in manifest['requirements']), 31)
         self.assertEqual(sum(row.get('upstream_case', {}).get('suite') == 'language-snippet'
-                             for row in manifest['cases']), 1074)
+                             for row in manifest['cases']), 1077)
         self.assertTrue(any(row['id'] == 'semantic:reference' for row in manifest['requirements']))
         self.assertTrue(any(row['id'] == 'semantic:tracing' for row in manifest['requirements']))
 

@@ -1,4 +1,4 @@
-//! Product WebAssembly bindings for Apple Pkl 0.33.0 (`@openedges/pkl-wasm`).
+//! Product WebAssembly bindings for Apple Pkl 0.33.1 (`@openedges/pkl-wasm`).
 //!
 //! All evaluation, formatting, schema extraction, REPL, static import-graph analysis,
 //! package verification, ZIP decompression, and `pkl-binary` decoding stay inside
@@ -78,7 +78,7 @@ pub fn wasm_extract_fact_spans(source: JsValue) -> Result<JsValue, JsValue> {
     test_runner::extract_fact_spans_js(&text)
 }
 
-/// Formats a single failing fact using Pkl 0.33.0's `format_fact_failure`.
+/// Formats a single failing fact using Pkl 0.33.1's `format_fact_failure`.
 #[wasm_bindgen(js_name = wasmFormatFactFailure)]
 pub fn wasm_format_fact_failure(
     expr_text: JsValue,
@@ -135,7 +135,7 @@ pub fn wasm_evaluate_examples(
     )
 }
 
-/// Renders `TestResults` with Pkl 0.33.0's `spec`, `minimal`, or `junit` reporter.
+/// Renders `TestResults` with Pkl 0.33.1's `spec`, `minimal`, or `junit` reporter.
 #[wasm_bindgen(js_name = wasmRenderTestReport)]
 pub fn wasm_render_test_report(
     results: JsValue,

@@ -889,12 +889,37 @@ impl HostSession {
     }
 
     fn request_id(&self, token: &str) -> Result<u64, RuntimeError> {
-        let mut parts = token.split(':');
-        let session = parse_canonical_u64(parts.next().ok_or_else(stale)?).ok_or_else(stale)?;
-        let context = parse_canonical_u64(parts.next().ok_or_else(stale)?).ok_or_else(stale)?;
-        let request = parse_canonical_u64(parts.next().ok_or_else(stale)?).ok_or_else(stale)?;
-        if parts.next().is_some()
-            || session != self.identity
+        let bytes = token.as_bytes();
+        let mut i = 0usize;
+        let mut parse_part = |end_colon: bool| -> Option<u64> {
+            let start = i;
+            let mut acc = 0u64;
+            while i < bytes.len() && bytes[i] != b':' {
+                let b = bytes[i];
+                if !b.is_ascii_digit() {
+                    return None;
+                }
+                acc = acc.checked_mul(10)?.checked_add(u64::from(b - b'0'))?;
+                i += 1;
+            }
+            let len = i - start;
+            if len == 0 || (len > 1 && bytes[start] == b'0') {
+                return None;
+            }
+            if end_colon {
+                if i >= bytes.len() || bytes[i] != b':' {
+                    return None;
+                }
+                i += 1;
+            } else if i != bytes.len() {
+                return None;
+            }
+            Some(acc)
+        };
+        let session = parse_part(true).ok_or_else(stale)?;
+        let context = parse_part(true).ok_or_else(stale)?;
+        let request = parse_part(false).ok_or_else(stale)?;
+        if session != self.identity
             || self
                 .contexts
                 .last()
@@ -973,38 +998,27 @@ impl HostSession {
     }
 
     fn record_cancelled_pending(&mut self) {
-        self.cancelled_reads.extend(
-            self.contexts
-                .iter()
-                .zip(self.vm.pending_requests())
-                .filter_map(|(context, request)| match request {
-                    Some(PendingRequest::Read(request)) => Some(self.token(context.id, request.id)),
-                    _ => None,
-                })
-                .collect::<Vec<_>>(),
-        );
-        self.cancelled_modules.extend(
-            self.contexts
-                .iter()
-                .zip(self.vm.pending_requests())
-                .filter_map(|(context, request)| match request {
-                    Some(PendingRequest::Module(request)) => {
-                        Some(self.token(context.id, request.id))
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>(),
-        );
-        self.cancelled_globs.extend(
-            self.contexts
-                .iter()
-                .zip(self.vm.pending_requests())
-                .filter_map(|(context, request)| match request {
-                    Some(PendingRequest::Glob(request)) => Some(self.token(context.id, request.id)),
-                    _ => None,
-                })
-                .collect::<Vec<_>>(),
-        );
+        if !self.vm.has_pending_requests() {
+            return;
+        }
+        let pending = self.vm.pending_requests();
+        for (context, request) in self.contexts.iter().zip(pending) {
+            match request {
+                Some(PendingRequest::Read(request)) => {
+                    self.cancelled_reads
+                        .push(self.token(context.id, request.id));
+                }
+                Some(PendingRequest::Module(request)) => {
+                    self.cancelled_modules
+                        .push(self.token(context.id, request.id));
+                }
+                Some(PendingRequest::Glob(request)) => {
+                    self.cancelled_globs
+                        .push(self.token(context.id, request.id));
+                }
+                _ => {}
+            }
+        }
     }
 
     fn terminate(&mut self, kind: ErrorKind, message: &str) {
@@ -1019,20 +1033,6 @@ impl HostSession {
             self.terminal = Some(error(kind, message));
         }
     }
-}
-fn parse_canonical_u64(s: &str) -> Option<u64> {
-    let bytes = s.as_bytes();
-    if bytes.is_empty() || (bytes.len() > 1 && bytes[0] == b'0') {
-        return None;
-    }
-    let mut acc = 0u64;
-    for &b in bytes {
-        if !b.is_ascii_digit() {
-            return None;
-        }
-        acc = acc.checked_mul(10)?.checked_add(u64::from(b - b'0'))?;
-    }
-    Some(acc)
 }
 fn error(kind: ErrorKind, message: &str) -> RuntimeError {
     RuntimeError::new(kind, message)

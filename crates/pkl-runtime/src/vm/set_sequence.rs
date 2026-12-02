@@ -457,7 +457,7 @@ impl Vm {
                 if obj.collection_kind == CollectionKind::List
                     && obj.parent.is_none()
                     && obj.list_elements.is_none()
-                    && let Some(base_len) = obj.repeat_base_len
+                    && let Some(base_len) = obj.repeat_base_len()
                     && obj.collection_members.len() < obj.length
                 {
                     if base_len == 0 || obj.length == 0 {
@@ -670,7 +670,10 @@ impl Vm {
                 let value = self.map_value(source, &key)?.ok_or_else(||RuntimeError::new(ErrorKind::Unsupported,"Map iterator lost its key; pinned Java Map.entry null/internal-error protocol remains unresolved."))?;
                 run.inner_cursor += 1;
                 let entry = Value::Object(self.heap.allocate(Object {
-                    foreign_map_entry: Some(Box::new([key, value])),
+                    cold: Some(Box::new(crate::heap::ObjectCold {
+                        foreign_map_entry: Some(Box::new([key, value])),
+                        ..crate::heap::ObjectCold::default()
+                    })),
                     ..Default::default()
                 }));
                 return self.set_sequence_insert(run, entry, 0, false);
@@ -915,7 +918,7 @@ impl Vm {
             if run.values.is_empty() || run.repeats <= 0 {
                 let object = self.heap.get_mut(builder)?;
                 object.length = 0;
-                object.repeat_base_len = Some(run.values.len());
+                object.cold_mut().repeat_base_len = Some(run.values.len());
                 let value = self.finish_set_sequence(&run)?;
                 return self.set_sequence_return(run.step, value);
             }
@@ -941,7 +944,7 @@ impl Vm {
             };
             let object = self.heap.get_mut(builder)?;
             object.length = total_count;
-            object.repeat_base_len = Some(run.values.len());
+            object.cold_mut().repeat_base_len = Some(run.values.len());
             if object
                 .collection_members
                 .try_reserve(count_to_populate)
@@ -1072,7 +1075,7 @@ impl Vm {
                 self.frames.last_mut().unwrap().set_sequence = Some(Box::new(run));
                 return self.invoke_function(callback, vec![value], false);
             } else if matches!(run.kind, FilterIsInstance) {
-                if matches!(&value, Value::Object(id) if self.heap.get(*id)?.foreign_map_entry.is_some())
+                if matches!(&value, Value::Object(id) if self.heap.get(*id)?.foreign_map_entry().is_some())
                 {
                     return Err(RuntimeError::new(
                         ErrorKind::Unsupported,
@@ -1088,8 +1091,7 @@ impl Vm {
                     .as_ref()
                     .ok_or_else(|| invalid("filter class metadata"))?;
                 let ty = prototype
-                    .builtin_type
-                    .as_deref()
+                    .builtin_type()
                     .cloned()
                     .unwrap_or_else(|| TypeCheck::Class {
                         module: class.module.clone(),

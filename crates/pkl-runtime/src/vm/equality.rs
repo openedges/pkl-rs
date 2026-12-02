@@ -102,12 +102,19 @@ fn atom(heap: &Heap, value: &Value) -> Result<Atom, RuntimeError> {
 }
 #[inline]
 pub(super) fn string_hash(value: &PklString) -> i32 {
-    if let Some(s) = value.as_str()
-        && s.is_ascii()
-    {
-        return s.bytes().fold(0i32, |hash, byte| {
-            hash.wrapping_mul(31).wrapping_add(i32::from(byte))
-        });
+    if let Some(bytes) = value.as_utf8_bytes() {
+        let mut hash = 0i32;
+        let mut all_ascii = true;
+        for &byte in bytes {
+            if byte >= 0x80 {
+                all_ascii = false;
+                break;
+            }
+            hash = hash.wrapping_mul(31).wrapping_add(i32::from(byte));
+        }
+        if all_ascii {
+            return hash;
+        }
     }
     value.encode_utf16().fold(0i32, |hash, unit| {
         hash.wrapping_mul(31).wrapping_add(i32::from(unit))
@@ -140,7 +147,7 @@ pub(crate) fn java_hash_on_heap(heap: &Heap, value: &Value) -> Result<Option<i32
             hash.wrapping_mul(31).wrapping_add(i32::from(*byte as i8))
         })),
         Value::Function(_) => None,
-        Value::TypeAlias(id) => heap.get(*id)?.type_alias.as_ref().map(|name| {
+        Value::TypeAlias(id) => heap.get(*id)?.type_alias().map(|name| {
             if name.contains("#") {
                 string_hash(name)
             } else {
@@ -158,7 +165,7 @@ impl Vm {
         Ok(matches!(
             object.collection_kind,
             CollectionKind::List | CollectionKind::Map | CollectionKind::Set
-        ) || object.foreign_map_entry.is_some()
+        ) || object.foreign_map_entry().is_some()
             || matches!(object.java_hash, None | Some(Some(0))))
     }
 
@@ -468,28 +475,48 @@ impl Vm {
         probe: Option<&Value>,
     ) -> Result<Option<Value>, RuntimeError> {
         let object = self.heap.get(receiver)?;
-        if key.entry
-            && !key.method
-            && key.owner.is_none()
-            && let Some(Value::Int(index)) = probe
-            && let Ok(pos) = usize::try_from(index.get())
-        {
-            if let Some(elems) = &object.list_elements
-                && let Some(val) = elems.get(pos)
-            {
-                return Ok(Some(val.clone()));
+        if key.entry && !key.method && key.owner.is_none() {
+            if object.collection_kind == CollectionKind::Map {
+                let map_index = object.map_index();
+                if let Some(slot) = collections::parse_entry_slot(&key.name)
+                    && let Some(entry) = map_index.entry(slot)
+                {
+                    return Ok(Some(entry.value.clone()));
+                }
+                if let Some(probe) = probe
+                    && map_index.len() > 0
+                {
+                    let hash = self.java_hash(probe)?;
+                    for slot in map_index.candidates(hash) {
+                        if let Some(entry) = map_index.entry(slot)
+                            && same_key(&self.heap, probe, &entry.key)
+                        {
+                            return Ok(Some(entry.value.clone()));
+                        }
+                    }
+                }
+                return Ok(None);
             }
-            if object.collection_kind == CollectionKind::List
-                && object.parent.is_none()
-                && let Some(base_len) = object.repeat_base_len
-                && base_len > 0
-                && pos < object.length
-                && let Some(slot) = object.cache_slots.get(pos % base_len)
-                && slot.key.entry
-                && slot.key.owner.is_none()
-                && !slot.key.method
+            if let Some(Value::Int(index)) = probe
+                && let Ok(pos) = usize::try_from(index.get())
             {
-                return Ok(Some(slot.value.clone()));
+                if let Some(elems) = &object.list_elements
+                    && let Some(val) = elems.get(pos)
+                {
+                    return Ok(Some(val.clone()));
+                }
+                if object.collection_kind == CollectionKind::List
+                    && object.parent.is_none()
+                    && let Some(base_len) = object.repeat_base_len()
+                    && base_len > 0
+                    && pos < object.length
+                    && let Some(slot) = object.cache_slots.get(pos % base_len)
+                    && slot.key.entry
+                    && slot.key.owner.is_none()
+                    && !slot.key.method
+                {
+                    return Ok(Some(slot.value.clone()));
+                }
             }
         }
         let hash = if let Some(probe) = probe {
@@ -592,18 +619,10 @@ impl Vm {
             {
                 let hash = java_hash_on_heap(&self.heap, probe)?;
                 for slot in map_index.candidates(hash) {
-                    if let Some(member) = object.collection_members.get(slot)
-                        && identical_key(&self.heap, probe, &member.key)
+                    if let Some(entry) = map_index.entry(slot)
+                        && identical_key(&self.heap, probe, &entry.key)
                     {
-                        let key = CacheKey {
-                            owner: None,
-                            name: member.name.clone(),
-                            method: false,
-                            entry: true,
-                        };
-                        if let Some(value) = object.cache_get_completed(&key) {
-                            return Ok(Some(value.clone()));
-                        }
+                        return Ok(Some(entry.value.clone()));
                     }
                 }
                 return Ok(None);
@@ -615,7 +634,7 @@ impl Vm {
                 if let Some(elems) = &object.list_elements {
                     return Ok(elems.get(pos).cloned());
                 }
-                if let Some(base_len) = object.repeat_base_len
+                if let Some(base_len) = object.repeat_base_len()
                     && base_len > 0
                     && pos < object.length
                     && let Some(slot) = object.cache_slots.get(pos % base_len)
@@ -1220,7 +1239,7 @@ impl Vm {
                     return Err(RuntimeError::new(ErrorKind::Cycle, "cyclic parent chain"));
                 }
                 let owner_obj = self.heap.get(owner_id)?;
-                let matched = if let (Some(index), Some(h)) = (&owner_obj.declaration_index, hash)
+                let matched = if let (Some(index), Some(h)) = (&owner_obj.declaration_index(), hash)
                     && index.len() == owner_obj.collection_members.len()
                     && index.has_hash()
                 {
@@ -1408,11 +1427,7 @@ impl Vm {
         // Builtin collection prototypes supply inherited members and getClass,
         // but collection equality/hash use the object's own cached members.
         // Only Typed/module instances use class-declared property ordering.
-        Ok((!matches!(
-            prototype.builtin_type.as_deref(),
-            Some(TypeCheck::Collection(_))
-        ))
-        .then_some(class))
+        Ok((!matches!(prototype.builtin_type(), Some(TypeCheck::Collection(_)))).then_some(class))
     }
     pub(super) fn equality_members(
         &self,
@@ -1482,7 +1497,7 @@ impl Vm {
         }
         let eff_index = if object.parent.is_none()
             && object.collection_members.len() < object.length
-            && let Some(base) = object.repeat_base_len.filter(|&b| b > 0)
+            && let Some(base) = object.repeat_base_len().filter(|&b| b > 0)
         {
             index % base
         } else {
@@ -1550,14 +1565,17 @@ impl Vm {
         &mut self,
         id: ObjectId,
     ) -> Result<usize, RuntimeError> {
-        if let Some(count) = self.heap.get(id)?.dynamic_regular_member_count {
+        if let Some(count) = self.heap.get(id)?.dynamic_regular_member_count() {
             return Ok(count);
         }
         // VmDynamic.getRegularMemberCount observes cachedValues after force,
         // which can still be incomplete during recursive equality. Its cached
         // result survives publication of the currently evaluating property.
         let count = self.cached_comparison_entries(id)?.len();
-        self.heap.get_mut(id)?.dynamic_regular_member_count = Some(count);
+        self.heap
+            .get_mut(id)?
+            .cold_mut()
+            .dynamic_regular_member_count = Some(count);
         Ok(count)
     }
 
@@ -1615,16 +1633,15 @@ impl Vm {
                 .collect());
         }
         if object.collection_kind == CollectionKind::Map {
-            return self
-                .map_hash_members(id)?
-                .iter()
-                .map(|member| {
-                    Ok((
-                        Some(member.key.clone()),
-                        self.cached_equality_member(id, member)?,
-                    ))
+            let map_index = object.map_index();
+            return Ok(map_index
+                .ordered()
+                .into_iter()
+                .map(|slot| {
+                    let entry = map_index.entry(slot).expect("map entry");
+                    (Some(entry.key.clone()), entry.value.clone())
                 })
-                .collect();
+                .collect());
         }
         if typed
             || matches!(
@@ -1797,7 +1814,7 @@ impl Vm {
             Task::MapRemoveLookup(source, key, removing) => {
                 let hash = self.java_hash(&key)?;
                 let index = self.heap.get(source)?.map_index();
-                let candidates = index.candidates(hash);
+                let candidates = index.candidates(hash).into_vec();
                 let repeat_equality = !removing && index.repeats_lookup_equality(hash);
                 run.tasks.push(Task::MapRemoveCompare(
                     Box::new(SetRestLookup {
@@ -1813,7 +1830,12 @@ impl Vm {
             }
             Task::MapRemoveCompare(state, position) => {
                 if let Some(slot) = state.candidates.get(position).copied() {
-                    let candidate = self.heap.get(state.source)?.collection_members[slot]
+                    let candidate = self
+                        .heap
+                        .get(state.source)?
+                        .map_index()
+                        .entry(slot)
+                        .expect("map entry")
                         .key
                         .clone();
                     let depth = run.tasks.len();
@@ -1835,7 +1857,12 @@ impl Vm {
                     .pop()
                     .ok_or_else(|| invalid("Map removal comparison"))?;
                 if state.repeat_equality {
-                    let candidate = self.heap.get(state.source)?.collection_members[slot]
+                    let candidate = self
+                        .heap
+                        .get(state.source)?
+                        .map_index()
+                        .entry(slot)
+                        .expect("map entry")
                         .key
                         .clone();
                     let depth = run.tasks.len();
@@ -1905,7 +1932,7 @@ impl Vm {
             Task::SetRestLookup(source, key, removing) => {
                 let hash = self.java_hash(&key)?;
                 let index = self.heap.get(source)?.map_index();
-                let candidates = index.candidates(hash);
+                let candidates = index.candidates(hash).into_vec();
                 let repeat_equality = !removing && index.repeats_lookup_equality(hash);
                 run.tasks.push(Task::SetRestCompare(
                     Box::new(SetRestLookup {
@@ -2009,8 +2036,12 @@ impl Vm {
                     object
                         .map_index()
                         .candidates(state.hash)
-                        .into_iter()
-                        .map(|index| object.collection_members[index].key.clone())
+                        .filter_map(|index| {
+                            object
+                                .map_index()
+                                .entry(index)
+                                .map(|entry| entry.key.clone())
+                        })
                         .collect::<Vec<_>>()
                 } else {
                     state
@@ -2160,7 +2191,7 @@ impl Vm {
                     run.tasks.push(Task::CountReady(id, keys, position, seen));
                     run.tasks.push(Task::Prepare(key));
                 } else {
-                    self.heap.get_mut(id)?.mapping_length = Some(seen.len());
+                    self.heap.get_mut(id)?.cold_mut().mapping_length = Some(seen.len());
                 }
             }
             Task::CountReady(id, keys, position, seen) => {
@@ -2551,8 +2582,8 @@ impl Vm {
                 // Boxed collection equality still uses Map.Entry.equals below.
                 if semantic
                     && let (Value::Object(a), Value::Object(b)) = (&left, &right)
-                    && self.heap.get(*a)?.foreign_map_entry.is_some()
-                    && self.heap.get(*b)?.foreign_map_entry.is_some()
+                    && self.heap.get(*a)?.foreign_map_entry().is_some()
+                    && self.heap.get(*b)?.foreign_map_entry().is_some()
                 {
                     let frame = &self.frames[frame_index];
                     let metadata = self.program.metadata.get(frame.block);
@@ -2586,7 +2617,7 @@ impl Vm {
                     };
                     let render_operand = |val: &Value| -> Result<PklString, RuntimeError> {
                         if let Value::Object(id) = val
-                            && let Some(entry) = &self.heap.get(*id)?.foreign_map_entry
+                            && let Some(entry) = &self.heap.get(*id)?.foreign_map_entry()
                         {
                             let key = crate::diagnostic_values::render_string(
                                 &entry[0],
@@ -2633,8 +2664,8 @@ impl Vm {
                     (Value::Object(a), Value::Object(b)) => {
                         let x = self.heap.get(*a)?;
                         let y = self.heap.get(*b)?;
-                        if x.foreign_map_entry.is_some() || y.foreign_map_entry.is_some() {
-                            match (&x.foreign_map_entry, &y.foreign_map_entry) {
+                        if x.foreign_map_entry().is_some() || y.foreign_map_entry().is_some() {
+                            match (&x.foreign_map_entry(), &y.foreign_map_entry()) {
                                 (Some(x), Some(y)) => {
                                     run.tasks.push(Task::Compare(
                                         x[1].clone(),
@@ -2650,8 +2681,8 @@ impl Vm {
                                 }
                                 _ => Some(false),
                             }
-                        } else if x.pair.is_some() || y.pair.is_some() {
-                            match (&x.pair, &y.pair) {
+                        } else if x.pair().is_some() || y.pair().is_some() {
+                            match (&x.pair(), &y.pair()) {
                                 (Some(x), Some(y)) => {
                                     run.tasks.push(Task::Compare(
                                         x[1].clone(),
@@ -2667,8 +2698,8 @@ impl Vm {
                                 }
                                 _ => Some(false),
                             }
-                        } else if x.reference.is_some() || y.reference.is_some() {
-                            match (&x.reference, &y.reference) {
+                        } else if x.reference().is_some() || y.reference().is_some() {
+                            match (&x.reference(), &y.reference()) {
                                 (Some(x), Some(y)) => {
                                     if reference::metadata_key(&x.referent)
                                         != reference::metadata_key(&y.referent)
@@ -2738,13 +2769,13 @@ impl Vm {
                                     let x_period = (x.parent.is_none()
                                         && x.list_elements.is_none()
                                         && x.collection_members.len() < x.length)
-                                        .then_some(x.repeat_base_len)
+                                        .then_some(x.repeat_base_len())
                                         .flatten()
                                         .filter(|&b| b > 0);
                                     let y_period = (y.parent.is_none()
                                         && y.list_elements.is_none()
                                         && y.collection_members.len() < y.length)
-                                        .then_some(y.repeat_base_len)
+                                        .then_some(y.repeat_base_len())
                                         .flatten()
                                         .filter(|&b| b > 0);
                                     let limit = match (x_period, y_period) {
@@ -2800,7 +2831,6 @@ impl Vm {
                 let candidates = object
                     .map_index()
                     .candidates(self.java_hash(&value)?)
-                    .into_iter()
                     .map(|index| (object.set_entries[index].clone(), Value::Null))
                     .collect::<Vec<_>>();
                 run.roots
@@ -2820,10 +2850,11 @@ impl Vm {
                 let hash = self.java_hash(&member.key)?;
                 let left = self.cached_equality_member(a, &member)?;
                 let object = self.heap.get(b)?;
+                let map_index = object.map_index();
                 let mut candidates = Vec::new();
-                for index in object.map_index().candidates(hash) {
-                    let other = &object.collection_members[index];
-                    let right = self.cached_equality_member(b, other)?;
+                for index in map_index.candidates(hash) {
+                    let other = map_index.entry(index).expect("map entry");
+                    let right = other.value.clone();
                     run.roots.extend([other.key.clone(), right.clone()]);
                     candidates.push((other.key.clone(), right));
                 }
@@ -3037,8 +3068,8 @@ impl Vm {
                     }
                     run.tasks.push(Task::Build(id));
                     run.tasks.push(Task::HashMembers(id));
-                    if self.heap.get(id)?.pair.is_none()
-                        && self.heap.get(id)?.foreign_map_entry.is_none()
+                    if self.heap.get(id)?.pair().is_none()
+                        && self.heap.get(id)?.foreign_map_entry().is_none()
                         && !matches!(
                             self.heap.get(id)?.collection_kind,
                             CollectionKind::List | CollectionKind::Map | CollectionKind::Set
@@ -3052,19 +3083,19 @@ impl Vm {
                 // Java completes recursive value forcing before computing member
                 // hashes. Nested Mapping keys can still be lazy at that point.
                 // Hashing then follows cache order (or class property order).
-                if let Some(entry) = &self.heap.get(id)?.foreign_map_entry {
+                if let Some(entry) = &self.heap.get(id)?.foreign_map_entry() {
                     run.tasks
                         .extend(entry.iter().rev().cloned().map(Task::Prepare));
                     self.frames[frame_index].equality_run = Some(run);
                     return Ok(());
                 }
-                if let Some(pair) = &self.heap.get(id)?.pair {
+                if let Some(pair) = &self.heap.get(id)?.pair() {
                     run.tasks
                         .extend(pair.iter().rev().cloned().map(Task::Prepare));
                     self.frames[frame_index].equality_run = Some(run);
                     return Ok(());
                 }
-                if let Some(reference) = self.heap.get(id)?.reference.as_ref() {
+                if let Some(reference) = self.heap.get(id)?.reference() {
                     run.tasks
                         .extend(reference.path.iter().rev().cloned().map(Task::Prepare));
                     run.tasks.push(Task::Prepare(reference.data.clone()));
@@ -3164,7 +3195,7 @@ impl Vm {
             }
             Task::Build(id) => {
                 let object = self.heap.get(id)?;
-                if let Some(entry) = object.foreign_map_entry.clone() {
+                if let Some(entry) = object.foreign_map_entry() {
                     let key = StructuralKey {
                         kind: 8,
                         class: None,
@@ -3189,7 +3220,7 @@ impl Vm {
                     self.frames[frame_index].equality_run = Some(run);
                     return Ok(());
                 }
-                if let Some(pair) = object.pair.clone() {
+                if let Some(pair) = object.pair() {
                     let key = StructuralKey {
                         kind: 7,
                         class: None,
@@ -3214,7 +3245,7 @@ impl Vm {
                     self.frames[frame_index].equality_run = Some(run);
                     return Ok(());
                 }
-                if let Some(reference) = &object.reference {
+                if let Some(reference) = &object.reference() {
                     let mut members = vec![
                         (false, Atom::Int(0), atom(&self.heap, &reference.domain)?),
                         (false, Atom::Int(1), atom(&self.heap, &reference.data)?),

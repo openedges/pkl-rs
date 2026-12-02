@@ -25,6 +25,11 @@ import tarfile
 import time
 from typing import Any
 
+TOOLS_DIR = Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+import oracle
+
 ROOT = Path(__file__).resolve().parents[1]
 
 CORE_ACTIVE_PYTHON_TESTS: frozenset[str] = frozenset(
@@ -327,13 +332,20 @@ def build_suite_steps(
     self_script = "tools/local_verify.py"
 
     if suite_id == "workspace":
+        cargo = oracle.resolve_cargo_binary(root) or "cargo"
+        cargo_env = (
+            {"PATH": oracle.cargo_subprocess_env(cargo)["PATH"]}
+            if Path(cargo).is_absolute()
+            else None
+        )
         return [
-            Step("xtask-verify", ["cargo", "xtask", "verify"]),
-            Step("rustfmt-check", ["cargo", "fmt", "--all", "--", "--check"]),
-            Step("clippy-workspace", ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]),
-            Step("clippy-wasm", ["cargo", "clippy", "-p", "pkl-wasm", "--target", "wasm32-unknown-unknown", "--locked", "--", "-D", "warnings"]),
-            Step("check-wasm32", ["cargo", "check", "-p", "pkl-runtime", "-p", "pkl-formatter", "-p", "pkl-wasm", "--target", "wasm32-unknown-unknown", "--locked"]),
-            Step("test-workspace", ["cargo", "test", "--workspace", "--locked"]),
+            Step("xtask-verify", [cargo, "xtask", "verify"], cargo_env),
+            Step("rustfmt-check", [cargo, "fmt", "--all", "--", "--check"], cargo_env),
+            Step("clippy-workspace", [cargo, "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"], cargo_env),
+            Step("clippy-wasm", [cargo, "clippy", "-p", "pkl-wasm", "--target", "wasm32-unknown-unknown", "--locked", "--", "-D", "warnings"], cargo_env),
+            Step("clippy-wasm-no-default-features", [cargo, "clippy", "-p", "pkl-wasm", "--no-default-features", "--target", "wasm32-unknown-unknown", "--locked", "--", "-D", "warnings"], cargo_env),
+            Step("check-wasm32", [cargo, "check", "-p", "pkl-runtime", "-p", "pkl-formatter", "-p", "pkl-wasm", "--target", "wasm32-unknown-unknown", "--locked"], cargo_env),
+            Step("test-workspace", [cargo, "test", "--workspace", "--locked"], cargo_env),
         ]
 
     if suite_id == "manifests":
@@ -361,25 +373,48 @@ def build_suite_steps(
         ]
 
     if suite_id == "packages":
+        node = oracle.resolve_node_binary() or "node"
+        cargo = oracle.resolve_cargo_binary(root) or "cargo"
+        node_env = (
+            {"PATH": oracle.node_subprocess_env(node)["PATH"]}
+            if Path(node).is_absolute()
+            else None
+        )
+        cargo_env = (
+            {"PATH": oracle.cargo_subprocess_env(cargo)["PATH"]}
+            if Path(cargo).is_absolute()
+            else None
+        )
+        combined_env = (
+            {"PATH": oracle.cargo_subprocess_env(cargo, oracle.node_subprocess_env(node))["PATH"]}
+            if (Path(node).is_absolute() or Path(cargo).is_absolute())
+            else None
+        )
         return [
-            Step("build-wasm-pkg", ["node", "packages/pkl-wasm/scripts/build.mjs"]),
+            Step("build-wasm-pkg", [node, "packages/pkl-wasm/scripts/build.mjs"], combined_env),
             Step(
                 "check-wasm-gzip-budget",
                 [py, self_script, "--internal-check-wasm-gzip", "packages/pkl-wasm/dist/wasm/pkl_wasm_bg.wasm", "2621440"],
             ),
-            Step("test-wasm-pkg", ["node", "--test", "packages/pkl-wasm/test/wasm.test.mjs"]),
-            Step("build-napi-pkg", ["node", "packages/pkl-napi/scripts/build.mjs"]),
-            Step("test-napi-pkg", ["node", "packages/pkl-napi/test/run.mjs"]),
-            Step("test-napi-pack-install", ["node", "packages/pkl-napi/test/pack-install.mjs"]),
-            Step("build-release-cli", ["cargo", "build", "--release", "--locked", "-p", "pkl-cli", "--bin", "pkl", "-p", "pkl-doc", "--bin", "pkldoc"]),
+            Step("test-wasm-pkg", [node, "--test", "packages/pkl-wasm/test/wasm.test.mjs"], node_env),
+            Step("build-napi-pkg", [node, "packages/pkl-napi/scripts/build.mjs"], combined_env),
+            Step("test-napi-pkg", [node, "packages/pkl-napi/test/run.mjs"], node_env),
+            Step("test-napi-pack-install", [node, "packages/pkl-napi/test/pack-install.mjs"], node_env),
+            Step("build-release-cli", [cargo, "build", "--release", "--locked", "-p", "pkl-cli", "--bin", "pkl", "-p", "pkl-doc", "--bin", "pkldoc"], cargo_env),
             Step("smoke-pkl-version", ["./target/release/pkl", "--version"]),
             Step("smoke-pkldoc-version", ["./target/release/pkldoc", "--version"]),
         ]
 
     if suite_id == "platform-js-tests":
         js_tests = discover_platform_js_tests(root)
+        node = oracle.resolve_node_binary() or "node"
+        node_env = (
+            {"PATH": oracle.node_subprocess_env(node)["PATH"]}
+            if Path(node).is_absolute()
+            else None
+        )
         return [
-            Step("unit-tests-platform-js", ["node", "--test", *js_tests]),
+            Step("unit-tests-platform-js", [node, "--test", *js_tests], node_env),
         ]
 
     if suite_id == "py-historical":
@@ -391,11 +426,15 @@ def build_suite_steps(
 
     if suite_id == "protobuf-strict":
         capture_dir = suite_out / "capture"
+        cargo = oracle.resolve_cargo_binary(root) or "cargo"
+        pb_env = {"PKL_PROTOBUF_CAPTURE_DIR": str(capture_dir.resolve())}
+        if Path(cargo).is_absolute():
+            pb_env["PATH"] = oracle.cargo_subprocess_env(cargo)["PATH"]
         return [
             Step(
                 "protobuf-strict-ignored-gate",
                 [
-                    "cargo",
+                    cargo,
                     "test",
                     "-p",
                     "pkl-runtime",
@@ -409,7 +448,7 @@ def build_suite_steps(
                     "--test-threads=1",
                     "--nocapture",
                 ],
-                {"PKL_PROTOBUF_CAPTURE_DIR": str(capture_dir.resolve())},
+                pb_env,
             ),
         ]
 
@@ -505,8 +544,14 @@ def build_suite_steps(
     if suite_id == "m3":
         census = suite_out / "census.json"
         diff_dir = suite_out / "diff"
+        cargo = oracle.resolve_cargo_binary(root) or "cargo"
+        cargo_env = (
+            {"PATH": oracle.cargo_subprocess_env(cargo)["PATH"]}
+            if Path(cargo).is_absolute()
+            else None
+        )
         return [
-            Step("m3-build-probe", ["cargo", "build", "--release", "-p", "pkl-runtime", "--example", "m3_coverage_probe", "--locked"]),
+            Step("m3-build-probe", [cargo, "build", "--release", "-p", "pkl-runtime", "--example", "m3_coverage_probe", "--locked"], cargo_env),
             Step("m3-run-probe", [py, "tools/m3_manifest.py", "--run-probe", "target/release/examples/m3_coverage_probe", "--census-out", str(census)]),
             Step("m3-verify-coverage", [py, "tools/m3_manifest.py", "--verify-coverage", str(census)]),
             Step("m3-differential", [py, "tools/m3_differential.py", "--output", str(diff_dir)]),

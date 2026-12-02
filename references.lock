@@ -1,14 +1,14 @@
-# Reference source revisions for the Pkl 0.33.0 compatibility baseline.
+# Reference source revisions for the Pkl 0.33.1 compatibility baseline.
 # Format: one UTF-8 key=value per line; blank lines and full-line # comments
 # are allowed. Keys must occur exactly once. Values are literal, unquoted.
 # Changing a pin also requires updating the corresponding submodule gitlink.
 schema=1
-baseline.pkl=0.33.0
+baseline.pkl=0.33.1
 pkl.path=external/pkl
 pkl.url=https://github.com/apple/pkl.git
-pkl.revision=5ee1f296e3503abd8ac8e9b27d197b2f779ea408
-pkl.version=0.33.0
+pkl.revision=98b6f96b697292a9aadfb7632e1892efa838a12b
+pkl.version=0.33.1
 pkl-pantry.path=external/pkl-pantry
 pkl-pantry.url=https://github.com/apple/pkl-pantry.git
-pkl-pantry.revision=59304320887069fe98e5454d63dcade1267c0196
+pkl-pantry.revision=7c38de781687fc00fd91f128ecd10f625bc88265
 pkl-pantry.pkl-version=0.33.0

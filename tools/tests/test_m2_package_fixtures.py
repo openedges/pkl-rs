@@ -53,7 +53,7 @@ class QualificationTests(unittest.TestCase):
         recipe.write_text('// synthetic offline recipe\n')
         self.manifest = self.preparation / 'manifest.json'
         fixtures.write_json(self.manifest, dict(package_names=list(fixtures.PACKAGES),
-            upstream_revision='5ee1f296e3503abd8ac8e9b27d197b2f779ea408',
+            upstream_revision='98b6f96b697292a9aadfb7632e1892efa838a12b',
             input_count=19, inputs=entries, recipe_files=[fixtures.pin(recipe)],
             upstream_recipe_and_notices=[]))
 

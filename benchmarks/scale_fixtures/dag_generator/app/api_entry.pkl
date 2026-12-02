@@ -1,0 +1,26 @@
+/// Synthetic 56-module DAG manifest generator benchmark entry point.
+module synthapp.Main
+
+import "../core_lib/entry.pkl" as coreEntry
+import "builders/builder_01.pkl" as b01
+import "builders/builder_02.pkl" as b02
+import "builders/builder_03.pkl" as b03
+import "builders/builder_04.pkl" as b04
+import "builders/builder_05.pkl" as b05
+import "builders/builder_06.pkl" as b06
+import "builders/builder_07.pkl" as b07
+import "builders/builder_08.pkl" as b08
+import "builders/builder_09.pkl" as b09
+import "builders/builder_10.pkl" as b10
+import "builders/builder_11.pkl" as b11
+import "builders/builder_12.pkl" as b12
+import "builders/builder_13.pkl" as b13
+import "builders/builder_14.pkl" as b14
+
+local allBatches: List<Dynamic> = List(b01.batch, b02.batch, b03.batch, b04.batch, b05.batch, b06.batch, b07.batch, b08.batch, b09.batch, b10.batch, b11.batch, b12.batch, b13.batch, b14.batch)
+
+function run(seed: Int): String = coreEntry.renderBundle(allBatches, seed)
+
+output {
+  text = run(0)
+}

@@ -587,8 +587,7 @@ impl Vm {
                         || self
                             .heap
                             .get(id)?
-                            .collection_cast
-                            .as_ref()
+                            .collection_cast()
                             .is_some_and(|cast| cast.ty.equivalent(value_ty))
                 }
             };

@@ -1139,8 +1139,13 @@ def build_candidate_binary(
     name: str,
     rel_built_path: str,
 ) -> tuple[Path, dict]:
-    cmd = ["cargo", "build", "--release", "-p", package, kind_flag, name, "--locked"]
-    env = dict(os.environ)
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    if not cargo_bin:
+        raise RuntimeError(
+            "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+        )
+    cmd = [cargo_bin, "build", "--release", "-p", package, kind_flag, name, "--locked"]
+    env = oracle.cargo_subprocess_env(cargo_bin)
     if cargo_target_dir is not None:
         env["CARGO_TARGET_DIR"] = str(cargo_target_dir)
     tdir = cargo_target_dir if cargo_target_dir is not None else (root / "target")
@@ -1448,7 +1453,7 @@ def execute(
         "schema_version": 1,
         "source": {"git_head": git_head} if git_head else {},
         "suite": "m7-seeded-differential-fuzz",
-        "baseline": "0.33.0",
+        "baseline": "0.33.1",
         "prng_algorithm": "splitmix64",
         "seed": f"0x{seed:016x}",
         "requested_count": count,

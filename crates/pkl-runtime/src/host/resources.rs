@@ -329,14 +329,18 @@ enum AuthorityKey {
 }
 
 #[inline]
-pub(crate) fn is_clean_file_uri(s: &str) -> bool {
-    let bytes = s.as_bytes();
+pub(crate) fn is_clean_file_uri_bytes(bytes: &[u8]) -> bool {
     if bytes.len() < 8 || !bytes.starts_with(b"file:///") {
         return false;
     }
     bytes[8..].iter().all(|&b| {
         b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_' | b'~' | b'+' | b':')
     })
+}
+
+#[inline]
+pub(crate) fn is_clean_file_uri(s: &str) -> bool {
+    is_clean_file_uri_bytes(s.as_bytes())
 }
 
 #[inline]
@@ -467,7 +471,15 @@ pub(crate) fn infer_module_name(
 }
 
 pub(crate) fn validate_module_key_uri(uri: &PklString) -> Result<(), RuntimeError> {
-    if uri.as_str().is_some_and(is_clean_file_uri) {
+    if let Some(bytes) = uri.as_utf8_bytes()
+        && (is_clean_file_uri_bytes(bytes)
+            || bytes == b"repl:text"
+            || (bytes.len() > 4
+                && bytes.starts_with(b"pkl:")
+                && bytes[4..]
+                    .iter()
+                    .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))))
+    {
         return Ok(());
     }
     if ResourceUri::parse(uri).is_ok_and(|parsed| parsed.scheme.is_some()) {
@@ -481,15 +493,15 @@ pub(crate) fn validate_module_key_uri(uri: &PklString) -> Result<(), RuntimeErro
 }
 
 pub(crate) fn module_trust_level(uri: &PklString) -> Result<i32, crate::modules::ModuleHostError> {
-    if let Some(s) = uri.as_str() {
-        if is_clean_file_uri(s) {
+    if let Some(bytes) = uri.as_utf8_bytes() {
+        if is_clean_file_uri_bytes(bytes) {
             return Ok(30);
         }
-        if let Some(rest) = s.strip_prefix("pkl:")
+        if let Some(rest) = bytes.strip_prefix(b"pkl:")
             && !rest.is_empty()
             && rest
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+                .iter()
+                .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
         {
             return Ok(0);
         }

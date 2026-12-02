@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 if str(TOOLS) not in sys.path:
@@ -263,7 +265,7 @@ def _make_full_synthetic_report(
 
     ni_oracle_doc = (
         {
-            "version": "0.33.0",
+            "version": "0.33.1",
             "target": ni_target,
             "exact_native_image_lock_match": True,
             "pkl": {"sha256": ni_dist["pkl"]["sha256"], "bytes": ni_dist["pkl"]["bytes"]},
@@ -275,7 +277,7 @@ def _make_full_synthetic_report(
 
     report = {
         "schema_version": 1,
-        "baseline": "0.33.0",
+        "baseline": "0.33.1",
         "baseline_mode": baseline_mode,
         "profile": "full",
         "strict_eligible": baseline_mode == "both",
@@ -287,7 +289,7 @@ def _make_full_synthetic_report(
         "sampling": sampling,
         "js_sampling": js_sampling,
         "contract_sha256": m7_benchmark.file_digest(root / m7_benchmark.WORKLOADS_PATH),
-        "oracle": {"version": "0.33.0", "exact_jdk_lock_match": True} if use_jvm else None,
+        "oracle": {"version": "0.33.1", "exact_jdk_lock_match": True} if use_jvm else None,
         "native_image_oracle": ni_oracle_doc,
         "m0_graalvm_reference": {"path": contract["m0_graalvm_reference"], "sha256": m0_sha},
         "machine_start": {"system": "Darwin", "machine": "arm64"},
@@ -332,7 +334,7 @@ def _make_full_synthetic_report(
 class M7BenchmarkTests(unittest.TestCase):
     def test_contract_valid_and_rejects_relaxed_thresholds(self):
         contract = m7_benchmark.load_contract()
-        self.assertEqual(contract["baseline"], "0.33.0")
+        self.assertEqual(contract["baseline"], "0.33.1")
         self.assertEqual(len(contract["core_workloads"]), 6)
         self.assertGreaterEqual(len(contract["product_workloads"]), 15)
         all_ids, _, native_ids = m7_benchmark.expected_workload_sets(contract)
@@ -813,6 +815,746 @@ class M7BenchmarkTests(unittest.TestCase):
                         m7_benchmark.write_json(td / "report.json", rep)
                         with self.assertRaisesRegex(ValueError, "target_ratios"):
                             m7_benchmark.verify_report(td, strict=False)
+
+    def test_scale_report_verification_tamper_and_cross_suite_rejection(self):
+        import subprocess
+
+        def make_scale_report(
+            dest: Path,
+            *,
+            baseline_mode: str = "both",
+            profile: str = "full",
+            failing_id: str | None = None,
+        ) -> dict:
+            dest.mkdir(parents=True, exist_ok=True)
+            contract = m7_benchmark.load_scale_contract(m7_benchmark.ROOT)
+            native_lock = m7_benchmark.validate_native_image_lock(m7_benchmark.ROOT)
+            ni_target = sorted(native_lock["distributions"].keys())[0]
+            ni_dist = native_lock["distributions"][ni_target]
+            sampling = contract["profiles"][profile]
+            js_sampling = contract["js_sampling"][profile]
+            all_ids, _ = m7_benchmark.expected_scale_workload_sets(contract)
+            use_jvm = baseline_mode in ("both", "jvm")
+            use_native = baseline_mode in ("both", "native-image")
+
+            snap_files = {
+                "packages/pkl-napi/native/pkl_napi.darwin-arm64.node": "a" * 64,
+                "packages/pkl-wasm/dist/wasm/pkl_wasm_bg.wasm": "b" * 64,
+                "benchmarks/scale_workloads.json": "c" * 64,
+            }
+            snap_sha = m7_benchmark.digest(json.dumps(snap_files, sort_keys=True, separators=(",", ":")).encode("utf-8"))
+            m7_benchmark.write_json(
+                dest / "sources.snapshot.json",
+                {
+                    "before_sha256": snap_sha,
+                    "after_sha256": snap_sha,
+                    "source_stability": True,
+                    "before": snap_files,
+                    "after": snap_files,
+                },
+            )
+
+            results = []
+            temurin_verdicts: dict[str, int] = {}
+            temurin_compared = 0
+            native_verdicts: dict[str, int] = {}
+            native_compared = 0
+
+            for wid in sorted(all_ids):
+                base_id, mode = wid.split(":", 1)
+                if baseline_mode == "native-image" and mode in ("persistent", "fresh-evaluator"):
+                    continue
+                is_fail = wid == failing_id
+                rust_t = 150_000.0 if is_fail else 30_000.0
+                java_t = 100_000.0
+                ni_t = 40_000.0
+                rust_rss = 800_000_000.0 if mode == "wasm-browser" else 20_000_000.0
+                java_rss = 250_000_000.0
+                ni_rss = 35_000_000.0
+
+                vs_t = None
+                if use_jvm:
+                    if mode == "wasm-browser":
+                        vs_t = m7_benchmark.evaluate_browser_wasm_verdict(
+                            rust_t,
+                            java_t,
+                            rust_rss,
+                            java_rss,
+                            wasm_linear_memory_bytes=20_000_000.0,
+                            js_heap_used_bytes=16_000_000.0,
+                            wasm_binary_gzip_bytes=2_000_000,
+                            correctness_verified=True,
+                            converged=True,
+                            browser_targets=contract["browser_wasm_targets"],
+                            browser_engine="chromium",
+                            workload_key=base_id,
+                        )
+                    else:
+                        vs_t = m7_benchmark.evaluate_ratio_verdict(
+                            rust_t, java_t, rust_rss, java_rss, correctness_verified=True, converged=True
+                        )
+                    temurin_compared += 1
+                    temurin_verdicts[vs_t["verdict"]] = temurin_verdicts.get(vs_t["verdict"], 0) + 1
+
+                vs_ni = None
+                if use_native and mode in m7_benchmark.NATIVE_IMAGE_ELIGIBLE_MODES:
+                    vs_ni = m7_benchmark.evaluate_ratio_verdict(
+                        rust_t,
+                        ni_t,
+                        rust_rss,
+                        ni_rss,
+                        correctness_verified=True,
+                        converged=True,
+                        baseline_key_prefix="native_image",
+                    )
+                    native_compared += 1
+                    native_verdicts[vs_ni["verdict"]] = native_verdicts.get(vs_ni["verdict"], 0) + 1
+
+                row: dict = {
+                    "id": wid,
+                    "workload_id": base_id,
+                    "family": "reactive-schema",
+                    "mode": mode,
+                    "correctness_verified": True,
+                    "java": None,
+                    "native_image": None,
+                    "vs_official_native_image": vs_ni,
+                    "vs_live_temurin_21": vs_t,
+                    "vs_m0_graalvm_25_0_1": None,
+                }
+                if mode == "cold-cli":
+                    r_samps = [{"elapsed_ns": rust_t, "peak_rss_bytes": rust_rss} for _ in range(sampling["cold_samples"])]
+                    if use_jvm:
+                        j_samps = [{"elapsed_ns": java_t, "peak_rss_bytes": java_rss} for _ in range(sampling["cold_samples"])]
+                        row["java"] = {
+                            "elapsed_ns": m7_benchmark.distribution([s["elapsed_ns"] for s in j_samps]),
+                            "peak_rss_bytes": m7_benchmark.distribution([s["peak_rss_bytes"] for s in j_samps]),
+                            "samples": j_samps,
+                        }
+                    if use_native:
+                        n_samps = [{"elapsed_ns": ni_t, "peak_rss_bytes": ni_rss} for _ in range(sampling["cold_samples"])]
+                        row["native_image"] = {
+                            "elapsed_ns": m7_benchmark.distribution([s["elapsed_ns"] for s in n_samps]),
+                            "peak_rss_bytes": m7_benchmark.distribution([s["peak_rss_bytes"] for s in n_samps]),
+                            "samples": n_samps,
+                        }
+                    row["rust"] = {
+                        "elapsed_ns": m7_benchmark.distribution([s["elapsed_ns"] for s in r_samps]),
+                        "peak_rss_bytes": m7_benchmark.distribution([s["peak_rss_bytes"] for s in r_samps]),
+                        "samples": r_samps,
+                    }
+                elif mode in ("persistent", "fresh-evaluator"):
+                    j_forks = [
+                        {"warmup": "converged", "operation_ns": m7_benchmark.distribution([java_t]), "peak_rss_bytes": java_rss}
+                        for _ in range(sampling["independent_api_forks"])
+                    ]
+                    r_forks = [
+                        {"warmup": "converged", "operation_ns": m7_benchmark.distribution([rust_t]), "peak_rss_bytes": rust_rss}
+                        for _ in range(sampling["independent_api_forks"])
+                    ]
+                    row["java"] = {
+                        "warmup": "converged",
+                        "fork_median_operation_ns": m7_benchmark.distribution([f["operation_ns"]["median"] for f in j_forks]),
+                        "fork_peak_rss_bytes": m7_benchmark.distribution([f["peak_rss_bytes"] for f in j_forks]),
+                        "forks": j_forks,
+                    }
+                    row["rust"] = {
+                        "warmup": "converged",
+                        "fork_median_operation_ns": m7_benchmark.distribution([f["operation_ns"]["median"] for f in r_forks]),
+                        "fork_peak_rss_bytes": m7_benchmark.distribution([f["peak_rss_bytes"] for f in r_forks]),
+                        "forks": r_forks,
+                    }
+                else:
+                    js_rel = f"scale-js/{base_id}-{mode}.json"
+                    meas = [
+                        {"phase": "measurement", "index": i, "elapsed_ns": rust_t, "iterations": 1, "ns_per_op": rust_t}
+                        for i in range(js_sampling["samples"])
+                    ]
+                    js_doc = {
+                        "preflight_raw_byte_verified": True,
+                        "measurements": meas,
+                        "browser_engine": "chromium" if mode == "wasm-browser" else None,
+                        "browserErrors": [] if mode == "wasm-browser" else None,
+                        "peak_tree_rss_bytes": rust_rss if mode == "wasm-browser" else None,
+                        "chromium_peak_tree_rss_bytes": rust_rss if mode == "wasm-browser" else None,
+                        "wasm_linear_memory_bytes_peak": 20_000_000 if mode == "wasm-browser" else None,
+                        "js_heap_after_eval": {"usedJSHeapSize": 16_000_000} if mode == "wasm-browser" else None,
+                        "wasm_binary_gzip_bytes": 2_000_000 if mode == "wasm-browser" else None,
+                    }
+                    m7_benchmark.write_json(dest / js_rel, js_doc)
+                    if use_jvm:
+                        row["java"] = {
+                            "elapsed_ns": m7_benchmark.distribution([java_t] * sampling["cold_samples"]),
+                            "peak_rss_bytes": m7_benchmark.distribution([java_rss] * sampling["cold_samples"]),
+                        }
+                    row["rust"] = {
+                        "runtime": mode,
+                        "warmup": "converged",
+                        "operation_ns": m7_benchmark.distribution([m["ns_per_op"] for m in meas]),
+                        "peak_rss_bytes": rust_rss,
+                        "browserErrors": [] if mode == "wasm-browser" else None,
+                        "js_result_rel_path": js_rel,
+                        "driver_capture": {"status": "executed", "exit_code": 0, "peak_rss_bytes": int(rust_rss)},
+                    }
+                results.append(row)
+
+            ni_oracle_doc = (
+                {
+                    "version": "0.33.1",
+                    "target": ni_target,
+                    "exact_native_image_lock_match": True,
+                    "pkl": {"sha256": ni_dist["pkl"]["sha256"], "bytes": ni_dist["pkl"]["bytes"]},
+                    "pkldoc": {"sha256": ni_dist["pkldoc"]["sha256"], "bytes": ni_dist["pkldoc"]["bytes"]},
+                }
+                if use_native
+                else None
+            )
+            rep = {
+                "schema_version": 1,
+                "suite": "scale",
+                "baseline": "0.33.1",
+                "baseline_mode": baseline_mode,
+                "profile": profile,
+                "strict_eligible": bool(sampling["strict_eligible"]) and baseline_mode == "both",
+                "complete_catalog": baseline_mode == "both",
+                "selected_families": sorted(m7_benchmark.ALL_SCALE_FAMILIES),
+                "target_ratios": contract["target_ratios"],
+                "native_image_targets": contract["native_image_targets"],
+                "browser_wasm_targets": contract["browser_wasm_targets"],
+                "sampling": sampling,
+                "js_sampling": js_sampling,
+                "contract_sha256": m7_benchmark.file_digest(m7_benchmark.ROOT / m7_benchmark.SCALE_WORKLOADS_PATH),
+                "oracle": {"version": "0.33.1", "exact_jdk_lock_match": True} if use_jvm else None,
+                "native_image_oracle": ni_oracle_doc,
+                "build": {
+                    "source_binding": "recorded-build",
+                    "artifacts": {
+                        "pkl": {"rel_path": "target/release/pkl", "sha256": "1" * 64, "source_binding": "recorded-build"},
+                        "m7_bench_probe": {"rel_path": "target/release/examples/m7_bench_probe", "sha256": "2" * 64, "source_binding": "recorded-build"},
+                        "napi_addon": {"rel_path": "packages/pkl-napi/native/pkl_napi.darwin-arm64.node", "sha256": "a" * 64, "source_binding": "recorded-build"},
+                        "wasm_bg": {"rel_path": "packages/pkl-wasm/dist/wasm/pkl_wasm_bg.wasm", "sha256": "b" * 64, "source_binding": "recorded-build"},
+                    },
+                },
+                "sources_snapshot_sha256": snap_sha,
+                "sources_after_sha256": snap_sha,
+                "source_stability": True,
+                "counts": {
+                    "total_workload_modes": len(results),
+                    "correctness_verified": len(results),
+                    "vs_official_native_image_compared": native_compared,
+                    "vs_official_native_image_verdicts": dict(sorted(native_verdicts.items())),
+                    "vs_live_temurin_21_compared": temurin_compared,
+                    "vs_live_temurin_21_verdicts": dict(sorted(temurin_verdicts.items())),
+                },
+                "results": results,
+            }
+            rep["evidence_files"] = m7_benchmark.seal_evidence_files(dest)
+            m7_benchmark.write_json(dest / "report.json", rep)
+            return rep
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_dir = Path(tmp) / "scale-ok"
+            make_scale_report(ok_dir)
+            m7_benchmark.verify_scale_report(ok_dir, strict=False)
+            m7_benchmark.verify_scale_report(ok_dir, strict=True)
+
+            # Cross-suite bypass MUST be refused by M7 verify_report (both strict=False and strict=True)!
+            with self.assertRaisesRegex(ValueError, "refuses non-M7 benchmark suite"):
+                m7_benchmark.verify_report(ok_dir, strict=False)
+            with self.assertRaisesRegex(ValueError, "refuses non-M7 benchmark suite"):
+                m7_benchmark.verify_report(ok_dir, strict=True)
+
+            # CLI default (--suite m7) refuses scale report, while --suite scale accepts it.
+            cli_m7 = subprocess.run(
+                [sys.executable, str(TOOLS / "m7_benchmark.py"), "--verify-strict", str(ok_dir)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(cli_m7.returncode, 0)
+            self.assertIn("refuses non-M7 benchmark suite", cli_m7.stderr)
+
+            cli_scale = subprocess.run(
+                [sys.executable, str(TOOLS / "m7_benchmark.py"), "--suite", "scale", "--verify-strict", str(ok_dir)],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(cli_scale.returncode, 0, cli_scale.stderr)
+
+            # Quick profile and native-image-only pass non-strict integrity but MUST fail strict.
+            quick_dir = Path(tmp) / "scale-quick"
+            make_scale_report(quick_dir, profile="quick")
+            m7_benchmark.verify_scale_report(quick_dir, strict=False)
+            with self.assertRaisesRegex(ValueError, "not strict_eligible"):
+                m7_benchmark.verify_scale_report(quick_dir, strict=True)
+
+            ni_only_dir = Path(tmp) / "scale-ni-only"
+            make_scale_report(ni_only_dir, baseline_mode="native-image")
+            m7_benchmark.verify_scale_report(ni_only_dir, strict=False)
+            with self.assertRaisesRegex(ValueError, "baseline_mode='native-image' != 'both'"):
+                m7_benchmark.verify_scale_report(ni_only_dir, strict=True)
+
+            # Failing workload passes non-strict (honest failure preservation) but fails strict.
+            fail_dir = Path(tmp) / "scale-fail"
+            make_scale_report(fail_dir, failing_id="yaml-config-translate:cold-cli")
+            m7_benchmark.verify_scale_report(fail_dir, strict=False)
+            with self.assertRaisesRegex(ValueError, "yaml-config-translate:cold-cli"):
+                m7_benchmark.verify_scale_report(fail_dir, strict=True)
+
+            # Tamper checks covering all #74 POC bypasses:
+            for case in (
+                "bad-contract-sha",
+                "preexisting-binary",
+                "bad-ni-lock-match",
+                "bad-jdk-lock-match",
+                "spoofed-ni-version",
+                "bad-ni-sha",
+                "tampered-verdict",
+                "unstable-source",
+            ):
+                with self.subTest(case=case):
+                    td = Path(tmp) / f"scale-tamper-{case}"
+                    rep = make_scale_report(td)
+                    if case == "bad-contract-sha":
+                        rep["contract_sha256"] = "0" * 64
+                        m7_benchmark.write_json(td / "report.json", rep)
+                        with self.assertRaisesRegex(ValueError, "contract_sha256"):
+                            m7_benchmark.verify_scale_report(td, strict=False)
+                    elif case == "preexisting-binary":
+                        rep["build"]["source_binding"] = "preexisting-binary"
+                        m7_benchmark.write_json(td / "report.json", rep)
+                        m7_benchmark.verify_scale_report(td, strict=False)
+                        with self.assertRaisesRegex(ValueError, "recorded-build"):
+                            m7_benchmark.verify_scale_report(td, strict=True)
+                    elif case == "bad-ni-lock-match":
+                        rep["native_image_oracle"]["exact_native_image_lock_match"] = False
+                        m7_benchmark.write_json(td / "report.json", rep)
+                        with self.assertRaisesRegex(ValueError, "exact_native_image_lock_match"):
+                            m7_benchmark.verify_scale_report(td, strict=False)
+                    elif case == "bad-jdk-lock-match":
+                        rep["oracle"]["exact_jdk_lock_match"] = False
+                        m7_benchmark.write_json(td / "report.json", rep)
+                        with self.assertRaisesRegex(ValueError, "exact_jdk_lock_match"):
+                            m7_benchmark.verify_scale_report(td, strict=False)
+                    elif case == "spoofed-ni-version":
+                        rep["native_image_oracle"]["version"] = "0.0.0"
+                        m7_benchmark.write_json(td / "report.json", rep)
+                        with self.assertRaisesRegex(ValueError, "version != 0.33.1"):
+                            m7_benchmark.verify_scale_report(td, strict=False)
+                    elif case == "bad-ni-sha":
+                        rep["native_image_oracle"]["pkl"]["sha256"] = "f" * 64
+                        m7_benchmark.write_json(td / "report.json", rep)
+                        with self.assertRaisesRegex(ValueError, "disagrees with pinned oracle.lock.json"):
+                            m7_benchmark.verify_scale_report(td, strict=False)
+                    elif case == "tampered-verdict":
+                        rep["results"][0]["vs_live_temurin_21"]["time_ratio"] = 0.01
+                        m7_benchmark.write_json(td / "report.json", rep)
+                        with self.assertRaisesRegex(ValueError, "tampered ratio or verdict"):
+                            m7_benchmark.verify_scale_report(td, strict=False)
+                    elif case == "unstable-source":
+                        s = json.loads((td / "sources.snapshot.json").read_bytes())
+                        s["after"] = {**s["before"], "benchmarks/scale_workloads.json": "0" * 64}
+                        s["after_sha256"] = m7_benchmark.digest(
+                            json.dumps(s["after"], sort_keys=True, separators=(",", ":")).encode("utf-8")
+                        )
+                        s["source_stability"] = False
+                        m7_benchmark.write_json(td / "sources.snapshot.json", s)
+                        rep["sources_after_sha256"] = s["after_sha256"]
+                        rep["source_stability"] = False
+                        rep["evidence_files"] = m7_benchmark.seal_evidence_files(td)
+                        m7_benchmark.write_json(td / "report.json", rep)
+                        m7_benchmark.verify_scale_report(td, strict=False)
+                        with self.assertRaisesRegex(ValueError, "source_stability"):
+                            m7_benchmark.verify_scale_report(td, strict=True)
+
+
+class NodeBinaryDiscoveryTests(unittest.TestCase):
+    @staticmethod
+    def _make_script(path: Path, body: str) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def test_working_path_node_is_preferred_untouched(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path_node = self._make_script(root / "path_bin/node", 'echo "v22.11.0"\nexit 0\n')
+            self._make_script(
+                root / "home/.local/share/mise/installs/node/26.13.0/bin/node",
+                'echo "v26.13.0"\nexit 0\n',
+            )
+            env = {"PATH": str(path_node.parent)}
+            resolved = oracle_mod.resolve_node_binary(
+                env=env,
+                home=root / "home",
+                standard_candidates=(),
+            )
+            self.assertEqual(resolved, str(path_node))
+
+    def test_failing_shim_falls_back_to_highest_working_numeric_semver(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            shim = self._make_script(
+                root / "shims/node",
+                'echo "mise ERROR No version is set for shim: node" >&2\nexit 1\n',
+            )
+            mise_node = home / ".local/share/mise/installs/node"
+            # Broken higher version must be skipped; numeric 26.13.0 must beat 26.2.0, 26.13.0-rc.1, and 24.10.0.
+            self._make_script(mise_node / "27.0.0/bin/node", "exit 1\n")
+            expected = self._make_script(mise_node / "26.13.0/bin/node", 'echo "v26.13.0"\nexit 0\n')
+            self._make_script(mise_node / "26.13.0-rc.1/bin/node", 'echo "v26.13.0-rc.1"\nexit 0\n')
+            self._make_script(mise_node / "26.2.0/bin/node", 'echo "v26.2.0"\nexit 0\n')
+            self._make_script(mise_node / "24.10.0/bin/node", 'echo "v24.10.0"\nexit 0\n')
+            self._make_script(home / ".nvm/versions/node/v22.14.0/bin/node", 'echo "v22.14.0"\nexit 0\n')
+
+            env = {"PATH": str(shim.parent)}
+            resolved = oracle_mod.resolve_node_binary(
+                env=env,
+                home=home,
+                standard_candidates=(),
+            )
+            self.assertEqual(resolved, str(expected))
+
+    def test_pkl_node_bin_override_and_nvm_standard_fallbacks(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home = root / "home"
+            path_node = self._make_script(root / "path_bin/node", 'echo "v20.0.0"\nexit 0\n')
+            override_ok = self._make_script(root / "custom/node", 'echo "v26.13.0"\nexit 0\n')
+            override_bad = self._make_script(root / "custom/bad-node", "exit 1\n")
+            nvm_node = self._make_script(home / ".nvm/versions/node/v24.1.0/bin/node", 'echo "v24.1.0"\nexit 0\n')
+            std_node = self._make_script(root / "homebrew/bin/node", 'echo "v22.0.0"\nexit 0\n')
+
+            # Valid PKL_NODE_BIN beats working PATH node.
+            self.assertEqual(
+                oracle_mod.resolve_node_binary(
+                    env={"PATH": str(path_node.parent), "PKL_NODE_BIN": str(override_ok)},
+                    home=home,
+                    standard_candidates=(str(std_node),),
+                ),
+                str(override_ok),
+            )
+            # Invalid explicit PKL_NODE_BIN returns None rather than silently falling back.
+            self.assertIsNone(
+                oracle_mod.resolve_node_binary(
+                    env={"PATH": str(path_node.parent), "PKL_NODE_BIN": str(override_bad)},
+                    home=home,
+                    standard_candidates=(str(std_node),),
+                )
+            )
+            # Empty PATH falls back to nvm before standard locations.
+            self.assertEqual(
+                oracle_mod.resolve_node_binary(
+                    env={"PATH": ""},
+                    home=home,
+                    standard_candidates=(str(std_node),),
+                ),
+                str(nvm_node),
+            )
+            # Without mise or nvm, falls back to standard Homebrew/system candidate.
+            self.assertEqual(
+                oracle_mod.resolve_node_binary(
+                    env={"PATH": ""},
+                    home=root / "empty-home",
+                    standard_candidates=(str(std_node),),
+                ),
+                str(std_node),
+            )
+
+    def test_permission_error_and_subprocess_env_helpers(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            std_node = self._make_script(root / "std/bin/node", 'echo "v26.13.0"\nexit 0\n')
+            std_npm = self._make_script(root / "std/bin/npm", 'echo "11.0.0"\nexit 0\n')
+
+            orig_iterdir = Path.iterdir
+
+            def deny_mise(self_path: Path):
+                if "mise" in self_path.parts:
+                    raise PermissionError(1, "Operation not permitted")
+                return orig_iterdir(self_path)
+
+            with mock.patch.object(Path, "iterdir", deny_mise):
+                resolved = oracle_mod.resolve_node_binary(
+                    env={"PATH": ""},
+                    home=root / "home",
+                    standard_candidates=(str(std_node),),
+                )
+            self.assertEqual(resolved, str(std_node))
+            self.assertEqual(oracle_mod.resolve_npm_binary(resolved, env={"PATH": ""}), str(std_npm))
+
+            sub_env = oracle_mod.node_subprocess_env(resolved, {"PATH": "/usr/bin:/bin"})
+            self.assertTrue(sub_env["PATH"].startswith(f"{std_node.parent}{os.pathsep}"))
+            # Calling twice must not duplicate the leading directory.
+            sub_env2 = oracle_mod.node_subprocess_env(resolved, sub_env)
+            self.assertEqual(sub_env2["PATH"], sub_env["PATH"])
+
+    def test_relative_pkl_node_bin_normalizes_and_never_falls_through_to_path(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workdir = root / "work"
+            path_node = self._make_script(root / "path_bin/node", 'echo "v20.0.0"\nexit 0\n')
+            rel_ok = self._make_script(workdir / "node", 'echo "v26.13.0"\nexit 0\n')
+            rel_bad = self._make_script(workdir / "bad_node", "exit 1\n")
+
+            prev_cwd = os.getcwd()
+            os.chdir(workdir)
+            try:
+                # Relative "./node" resolves to an absolute path (not bare "node") and prepends PATH cleanly.
+                resolved = oracle_mod.resolve_node_binary(
+                    env={"PATH": str(path_node.parent), "PKL_NODE_BIN": "./node"},
+                    home=root / "empty-home",
+                    standard_candidates=(),
+                )
+                self.assertEqual(resolved, os.path.abspath("./node"))
+                self.assertTrue(Path(resolved).is_absolute())
+                self.assertEqual(os.path.realpath(resolved), os.path.realpath(rel_ok))
+                sub_env = oracle_mod.node_subprocess_env(resolved, {"PATH": str(path_node.parent)})
+                self.assertTrue(sub_env["PATH"].startswith(f"{Path(resolved).parent}{os.pathsep}"))
+
+                # Failing relative "./bad_node" must return None rather than falling back to PATH.
+                self.assertIsNone(
+                    oracle_mod.resolve_node_binary(
+                        env={"PATH": str(path_node.parent), "PKL_NODE_BIN": f"./{rel_bad.name}"},
+                        home=root / "empty-home",
+                        standard_candidates=(),
+                    )
+                )
+
+                # Bare name "node" with empty PATH must NOT accidentally execute ./node from cwd.
+                self.assertIsNone(
+                    oracle_mod.resolve_node_binary(
+                        env={"PATH": "", "PKL_NODE_BIN": "node"},
+                        home=root / "empty-home",
+                        standard_candidates=(),
+                    )
+                )
+            finally:
+                os.chdir(prev_cwd)
+
+
+class CargoBinaryDiscoveryTests(unittest.TestCase):
+    @staticmethod
+    def _make_script(path: Path, body: str) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def test_working_path_cargo_is_preferred_untouched(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            repo.mkdir()
+            (repo / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.98.1"\n', encoding="utf-8")
+            path_cargo = self._make_script(root / "path_bin/cargo", 'echo "cargo 1.98.1"\nexit 0\n')
+            self._make_script(
+                root / "home/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo",
+                'echo "cargo 1.98.1"\nexit 0\n',
+            )
+            resolved = oracle_mod.resolve_cargo_binary(
+                root=repo,
+                env={"PATH": str(path_cargo.parent)},
+                home=root / "home",
+                standard_candidates=(),
+            )
+            self.assertEqual(resolved, str(path_cargo))
+
+    def test_failing_mise_shim_prefers_rustup_proxy_then_pinned_toolchain(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            home = root / "home"
+            repo.mkdir()
+            (repo / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.98.1"\n', encoding="utf-8")
+            shim = self._make_script(
+                root / "shims/cargo",
+                'echo "mise ERROR No version is set for shim: cargo" >&2\nexit 1\n',
+            )
+            proxy = self._make_script(home / ".cargo/bin/cargo", 'echo "cargo 1.98.1"\nexit 0\n')
+            pinned = self._make_script(
+                home / ".rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo",
+                'echo "cargo 1.98.1"\nexit 0\n',
+            )
+            self._make_script(
+                home / ".rustup/toolchains/1.99.0-aarch64-apple-darwin/bin/cargo",
+                'echo "cargo 1.99.0"\nexit 0\n',
+            )
+
+            # 1. Working ~/.cargo/bin/cargo (rustup proxy) is preferred over raw toolchain bin/cargo.
+            resolved = oracle_mod.resolve_cargo_binary(
+                root=repo,
+                env={"PATH": str(shim.parent)},
+                home=home,
+                standard_candidates=(),
+            )
+            self.assertEqual(resolved, str(proxy))
+
+            # 2. When ~/.cargo/bin/cargo is absent, falls back to pinned rust-toolchain.toml toolchain over newer 1.99.0.
+            proxy.unlink()
+            resolved_pinned = oracle_mod.resolve_cargo_binary(
+                root=repo,
+                env={"PATH": str(shim.parent)},
+                home=home,
+                standard_candidates=(),
+            )
+            self.assertEqual(resolved_pinned, str(pinned))
+
+    def test_fallback_order_and_permission_error_resilience(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            home = root / "home"
+            repo.mkdir()
+            (repo / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1.98.1"\n', encoding="utf-8")
+            # Broken ~/.cargo/bin/cargo + broken pinned toolchain -> falls back to highest numeric rustup toolchain.
+            self._make_script(home / ".cargo/bin/cargo", "exit 1\n")
+            self._make_script(home / ".rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/cargo", "exit 1\n")
+            tc_high = self._make_script(
+                home / ".rustup/toolchains/1.99.0-aarch64-apple-darwin/bin/cargo",
+                'echo "cargo 1.99.0"\nexit 0\n',
+            )
+            self._make_script(
+                home / ".rustup/toolchains/1.9.5-aarch64-apple-darwin/bin/cargo",
+                'echo "cargo 1.9.5"\nexit 0\n',
+            )
+
+            self.assertEqual(
+                oracle_mod.resolve_cargo_binary(
+                    root=repo,
+                    env={"PATH": ""},
+                    home=home,
+                    standard_candidates=(),
+                ),
+                str(tc_high),
+            )
+
+            # PermissionError on .rustup degrades cleanly to standard candidate.
+            std_cargo = self._make_script(root / "std/bin/cargo", 'echo "cargo 1.98.1"\nexit 0\n')
+            orig_iterdir = Path.iterdir
+
+            def deny_rustup(self_path: Path):
+                if ".rustup" in self_path.parts:
+                    raise PermissionError(1, "Operation not permitted")
+                return orig_iterdir(self_path)
+
+            with mock.patch.object(Path, "iterdir", deny_rustup):
+                self.assertEqual(
+                    oracle_mod.resolve_cargo_binary(
+                        root=repo,
+                        env={"PATH": ""},
+                        home=home,
+                        standard_candidates=(str(std_cargo),),
+                    ),
+                    str(std_cargo),
+                )
+
+    def test_cargo_subprocess_env_prepends_toolchain_lib_for_darwin_and_linux(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tc_root = root / "toolchains/1.98.1-aarch64-apple-darwin"
+            tc_cargo = self._make_script(tc_root / "bin/cargo", 'echo "cargo 1.98.1"\nexit 0\n')
+            tc_lib = tc_root / "lib"
+            tc_lib.mkdir(parents=True)
+
+            with mock.patch.object(oracle_mod.sys, "platform", "darwin"):
+                env_mac = oracle_mod.cargo_subprocess_env(
+                    str(tc_cargo),
+                    {"PATH": "/usr/bin", "DYLD_FALLBACK_LIBRARY_PATH": "/existing/lib"},
+                )
+                self.assertEqual(
+                    env_mac["DYLD_FALLBACK_LIBRARY_PATH"],
+                    f"{tc_lib}{os.pathsep}/existing/lib",
+                )
+                # Calling twice must not duplicate tc_lib.
+                env_mac2 = oracle_mod.cargo_subprocess_env(str(tc_cargo), env_mac)
+                self.assertEqual(
+                    env_mac2["DYLD_FALLBACK_LIBRARY_PATH"],
+                    env_mac["DYLD_FALLBACK_LIBRARY_PATH"],
+                )
+                self.assertNotIn("LD_LIBRARY_PATH", env_mac)
+
+            with mock.patch.object(oracle_mod.sys, "platform", "linux"):
+                env_lin = oracle_mod.cargo_subprocess_env(str(tc_cargo), {"PATH": "/usr/bin"})
+                self.assertEqual(env_lin["LD_LIBRARY_PATH"], str(tc_lib))
+                env_lin2 = oracle_mod.cargo_subprocess_env(str(tc_cargo), env_lin)
+                self.assertEqual(env_lin2["LD_LIBRARY_PATH"], str(tc_lib))
+                self.assertNotIn("DYLD_FALLBACK_LIBRARY_PATH", env_lin)
+
+            # Without a sibling ../lib directory, neither library path var is added.
+            proxy_cargo = self._make_script(root / "cargo-home/bin/cargo", 'echo "cargo 1.98.1"\nexit 0\n')
+            with mock.patch.object(oracle_mod.sys, "platform", "darwin"):
+                env_proxy = oracle_mod.cargo_subprocess_env(str(proxy_cargo), {"PATH": "/usr/bin"})
+                self.assertNotIn("DYLD_FALLBACK_LIBRARY_PATH", env_proxy)
+
+    def test_pkl_cargo_bin_override_and_combined_node_cargo_env(self):
+        oracle_mod = m7_benchmark.oracle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workdir = root / "work"
+            path_cargo = self._make_script(root / "path_bin/cargo", 'echo "cargo 1.90.0"\nexit 0\n')
+            rel_cargo = self._make_script(workdir / "cargo", 'echo "cargo 1.98.1"\nexit 0\n')
+            rel_bad = self._make_script(workdir / "bad_cargo", "exit 1\n")
+            node_bin = self._make_script(root / "mise/node/26.13.0/bin/node", 'echo "v26.13.0"\nexit 0\n')
+
+            prev_cwd = os.getcwd()
+            os.chdir(workdir)
+            try:
+                resolved = oracle_mod.resolve_cargo_binary(
+                    root=root,
+                    env={"PATH": str(path_cargo.parent), "PKL_CARGO_BIN": "./cargo"},
+                    home=root / "empty-home",
+                    standard_candidates=(),
+                )
+                self.assertEqual(resolved, os.path.abspath("./cargo"))
+                self.assertTrue(Path(resolved).is_absolute())
+                self.assertEqual(os.path.realpath(resolved), os.path.realpath(rel_cargo))
+
+                # Failing explicit PKL_CARGO_BIN must return None (never fall back to PATH).
+                self.assertIsNone(
+                    oracle_mod.resolve_cargo_binary(
+                        root=root,
+                        env={"PATH": str(path_cargo.parent), "PKL_CARGO_BIN": f"./{rel_bad.name}"},
+                        home=root / "empty-home",
+                        standard_candidates=(),
+                    )
+                )
+
+                # Bare name without separator absent from PATH must not run ./cargo from cwd.
+                self.assertIsNone(
+                    oracle_mod.resolve_cargo_binary(
+                        root=root,
+                        env={"PATH": "", "PKL_CARGO_BIN": "cargo"},
+                        home=root / "empty-home",
+                        standard_candidates=(),
+                    )
+                )
+
+                # Combined cargo_subprocess_env + node_subprocess_env puts BOTH dirs ahead of shims.
+                combined = oracle_mod.cargo_subprocess_env(
+                    resolved,
+                    oracle_mod.node_subprocess_env(str(node_bin), {"PATH": "/shims/bin:/usr/bin"}),
+                )
+                parts = combined["PATH"].split(os.pathsep)
+                self.assertEqual(parts[0], str(Path(resolved).parent))
+                self.assertEqual(parts[1], str(node_bin.parent))
+                self.assertLess(parts.index(str(Path(resolved).parent)), parts.index("/shims/bin"))
+                self.assertLess(parts.index(str(node_bin.parent)), parts.index("/shims/bin"))
+                # Calling cargo_subprocess_env twice must not duplicate parts[0].
+                combined2 = oracle_mod.cargo_subprocess_env(resolved, combined)
+                self.assertEqual(combined2["PATH"], combined["PATH"])
+            finally:
+                os.chdir(prev_cwd)
 
 
 if __name__ == "__main__":

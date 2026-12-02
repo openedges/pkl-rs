@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline": "0.33.0",
+  "baseline": "0.33.1",
   "scope": "Milestone M6 Wasm & N-API 5-lane offline differential, cross-target parity, capability honesty, and packaging fixture catalog",
   "cases": [
     {

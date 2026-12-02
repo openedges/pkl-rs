@@ -258,6 +258,8 @@ fn run_eval_modes(
                 None
             };
 
+            let mut canon_parents: HashMap<PathBuf, PathBuf> = HashMap::new();
+
             let outcome = host.eval_uri_output_files(
                 &module.uri,
                 stdin_text.as_deref(),
@@ -300,7 +302,10 @@ fn run_eval_modes(
                     }
                     written_files.insert(real_path.clone(), (path_spec_str.clone(), module.uri.clone()));
                     let parent = real_path.parent().filter(|p| !p.as_os_str().is_empty());
-                    if let Some(parent) = parent {
+                    let cached_canon = parent.and_then(|p| canon_parents.get(p).cloned());
+                    if cached_canon.is_none()
+                        && let Some(parent) = parent
+                    {
                         std::fs::create_dir_all(parent)
                             .map_err(|e| MultiFileError::Io(e.to_string()))?;
                     }
@@ -308,16 +313,22 @@ fn run_eval_modes(
                     let write_target = if let (Some(parent), Some(file_name)) =
                         (parent, real_path.file_name())
                     {
-                        let canon = std::fs::canonicalize(parent)
-                            .map_err(|e| MultiFileError::Io(e.to_string()))?;
-                        if !canon.starts_with(&real_output_dir) {
-                            return Err(MultiFileError::Cli(format!(
-                                "Output file conflict: `output.files` entry `\"{path_spec_str}\"` in module `{}` resolves to file path `{}`, which is outside output directory `{}`.",
-                                module.uri,
-                                canon.display(),
-                                real_output_dir.display()
-                            )));
-                        }
+                        let canon = if let Some(c) = cached_canon {
+                            c
+                        } else {
+                            let c = std::fs::canonicalize(parent)
+                                .map_err(|e| MultiFileError::Io(e.to_string()))?;
+                            if !c.starts_with(&real_output_dir) {
+                                return Err(MultiFileError::Cli(format!(
+                                    "Output file conflict: `output.files` entry `\"{path_spec_str}\"` in module `{}` resolves to file path `{}`, which is outside output directory `{}`.",
+                                    module.uri,
+                                    c.display(),
+                                    real_output_dir.display()
+                                )));
+                            }
+                            canon_parents.insert(parent.to_path_buf(), c.clone());
+                            c
+                        };
                         canon.join(file_name)
                     } else {
                         let verified = pkl_host_native::try_resolve_canonical_or_ancestor(&real_path)

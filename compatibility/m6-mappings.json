@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
   "baseline": {
-    "version": "0.33.0",
-    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408"
+    "version": "0.33.1",
+    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b"
   },
   "scope": "Complete M6 Wasm & N-API Product Completion requirement-to-evidence mappings covering Wasm browser execution, Wasm Node execution, N-API Node execution, 4-way cross-target raw-byte parity, explicit capability-gap honesty, JS<->Rust conversion telemetry, and clean-directory packaging & install verification.",
   "api_contract": {
-    "version": "0.33.0",
+    "version": "0.33.1",
     "wasm_package": "@openedges/pkl-wasm",
     "napi_package": "@openedges/pkl-napi",
     "common_exports": [
@@ -558,7 +558,7 @@
     },
     "m6:cross-target:four-way-raw-byte-parity": {
       "lane": "cross-target-parity",
-      "description": "4-way / 5-endpoint raw-byte parity on shared portable corpus: Java 0.33.0 == Native Rust pkl == Node N-API == Wasm Node == Wasm Browser (per-target reporting without masking gaps)",
+      "description": "4-way / 5-endpoint raw-byte parity on shared portable corpus: Java 0.33.1 == Native Rust pkl == Node N-API == Wasm Node == Wasm Browser (per-target reporting without masking gaps)",
       "case_ids": [
         "m6:parity:language-core-pcf",
         "m6:parity:stdlib-math-semver-regex",

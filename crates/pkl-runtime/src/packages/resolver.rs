@@ -749,6 +749,34 @@ pub fn ensure_package_loaded(
     Ok((metadata, archive))
 }
 
+pub fn normalize_local_file_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => match normalized.components().next_back() {
+                Some(std::path::Component::Normal(_)) => {
+                    normalized.pop();
+                }
+                Some(std::path::Component::RootDir | std::path::Component::Prefix(_)) => {}
+                None | Some(std::path::Component::ParentDir | std::path::Component::CurDir) => {
+                    normalized.push(component);
+                }
+            },
+            other => normalized.push(other),
+        }
+    }
+    normalized
+}
+
+pub fn canonicalize_local_file_path(path: &Path) -> PathBuf {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return canon;
+    }
+    normalize_local_file_path(path)
+}
+
 pub fn file_uri_from_path(path: &Path) -> Result<String, ModuleHostError> {
     let raw = path
         .to_str()
@@ -758,13 +786,20 @@ pub fn file_uri_from_path(path: &Path) -> Result<String, ModuleHostError> {
     } else {
         raw.to_string()
     };
-    if let Some(rest) = normalized.strip_prefix("//?/") {
+    let mut is_unc = false;
+    if let Some(rest) = normalized
+        .strip_prefix("//?/UNC/")
+        .or_else(|| normalized.strip_prefix("//?/unc/"))
+    {
+        is_unc = true;
+        normalized = rest.to_string();
+    } else if let Some(rest) = normalized.strip_prefix("//?/") {
         let b = rest.as_bytes();
         if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
             normalized = rest.to_string();
         }
     }
-    if !normalized.starts_with('/') {
+    if !is_unc && !normalized.starts_with('/') {
         normalized.insert(0, '/');
     }
     let mut uri = String::from("file://");
@@ -796,7 +831,9 @@ fn map_package_uri_error(failure: crate::packages::PackageUriError) -> ModuleHos
 }
 
 /// Strictly validates and normalizes a `projectpackage:` local dependency subpath,
-/// rejecting NUL bytes, backslashes, Windows drive prefixes, and root/parent escapes.
+/// clamping `..` at the virtual package root `/` (matching upstream Apple Pkl 0.33.1
+/// `LocalDependency.resolveAssetUri` in `Dependency.java:55-60`) while rejecting
+/// NUL bytes, backslashes, Windows drive prefixes, and non-normal OS path components.
 pub fn validate_local_subpath(raw_asset_path: &str) -> Result<PathBuf, ModuleHostError> {
     let decoded = crate::packages::zip::percent_decode(raw_asset_path);
     if decoded.contains('\0') || decoded.contains('\\') {
@@ -809,16 +846,8 @@ pub fn validate_local_subpath(raw_asset_path: &str) -> Result<PathBuf, ModuleHos
         if part.is_empty() || part == "." {
             continue;
         } else if part == ".." {
-            if components.pop().is_none() {
-                return Err(ModuleHostError::SecurityManagerException {
-                    message: Some(
-                        format!(
-                            "Local package asset path `{raw_asset_path}` escapes package root."
-                        )
-                        .into(),
-                    ),
-                });
-            }
+            // `..` at the package root stays at the package root (never escapes above root).
+            components.pop();
         } else {
             let b = part.as_bytes();
             if components.is_empty() && b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
@@ -894,6 +923,34 @@ fn lookup_project_dep_by_canonical<'a>(
     None
 }
 
+/// Resolves and strictly confines a local `projectpackage:` dependency asset path
+/// under the canonicalized local dependency root, rejecting traversal and symlink escapes.
+fn resolve_confined_local_asset(
+    project_dir: &Path,
+    rel_path: &str,
+    raw_subpath: &str,
+) -> Result<PathBuf, ModuleHostError> {
+    let local_root = project_dir.join(rel_path);
+    let local_subpath = validate_local_subpath(raw_subpath)?;
+    let canon_root = canonicalize_local_file_path(&local_root);
+    let file_path = canon_root.join(&local_subpath);
+    let resolved_path = canonicalize_local_file_path(&file_path);
+    let canon_root_str = canon_root
+        .to_str()
+        .ok_or_else(|| ModuleHostError::Unsupported("Non-UTF-8 local package root path".into()))?;
+    let resolved_path_str = resolved_path
+        .to_str()
+        .ok_or_else(|| ModuleHostError::Unsupported("Non-UTF-8 local package asset path".into()))?;
+    if !crate::host::security::is_path_under_root(resolved_path_str, canon_root_str) {
+        return Err(ModuleHostError::SecurityManagerException {
+            message: Some(
+                format!("Local package asset path `{raw_subpath}` escapes package root.").into(),
+            ),
+        });
+    }
+    Ok(resolved_path)
+}
+
 /// Returns the local filesystem PathBuf if the URI is a local project dependency.
 pub fn get_local_project_file_path(uri: &PklString) -> Option<PathBuf> {
     let raw_uri = uri.as_str().unwrap_or("");
@@ -911,20 +968,27 @@ pub fn get_local_project_file_path(uri: &PklString) -> Option<PathBuf> {
     if dep.dep_type == "local"
         && let Some(rel_path) = &dep.path
     {
-        let local_root = project.project_dir.join(rel_path);
         let raw_subpath = asset_uri.asset_path.as_str().unwrap_or("");
-        let local_subpath = normalize_local_subpath(raw_subpath);
-        return Some(local_root.join(local_subpath));
+        return resolve_confined_local_asset(&project.project_dir, rel_path, raw_subpath).ok();
     }
     None
 }
 
 /// Resolves a package module URI.
 pub fn resolve_package_module(uri: &PklString) -> Result<ResolvedModule, ModuleHostError> {
+    resolve_package_module_with_check(uri, |_| Ok(()))
+}
+
+/// Resolves a package module URI, invoking `check_resolved` on the resolved target URI
+/// before reading or caching any local file contents.
+pub(crate) fn resolve_package_module_with_check(
+    uri: &PklString,
+    check_resolved: impl FnOnce(&PklString) -> Result<(), ModuleHostError>,
+) -> Result<ResolvedModule, ModuleHostError> {
     let raw_uri = uri.as_str().unwrap_or("");
 
     if raw_uri.starts_with("projectpackage:") {
-        return resolve_projectpackage_module(uri);
+        return resolve_projectpackage_module_with_check(uri, check_resolved);
     }
 
     let asset_uri = PackageAssetUri::parse(uri.clone()).map_err(map_package_uri_error)?;
@@ -953,6 +1017,13 @@ pub fn resolve_package_module(uri: &PklString) -> Result<ResolvedModule, ModuleH
 
 /// Resolves a `projectpackage:` module URI (local or remote with mandatory lockfile lookup & checksum).
 pub fn resolve_projectpackage_module(uri: &PklString) -> Result<ResolvedModule, ModuleHostError> {
+    resolve_projectpackage_module_with_check(uri, |_| Ok(()))
+}
+
+fn resolve_projectpackage_module_with_check(
+    uri: &PklString,
+    check_resolved: impl FnOnce(&PklString) -> Result<(), ModuleHostError>,
+) -> Result<ResolvedModule, ModuleHostError> {
     let raw_uri = uri.as_str().unwrap_or("");
     let asset_uri = PackageAssetUri::parse(uri.clone()).map_err(map_package_uri_error)?;
 
@@ -978,21 +1049,22 @@ pub fn resolve_projectpackage_module(uri: &PklString) -> Result<ResolvedModule, 
         if dep.dep_type == "local"
             && let Some(rel_path) = &dep.path
         {
-            let local_root = project.project_dir.join(rel_path);
             let raw_subpath = asset_uri.asset_path.as_str().unwrap_or("");
-            let local_subpath = normalize_local_subpath(raw_subpath);
-            let file_path = local_root.join(&local_subpath);
-            let bytes = host.read_file(&file_path)?;
+            let resolved_path =
+                resolve_confined_local_asset(&project.project_dir, rel_path, raw_subpath)?;
+            let resolved_file_uri = file_uri_from_path(&resolved_path)?;
+            let resolved_file_pkl = PklString::from(resolved_file_uri.as_str());
+            check_resolved(&resolved_file_pkl)?;
+            let bytes = host.read_file(&resolved_path)?;
             let text_str = std::str::from_utf8(&bytes).map_err(|_| {
                 ModuleHostError::Unsupported("Project module must be valid UTF-8".into())
             })?;
             let text_pkl = PklString::from(text_str);
             store_source(raw_uri, text_pkl.clone());
-            let resolved_file_uri = file_uri_from_path(&file_path)?;
             store_source(&resolved_file_uri, text_pkl);
             return Ok(ResolvedModule {
                 original_uri: uri.clone(),
-                resolved_uri: resolved_file_uri.into(),
+                resolved_uri: resolved_file_pkl,
                 source_uri: uri.clone(),
             });
         } else {
@@ -1049,12 +1121,10 @@ fn resolve_projectpackage_target(
             if dep.dep_type == "local"
                 && let Some(rel_path) = &dep.path
             {
-                let local_root = project.project_dir.join(rel_path);
                 let raw_subpath = asset_uri.asset_path.as_str().unwrap_or("");
-                let local_subpath = normalize_local_subpath(raw_subpath);
-                return Ok(ProjectPackageTarget::LocalPath(
-                    local_root.join(local_subpath),
-                ));
+                let resolved_path =
+                    resolve_confined_local_asset(&project.project_dir, rel_path, raw_subpath)?;
+                return Ok(ProjectPackageTarget::LocalPath(resolved_path));
             }
             return Ok(ProjectPackageTarget::Remote {
                 expected_sha256: dep.sha256.clone(),
@@ -1362,12 +1432,23 @@ pub fn list_elements(uri: &PklString) -> Result<Vec<crate::glob::PathElement>, M
 
 /// Checks if an element exists in a package for globbing (enforces lockfile SHA-256 for `projectpackage:`).
 pub fn has_element(uri: &PklString) -> Result<bool, ModuleHostError> {
+    has_element_with_check(uri, |_| Ok(()))
+}
+
+/// Checks if an element exists in a package, invoking `check_resolved` on any local
+/// `file:` target URI before probing the filesystem.
+pub(crate) fn has_element_with_check(
+    uri: &PklString,
+    check_resolved: impl FnOnce(&PklString) -> Result<(), ModuleHostError>,
+) -> Result<bool, ModuleHostError> {
     let raw_uri = uri.as_str().unwrap_or("");
     let asset_uri = PackageAssetUri::parse(uri.clone()).map_err(map_package_uri_error)?;
 
     let expected_checksum = if raw_uri.starts_with("projectpackage:") {
         match resolve_projectpackage_target(&asset_uri)? {
             ProjectPackageTarget::LocalPath(file_path) => {
+                let resolved_file_uri = PklString::from(file_uri_from_path(&file_path)?.as_str());
+                check_resolved(&resolved_file_uri)?;
                 let host = CURRENT_HOST
                     .with(|h| h.borrow().clone())
                     .ok_or(ModuleHostError::NotFound)?;

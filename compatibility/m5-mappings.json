@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline": {
-    "version": "0.33.0",
-    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408"
+    "version": "0.33.1",
+    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b"
   },
   "scope": "Complete M5 Product APIs & Tools requirement-to-evidence mappings (Rust public Evaluator API, full product `pkl` CLI, `pkl repl` pipe+PTY, `pkl server` MessagePack 0x20-0x32, `pkl format` 30 corpus goldens + CLI, standalone `pkldoc` + 17 static web assets + stdlib/doc-package-info.pkl). 2026-11-20 JVM/codegen exclusions are preserved strictly as inventory-only census items.",
   "pkldoc_vendored_assets_dir": "crates/pkl-doc/assets",
@@ -630,7 +630,7 @@
     },
     "m5:pkldoc:stdlib-docpkginfo-release-migrate-and-cli": {
       "lane": "pkldoc",
-      "description": "`pkldoc` deferred external/pkl/stdlib/doc-package-info.pkl (`importUri = \"pkl:/\"`), non-test-mode 0.33.0 release links, `--migrate` from v1 docsite, `--help`/`--version`, and CLI validation errors",
+      "description": "`pkldoc` deferred external/pkl/stdlib/doc-package-info.pkl (`importUri = \"pkl:/\"`), non-test-mode 0.33.1 release links, `--migrate` from v1 docsite, `--help`/`--version`, and CLI validation errors",
       "case_ids": [
         "m5:pkldoc:version",
         "m5:pkldoc:help",

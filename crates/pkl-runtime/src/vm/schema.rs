@@ -52,6 +52,225 @@ impl BaseSchemaCache {
 }
 
 static BASE_SCHEMA_CACHE: OnceLock<BaseSchemaCache> = OnceLock::new();
+static BASE_STATIC_ANNOTATIONS: OnceLock<Option<BTreeMap<Span, Vec<DecodedObject>>>> =
+    OnceLock::new();
+
+fn decode_static_string_listing(
+    expected_prop: &str,
+    expr: &crate::syntax::Expr,
+) -> Option<DecodedValue> {
+    use crate::syntax::{ExprKind, ObjectMember};
+    let ExprKind::Object {
+        parameters,
+        parent,
+        members,
+    } = &expr.kind
+    else {
+        return None;
+    };
+    if !parameters.is_empty() {
+        return None;
+    }
+    if let Some(parent) = parent {
+        match &parent.kind {
+            ExprKind::Member(base, name)
+                if matches!(base.kind, ExprKind::Super) && name.as_str() == Some(expected_prop) => {
+            }
+            _ => return None,
+        }
+    }
+    let mut items = Vec::with_capacity(members.len());
+    for m in members {
+        let ObjectMember::Element { value, .. } = m else {
+            return None;
+        };
+        let ExprKind::String(s) = &value.kind else {
+            return None;
+        };
+        items.push(DecodedValue::String(s.clone()));
+    }
+    Some(DecodedValue::Listing(items))
+}
+
+fn decode_static_base_annotation(expr: &crate::syntax::Expr) -> Option<DecodedObject> {
+    use crate::syntax::{ExprKind, ObjectMember, TypeKind};
+    let ExprKind::Annotation {
+        parameters,
+        ty,
+        members,
+    } = &expr.kind
+    else {
+        return None;
+    };
+    if !parameters.is_empty() {
+        return None;
+    }
+    let TypeKind::Named {
+        path, arguments, ..
+    } = &ty.kind
+    else {
+        return None;
+    };
+    if path.len() != 1 || !arguments.is_empty() {
+        return None;
+    }
+    let ann_name = path[0].as_str()?;
+    let mut props: Vec<(&str, &crate::syntax::Expr)> = Vec::with_capacity(members.len());
+    for m in members {
+        let ObjectMember::Property(prop) = m else {
+            return None;
+        };
+        if prop.local || prop.ty.is_some() || !prop.modifiers.is_empty() {
+            return None;
+        }
+        props.push((prop.name.as_str()?, &prop.expr));
+    }
+    let make_prop = |key: &str, value: DecodedValue| DecodedObjectMember {
+        kind: ObjectMemberKind::Property,
+        key: DecodedValue::String(PklString::from(key)),
+        value,
+    };
+    let string_or_null = |expr: &crate::syntax::Expr| -> Option<DecodedValue> {
+        match &expr.kind {
+            ExprKind::String(s) => Some(DecodedValue::String(s.clone())),
+            ExprKind::Null => Some(DecodedValue::Null),
+            _ => None,
+        }
+    };
+    let decoded_members = match ann_name {
+        "Since" => {
+            let mut version = None;
+            for (k, v) in props {
+                if k == "version" {
+                    let ExprKind::String(s) = &v.kind else {
+                        return None;
+                    };
+                    version = Some(DecodedValue::String(s.clone()));
+                } else {
+                    return None;
+                }
+            }
+            vec![make_prop("version", version?)]
+        }
+        "ModuleInfo" => {
+            let mut min_pkl_version = None;
+            for (k, v) in props {
+                if k == "minPklVersion" {
+                    let ExprKind::String(s) = &v.kind else {
+                        return None;
+                    };
+                    min_pkl_version = Some(DecodedValue::String(s.clone()));
+                } else {
+                    return None;
+                }
+            }
+            vec![make_prop("minPklVersion", min_pkl_version?)]
+        }
+        "Deprecated" => {
+            let mut since = DecodedValue::Null;
+            let mut message = DecodedValue::Null;
+            let mut replace_with = DecodedValue::Null;
+            for (k, v) in props {
+                match k {
+                    "since" => since = string_or_null(v)?,
+                    "message" => message = string_or_null(v)?,
+                    "replaceWith" => replace_with = string_or_null(v)?,
+                    _ => return None,
+                }
+            }
+            vec![
+                make_prop("since", since),
+                make_prop("message", message),
+                make_prop("replaceWith", replace_with),
+            ]
+        }
+        "SourceCode" => {
+            let mut language = None;
+            let mut prefix = DecodedValue::Null;
+            let mut suffix = DecodedValue::Null;
+            for (k, v) in props {
+                match k {
+                    "language" => {
+                        let ExprKind::String(s) = &v.kind else {
+                            return None;
+                        };
+                        language = Some(DecodedValue::String(s.clone()));
+                    }
+                    "prefix" => prefix = string_or_null(v)?,
+                    "suffix" => suffix = string_or_null(v)?,
+                    _ => return None,
+                }
+            }
+            vec![
+                make_prop("language", language?),
+                make_prop("prefix", prefix),
+                make_prop("suffix", suffix),
+            ]
+        }
+        "AlsoKnownAs" => {
+            let mut names = None;
+            for (k, v) in props {
+                if k == "names" {
+                    names = Some(decode_static_string_listing("names", v)?);
+                } else {
+                    return None;
+                }
+            }
+            vec![make_prop("names", names?)]
+        }
+        "DocExample" => {
+            let mut subjects = None;
+            for (k, v) in props {
+                if k == "subjects" {
+                    subjects = Some(decode_static_string_listing("subjects", v)?);
+                } else {
+                    return None;
+                }
+            }
+            vec![make_prop("subjects", subjects?)]
+        }
+        "Unlisted" => {
+            if !props.is_empty() {
+                return None;
+            }
+            Vec::new()
+        }
+        _ => return None,
+    };
+    let class_name = PklString::from(ann_name);
+    let module_uri = PklString::from("pkl:base");
+    let class_info = DecodedClassInfo::from_wire(&class_name, &module_uri);
+    Some(DecodedObject {
+        class_name,
+        module_uri,
+        class_info,
+        members: decoded_members,
+    })
+}
+
+fn static_base_annotations() -> Option<&'static BTreeMap<Span, Vec<DecodedObject>>> {
+    BASE_STATIC_ANNOTATIONS
+        .get_or_init(|| {
+            let source = crate::stdlib_sources::base();
+            let parsed = stdlib_modules::cached_parsed_stdlib("pkl:base", &source).ok()?;
+            let mut map = BTreeMap::new();
+            let mut stack: Vec<&crate::syntax::Member> = parsed.members.iter().rev().collect();
+            while let Some(member) = stack.pop() {
+                if !member.annotations.is_empty() {
+                    let mut decoded = Vec::with_capacity(member.annotations.len());
+                    for ann in &member.annotations {
+                        decoded.push(decode_static_base_annotation(ann)?);
+                    }
+                    map.insert(member.declaration_source().header_span, decoded);
+                }
+                if let crate::syntax::ExprKind::Class { members, .. } = &member.expr.kind {
+                    stack.extend(members.iter().rev());
+                }
+            }
+            Some(map)
+        })
+        .as_ref()
+}
 
 fn is_stdlib_base_module(vm: &Vm, mod_id: ObjectId) -> bool {
     let Ok(obj) = vm.heap.get(mod_id) else {
@@ -91,9 +310,9 @@ fn stdlib_base_alias_id(
     base: &BaseSchemaCache,
 ) -> Option<TypeAliasId> {
     let obj = vm.heap.get(alias_obj_id).ok()?;
-    let qualified = obj.type_alias.as_ref()?.as_str()?;
+    let qualified = obj.type_alias()?.as_str()?;
     let name = qualified.strip_prefix("pkl.base#")?;
-    if let Some(code) = obj.declaration_code {
+    if let Some(code) = obj.declaration_code() {
         let is_base = vm
             .program
             .metadata
@@ -302,6 +521,11 @@ impl VmSchemaExtractor {
         // Phase 1: Iteratively force all reachable stdlib singletons, classes, type aliases,
         // and imports referenced in types until fixed point.
         if self.stage == ExtractStage::Dependencies {
+            if !session.vm().program.base_full_metadata_loaded
+                && is_stdlib_base_module(session.vm(), self.root_module)
+            {
+                session.vm_mut().ensure_base_full_metadata()?;
+            }
             let (needed_stdlibs, needed_members, reachable) = {
                 let vm = session.vm();
                 self.discover_uncached_dependencies(vm)?
@@ -326,13 +550,49 @@ impl VmSchemaExtractor {
                 self.phase = PendingPhase::ForceMembers;
                 return Ok(SchemaStep::RunPending);
             }
+            let needs_base_metadata = {
+                let vm = session.vm();
+                !vm.program.base_full_metadata_loaded
+                    && (reachable
+                        .modules
+                        .iter()
+                        .any(|m| is_stdlib_base_module(vm, *m))
+                        || reachable.classes.iter().any(|c| {
+                            vm.heap
+                                .class_definition(*c)
+                                .ok()
+                                .and_then(|d| d.origin_uri.as_ref())
+                                .is_some_and(|u| u.as_str() == Some("pkl:base"))
+                        })
+                        || reachable.aliases.iter().any(|a| {
+                            vm.heap
+                                .get(*a)
+                                .ok()
+                                .and_then(|o| o.type_alias())
+                                .is_some_and(|t| t.starts_with("pkl.base#"))
+                        }))
+            };
+            if needs_base_metadata {
+                let base_mod_reached = {
+                    let vm = session.vm();
+                    reachable
+                        .modules
+                        .iter()
+                        .any(|m| is_stdlib_base_module(vm, *m))
+                };
+                session.vm_mut().ensure_base_full_metadata()?;
+                if base_mod_reached {
+                    // Re-run discovery now that `pkl:base`'s `unit.syntax` is populated.
+                    return self.step_inner(session, None, now_ms, timeout_ms);
+                }
+            }
             self.reachable = Some(reachable);
             self.stage = ExtractStage::BuiltinAnnotations;
         }
 
         // Phase 2: Execute any uncached builtin reflection_annotations collectors.
         if self.stage == ExtractStage::BuiltinAnnotations {
-            let needs_base_annotations = {
+            let needs_base_annotations = static_base_annotations().is_none() && {
                 let vm = session.vm();
                 !vm.program.base_reflection_annotations_loaded
                     && self.reachable.as_ref().is_some_and(|reachable| {
@@ -346,7 +606,7 @@ impl VmSchemaExtractor {
                             vm.heap
                                 .get(*a)
                                 .ok()
-                                .and_then(|o| o.type_alias.as_ref())
+                                .and_then(|o| o.type_alias())
                                 .is_some_and(|t| t.starts_with("pkl.base#"))
                         })
                     })
@@ -448,12 +708,13 @@ impl VmSchemaExtractor {
         let keys = std::mem::take(&mut self.pending_builtin_anns);
         for (key, collector_val) in keys.into_iter().zip(collectors) {
             let values = if let Some(cid) = collector_val.heap_id() {
-                vm.heap.get(cid)?.annotations.to_vec()
+                vm.heap.get(cid)?.annotations().to_vec()
             } else {
                 Vec::new()
             };
             vm.heap
                 .get_mut(key.owner)?
+                .cold_mut()
                 .mirror_annotations
                 .insert(key.header_span, values);
         }
@@ -965,13 +1226,13 @@ fn discover_unencoded_annotations(
 
     for mod_id in &reachable.modules {
         let obj = vm.heap.get(*mod_id)?;
-        push_values(&obj.annotations);
+        push_values(obj.annotations());
     }
     for class_id in &reachable.classes {
         let proto = vm.heap.get_class(*class_id)?.prototype;
         let obj = vm.heap.get(proto)?;
         if obj.is_module {
-            push_values(&obj.annotations);
+            push_values(obj.annotations());
         } else if let Ok(decl) = schema_class_declaration(vm, *class_id) {
             let anns = existing_decl_annotations(vm, &decl)?;
             push_values(&anns);
@@ -1002,12 +1263,12 @@ fn try_decode_forced_annotation(vm: &Vm, ann_id: ObjectId) -> Option<DecodedObje
     let obj = vm.heap.get(ann_id).ok()?;
     if obj.is_module
         || obj.collection_kind != CollectionKind::Dynamic
-        || obj.pair.is_some()
-        || obj.reference.is_some()
-        || obj.foreign_map_entry.is_some()
+        || obj.pair().is_some()
+        || obj.reference().is_some()
+        || obj.foreign_map_entry().is_some()
         || obj.function.is_some()
-        || obj.native_function.is_some()
-        || obj.regex_match.is_some()
+        || obj.native_function().is_some()
+        || obj.regex_match().is_some()
     {
         return None;
     }
@@ -1073,13 +1334,13 @@ fn check_builtin_decl_ann(
     needed: &mut BTreeSet<BuiltinAnnKey>,
 ) -> Result<(), RuntimeError> {
     let obj = vm.heap.get(decl.owner)?;
-    if obj.builtin_type.is_none() && decl.code.is_some() {
+    if obj.builtin_type().is_none() && decl.code.is_some() {
         return Ok(());
     }
-    if obj
-        .mirror_annotations
-        .contains_key(&decl.syntax.header_span)
-    {
+    if decl.source.uri.as_str() == Some("pkl:base") && static_base_annotations().is_some() {
+        return Ok(());
+    }
+    if obj.mirror_annotations_contains(&decl.syntax.header_span) {
         return Ok(());
     }
     if vm
@@ -1098,29 +1359,28 @@ fn check_builtin_decl_ann(
 
 fn existing_decl_annotations(vm: &Vm, decl: &DeclInfo) -> Result<Vec<Value>, RuntimeError> {
     let obj = vm.heap.get(decl.owner)?;
-    if obj.builtin_type.is_none()
+    if obj.builtin_type().is_none()
         && let Some(code) = decl.code
     {
         if matches!(
             decl.syntax.recipe,
             DeclarationRecipe::Class { .. } | DeclarationRecipe::TypeAlias { .. }
         ) {
-            return Ok(obj.annotations.to_vec());
+            return Ok(obj.annotations().to_vec());
         }
         return Ok(obj
-            .member_annotations
-            .get(&code)
+            .member_annotations_get(&code)
             .cloned()
             .unwrap_or_default());
     }
-    if let Some(vals) = obj.mirror_annotations.get(&decl.syntax.header_span) {
+    if let Some(vals) = obj.mirror_annotations_get(&decl.syntax.header_span) {
         return Ok(vals.clone());
     }
     if matches!(
         decl.syntax.recipe,
         DeclarationRecipe::Class { .. } | DeclarationRecipe::TypeAlias { .. }
     ) {
-        return Ok(obj.annotations.to_vec());
+        return Ok(obj.annotations().to_vec());
     }
     Ok(Vec::new())
 }
@@ -1429,7 +1689,7 @@ fn find_enclosing_module_if_loaded(
 fn schema_class_declaration(vm: &Vm, class_id: ObjectId) -> Result<DeclInfo, RuntimeError> {
     let prototype = vm.heap.get_class(class_id)?.prototype;
     let obj = vm.heap.get(prototype)?;
-    if let Some(code) = obj.declaration_code {
+    if let Some(code) = obj.declaration_code() {
         return declaration_from_code(vm, prototype, code);
     }
     let def = vm.heap.class_definition(class_id)?;
@@ -1453,12 +1713,11 @@ fn schema_class_declaration(vm: &Vm, class_id: ObjectId) -> Result<DeclInfo, Run
 
 fn schema_alias_declaration(vm: &Vm, alias_id: ObjectId) -> Result<DeclInfo, RuntimeError> {
     let obj = vm.heap.get(alias_id)?;
-    if let Some(code) = obj.declaration_code {
+    if let Some(code) = obj.declaration_code() {
         return declaration_from_code(vm, alias_id, code);
     }
     let qualified = obj
-        .type_alias
-        .as_ref()
+        .type_alias()
         .ok_or_else(|| invalid("alias declaration name"))?;
     let qualified_text = crate::source::SourceText::from(qualified);
     let name = qualified_text
@@ -1530,7 +1789,7 @@ fn raw_class_members(
 ) -> Result<Vec<DeclInfo>, RuntimeError> {
     let owner = vm.heap.get_class(class_id)?.prototype;
     let obj = vm.heap.get(owner)?;
-    if obj.builtin_type.is_some() {
+    if obj.builtin_type().is_some() {
         let def = vm.heap.class_definition(class_id)?;
         let uri = def
             .origin_uri
@@ -1716,6 +1975,22 @@ struct SchemaBuilder<'a> {
 }
 
 impl<'a> SchemaBuilder<'a> {
+    fn decode_decl_annotations(&self, decl: &DeclInfo) -> Result<Vec<DecodedObject>, RuntimeError> {
+        let obj = self.vm.heap.get(decl.owner)?;
+        if (obj.builtin_type().is_some() || decl.code.is_none())
+            && decl.source.uri.as_str() == Some("pkl:base")
+            && !obj.mirror_annotations_contains(&decl.syntax.header_span)
+            && let Some(static_map) = static_base_annotations()
+        {
+            return Ok(static_map
+                .get(&decl.syntax.header_span)
+                .cloned()
+                .unwrap_or_default());
+        }
+        let raw_anns = existing_decl_annotations(self.vm, decl)?;
+        Ok(self.decode_values(&raw_anns))
+    }
+
     fn export_module(mut self, module_id: ObjectId) -> Result<ModuleSchema, RuntimeError> {
         let mut raw = self.build_module_raw(module_id)?;
         let store = Arc::new(self.store);
@@ -1970,7 +2245,7 @@ impl<'a> SchemaBuilder<'a> {
             .and_then(|d| d.doc_comment.as_ref())
             .and_then(|doc| doc.text(&source.text))
             .map(|s| s.to_java_utf8());
-        let annotations = self.decode_values(&obj.annotations);
+        let annotations = self.decode_values(obj.annotations());
 
         let mod_cls_obj = self
             .vm
@@ -2132,7 +2407,7 @@ impl<'a> SchemaBuilder<'a> {
                 unit.modifiers
             };
             let modifiers = export_modifiers(flags, true);
-            let annotations = self.decode_values(&proto_obj.annotations);
+            let annotations = self.decode_values(proto_obj.annotations());
             (
                 info,
                 doc_comment,
@@ -2172,8 +2447,7 @@ impl<'a> SchemaBuilder<'a> {
             );
             let flags = crate::syntax::modifier_flags(&decl.syntax.modifiers);
             let modifiers = export_modifiers(flags, true);
-            let raw_anns = existing_decl_annotations(self.vm, &decl)?;
-            let annotations = self.decode_values(&raw_anns);
+            let annotations = self.decode_decl_annotations(&decl)?;
             let type_parameters = decl
                 .parameters()
                 .iter()
@@ -2260,8 +2534,7 @@ impl<'a> SchemaBuilder<'a> {
             let flags = crate::syntax::modifier_flags(&decl.syntax.modifiers)
                 & !crate::syntax::ModifierKind::Abstract.flag();
             let modifiers = export_modifiers(flags, false);
-            let raw_anns = existing_decl_annotations(self.vm, &decl)?;
-            let annotations = self.decode_values(&raw_anns);
+            let annotations = self.decode_decl_annotations(&decl)?;
             let name = decl.syntax.name.to_java_utf8();
             properties.push((
                 name.clone(),
@@ -2325,8 +2598,7 @@ impl<'a> SchemaBuilder<'a> {
             );
             let flags = crate::syntax::modifier_flags(&decl.syntax.modifiers);
             let modifiers = export_modifiers(flags, false);
-            let raw_anns = existing_decl_annotations(self.vm, &decl)?;
-            let annotations = self.decode_values(&raw_anns);
+            let annotations = self.decode_decl_annotations(&decl)?;
             let name = decl.syntax.name.to_java_utf8();
             methods.push((
                 name.clone(),
@@ -2363,7 +2635,7 @@ impl<'a> SchemaBuilder<'a> {
         let decl = schema_alias_declaration(self.vm, alias_obj_id)?;
         let obj = self.vm.heap.get(alias_obj_id)?;
         let simple_name = decl.syntax.name.to_java_utf8();
-        let (module_name, qualified_name) = if let Some(q) = obj.type_alias.as_ref() {
+        let (module_name, qualified_name) = if let Some(q) = obj.type_alias() {
             let qs = q.to_java_utf8();
             let mn = qs.rsplit_once('#').map_or_else(
                 || decl.source.module_name.to_java_utf8(),
@@ -2398,8 +2670,7 @@ impl<'a> SchemaBuilder<'a> {
         );
         let flags = crate::syntax::modifier_flags(&decl.syntax.modifiers);
         let modifiers = export_modifiers(flags, true);
-        let raw_anns = existing_decl_annotations(self.vm, &decl)?;
-        let annotations = self.decode_values(&raw_anns);
+        let annotations = self.decode_decl_annotations(&decl)?;
         let type_parameters = decl
             .parameters()
             .iter()
@@ -3067,7 +3338,7 @@ output {
                 },
             )
             .unwrap();
-        let dep_id = sample_obj.annotations[0].heap_id().unwrap();
+        let dep_id = sample_obj.annotations()[0].heap_id().unwrap();
         let fast = try_decode_forced_annotation(vm, dep_id)
             .expect("forced Deprecated annotation should hit fast path");
         assert_eq!(fast, sample.annotations[0]);
@@ -3078,8 +3349,7 @@ output {
             .find(|m| m.name == "label")
             .unwrap();
         let aka_id = sample_obj
-            .member_annotations
-            .get(&label_member.code)
+            .member_annotations_get(&label_member.code)
             .unwrap()[0]
             .heap_id()
             .unwrap();
@@ -3088,6 +3358,110 @@ output {
             "Listing-valued @AlsoKnownAs must fall back to EncodePklBinary"
         );
 
+        session.close();
+    }
+
+    #[test]
+    fn static_base_annotations_match_vm_binary_encoding() {
+        let static_map =
+            static_base_annotations().expect("all pkl:base annotations should decode statically");
+        assert!(
+            static_map.len() >= 80,
+            "expected at least 80 annotated declarations in pkl:base, got {}",
+            static_map.len()
+        );
+
+        let mut session = SourceSession::module_evaluator(SourceSessionOptions::default());
+        session
+            .start_load_module(
+                ModuleSourceSpec {
+                    uri: "pkl:base".into(),
+                    contents: None,
+                },
+                0,
+                None,
+            )
+            .unwrap();
+        let base_mod = drive_stdlib(&mut session).unwrap();
+        let base_id = base_mod.heap_id().unwrap();
+        session
+            .vm_mut()
+            .ensure_base_reflection_annotations()
+            .unwrap();
+
+        let keys: Vec<BuiltinAnnKey> = static_map
+            .keys()
+            .filter_map(|span| {
+                session
+                    .vm()
+                    .program
+                    .reflection_annotation(&("pkl:base".into(), *span))
+                    .map(|_| BuiltinAnnKey {
+                        owner: base_id,
+                        source_uri: "pkl:base".into(),
+                        header_span: *span,
+                    })
+            })
+            .collect();
+        assert_eq!(keys.len(), static_map.len());
+
+        let (entry, inputs, _owner) =
+            build_builtin_annotations_block(session.vm_mut(), &keys).unwrap();
+        session
+            .host_session_mut()
+            .start(entry, inputs, 0, None)
+            .unwrap();
+        let collectors_val = drive_stdlib(&mut session).unwrap();
+        let collectors = extract_list_values(session.vm(), collectors_val).unwrap();
+        let mut ann_groups: Vec<(Span, Vec<ObjectId>)> = Vec::with_capacity(keys.len());
+        let mut all_ann_ids = Vec::new();
+        for (key, collector) in keys.iter().zip(collectors) {
+            let ids: Vec<ObjectId> = collector
+                .heap_id()
+                .map(|cid| {
+                    session
+                        .vm()
+                        .heap
+                        .get(cid)
+                        .unwrap()
+                        .annotations()
+                        .iter()
+                        .filter_map(Value::heap_id)
+                        .collect()
+                })
+                .unwrap_or_default();
+            all_ann_ids.extend(ids.iter().copied());
+            ann_groups.push((key.header_span, ids));
+        }
+
+        let (enc_entry, enc_inputs, _enc_owner) =
+            build_encode_annotations_block(session.vm_mut(), &all_ann_ids).unwrap();
+        session
+            .host_session_mut()
+            .start(enc_entry, enc_inputs, 0, None)
+            .unwrap();
+        let encoded_val = drive_stdlib(&mut session).unwrap();
+        let encoded_items = extract_list_values(session.vm(), encoded_val).unwrap();
+        let mut vm_decoded = BTreeMap::new();
+        for (ann_id, bytes_val) in all_ann_ids.into_iter().zip(encoded_items) {
+            let Value::Bytes(bytes) = bytes_val else {
+                panic!("expected pkl-binary bytes");
+            };
+            let decoded = decode_lossless(&bytes).unwrap().into_object().unwrap();
+            vm_decoded.insert(ann_id, decoded);
+        }
+
+        for (span, ids) in ann_groups {
+            let expected: Vec<DecodedObject> = ids
+                .into_iter()
+                .map(|id| vm_decoded.remove(&id).unwrap())
+                .collect();
+            let actual = &static_map[&span];
+            assert_eq!(
+                actual, &expected,
+                "static annotation mismatch at pkl:base span {span:?}"
+            );
+        }
         session.close();
     }
 }

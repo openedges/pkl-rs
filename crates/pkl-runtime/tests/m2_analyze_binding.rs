@@ -251,13 +251,23 @@ output { text = g.toString() }
         false,
     );
     assert_eq!(log.event.kind, "error");
-    assert_eq!(log.event.disposition, Some("unsupported"));
+    assert_eq!(log.event.disposition, Some("language-error"));
+    let err_text = log
+        .event
+        .error_bytes
+        .as_deref()
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .or_else(|| log.event.error.as_deref().map(String::from_utf16_lossy))
+        .unwrap_or_default();
+    assert!(
+        err_text.contains("authored Host denial"),
+        "expected projected SecurityManagerException message, got: {err_text}"
+    );
     assert_eq!(log.loads, ["file:///stage151/a.pkl"]);
     assert_eq!(
         log.resolves,
         ["file:///stage151/a.pkl", "file:///stage151/b.pkl"]
     );
-    // This is deliberately NOT the Java SecurityManagerException raw diagnostic.
 }
 
 #[test]

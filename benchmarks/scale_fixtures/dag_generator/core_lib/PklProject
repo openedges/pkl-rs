@@ -1,0 +1,8 @@
+amends "pkl:Project"
+
+package {
+  name = "synthcore"
+  baseUri = "package://localhost:0/synthcore"
+  version = "1.0.0"
+  packageZipUrl = "https://localhost:0/synthcore@1.0.0/synthcore@1.0.0.zip"
+}

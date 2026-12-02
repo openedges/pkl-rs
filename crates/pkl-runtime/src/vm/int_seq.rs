@@ -405,7 +405,7 @@ impl Run {
             && let Some(value) = stack.pop()
         {
             let extra = match &value {
-                Value::String(s) => s.as_str().map_or(16, str::len),
+                Value::String(s) => s.len_bytes(),
                 _ => 0,
             };
             elems.push(value);
@@ -417,10 +417,10 @@ impl Run {
     }
 
     /// In-place accept + next for `poll_fast_run` lambda frame reuse:
-    /// Accepts `result`, advances the cursor, and returns:
-    /// - `Some(Some((arg0, opt_arg1)))` if there is a next iteration (for arity 1 or 2)
-    /// - `Some(None)` if the cursor is exhausted
-    /// - `None` if this run is not eligible for in-place reuse
+    /// Accepts `result` by value (zero clone), advances the cursor, and returns:
+    /// - `Ok(Some((arg0, opt_arg1)))` if there is a next iteration (for arity 1 or 2)
+    /// - `Ok(None)` if the cursor is exhausted
+    /// - `Err(result)` if this run is not eligible for in-place reuse
     #[cfg_attr(not(target_arch = "wasm32"), inline)]
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn try_inplace_accept_and_next(
@@ -428,24 +428,30 @@ impl Run {
         heap: &mut Heap,
         builder: Option<ObjectId>,
         result: Value,
-    ) -> Option<Option<(Value, Option<Value>)>> {
+    ) -> Result<Option<(Value, Option<Value>)>, Value> {
         if self.shallow
             || matches!(self.cursor, Cursor::Mapping(_) | Cursor::List { .. })
             || !matches!(self.operation, Operation::Map | Operation::Fold)
         {
-            return None;
+            return Err(result);
         }
-        // Accept previous result
+        // Validate builder / cursor eligibility BEFORE consuming `result`.
         if self.operation == Operation::Fold {
             self.accumulator = Some(result);
         } else {
-            let target = builder?;
+            let Some(target) = builder else {
+                return Err(result);
+            };
             let extra = match &result {
-                Value::String(s) => s.as_str().map_or(16, str::len),
+                Value::String(s) => s.len_bytes(),
                 _ => 0,
             };
-            let object = heap.get_mut(target).ok()?;
-            let elems = object.list_elements.as_mut()?;
+            let Ok(object) = heap.get_mut(target) else {
+                return Err(result);
+            };
+            let Some(elems) = object.list_elements.as_mut() else {
+                return Err(result);
+            };
             elems.push(result);
             object.length += 1;
             heap.note_external_allocation(std::mem::size_of::<Value>().saturating_add(extra));
@@ -455,8 +461,14 @@ impl Run {
             Cursor::IntSeq(cursor) => cursor.next().map(|(_, v)| Value::Int(v.into())),
             Cursor::StrictList { source, len, next } => {
                 if *next < *len {
-                    let obj = heap.get(*source).ok()?;
-                    let v = obj.list_elements.as_ref()?.get(*next).cloned()?;
+                    let Some(v) = heap
+                        .get(*source)
+                        .ok()
+                        .and_then(|obj| obj.list_elements.as_ref())
+                        .and_then(|elems| elems.get(*next).cloned())
+                    else {
+                        return Ok(None);
+                    };
                     *next += 1;
                     Some(v)
                 } else {
@@ -464,16 +476,16 @@ impl Run {
                     None
                 }
             }
-            _ => return None,
+            _ => unreachable!("checked cursor variant"),
         };
         let Some(elem) = next_elem else {
-            return Some(None);
+            return Ok(None);
         };
         if self.operation == Operation::Fold {
-            let acc = self.accumulator.clone()?;
-            Some(Some((acc, Some(elem))))
+            let acc = self.accumulator.clone().expect("accumulator just stored");
+            Ok(Some((acc, Some(elem))))
         } else {
-            Some(Some((elem, None)))
+            Ok(Some((elem, None)))
         }
     }
 
@@ -528,41 +540,33 @@ impl Run {
                     return Err(0);
                 };
                 let mut probe = cursor.clone();
-                let mut results = Vec::new();
-                while let Some((_, v)) = probe.next() {
-                    let rem = max_steps.saturating_sub(total_steps);
-                    if rem == 0 {
-                        return Err(total_steps);
-                    }
-                    let (out, steps) = match fast_block.execute(
-                        captured,
-                        &[v],
-                        rem,
-                        val_stack,
-                        locals_buf,
-                        call_stack,
-                    ) {
-                        Ok(res) => res,
-                        Err(steps) => return Err(total_steps.saturating_add(steps)),
+                let hint = probe.remaining_hint();
+                let added = {
+                    let Ok(object) = heap.get_mut(target) else {
+                        return Err(0);
                     };
-                    total_steps = total_steps.saturating_add(steps);
-                    if results.len() == results.capacity() && results.try_reserve(1).is_err() {
-                        return Err(total_steps);
+                    let Some(elems) = object.list_elements.as_mut() else {
+                        return Err(0);
+                    };
+                    let old_len = elems.len();
+                    if elems.try_reserve(hint).is_err() {
+                        return Err(0);
                     }
-                    results.push(Value::Int(crate::value_identity::Number::from(out).boxed()));
-                }
-                let Ok(object) = heap.get_mut(target) else {
-                    return Err(total_steps);
+                    match fast_block.execute_map_int_seq(
+                        &mut probe, captured, max_steps, elems, val_stack, locals_buf, call_stack,
+                    ) {
+                        Ok(steps) => {
+                            total_steps = steps;
+                            let added = elems.len() - old_len;
+                            object.length += added;
+                            added
+                        }
+                        Err(steps) => {
+                            elems.truncate(old_len);
+                            return Err(steps);
+                        }
+                    }
                 };
-                let Some(elems) = object.list_elements.as_mut() else {
-                    return Err(total_steps);
-                };
-                let added = results.len();
-                if elems.try_reserve(added).is_err() {
-                    return Err(total_steps);
-                }
-                elems.extend(results);
-                object.length += added;
                 *cursor = probe;
                 heap.note_external_allocation(added.saturating_mul(std::mem::size_of::<Value>()));
                 Ok(total_steps.max(1))
@@ -571,31 +575,20 @@ impl Run {
                 let Some(Value::Int(init_acc)) = self.accumulator.as_ref() else {
                     return Err(0);
                 };
-                let mut acc = init_acc.get();
                 let mut probe = cursor.clone();
-                while let Some((_, v)) = probe.next() {
-                    let rem = max_steps.saturating_sub(total_steps);
-                    if rem == 0 {
-                        return Err(total_steps);
-                    }
-                    let (out, steps) = match fast_block.execute(
-                        captured,
-                        &[acc, v],
-                        rem,
-                        val_stack,
-                        locals_buf,
-                        call_stack,
-                    ) {
-                        Ok(res) => res,
-                        Err(steps) => return Err(total_steps.saturating_add(steps)),
-                    };
-                    total_steps = total_steps.saturating_add(steps);
-                    acc = out;
-                }
+                let (acc, steps) = fast_block.execute_fold_int_seq(
+                    &mut probe,
+                    init_acc.get(),
+                    captured,
+                    max_steps,
+                    val_stack,
+                    locals_buf,
+                    call_stack,
+                )?;
                 *cursor = probe;
                 self.accumulator =
                     Some(Value::Int(crate::value_identity::Number::from(acc).boxed()));
-                Ok(total_steps.max(1))
+                Ok(steps.max(1))
             }
             (Cursor::StrictList { source, len, next }, Operation::Fold) => {
                 let Some(Value::Int(init_acc)) = self.accumulator.as_ref() else {
@@ -689,6 +682,66 @@ impl Run {
             }
             _ => Err(0),
         }
+    }
+
+    /// Executes an entire `IntSeq.map` loop directly against a verified
+    /// `FastStringInterpBlock` directly into pre-reserved `elems` with zero-clone rollback.
+    #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    pub(super) fn try_fast_interp_bulk(
+        &mut self,
+        heap: &mut Heap,
+        builder: Option<ObjectId>,
+        fast_interp: &fast_int::FastStringInterpBlock,
+        captured: &[i64],
+        max_steps: usize,
+        val_stack: &mut Vec<i64>,
+        locals_buf: &mut Vec<i64>,
+        call_stack: &mut Vec<(u32, u32)>,
+    ) -> Result<usize, usize> {
+        if self.shallow || self.operation != Operation::Map {
+            return Err(0);
+        }
+        let Cursor::IntSeq(cursor) = &mut self.cursor else {
+            return Err(0);
+        };
+        let Some(target) = builder else {
+            return Err(0);
+        };
+        let mut probe = cursor.clone();
+        let hint = probe.remaining_hint();
+        let (steps, added, str_bytes) = {
+            let Ok(object) = heap.get_mut(target) else {
+                return Err(0);
+            };
+            let Some(elems) = object.list_elements.as_mut() else {
+                return Err(0);
+            };
+            let old_len = elems.len();
+            if elems.try_reserve(hint).is_err() {
+                return Err(0);
+            }
+            match fast_interp.execute_map_int_seq(
+                &mut probe, captured, max_steps, elems, val_stack, locals_buf, call_stack,
+            ) {
+                Ok((steps, str_bytes)) => {
+                    let added = elems.len() - old_len;
+                    object.length += added;
+                    (steps, added, str_bytes)
+                }
+                Err(steps) => {
+                    elems.truncate(old_len);
+                    return Err(steps);
+                }
+            }
+        };
+        *cursor = probe;
+        heap.note_external_allocation(
+            added
+                .saturating_mul(std::mem::size_of::<Value>())
+                .saturating_add(str_bytes),
+        );
+        Ok(steps.max(1))
     }
 }
 impl Vm {

@@ -436,6 +436,101 @@ class OracleTests(unittest.TestCase):
             with self.assertRaisesRegex(oracle.OracleError, "gitlink disagrees"):
                 oracle.verify_sources(self.root, lock)
 
+    def test_reference_profile_falls_back_to_cached_temurin_and_never_bypasses_explicit_env(self):
+        cache_dir = self.root / ".cache/oracle"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        jar_path = cache_dir / "pkl-tools-0.32.0.jar"
+        jar_path.write_bytes(self.artifact.read_bytes())
+
+        cached_home = cache_dir / "temurin-21.0.13.1/jdk-21.0.13.1+2/Contents/Home"
+        (cached_home / "bin").mkdir(parents=True)
+        (cached_home / "lib").mkdir(parents=True)
+        cached_java = cached_home / "bin/java"
+        cached_java.write_bytes(b"#!/bin/sh\nexit 0\n")
+        cached_java.chmod(0o755)
+        (cached_home / "lib/modules").write_bytes(b"modules")
+        (cached_home / "release").write_bytes(b'JAVA_VERSION="21.0.13.1"\n')
+
+        bad_java = self.root / "bad-java"
+        bad_java.write_bytes(b"#!/bin/sh\nexit 1\n")
+        bad_java.chmod(0o755)
+
+        lock = {
+            "schema": 1,
+            "version": "0.32.0",
+            "source": {"path": "external/pkl", "url": "https://example.invalid/pkl.git", "revision": "e51fb2f"},
+            "artifact": {
+                "filename": "pkl-tools-0.32.0.jar",
+                "url": "https://example.invalid/pkl-tools-0.32.0.jar",
+                "sha256": oracle.sha256(jar_path),
+                "commit_id": "e51fb2f",
+            },
+            "jdk": {
+                "properties": {
+                    "java.vendor": "Eclipse Adoptium",
+                    "java.version": "21.0.13.1",
+                    "java.runtime.version": "21.0.13.1+2-LTS",
+                    "java.vm.name": "OpenJDK 64-Bit Server VM",
+                    "java.vm.version": "21.0.13.1+2-LTS",
+                }
+            },
+            "jvm_options": ["-Xms64m"],
+        }
+        (self.root / "oracle.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+
+        good_props = (
+            f"    java.vendor = Eclipse Adoptium\n"
+            f"    java.version = 21.0.13.1\n"
+            f"    java.runtime.version = 21.0.13.1+2-LTS\n"
+            f"    java.vm.name = OpenJDK 64-Bit Server VM\n"
+            f"    java.vm.version = 21.0.13.1+2-LTS\n"
+            f"    java.home = {cached_home}\n"
+            f"    os.name = Mac OS X\n"
+            f"    os.arch = aarch64\n"
+            f"    os.version = 15.0\n"
+        ).encode("utf-8")
+
+        def fake_run(command, env=None, cwd=None):
+            exe = Path(command[0]).resolve()
+            if "-XshowSettings:properties" in command:
+                if exe == cached_java.resolve():
+                    return subprocess.CompletedProcess(command, 0, b"", good_props)
+                return subprocess.CompletedProcess(command, 1, b"", b"mise ERROR No version is set for shim: java\n")
+            if "--version" in command and exe == cached_java.resolve():
+                return subprocess.CompletedProcess(command, 0, b"Pkl 0.32.0 (macOS, Java 21)\n", b"")
+            return subprocess.CompletedProcess(command, 1, b"", b"unexpected")
+
+        # 1. Failing PATH java shim (with PKL_ORACLE_JAVA unset) falls back to cached Temurin & verifies strictly.
+        with (
+            patch.dict(oracle.os.environ, {}, clear=True),
+            patch.object(oracle, "verify_sources"),
+            patch.object(oracle.shutil, "which", return_value=str(bad_java)),
+            patch.object(oracle, "_run", side_effect=fake_run),
+        ):
+            meta = oracle.ensure_oracle(self.root, fetch=False, profile="reference")
+        self.assertEqual(meta["java"], str(cached_java.resolve()))
+        self.assertTrue(meta["exact_jdk_lock_match"])
+
+        # 2. Missing PATH java (which returns None) also falls back to cached Temurin.
+        with (
+            patch.dict(oracle.os.environ, {}, clear=True),
+            patch.object(oracle, "verify_sources"),
+            patch.object(oracle.shutil, "which", return_value=None),
+            patch.object(oracle, "_run", side_effect=fake_run),
+        ):
+            meta2 = oracle.ensure_oracle(self.root, fetch=False, profile="reference")
+        self.assertEqual(meta2["java"], str(cached_java.resolve()))
+        self.assertTrue(meta2["exact_jdk_lock_match"])
+
+        # 3. Explicit PKL_ORACLE_JAVA pointing to a failing/unpinned JDK MUST fail and never silently fall back.
+        with (
+            patch.dict(oracle.os.environ, {"PKL_ORACLE_JAVA": str(bad_java)}, clear=True),
+            patch.object(oracle, "verify_sources"),
+            patch.object(oracle, "_run", side_effect=fake_run),
+        ):
+            with self.assertRaisesRegex(oracle.OracleError, "Java identity command failed"):
+                oracle.ensure_oracle(self.root, fetch=False, profile="reference")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Reimplement Pkl **0.33.0** in Rust so that existing Pkl programs and integrations preserve their observable behavior, while execution time and memory usage meet or improve on the Java implementation. Deliver native Rust, WebAssembly, and Node.js N-API products built on one evaluation engine.
+Reimplement Pkl **0.33.1** in Rust so that existing Pkl programs and integrations preserve their observable behavior, while execution time and memory usage meet or improve on the Java implementation. Deliver native Rust, WebAssembly, and Node.js N-API products built on one evaluation engine.
 
 This document defines the project's durable goals and scope. [PLAN.md](PLAN.md) contains the milestone overview, implementation order, and milestone gates in Korean; [TESTING.md](TESTING.md) defines the verification contract; [docs/development-history.md](docs/development-history.md) preserves the chronological M0–M7 engineering history and recorded checkpoints; and [docs/architecture.md](docs/architecture.md) describes the design.
 
@@ -10,12 +10,12 @@ Current release readiness and remaining platform verification gaps are tracked i
 
 ## Reference Baseline
 
-The compatibility authority is the Java implementation and sources of Pkl 0.33.0. Use the exact revisions recorded in [references.lock](references.lock) and the submodule gitlinks.
+The compatibility authority is the Java implementation and sources of Pkl 0.33.1. Use the exact revisions recorded in [references.lock](references.lock) and the submodule gitlinks.
 
 | Reference | Revision | Role |
 | --- | --- | --- |
-| `external/pkl` | `5ee1f296e3503abd8ac8e9b27d197b2f779ea408` | Language, standard library, diagnostics, tools, public APIs, and upstream tests |
-| `external/pkl-pantry` | `59304320887069fe98e5454d63dcade1267c0196` | Real packages, examples, and integration test inputs |
+| `external/pkl` | `98b6f96b697292a9aadfb7632e1892efa838a12b` | Language, standard library, diagnostics, tools, public APIs, and upstream tests |
+| `external/pkl-pantry` | `7c38de781687fc00fd91f128ecd10f625bc88265` | Real packages, examples, and integration test inputs |
 | `../pkl-rs.rev1` | Local reference material | Prior implementation ideas, test inputs, and regression reproductions |
 
 Pantry pinning establishes the corpus inputs; Java execution outcomes and remaining limitations are recorded in the [M0 evidence report](reports/m0/README.md). Earlier Rust implementations and their passing test records are not evidence that this project is compatible. Reused code and tests require verification against the pinned baseline.
@@ -26,7 +26,7 @@ Pin the Java executable artifacts and execution configuration before generating 
 
 ### Behavioral and Byte Compatibility
 
-For identical inputs and environments, preserve all externally observable behavior covered by Pkl 0.33.0:
+For identical inputs and environments, preserve all externally observable behavior covered by Pkl 0.33.1:
 
 - Language evaluation, types, standard library behavior, member order, and lazy evaluation order.
 - Raw stdout and stderr, exit codes, generated file paths, and generated file bytes.
@@ -43,14 +43,14 @@ Some protocol fields vary by design, such as randomly allocated evaluator IDs. C
 Each required workload must meet both targets after correctness has been established:
 
 ```text
-Rust execution time / Pkl 0.33.0 reference execution time <= 1.00
-Rust peak RSS / Pkl 0.33.0 reference peak RSS <= 1.00
+Rust execution time / Pkl 0.33.1 reference execution time <= 1.00
+Rust peak RSS / Pkl 0.33.1 reference peak RSS <= 1.00
 ```
 
 Define and fix workloads, measurement boundaries, environments, and uncertainty handling before assessing results. Include cold startup, sufficiently warmed-up persistent evaluation, large inputs, failure paths, and long-running sessions.
 
-**Official Apple Pkl 0.33.0 `native-image` Primary CLI/Server/`pkldoc` Baseline (updated 2026-11-30 from 0.32.1):**
-- **All 15 CLI, server, and `pkldoc` workloads** (`cold-cli` and `steady-server`: Core 6 cold CLI, `reflection-stdlib:cold-cli`, `renderers-files`, `renderers-binary`, `packages-http-warm`, `packages-http-cold`, `repl-session`, `server-session:steady-server`, `formatter-large`, and `pkldoc-single-package`) carry **pinned Official Apple Pkl 0.33.0 `native-image`** (`pkl` and `pkldoc`, pinned by URL, exact byte size, and SHA-256 in `oracle.lock.json`) as their **primary strict `<= 1.00x` execution time and `<= 1.00x` `os.wait4` peak RSS gate**, verified 100% raw-byte before timing. Live pinned JVM (Eclipse Adoptium Temurin `21.0.13.1+2-LTS`) and archived M0 GraalVM CE `25.0.1` remain recorded separately for full provenance. For `repl-session`, official native-image `pkl repl` resolves `user.home` via JLine and may emit benign JLine history log lines on stderr; those lines are recorded verbatim while Rust `pkl repl` remains strictly required to emit `0` bytes on stderr and match stdout raw bytes 100%.
+**Official Apple Pkl 0.33.1 `native-image` Primary CLI/Server/`pkldoc` Baseline (updated 2026-12-01 from 0.33.0):**
+- **All 15 CLI, server, and `pkldoc` workloads** (`cold-cli` and `steady-server`: Core 6 cold CLI, `reflection-stdlib:cold-cli`, `renderers-files`, `renderers-binary`, `packages-http-warm`, `packages-http-cold`, `repl-session`, `server-session:steady-server`, `formatter-large`, and `pkldoc-single-package`) carry **pinned Official Apple Pkl 0.33.1 `native-image`** (`pkl` and `pkldoc`, pinned by URL, exact byte size, and SHA-256 in `oracle.lock.json`) as their **primary strict `<= 1.00x` execution time and `<= 1.00x` `os.wait4` peak RSS gate**, verified 100% raw-byte before timing. Live pinned JVM (Eclipse Adoptium Temurin `21.0.13.1+2-LTS`) and archived M0 GraalVM CE `25.0.1` remain recorded separately for full provenance. For `repl-session`, official native-image `pkl repl` resolves `user.home` via JLine and may emit benign JLine history log lines on stderr; those lines are recorded verbatim while Rust `pkl repl` remains strictly required to emit `0` bytes on stderr and match stdout raw bytes 100%.
 - **All 19 Embedded API (`persistent` / `fresh-evaluator`, 13) and JS/Wasm (`napi`, `wasm-node`, `wasm-browser`, 6) workloads**: Official Apple `native-image` ships CLI executables only (`pkl`, `pkldoc`) and has no embeddable Java/JS/Wasm API. Accordingly, these 19 workloads remain strictly gated against pinned JVM (Temurin `21.0.13.1+2-LTS`, plus archived M0 GraalVM CE `25.0.1` cross-check for Core 6, plus the `2026-11-22` browser Wasm contract below).
 
 Measure the complete applicable product boundary, including Node value conversion and the Host process for Wasm. Native Rust (`pkl`, `pkldoc`, Rust API), `@openedges/pkl-napi` (Node.js), and `@openedges/pkl-wasm` on Node.js must satisfy both `execution time <= 1.00x` and full-process `peak RSS <= 1.00x` against their required baseline on every required workload.
@@ -71,7 +71,7 @@ Preserve integers and bytes without loss across API boundaries. Implement the sa
 
 ## Product Scope
 
-The current release target covers the 0.33.0 language, standard library, output, CLI, tooling, and Rust/Wasm/N-API product surface, not only source evaluation.
+The current release target covers the 0.33.1 language, standard library, output, CLI, tooling, and Rust/Wasm/N-API product surface, not only source evaluation.
 
 | Area | Required scope |
 | --- | --- |
@@ -80,14 +80,14 @@ The current release target covers the 0.33.0 language, standard library, output,
 | Output | Every upstream renderer and binary encoding, converters, output ordering, `output.bytes`, and `output.files` |
 | Modules and resources | Imports, reads, globs, URI handling, files, HTTP, module paths, and external readers |
 | Projects and packages | Project configuration, evaluator settings, dependency resolution, lockfiles, checksums, caches, package creation, and retrieval |
-| CLI | All 0.33.0 commands, options, defaults, help text, CPU profiling flags, completion, diagnostics, and exit behavior |
+| CLI | All 0.33.1 commands, options, defaults, help text, CPU profiling flags, completion, diagnostics, and exit behavior |
 | Interactive and server use | REPL sessions, server protocol, callbacks, request handling, and evaluator lifecycles |
 | Developer tools | Formatter, Pkl tests and reporters, and documentation generation (`pkldoc`) |
 | Embedding | Native Rust evaluator API, and Wasm and N-API bindings |
 
 **Explicit scope exclusions (2026-11-20):** Java/Kotlin code generation (`pkl-codegen-java`, `pkl-codegen-kotlin`) and a JVM public API compatibility adapter preserving existing Java/Kotlin public APIs are explicitly excluded from the required product scope and release criteria. Upstream `java_api`, `kotlin_api`, and code-generation entries recorded in `compatibility/inventory.json` and `compatibility/corpus.json` remain reference census data only, not required implementation deliverables.
 
-Use inventories derived from the pinned sources to enumerate this scope. In particular, implement 0.33.0 generic methods, `This` self types, abstract method enforcement (and removal of abstract properties), `pkl:net` and `pkl:syntax`, `pkl:ref` abstract `Domain`, inferred `new` in `let`/method arguments, signed-zero hash bucket merging, `Map` duplicate overwrite and lazy collections, name resolution, multiline string continuation, HTTP custom headers and redirect response closure, resolved evaluator settings, external reader resolution, dependency notation, CPU profiler flags, and test reporter behavior. Experimental features present in the chosen baseline remain in scope unless the project intent is explicitly changed.
+Use inventories derived from the pinned sources to enumerate this scope. In particular, implement 0.33.1 generic methods, `This` self types, abstract method enforcement (and removal of abstract properties), `pkl:net` and `pkl:syntax`, `pkl:ref` abstract `Domain` and raw collection subscripts, YAML leading-newline block indentation, local-package glob import analysis, multi-project packaging with `apiTests`, inferred `new` in `let`/method arguments, signed-zero hash bucket merging, `Map` duplicate overwrite and lazy collections, name resolution, multiline string continuation, HTTP custom headers and redirect response closure, resolved evaluator settings, external reader resolution, dependency notation, CPU profiler flags, and test reporter behavior. Experimental features present in the chosen baseline remain in scope unless the project intent is explicitly changed.
 
 ## Engineering Constraints
 

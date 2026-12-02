@@ -32,7 +32,7 @@ pub(crate) struct CallCache {
 }
 impl CallCache {
     #[inline]
-    pub(super) fn is_saturated(&self) -> bool {
+    pub(crate) fn is_saturated(&self) -> bool {
         !self.direct && !self.megamorphic && self.targets.len() == 3
     }
 
@@ -126,6 +126,9 @@ impl Vm {
         receiver: &Value,
         name: &PklString,
     ) -> Result<(), RuntimeError> {
+        if !self.heap.has_saturated_method_cache() {
+            return Ok(());
+        }
         if name == "apply" && matches!(receiver, Value::Function(_)) {
             return Ok(());
         }
@@ -184,6 +187,9 @@ impl Vm {
             cache.targets = pending.previous_targets;
             cache.targets.push(pending.target);
             cache.megamorphic = false;
+            if cache.targets.len() == 3 {
+                self.heap.mark_saturated_method_cache();
+            }
         } else if cache
             .targets
             .iter()
@@ -226,10 +232,10 @@ impl Vm {
             .len()
             .checked_sub(arity + 1)
             .ok_or_else(|| invalid("method call operand"))?;
-        let Some(Value::Function(function_id)) = self.stack.get(function_index) else {
+        let Some(&Value::Function(function_id)) = self.stack.get(function_index) else {
             return Ok(());
         };
-        let object = self.heap.get(*function_id)?;
+        let object = self.heap.get(function_id)?;
         if object
             .function
             .as_ref()
@@ -239,7 +245,25 @@ impl Vm {
             return Ok(());
         }
         let declaration = object.method_declaration;
-        let has_receiver = object.native_function.is_some()
+        // When `after_arguments == true`, only a direct lexical call can proceed,
+        // and non-deprecated direct targets are a no-op. Short-circuit before
+        // touching scopes, class definitions, or linear member scans.
+        let message = if after_arguments {
+            let Some((owner, code)) = declaration else {
+                return Ok(());
+            };
+            let owner_obj = self.heap.get(owner)?;
+            if owner_obj.member_deprecations_is_empty() {
+                return Ok(());
+            }
+            let Some(msg) = owner_obj.member_deprecations_get(&code) else {
+                return Ok(());
+            };
+            Some((code, msg.clone()))
+        } else {
+            None
+        };
+        let has_receiver = object.native_function().is_some()
             || object
                 .function
                 .as_ref()
@@ -279,46 +303,115 @@ impl Vm {
         if after_arguments != lexical {
             return Ok(());
         }
-        let message = declaration.and_then(|(owner, code)| {
-            self.heap
-                .get(owner)
-                .ok()?
-                .member_deprecations
-                .get(&code)
-                .cloned()
-                .map(|message| (code, message))
-        });
+        let message = if after_arguments {
+            message
+        } else {
+            declaration.and_then(|(owner, code)| {
+                let owner_obj = self.heap.get(owner).ok()?;
+                if owner_obj.member_deprecations_is_empty() {
+                    return None;
+                }
+                owner_obj
+                    .member_deprecations_get(&code)
+                    .cloned()
+                    .map(|message| (code, message))
+            })
+        };
         // A nondeprecated direct target needs no additional warning state.
         // Virtual calls still count nondeprecated classes toward specialization.
         if direct && message.is_none() {
             return Ok(());
         }
-        let object = self.heap.get(*function_id)?;
-        let receiver = object
-            .native_function
-            .as_ref()
-            .map(|native| native.receiver.clone())
-            .or_else(|| {
-                object
-                    .function
-                    .as_ref()
-                    .and_then(|function| function.captured_this.clone())
-            })
-            .or_else(|| object.environment.this_value.clone())
-            .expect("checked method receiver");
         let frame = self.frames.last().expect("method call frame");
-        let call_site = frame.method_call_site.as_deref().cloned();
-        let site = call_site
-            .as_ref()
-            .map_or((frame_block, lookup), |site| site.site);
+        let (existing_exec, site) = match frame.method_call_site.as_deref() {
+            Some(cs) => (Some(cs.executable), cs.site),
+            None => (None, (frame_block, lookup)),
+        };
+        let executable = match existing_exec {
+            Some(exec) => exec,
+            None => self.current_executable()?,
+        };
+        // Fast read-only probe: avoids cloning receiver / Box<MethodCallSite> and
+        // avoids mutable heap entry creation on warm monomorphic/polymorphic/megamorphic sites.
+        if let Some(existing) = self.heap.existing_method_call_cache(executable, site)? {
+            if existing.direct || existing.megamorphic {
+                return Ok(());
+            }
+            let class = if direct {
+                None
+            } else {
+                let object = self.heap.get(function_id)?;
+                let receiver = object
+                    .native_function()
+                    .map(|native| &native.receiver)
+                    .or_else(|| {
+                        object
+                            .function
+                            .as_ref()
+                            .and_then(|function| function.captured_this.as_ref())
+                    })
+                    .or(object.environment.this_value.as_ref())
+                    .expect("checked method receiver");
+                Some(self.method_receiver_class(receiver)?)
+            };
+            if existing.targets.iter().any(|target| target.class == class) {
+                return Ok(());
+            }
+            let cache = self.heap.method_call_cache(executable, site)?;
+            if !direct && cache.targets.len() == 3 {
+                // Truffle's default polymorphic cache limit is three receiver classes.
+                // The replacing indirect specialization never reports deprecation.
+                cache.megamorphic = true;
+                cache.head = None;
+                cache.targets.clear();
+                return Ok(());
+            }
+            let new_head = cache.next_head;
+            cache.next_head = cache
+                .next_head
+                .checked_add(1)
+                .ok_or_else(|| invalid("method cache identities exhausted"))?;
+            let pending = PendingWarning {
+                executable,
+                site,
+                direct,
+                expected_head: cache.head,
+                new_head,
+                previous_targets: cache.targets.clone(),
+                event: None,
+                target: Target {
+                    class,
+                    declaration: declaration.map(|(owner, _)| owner),
+                },
+            };
+            let Some((code, message)) = message else {
+                return self.publish_method_call(pending);
+            };
+            let call_site = self
+                .frames
+                .last()
+                .expect("method call frame")
+                .method_call_site
+                .as_deref()
+                .cloned();
+            return self.finish_deprecated_method_warning(pending, code, message, call_site);
+        }
         let class = if direct {
             None
         } else {
-            Some(self.method_receiver_class(&receiver)?)
-        };
-        let executable = match &call_site {
-            Some(site) => site.executable,
-            None => self.current_executable()?,
+            let object = self.heap.get(function_id)?;
+            let receiver = object
+                .native_function()
+                .map(|native| &native.receiver)
+                .or_else(|| {
+                    object
+                        .function
+                        .as_ref()
+                        .and_then(|function| function.captured_this.as_ref())
+                })
+                .or(object.environment.this_value.as_ref())
+                .expect("checked method receiver");
+            Some(self.method_receiver_class(receiver)?)
         };
         let cache = self.heap.method_call_cache(executable, site)?;
         if cache.direct
@@ -340,7 +433,7 @@ impl Vm {
             .next_head
             .checked_add(1)
             .ok_or_else(|| invalid("method cache identities exhausted"))?;
-        let mut pending = PendingWarning {
+        let pending = PendingWarning {
             executable,
             site,
             direct,
@@ -356,6 +449,25 @@ impl Vm {
         let Some((code, message)) = message else {
             return self.publish_method_call(pending);
         };
+        let call_site = self
+            .frames
+            .last()
+            .expect("method call frame")
+            .method_call_site
+            .as_deref()
+            .cloned();
+        self.finish_deprecated_method_warning(pending, code, message, call_site)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn finish_deprecated_method_warning(
+        &mut self,
+        mut pending: PendingWarning,
+        code: usize,
+        message: PklString,
+        call_site: Option<CallSite>,
+    ) -> Result<(), RuntimeError> {
         if self.callback_closing {
             return Err(RuntimeError::new(ErrorKind::Closed, "evaluator is closing"));
         }

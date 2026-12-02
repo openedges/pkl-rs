@@ -790,7 +790,7 @@ impl Vm {
                         .map(|(ty, _)| ty)
                         .collect();
                     let alias = self.heap.get(id)?;
-                    if !alias.type_alias_initialized {
+                    if !alias.type_alias_initialized() {
                         return Err(RuntimeError::new(
                             ErrorKind::Cycle,
                             "Type alias definitions must not be cyclic.",
@@ -803,10 +803,9 @@ impl Vm {
                     // the pinned VM selects intrinsic nodes for these base
                     // aliases; user aliases with the same name retain their
                     // declaration/recipe and never enter this branch.
-                    if alias.type_alias_declaration.is_none() {
+                    if alias.type_alias_declaration().is_none() {
                         let name = alias
-                            .type_alias
-                            .as_ref()
+                            .type_alias()
                             .and_then(PklString::as_str)
                             .ok_or_else(|| invalid("builtin alias name missing or not scalar"))?;
                         let ty = match name {
@@ -843,7 +842,7 @@ impl Vm {
                         continue;
                     }
                     let declaration = alias
-                        .type_alias_declaration
+                        .type_alias_declaration()
                         .expect("authored alias declaration");
                     let metadata = self
                         .program
@@ -878,7 +877,7 @@ impl Vm {
                     next_context += 1;
                     work.push(Work::ExpandedAlias {
                         declaration,
-                        name: alias.type_alias.clone().expect("alias name"),
+                        name: alias.type_alias().cloned().expect("alias name"),
                         arguments,
                         origin: metadata.origin.clone(),
                         use_origin,
@@ -951,7 +950,7 @@ impl Vm {
                     )
                 } else {
                     let object = self.heap.get(*id)?;
-                    if object.pair.is_some() {
+                    if object.pair().is_some() {
                         TypeCheck::Pair {
                             arguments: Vec::new(),
                         }
@@ -1279,7 +1278,7 @@ impl Vm {
                 } else {
                     DeclarationValue::Value(value)
                 };
-                self.resolved_declarations
+                Arc::make_mut(&mut self.resolved_declarations)
                     .insert((need.recipe, need.owner), value);
                 self.declaration_roots_dirty = true;
                 if retry_instruction {
@@ -1322,7 +1321,7 @@ impl Vm {
                     self.custom_this_declarations
                         .insert((need.recipe, need.owner, need.custom_this_site), value);
                 } else {
-                    self.resolved_declarations
+                    Arc::make_mut(&mut self.resolved_declarations)
                         .insert((need.recipe, need.owner), value);
                 }
                 self.declaration_roots_dirty = true;
@@ -1362,7 +1361,7 @@ impl Vm {
                     return self.force(id, id, name, local, true, false);
                 }
                 if first && let Some(fallback) = &recipe.builtin {
-                    self.resolved_declarations.insert(
+                    Arc::make_mut(&mut self.resolved_declarations).insert(
                         (need.recipe, need.owner),
                         DeclarationValue::Builtin(
                             fallback.clone().map_err(|error| error.at(recipe.span))?,
@@ -1446,10 +1445,10 @@ impl Vm {
                 let module = self.pop()?.as_object()?;
                 run.imported = Some(module);
                 let recipe = &self.program.type_recipes[run.need.recipe];
-                if self.heap.get(module)?.ref_module
+                if self.heap.get(module)?.ref_module()
                     && let Some(reference) = &recipe.reference
                 {
-                    self.resolved_declarations.insert(
+                    Arc::make_mut(&mut self.resolved_declarations).insert(
                         (run.need.recipe, run.need.owner),
                         DeclarationValue::Builtin(reference.clone().map_err(|mut error| {
                             if !error.frames.is_empty() {
@@ -1527,7 +1526,7 @@ impl Vm {
                 } else {
                     DeclarationValue::Value(value)
                 };
-                self.resolved_declarations
+                Arc::make_mut(&mut self.resolved_declarations)
                     .insert((run.need.recipe, run.need.owner), decl_value);
                 self.declaration_roots_dirty = true;
                 if run.retry_instruction {
@@ -1999,7 +1998,7 @@ mod tests {
                     ..Object::default()
                 });
                 let class = vm.heap.allocate_class(class);
-                vm.resolved_declarations
+                Arc::make_mut(&mut vm.resolved_declarations)
                     .insert((0, owner), DeclarationValue::Value(Value::Class(class)));
                 let environment = Environment {
                     scopes: crate::heap::ScopeList::from_single(Scope {

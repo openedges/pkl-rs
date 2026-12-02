@@ -114,7 +114,7 @@ fn version_outputs_honest_native_banner() {
         assert_eq!(code, 0);
         assert!(stderr.is_empty(), "unexpected stderr: {stderr:?}");
         assert!(
-            stdout.starts_with("pkldoc-rs 0.33.0 (") && stdout.ends_with(", native)\n"),
+            stdout.starts_with("pkldoc-rs 0.33.1 (") && stdout.ends_with(", native)\n"),
             "unexpected version banner: {stdout:?}"
         );
     }
@@ -385,9 +385,9 @@ fn stdlib_doc_package_info_generates_symlink_and_pages() {
     let link = out_dir.join("pkl/current");
     assert_eq!(
         fs::read_link(&link).expect("pkl/current symlink"),
-        Path::new("0.33.0")
+        Path::new("0.33.1")
     );
-    assert!(out_dir.join("pkl/0.33.0/sample/index.html").is_file());
+    assert!(out_dir.join("pkl/0.33.1/sample/index.html").is_file());
     assert_eq!(
         fs::read_to_string(out_dir.join(".pkldoc/VERSION")).unwrap(),
         "2"

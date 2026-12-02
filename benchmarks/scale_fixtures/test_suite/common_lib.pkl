@@ -1,0 +1,47 @@
+/// Shared synthetic library imported by all 15 `pkl:test` benchmark modules.
+module synth.test.CommonLib
+
+class Record {
+  id: String(!isEmpty)
+  score: Int(isBetween(0, 1000))
+  tier: "alpha" | "beta" | "gamma"
+  tags: List<String> = List()
+}
+
+const function clamp(v: Int, lo: Int, hi: Int): Int =
+  if (v < lo) lo else if (v > hi) hi else v
+
+const function weightedScore(base: Int, factor: Int, bonus: Int): Int =
+  clamp(base * factor + bonus, 0, 1000)
+
+const function normalizeSlug(raw: String): String =
+  raw.trim().toLowerCase().replaceAll(" ", "-")
+
+const function isValidSlug(s: String): Boolean =
+  s.matches(Regex("^[a-z0-9][a-z0-9-]{1,48}$"))
+
+const function makeRecord(idx: Int, tierVal: "alpha" | "beta" | "gamma"): Record =
+  new Record {
+    id = "rec-\(tierVal)-\(idx)"
+    score = weightedScore(idx % 50, 7, 15)
+    tier = tierVal
+    tags = List(tierVal, "bucket-\(idx % 4)", "v1")
+  }
+
+const function sumScores(items: List<Record>): Int =
+  items.fold(0, (acc, r) -> acc + r.score)
+
+const function groupByTier(items: List<Record>): Map<String, Int> =
+  items.fold(Map(), (acc, r) -> acc.put(r.tier, (acc.getOrNull(r.tier) ?? 0) + 1))
+
+const function expandTags(items: List<Record>): List<String> =
+  items.flatMap((r) -> r.tags).distinct
+
+const function parseKeyValueCsv(csv: String): Map<String, String> =
+  csv.split(",").fold(Map(), (acc, token) ->
+    let (parts = token.split("="))
+      if (parts.length == 2) acc.put(parts[0].trim(), parts[1].trim()) else acc
+  )
+
+const function factorial(n: Int): Int =
+  if (n <= 1) 1 else n * factorial(n - 1)

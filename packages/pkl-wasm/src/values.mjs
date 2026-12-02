@@ -678,7 +678,7 @@ function getColumnarTableReader(keys, colTypes, usePreSliced = false) {
         }
       } else if (t === 4) {
         lines.push(
-          `  const bn${c} = binLens[bli++]; let u${c}; if (bn${c} <= 16) { u${c} = new Uint8Array(bn${c}); for (let j = 0; j < bn${c}; j += 1) u${c}[j] = bins[bo + j]; } else { u${c} = bins.slice(bo, bo + bn${c}); } bo += bn${c};`,
+          `  const bn${c} = binLens[bli++]; let u${c}; if (bn${c} === 4) { u${c} = new Uint8Array(4); u${c}[0] = bins[bo]; u${c}[1] = bins[bo + 1]; u${c}[2] = bins[bo + 2]; u${c}[3] = bins[bo + 3]; } else if (bn${c} === 0) { u${c} = new Uint8Array(0); } else if (bn${c} <= 16) { u${c} = new Uint8Array(bn${c}); for (let j = 0; j < bn${c}; j += 1) u${c}[j] = bins[bo + j]; } else { u${c} = bins.slice(bo, bo + bn${c}); } bo += bn${c};`,
         );
         propExprs[c] = `${k}: u${c}`;
       } else if (t === 5) {
@@ -719,6 +719,292 @@ function getColumnarTableReader(keys, colTypes, usePreSliced = false) {
   }
   if (COLUMNAR_TABLE_READERS.size < 256) COLUMNAR_TABLE_READERS.set(sig, fn);
   return fn;
+}
+
+function emitOwnedBytesCopy(varName, lenConst, offExpr, bufName) {
+  if (lenConst === 0) {
+    return `const ${varName} = new Uint8Array(0);`;
+  }
+  if (lenConst <= 8) {
+    let s = `const ${varName} = new Uint8Array(${lenConst});`;
+    for (let j = 0; j < lenConst; j += 1) {
+      s += ` ${varName}[${j}] = ${bufName}[${offExpr}${j === 0 ? '' : ` + ${j}`}];`;
+    }
+    return s;
+  }
+  if (lenConst <= 16) {
+    return `const ${varName} = new Uint8Array(${lenConst}); for (let j = 0; j < ${lenConst}; j += 1) ${varName}[j] = ${bufName}[${offExpr} + j];`;
+  }
+  return `const ${varName} = ${bufName}.slice(${offExpr}, ${offExpr} + ${lenConst});`;
+}
+
+function compileColumnarRootUnpacker(vc) {
+  if (
+    !canUseNewFunction ||
+    vc.bigVals === null ||
+    vc.valStrs === null ||
+    vc.valStrs === false ||
+    vc.ops.length > 256
+  ) {
+    return false;
+  }
+  const ops = vc.ops;
+  const opsLen = ops.length;
+  const bigsLen = vc.bigVals.length;
+  const floatsLen = vc.floats.length;
+  const boolsLen = vc.bools.length;
+  const strsLen = vc.valStrs.length;
+  const binLens = vc.binLens;
+  const binLensLen = binLens.length;
+  const binBytesLen = vc.binBytes.length;
+  const shapes = vc.shapes;
+  const shapesLen = shapes.length;
+
+  let op = vc.rootOp;
+  let bi = 0;
+  let fli = 0;
+  let bbi = 0;
+  let si = 0;
+  let bli = 0;
+  let bo = 0;
+  let tmpId = 0;
+  let nodeCount = 0;
+  const lines = [];
+  const shapeVars = new Map();
+
+  function shapeRef(shIdx) {
+    let name = shapeVars.get(shIdx);
+    if (name === undefined) {
+      name = `sh${shIdx}`;
+      shapeVars.set(shIdx, name);
+      lines.unshift(`const ${name} = shapes[${shIdx}];`);
+    }
+    return name;
+  }
+
+  function emitVal(depth) {
+    if (depth > MAX_COLUMNAR_DEPTH || op >= opsLen || ++nodeCount > 64) return null;
+    const tag = ops[op++];
+    if (tag === 0) return 'null';
+    if (tag === 1) {
+      if (bi >= bigsLen) return null;
+      return `bigs[${bi++}]`;
+    }
+    if (tag === 2) {
+      if (fli >= floatsLen) return null;
+      return `floats[${fli++}]`;
+    }
+    if (tag === 3) return 'false';
+    if (tag === 4) return 'true';
+    if (tag === 5) {
+      if (si >= strsLen) return null;
+      return `valStrs[${si++}]`;
+    }
+    if (tag === 6) {
+      if (bli >= binLensLen) return null;
+      const n = binLens[bli++];
+      if (bo + n > binBytesLen) return null;
+      const v = `b${tmpId++}`;
+      lines.push(emitOwnedBytesCopy(v, n, String(bo), 'binBytes'));
+      bo += n;
+      return v;
+    }
+    if (tag === 7) {
+      if (op >= opsLen) return null;
+      const n = ops[op++];
+      if (n < 0 || n > 32 || n > opsLen - op) return null;
+      const elems = new Array(n);
+      for (let i = 0; i < n; i += 1) {
+        const expr = emitVal(depth + 1);
+        if (expr === null) return null;
+        elems[i] = expr;
+      }
+      return `[${elems.join(',')}]`;
+    }
+    if (tag === 10) {
+      if (op >= opsLen) return null;
+      const shIdx = ops[op++];
+      if (shIdx < 0 || shIdx >= shapesLen) return null;
+      const sh = shapes[shIdx];
+      const keys = sh.keys;
+      const klen = keys.length;
+      if (klen > 32) return null;
+      const pairs = new Array(klen);
+      for (let i = 0; i < klen; i += 1) {
+        const k = keys[i];
+        if (k === '__proto__') return null;
+        const expr = emitVal(depth + 1);
+        if (expr === null) return null;
+        pairs[i] = `${JSON.stringify(k)}:${expr}`;
+      }
+      const sr = shapeRef(shIdx);
+      return `new PklObject(${sr}.cls,${sr}.uri,{${pairs.join(',')}})`;
+    }
+    if (tag === 12) {
+      if (op + 2 > opsLen) return null;
+      const shIdx = ops[op++];
+      const count = ops[op++];
+      if (shIdx < 0 || shIdx >= shapesLen || count < 0 || count > 2_000_000) return null;
+      const sh = shapes[shIdx];
+      const keys = sh.keys;
+      const klen = keys.length;
+      if (klen === 0 || klen > 32 || op + klen > opsLen) return null;
+      const colTypes = new Array(klen);
+      let needBigs = 0;
+      let needBools = 0;
+      let needStrs = 0;
+      let needBins = 0;
+      let needFloats = 0;
+      for (let c = 0; c < klen; c += 1) {
+        if (keys[c] === '__proto__') return null;
+        const t = ops[op++];
+        colTypes[c] = t;
+        if (t === 1) needBigs += count;
+        else if (t === 2) needBools += count;
+        else if (t === 3) needStrs += count;
+        else if (t === 4) needBins += count;
+        else if (t === 5) needFloats += count;
+        else if (t !== 6) return null;
+      }
+      if (count === 0) {
+        return '[]';
+      }
+      if (
+        bi + needBigs > bigsLen ||
+        bbi + needBools > boolsLen ||
+        si + needStrs > strsLen ||
+        bli + needBins > binLensLen ||
+        fli + needFloats > floatsLen
+      ) {
+        return null;
+      }
+      let totalBinBytes = 0;
+      let constBinLen = -1;
+      if (needBins > 0) {
+        const firstLen = binLens[bli];
+        let uniform = firstLen <= 8;
+        for (let i = 0; i < needBins; i += 1) {
+          const l = binLens[bli + i];
+          totalBinBytes += l;
+          if (uniform && l !== firstLen) uniform = false;
+        }
+        if (bo + totalBinBytes > binBytesLen) return null;
+        if (uniform) constBinLen = firstLen;
+      }
+      const id = tmpId++;
+      const arrVar = `a${id}`;
+      const sr = shapeRef(shIdx);
+      const clsVar = `c${id}`;
+      const uriVar = `u${id}`;
+      lines.push(`const ${arrVar} = new Array(${count});`);
+      lines.push(`const ${clsVar} = ${sr}.cls, ${uriVar} = ${sr}.uri;`);
+      const decls = [];
+      if (needBigs > 0) decls.push(`bi${id} = ${bi}`);
+      if (needBools > 0) decls.push(`bbi${id} = ${bbi}`);
+      if (needStrs > 0) decls.push(`si${id} = ${si}`);
+      if (needFloats > 0) decls.push(`fli${id} = ${fli}`);
+      if (needBins > 0) {
+        decls.push(`bo${id} = ${bo}`);
+        if (constBinLen < 0) decls.push(`bli${id} = ${bli}`);
+      }
+      if (decls.length > 0) lines.push(`let ${decls.join(', ')};`);
+      lines.push(`for (let i${id} = 0; i${id} < ${count}; i${id} += 1) {`);
+      const propExprs = new Array(klen);
+      for (let c = 0; c < klen; c += 1) {
+        const t = colTypes[c];
+        const k = JSON.stringify(keys[c]);
+        if (t === 1) {
+          propExprs[c] = `${k}:bigs[bi${id}++]`;
+        } else if (t === 2) {
+          propExprs[c] = `${k}:bools[bbi${id}++] !== 0`;
+        } else if (t === 3) {
+          propExprs[c] = `${k}:valStrs[si${id}++]`;
+        } else if (t === 4) {
+          const bv = `ub${id}_${c}`;
+          if (constBinLen >= 0) {
+            lines.push(`  ${emitOwnedBytesCopy(bv, constBinLen, `bo${id}`, 'binBytes')}`);
+            if (constBinLen > 0) lines.push(`  bo${id} += ${constBinLen};`);
+          } else {
+            lines.push(
+              `  const bn${c} = binLens[bli${id}++]; let ${bv}; if (bn${c} === 4) { ${bv} = new Uint8Array(4); ${bv}[0] = binBytes[bo${id}]; ${bv}[1] = binBytes[bo${id} + 1]; ${bv}[2] = binBytes[bo${id} + 2]; ${bv}[3] = binBytes[bo${id} + 3]; } else if (bn${c} === 0) { ${bv} = new Uint8Array(0); } else if (bn${c} <= 16) { ${bv} = new Uint8Array(bn${c}); for (let j = 0; j < bn${c}; j += 1) ${bv}[j] = binBytes[bo${id} + j]; } else { ${bv} = binBytes.slice(bo${id}, bo${id} + bn${c}); } bo${id} += bn${c};`,
+            );
+          }
+          propExprs[c] = `${k}:${bv}`;
+        } else if (t === 5) {
+          propExprs[c] = `${k}:floats[fli${id}++]`;
+        } else {
+          propExprs[c] = `${k}:null`;
+        }
+      }
+      lines.push(`  ${arrVar}[i${id}] = new PklObject(${clsVar},${uriVar},{${propExprs.join(',')}});`);
+      lines.push('}');
+      bi += needBigs;
+      bbi += needBools;
+      si += needStrs;
+      bli += needBins;
+      bo += totalBinBytes;
+      fli += needFloats;
+      return arrVar;
+    }
+    if (tag === 13) {
+      if (fli >= floatsLen || si >= strsLen) return null;
+      return `new PklDuration(floats[${fli++}],valStrs[${si++}])`;
+    }
+    if (tag === 14) {
+      if (fli >= floatsLen || si >= strsLen) return null;
+      return `new PklDataSize(floats[${fli++}],valStrs[${si++}])`;
+    }
+    if (tag === 15) {
+      const a = emitVal(depth + 1);
+      if (a === null) return null;
+      const b = emitVal(depth + 1);
+      if (b === null) return null;
+      return `new PklPair(${a},${b})`;
+    }
+    if (tag === 16) {
+      if (si >= strsLen) return null;
+      return `new PklRegex(valStrs[${si++}])`;
+    }
+    if (tag === 17) {
+      if (bi + 3 > bigsLen) return null;
+      const s0 = bi++;
+      const s1 = bi++;
+      const s2 = bi++;
+      return `new PklIntSeq(bigs[${s0}],bigs[${s1}],bigs[${s2}])`;
+    }
+    if (tag === 18) {
+      return 'new PklFunction()';
+    }
+    return null;
+  }
+
+  const rootExpr = emitVal(0);
+  if (rootExpr === null || op !== opsLen) {
+    return false;
+  }
+  lines.push(`return ${rootExpr};`);
+  try {
+    return new Function(
+      'PklObject',
+      'PklDuration',
+      'PklDataSize',
+      'PklPair',
+      'PklRegex',
+      'PklIntSeq',
+      'PklFunction',
+      'bigs',
+      'floats',
+      'bools',
+      'valStrs',
+      'binBytes',
+      'binLens',
+      'shapes',
+      lines.join('\n'),
+    );
+  } catch {
+    canUseNewFunction = false;
+    return false;
+  }
 }
 
 const COL_READ = {
@@ -782,7 +1068,15 @@ function readColumnarVal(depth) {
     const n = c.binLens[c.bli++];
     if (c.bo + n > c.binBytesLen) return DECODE_FALLBACK;
     let owned;
-    if (n <= 16) {
+    if (n === 4) {
+      owned = new Uint8Array(4);
+      owned[0] = c.binBytes[c.bo];
+      owned[1] = c.binBytes[c.bo + 1];
+      owned[2] = c.binBytes[c.bo + 2];
+      owned[3] = c.binBytes[c.bo + 3];
+    } else if (n === 0) {
+      owned = new Uint8Array(0);
+    } else if (n <= 16) {
       owned = new Uint8Array(n);
       for (let j = 0; j < n; j += 1) owned[j] = c.binBytes[c.bo + j];
     } else {
@@ -981,7 +1275,15 @@ function readColumnarVal(depth) {
         } else if (t === 4) {
           const bn = c.binLens[c.bli++];
           if (c.bo + bn > c.binBytesLen) return DECODE_FALLBACK;
-          if (bn <= 16) {
+          if (bn === 4) {
+            v = new Uint8Array(4);
+            v[0] = c.binBytes[c.bo];
+            v[1] = c.binBytes[c.bo + 1];
+            v[2] = c.binBytes[c.bo + 2];
+            v[3] = c.binBytes[c.bo + 3];
+          } else if (bn === 0) {
+            v = new Uint8Array(0);
+          } else if (bn <= 16) {
             v = new Uint8Array(bn);
             for (let j = 0; j < bn; j += 1) v[j] = c.binBytes[c.bo + j];
           } else {
@@ -1141,6 +1443,24 @@ function unpackColumnarAligned(ab, base, byteLen, viewCache) {
     viewCache.hdr[19] === viewCache.gen &&
     viewCache.gen !== 0
   ) {
+    if (typeof viewCache.rootFn === 'function') {
+      return viewCache.rootFn(
+        PklObject,
+        PklDuration,
+        PklDataSize,
+        PklPair,
+        PklRegex,
+        PklIntSeq,
+        PklFunction,
+        viewCache.bigVals,
+        viewCache.floats,
+        viewCache.bools,
+        viewCache.valStrs,
+        viewCache.binBytes,
+        viewCache.binLens,
+        viewCache.shapes,
+      );
+    }
     ops = viewCache.ops;
     floats = viewCache.floats;
     bools = viewCache.bools;
@@ -1179,6 +1499,27 @@ function unpackColumnarAligned(ab, base, byteLen, viewCache) {
     }
     if (viewCache.valStrs !== false) {
       valStrs = viewCache.valStrs;
+      if (viewCache.rootFn === null || viewCache.rootFn === undefined) {
+        viewCache.rootFn = compileColumnarRootUnpacker(viewCache);
+      }
+      if (typeof viewCache.rootFn === 'function') {
+        return viewCache.rootFn(
+          PklObject,
+          PklDuration,
+          PklDataSize,
+          PklPair,
+          PklRegex,
+          PklIntSeq,
+          PklFunction,
+          bigs,
+          floats,
+          bools,
+          valStrs,
+          binBytes,
+          binLens,
+          shapes,
+        );
+      }
     }
   } else {
     const header = new Uint32Array(ab, base, 20);
@@ -1281,6 +1622,7 @@ function unpackColumnarAligned(ab, base, byteLen, viewCache) {
       viewCache.valBigStr = soff === 0 ? bigStr : bigStr.slice(soff);
       viewCache.bigVals = null;
       viewCache.valStrs = null;
+      viewCache.rootFn = null;
     }
   }
 

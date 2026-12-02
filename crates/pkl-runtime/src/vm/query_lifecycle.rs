@@ -29,8 +29,16 @@ impl CodeArena {
             objects: program.objects.next_id(),
             units: program.units.next_id(),
             recipes: program.type_recipes.next_id(),
-            aliases: program.alias_definitions.keys().copied().collect(),
-            class_declarations: program.class_declarations.keys().copied().collect(),
+            aliases: if program.alias_definitions.is_empty() {
+                BTreeSet::new()
+            } else {
+                program.alias_definitions.keys().copied().collect()
+            },
+            class_declarations: if program.class_declarations.is_empty() {
+                BTreeSet::new()
+            } else {
+                program.class_declarations.keys().copied().collect()
+            },
         }
     }
     fn retire(self, program: &mut Program) {
@@ -91,18 +99,26 @@ impl Start {
             objects: self.objects..program.objects.next_id(),
             units: self.units..program.units.next_id(),
             recipes: self.recipes..program.type_recipes.next_id(),
-            aliases: program
-                .alias_definitions
-                .keys()
-                .filter(|id| !self.aliases.contains(id))
-                .copied()
-                .collect(),
-            class_declarations: program
-                .class_declarations
-                .keys()
-                .filter(|id| !self.class_declarations.contains(id))
-                .copied()
-                .collect(),
+            aliases: if program.alias_definitions.is_empty() {
+                BTreeSet::new()
+            } else {
+                program
+                    .alias_definitions
+                    .keys()
+                    .filter(|id| !self.aliases.contains(id))
+                    .copied()
+                    .collect()
+            },
+            class_declarations: if program.class_declarations.is_empty() {
+                BTreeSet::new()
+            } else {
+                program
+                    .class_declarations
+                    .keys()
+                    .filter(|id| !self.class_declarations.contains(id))
+                    .copied()
+                    .collect()
+            },
         }
     }
 }
@@ -192,8 +208,16 @@ impl Vm {
             }
         }
         let mut owned = vec![Vec::new(); self.code_arenas.len()];
-        let mut unowned = std::mem::take(&mut self.unowned_declaration_roots);
-        unowned.clear();
+        let mut unowned = if Arc::strong_count(&self.unowned_declaration_roots) == 1 {
+            let mut v = Arc::unwrap_or_clone(std::mem::replace(
+                &mut self.unowned_declaration_roots,
+                super::empty_value_vec_arc(),
+            ));
+            v.clear();
+            v
+        } else {
+            Vec::with_capacity(self.unowned_declaration_roots.len())
+        };
         let mut retain = |index: Option<usize>, value: Value| {
             if let Some(index) = index {
                 owned[index].push(value);
@@ -201,7 +225,7 @@ impl Vm {
                 unowned.push(value);
             }
         };
-        for ((recipe, owner), value) in &self.resolved_declarations {
+        for ((recipe, owner), value) in self.resolved_declarations.iter() {
             let index = if small {
                 self.code_arenas
                     .iter()
@@ -239,7 +263,7 @@ impl Vm {
                 type_resolution::DeclarationValue::Builtin(_) => {}
             }
         }
-        for ((block, _), value) in &self.type_parent_defaults {
+        for ((block, _), value) in self.type_parent_defaults.iter() {
             let index = if small {
                 self.code_arenas
                     .iter()
@@ -259,7 +283,7 @@ impl Vm {
             };
             retain(index, owner.root());
         }
-        for (template, id) in &self.class_singletons {
+        for (template, id) in self.class_singletons.iter() {
             let index = if small {
                 self.code_arenas
                     .iter()
@@ -269,7 +293,7 @@ impl Vm {
             };
             retain(index, Value::Class(*id));
         }
-        for (declaration, id) in &self.alias_singletons {
+        for (declaration, id) in self.alias_singletons.iter() {
             let index = if small_aliases {
                 self.code_arenas
                     .iter()
@@ -295,7 +319,11 @@ impl Vm {
             self.heap.set_code_roots(owner, roots);
         }
         roots.extend(unowned.iter().cloned());
-        self.unowned_declaration_roots = unowned;
+        self.unowned_declaration_roots = if unowned.is_empty() {
+            super::empty_value_vec_arc()
+        } else {
+            Arc::new(unowned)
+        };
         self.declaration_roots_dirty = false;
         self.declaration_roots_lens = self.declaration_root_counts();
     }
@@ -309,19 +337,47 @@ impl Vm {
             }
             self.declaration_roots_dirty = true;
             let arena = self.code_arenas.remove(index);
-            self.resolved_declarations
-                .retain(|(recipe, _), _| !arena.recipes.contains(recipe));
+            if !arena.recipes.is_empty()
+                && self
+                    .resolved_declarations
+                    .keys()
+                    .any(|(recipe, _)| arena.recipes.contains(recipe))
+            {
+                Arc::make_mut(&mut self.resolved_declarations)
+                    .retain(|(recipe, _), _| !arena.recipes.contains(recipe));
+            }
             self.custom_this_declarations
                 .retain(|(recipe, _, _), _| !arena.recipes.contains(recipe));
-            self.type_parent_defaults
-                .retain(|(block, _), _| !arena.blocks.contains(block));
+            if !arena.blocks.is_empty()
+                && self
+                    .type_parent_defaults
+                    .keys()
+                    .any(|(block, _)| arena.blocks.contains(block))
+            {
+                Arc::make_mut(&mut self.type_parent_defaults)
+                    .retain(|(block, _), _| !arena.blocks.contains(block));
+            }
             if !arena.blocks.is_empty() {
                 retired_arena_blocks.push(arena.blocks.clone());
             }
-            self.class_singletons
-                .retain(|template, _| !arena.objects.contains(template));
-            self.alias_singletons
-                .retain(|declaration, _| !arena.aliases.contains(declaration));
+            if !arena.objects.is_empty()
+                && self
+                    .class_singletons
+                    .keys()
+                    .any(|template| arena.objects.contains(template))
+            {
+                Arc::make_mut(&mut self.class_singletons)
+                    .retain(|template, _| !arena.objects.contains(template));
+            }
+            if !arena.aliases.is_empty()
+                && self
+                    .alias_singletons
+                    .keys()
+                    .any(|declaration| arena.aliases.contains(declaration))
+            {
+                Arc::make_mut(&mut self.alias_singletons)
+                    .retain(|declaration, _| !arena.aliases.contains(declaration));
+            }
             arena.retire(Arc::make_mut(&mut self.program));
         }
         if !retired_arena_blocks.is_empty() {
@@ -374,7 +430,10 @@ impl Vm {
                 .collect();
             for entry in finished.into_iter().rev() {
                 self.public_operation_entries.remove(&entry);
-                if !self.fast_int_cache.is_empty() || !self.resolved_instruction_types.is_empty() {
+                if !self.fast_int_cache.is_empty()
+                    || !self.pure_shallow_blocks.is_empty()
+                    || !self.resolved_instruction_types.is_empty()
+                {
                     retired_public_entries.push(entry);
                 }
                 let program = Arc::make_mut(&mut self.program);
@@ -393,6 +452,14 @@ impl Vm {
                     .any(|range| range.contains(&block_id))
                     && !retired_public_entries.contains(&block_id)
             });
+            if !self.pure_shallow_blocks.is_empty() {
+                self.pure_shallow_blocks.retain(|block_id, _| {
+                    !retired_arena_blocks
+                        .iter()
+                        .any(|range| range.contains(block_id))
+                        && !retired_public_entries.contains(block_id)
+                });
+            }
         }
         if !retired_public_entries.is_empty() && !self.resolved_instruction_types.is_empty() {
             self.resolved_instruction_types
@@ -638,7 +705,7 @@ mod tests {
             .map(|_| vm.heap.allocate(Object::default()))
             .collect();
         for (index, recipe) in [11, 21, 31, 99].into_iter().enumerate() {
-            vm.resolved_declarations.insert(
+            Arc::make_mut(&mut vm.resolved_declarations).insert(
                 (recipe, declarations[index]),
                 type_resolution::DeclarationValue::Value(Value::Int(
                     (111 + index as i64 * 100).into(),
@@ -646,17 +713,17 @@ mod tests {
             );
         }
         for (index, block) in [12, 22, 32, 98].into_iter().enumerate() {
-            vm.type_parent_defaults
+            Arc::make_mut(&mut vm.type_parent_defaults)
                 .insert((block, 0), Value::Int((112 + index as i64 * 100).into()));
         }
         for (index, block) in [13, 23, 33, 97].into_iter().enumerate() {
             vm.executable_roots.insert(block, executables[index]);
         }
         for (index, template) in [14, 24, 34, 96].into_iter().enumerate() {
-            vm.class_singletons.insert(template, classes[index]);
+            Arc::make_mut(&mut vm.class_singletons).insert(template, classes[index]);
         }
         for (index, alias) in [100, 101, 200, 300, 999].into_iter().enumerate() {
-            vm.alias_singletons.insert(alias, aliases[index]);
+            Arc::make_mut(&mut vm.alias_singletons).insert(alias, aliases[index]);
         }
         let mut first_expected = vec![
             Value::Object(declarations[0]),
@@ -705,7 +772,7 @@ mod tests {
         // A declaration in the third arena materializes after the first GC-root
         // enumeration. Rebuilding must replace the shared owner's complete edge
         // vector, retaining earlier arena order and adding exactly one new edge.
-        vm.alias_singletons.insert(301, aliases[5]);
+        Arc::make_mut(&mut vm.alias_singletons).insert(301, aliases[5]);
         first_expected.push(Value::TypeAlias(aliases[5]));
         let mut refreshed = vec![Value::Int((-1).into())];
         vm.declaration_code_roots(&mut refreshed);
@@ -749,7 +816,7 @@ mod tests {
             aliases: BTreeSet::from([100]),
             class_declarations: BTreeSet::new(),
         });
-        vm.alias_singletons.insert(100, alias);
+        Arc::make_mut(&mut vm.alias_singletons).insert(100, alias);
         let mut roots = Vec::new();
         vm.declaration_code_roots(&mut roots);
         assert!(roots.is_empty());
@@ -760,7 +827,7 @@ mod tests {
         vm.heap.collect(&[owner.root()]);
         assert!(vm.heap.get(alias).is_ok());
 
-        vm.alias_singletons.clear();
+        Arc::make_mut(&mut vm.alias_singletons).clear();
         assert!(vm.resolved_declarations.is_empty());
         assert!(vm.type_parent_defaults.is_empty());
         assert!(vm.executable_roots.is_empty());
@@ -929,7 +996,7 @@ mod tests {
                                 };
                                 let object = vm.heap.get(*id).unwrap();
                                 object.parent == Some(parent)
-                                    && object.collection_cast.as_ref().is_some_and(|cast| {
+                                    && object.collection_cast().is_some_and(|cast| {
                                         cast.member == "#BaseValueRenderer.converters"
                                     })
                             })
@@ -1071,14 +1138,14 @@ mod tests {
             let result = vm.heap.get(escaped.as_object().unwrap()).unwrap();
             let authored = if parameterized {
                 // The explicit generic type check wraps the authored object.
-                assert!(result.collection_cast.is_some());
+                assert!(result.collection_cast().is_some());
                 let cached = vm.heap.get(parent.as_object().unwrap()).unwrap();
                 assert_ne!(Some(parent.as_object().unwrap()), vm.empty_objects[2]);
                 assert_eq!(cached.parent, vm.empty_objects[2]);
-                assert!(cached.collection_default.is_some());
+                assert!(cached.collection_default().is_some());
                 vm.heap.get(result.parent.unwrap()).unwrap()
             } else {
-                assert!(result.collection_cast.is_none());
+                assert!(result.collection_cast().is_none());
                 result
             };
             assert_eq!(authored.parent, Some(parent.as_object().unwrap()));
@@ -1563,7 +1630,7 @@ mod tests {
         }
         let alias = vm.heap.get(ids[1]).unwrap();
         let alias_environment = alias.environment.clone();
-        let alias_body = vm.program.alias_definitions[&alias.type_alias_declaration.unwrap()]
+        let alias_body = vm.program.alias_definitions[&alias.type_alias_declaration().unwrap()]
             .body
             .clone();
         let old_class_identity = vm.heap.class_definition(ids[0]).unwrap().id;
@@ -1992,7 +2059,7 @@ mod tests {
         );
         let mirror = settle_reflection(&mut vm, &[], true);
         let id = mirror.as_object().unwrap();
-        let owner = match &vm.heap.get(id).unwrap().mirror.as_ref().unwrap().data {
+        let owner = match &vm.heap.get(id).unwrap().mirror().unwrap().data {
             reflection::Data::Member(declaration) => declaration.owner,
             _ => panic!("property mirror"),
         };

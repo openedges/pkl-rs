@@ -46,7 +46,7 @@ pub(super) enum RuntimeClass {
 
 pub(super) fn typed_instance(heap: &Heap, id: ObjectId) -> Result<bool, RuntimeError> {
     let object = heap.get(id)?;
-    if object.pair.is_some() || object.reference.is_some() {
+    if object.pair().is_some() || object.reference().is_some() {
         return Ok(false);
     }
     let Some(class) = heap.object_class(id)? else {
@@ -54,10 +54,7 @@ pub(super) fn typed_instance(heap: &Heap, id: ObjectId) -> Result<bool, RuntimeE
     };
     let prototype = heap.get(heap.get_class(class)?.prototype)?;
     Ok(!matches!(
-        prototype
-            .builtin_type
-            .as_deref()
-            .and_then(BuiltinClass::from_type),
+        prototype.builtin_type().and_then(BuiltinClass::from_type),
         Some(
             BuiltinClass::Dynamic
                 | BuiltinClass::Listing
@@ -89,15 +86,15 @@ pub(super) fn runtime_class(value: &Value, heap: &Heap) -> Result<RuntimeClass, 
         }
         Value::Object(id) => {
             let object = heap.get(*id)?;
-            if object.foreign_map_entry.is_some() {
+            if object.foreign_map_entry().is_some() {
                 return Err(RuntimeError::foreign(
                     crate::java_exception::provenance::ForeignOperation::KeyValueHolderClassCast,
                     "class java.util.KeyValueHolder cannot be cast to class org.pkl.core.runtime.VmValue (java.util.KeyValueHolder is in module java.base of loader 'bootstrap'; org.pkl.core.runtime.VmValue is in unnamed module of loader 'app')",
                 ));
             }
-            if object.pair.is_some() {
+            if object.pair().is_some() {
                 B::Pair
-            } else if object.reference.is_some() {
+            } else if object.reference().is_some() {
                 B::Reference
             } else if let Some(class) = heap.object_class(*id)? {
                 return Ok(RuntimeClass::Declared(class));
@@ -220,9 +217,9 @@ pub(super) fn accepts_nominal(id: usize, value: &Value, heap: &Heap) -> bool {
     }
     if let Value::Object(obj_id) = value
         && let Some(object) = heap.get_fast(*obj_id)
-        && object.foreign_map_entry.is_none()
-        && object.pair.is_none()
-        && object.reference.is_none()
+        && object.foreign_map_entry().is_none()
+        && object.pair().is_none()
+        && object.reference().is_none()
     {
         match heap.object_class(*obj_id) {
             Ok(Some(class)) => return heap.class_has_ancestor_id(class, id),
@@ -579,8 +576,7 @@ impl Vm {
     ) -> Result<Option<BuiltinClass>, RuntimeError> {
         let prototype = self.heap.get(self.heap.get_class(class)?.prototype)?;
         Ok(prototype
-            .builtin_type
-            .as_deref()
+            .builtin_type()
             .and_then(BuiltinClass::from_type)
             .filter(|key| self.builtin_classes.get(key) == Some(&class)))
     }
@@ -621,6 +617,9 @@ impl Vm {
     }
 
     pub(super) fn canonical_builtin_class(&mut self, key: BuiltinClass) -> ObjectId {
+        if let Some(id) = self.builtin_fast_classes.get(key) {
+            return id;
+        }
         if let Some(&id) = self.builtin_classes.get(&key) {
             return id;
         }
@@ -655,7 +654,10 @@ impl Vm {
                     BuiltinClass::Mapping => CollectionKind::Mapping,
                     _ => CollectionKind::Dynamic,
                 },
-                builtin_type: Some(Box::new(key.ty())),
+                cold: Some(Box::new(crate::heap::ObjectCold {
+                    builtin_type: Some(Box::new(key.ty())),
+                    ..crate::heap::ObjectCold::default()
+                })),
                 class_definition: Some(Box::new(Class {
                     module: Some(
                         if matches!(
@@ -687,7 +689,7 @@ impl Vm {
                 ..Object::default()
             });
             let class = self.heap.allocate_class(prototype);
-            self.builtin_classes.insert(key, class);
+            Arc::make_mut(&mut self.builtin_classes).insert(key, class);
             self.builtin_fast_classes.record(key, class);
             let superclass = key
                 .parent()
@@ -710,12 +712,11 @@ impl Vm {
     pub(super) fn class_external(&self, class: ObjectId) -> Result<bool, RuntimeError> {
         let prototype = self.heap.get(self.heap.get_class(class)?.prototype)?;
         Ok(prototype
-            .builtin_type
-            .as_deref()
+            .builtin_type()
             .and_then(BuiltinClass::from_type)
             .is_some_and(BuiltinClass::external)
             || prototype
-                .declaration_code
+                .declaration_code()
                 .and_then(|code| self.program.declaration_source(code))
                 .is_some_and(|declaration| {
                     crate::syntax::modifier_flags(&declaration.modifiers)

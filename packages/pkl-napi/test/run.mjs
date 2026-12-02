@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -60,8 +60,8 @@ async function test(name, fn) {
 }
 
 await test("dual ESM/CJS identity and capabilities", async () => {
-  assert.equal(PKL_VERSION, "0.33.0");
-  assert.equal(cjsPkg.PKL_VERSION, "0.33.0");
+  assert.equal(PKL_VERSION, "0.33.1");
+  assert.equal(cjsPkg.PKL_VERSION, "0.33.1");
   assert.equal(esmPkg.PklError, cjsPkg.PklError);
   assert.equal(esmPkg.ModuleSource, cjsPkg.ModuleSource);
   assert.equal(esmPkg.PklObject, cjsPkg.PklObject);
@@ -1286,8 +1286,8 @@ await test("Round 3 regressions: API unification, non-closing timeout/cancel, BO
   );
 });
 
-await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glob import* parity, PType this", async () => {
-  // 1. P1: analyzeImportGraph supports all 25 Pkl 0.33.0 stdlib modules and updated edges.
+await test("v0.33.1 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glob import* parity, PType this", async () => {
+  // 1. P1: analyzeImportGraph supports all 25 Pkl 0.33.1 stdlib modules and updated edges.
   const netGraph = await analyzeImportGraph(["pkl:net"]);
   assert.deepEqual(netGraph.imports["pkl:net"], []);
   const syntaxGraph = await analyzeImportGraph(["pkl:syntax"]);
@@ -1299,7 +1299,7 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
   const protoGraph = await analyzeImportGraph(["pkl:protobuf"]);
   assert.ok(protoGraph.imports["pkl:protobuf"].includes("pkl:json"));
 
-  // 2. P1: 0.33.0 `this` self type schema emission and TypeScript PType union parity.
+  // 2. P1: 0.33.1 `this` self type schema emission and TypeScript PType union parity.
   const ev = await createEvaluator();
   try {
     const schema = await ev.evaluateSchema(
@@ -1325,7 +1325,8 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     writeFileSync(join(dir, "sandbox", "sub", "b.pkl"), 'import "pkl:syntax"\ny = 2\n');
     writeFileSync(join(dir, "sandbox", "sub", "deep", "c.pkl"), "z = 3\n");
     writeFileSync(join(dir, "sandbox", "shallow.pkl"), 'import* "./sub/*.pkl" as subs\n');
-    writeFileSync(join(dir, "sandbox", "recursive.pkl"), 'import* "./sub/**/*.pkl" as allSubs\n');
+    writeFileSync(join(dir, "sandbox", "recursive.pkl"), 'import* "./sub/**/*.pkl" as nestedSubs\n');
+    writeFileSync(join(dir, "sandbox", "all_sub.pkl"), 'import* "./sub/**.pkl" as allSubs\n');
     writeFileSync(join(dir, "sandbox", "braces.pkl"), 'import* "./sub/{a,b}.pkl" as pair\n');
     writeFileSync(join(dir, "sandbox", "escape.pkl"), 'import* "../*.pkl" as esc\n');
     writeFileSync(join(dir, "sandbox", "top.pkl"), "top = 0\n");
@@ -1342,7 +1343,6 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     const aUri = ModuleSource.path(join(dir, "sandbox", "sub", "a.pkl")).uri;
     const bUri = ModuleSource.path(join(dir, "sandbox", "sub", "b.pkl")).uri;
     const cUri = ModuleSource.path(join(dir, "sandbox", "sub", "deep", "c.pkl")).uri;
-    const topUri = ModuleSource.path(join(dir, "sandbox", "top.pkl")).uri;
 
     const shallowGraph = await analyzeImportGraph([shallowUri], {
       rootDir: join(dir, "sandbox"),
@@ -1351,11 +1351,19 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     assert.deepEqual(shallowGraph.imports[aUri], ["pkl:net"]);
     assert.deepEqual(shallowGraph.imports[bUri], ["pkl:syntax"]);
 
+    // Apple Pkl 0.33.1 GlobResolver parity: `sub/**/*.pkl` requires >= 1 subdirectory (`[cUri]`),
+    // while `sub/**.pkl` matches both direct and nested descendants (`[aUri, bUri, cUri]`).
     const recUri = ModuleSource.path(join(dir, "sandbox", "recursive.pkl")).uri;
     const recGraph = await analyzeImportGraph([recUri], {
       rootDir: join(dir, "sandbox"),
     });
-    assert.deepEqual(recGraph.imports[recUri], [aUri, bUri, cUri]);
+    assert.deepEqual(recGraph.imports[recUri], [cUri]);
+
+    const allSubUri = ModuleSource.path(join(dir, "sandbox", "all_sub.pkl")).uri;
+    const allSubGraph = await analyzeImportGraph([allSubUri], {
+      rootDir: join(dir, "sandbox"),
+    });
+    assert.deepEqual(allSubGraph.imports[allSubUri], [aUri, bUri, cUri]);
 
     const braceUri = ModuleSource.path(join(dir, "sandbox", "braces.pkl")).uri;
     const braceGraph = await analyzeImportGraph([braceUri], {
@@ -1363,7 +1371,7 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     });
     assert.deepEqual(braceGraph.imports[braceUri], [aUri, bUri]);
 
-    // Round-2 review (#30): embedded globstar (`**.pkl` & `foo**bar.pkl`) recurses into nested subdirs
+    // Embedded globstar (`**.pkl` & `foo**bar.pkl` matching filename per GlobResolver.java:346)
     const globstarDir = join(dir, "globstar_case");
     mkdirSync(join(globstarDir, "sub", "deep"), { recursive: true });
     mkdirSync(join(globstarDir, "foo_dir", "inner"), { recursive: true });
@@ -1372,14 +1380,14 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     writeFileSync(join(globstarDir, "sub", "mid.pkl"), "m = 2\n");
     writeFileSync(join(globstarDir, "sub", "deep", "leaf.pkl"), "l = 3\n");
     writeFileSync(join(globstarDir, "sub", "deep", "ignore.txt"), "nope\n");
-    writeFileSync(join(globstarDir, "foo_dir", "inner", "xbar.pkl"), "fb = 4\n");
+    writeFileSync(join(globstarDir, "foo_dir", "inner", "fooxbar.pkl"), "fb = 4\n");
     writeFileSync(join(globstarDir, "embedded.pkl"), 'import* "foo**bar.pkl" as fb\n');
     const gsMainUri = ModuleSource.path(join(globstarDir, "main.pkl")).uri;
     const gsEmbeddedUri = ModuleSource.path(join(globstarDir, "embedded.pkl")).uri;
     const gsTopUri = ModuleSource.path(join(globstarDir, "top.pkl")).uri;
     const gsMidUri = ModuleSource.path(join(globstarDir, "sub", "mid.pkl")).uri;
     const gsLeafUri = ModuleSource.path(join(globstarDir, "sub", "deep", "leaf.pkl")).uri;
-    const gsFooBarUri = ModuleSource.path(join(globstarDir, "foo_dir", "inner", "xbar.pkl")).uri;
+    const gsFooBarUri = ModuleSource.path(join(globstarDir, "foo_dir", "inner", "fooxbar.pkl")).uri;
     const gsGraph = await analyzeImportGraph([gsMainUri], { rootDir: globstarDir });
     assert.deepEqual(
       gsGraph.imports[gsMainUri],
@@ -1388,17 +1396,17 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     const embGraph = await analyzeImportGraph([gsEmbeddedUri], { rootDir: globstarDir });
     assert.deepEqual(embGraph.imports[gsEmbeddedUri], [gsFooBarUri]);
 
-    // Round-2 review (#30): brace patterns spanning `/` (`{sub/a,top}.pkl`) + rootDir confinement
+    // Apple Pkl 0.33.1 GlobResolver.java:468 parity: cross-`/` braces reject cleanly.
     const slashBraceUri = ModuleSource.path(join(dir, "sandbox", "slash_braces.pkl")).uri;
-    const slashBraceGraph = await analyzeImportGraph([slashBraceUri], {
-      rootDir: join(dir, "sandbox"),
-    });
-    assert.deepEqual(slashBraceGraph.imports[slashBraceUri], [aUri, topUri]);
+    await assert.rejects(
+      () => analyzeImportGraph([slashBraceUri], { rootDir: join(dir, "sandbox") }),
+      (e) => e instanceof PklError && (e.kind === "evaluation" || e.kind === "security"),
+    );
 
     const braceEscapeUri = ModuleSource.path(join(dir, "sandbox", "brace_escape.pkl")).uri;
     await assert.rejects(
       () => analyzeImportGraph([braceEscapeUri], { rootDir: join(dir, "sandbox") }),
-      (e) => e instanceof PklError && e.kind === "security",
+      (e) => e instanceof PklError && (e.kind === "evaluation" || e.kind === "security"),
     );
 
     const escapeUri = ModuleSource.path(join(dir, "sandbox", "escape.pkl")).uri;
@@ -1407,7 +1415,7 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
       (e) => e instanceof PklError && e.kind === "security",
     );
 
-    // Custom globbable module reader parity
+    // Custom globbable module reader parity (GlobResolver passes trailing `/` for hierarchical dirs)
     const memGraph = await analyzeImportGraph(["mem:/root.pkl"], {
       moduleReaders: [
         {
@@ -1422,7 +1430,7 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
             return null;
           },
           listElements(uri) {
-            if (uri === "mem:/items") {
+            if (uri === "mem:/items/" || uri === "mem:/items") {
               return [
                 { name: "one.pkl", isDirectory: false },
                 { name: "two.pkl", isDirectory: false },
@@ -1438,8 +1446,214 @@ await test("v0.33.0 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
       "mem:/items/one.pkl",
       "mem:/items/two.pkl",
     ]);
+
+    // Pkl 0.33.1 (#1992): glob imports into local `projectpackage://` dependencies
+    const depDir = join(dir, "dep_a");
+    const appDir = join(dir, "app");
+    mkdirSync(join(depDir, "mods"), { recursive: true });
+    mkdirSync(appDir, { recursive: true });
+    writeFileSync(
+      join(depDir, "PklProject"),
+      `amends "pkl:Project"\npackage {\n  name = "a"\n  baseUri = "package://example.com/a"\n  version = "1.0.0"\n  packageZipUrl = "https://example.com/a.zip"\n}\n`,
+    );
+    writeFileSync(join(depDir, "mods", "one.pkl"), "x = 1\n");
+    writeFileSync(join(depDir, "mods", "two.pkl"), "x = 2\n");
+    writeFileSync(
+      join(appDir, "PklProject"),
+      `amends "pkl:Project"\ndependencies { ["a"] = import("../dep_a/PklProject") }\n`,
+    );
+    writeFileSync(
+      join(appDir, "PklProject.deps.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        resolvedDependencies: {
+          "package://example.com/a@1": {
+            type: "local",
+            uri: "projectpackage://example.com/a@1.0.0",
+            path: "../dep_a",
+          },
+        },
+      }),
+    );
+    const localGlobFile = join(appDir, "glob.pkl");
+    writeFileSync(localGlobFile, 'res = import*("@a/mods/*.pkl").toMap().mapValues((_, m) -> m.x)\n');
+    const localGlobUri = ModuleSource.path(realpathSync(localGlobFile)).uri;
+    const localGlobGraph = await analyzeImportGraph([localGlobUri], { projectDir: appDir });
+    assert.deepEqual(localGlobGraph.imports[localGlobUri], [
+      "projectpackage://example.com/a@1.0.0#/mods/one.pkl",
+      "projectpackage://example.com/a@1.0.0#/mods/two.pkl",
+    ]);
+    assert.ok(
+      localGlobGraph.resolvedImports["projectpackage://example.com/a@1.0.0#/mods/one.pkl"].startsWith(
+        "file:///",
+      ),
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+await test("v0.33.1 perf & correctness: N-API zero-copy columnar cache, warm eval-text, owned bytes, batch facts, shared timer wheel", async () => {
+  const ev = await createEvaluator({ powerAssertions: true });
+  try {
+    const modA = ModuleSource.text(
+      `class Row { id: Int; label: String; ok: Boolean; payload: Bytes }\n` +
+        `title = "hello\\u{1F600}"\n` +
+        `raw = Bytes(1, 2, 3, 4)\n` +
+        `rows = List(new Row { id = 1; label = "a"; ok = true; payload = Bytes(10, 20, 30, 40) }, new Row { id = 2; label = "b"; ok = false; payload = Bytes(50, 60, 70, 80) })\n`,
+      "file:///napi_fast_col_a.pkl",
+    );
+    const modB = ModuleSource.text(
+      `title = "second"\ncount = 99\n`,
+      "file:///napi_fast_col_b.pkl",
+    );
+
+    // Warm module A and exercise repeated columnar zero-copy + compiled rootUnpacker hits
+    const v1 = await ev.evaluateExpressionValue(modA, "module");
+    const v2 = await ev.evaluateExpressionValue(modA, "module");
+    const v3 = await ev.evaluateExpressionValue(modA, "module");
+    for (const v of [v1, v2, v3]) {
+      assert.equal(v.properties.title, "hello\u{1F600}");
+      assert.equal(v.properties.rows.length, 2);
+      assert.equal(v.properties.rows[0].properties.id, 1n);
+      assert.equal(v.properties.rows[1].properties.id, 2n);
+      const b0 = v.properties.rows[0].properties.payload;
+      const b1 = v.properties.rows[1].properties.payload;
+      assert.ok(b0 instanceof Uint8Array && b0.byteOffset === 0 && b0.buffer.byteLength === 4);
+      assert.ok(b1 instanceof Uint8Array && b1.byteOffset === 0 && b1.buffer.byteLength === 4);
+      assert.notEqual(b0.buffer, b1.buffer);
+      assert.deepEqual(Array.from(b0), [10, 20, 30, 40]);
+      assert.deepEqual(Array.from(b1), [50, 60, 70, 80]);
+    }
+    // Mutating returned Uint8Array must NEVER corrupt cached columnar bytes for subsequent calls
+    v2.properties.rows[0].properties.payload[0] = 0xff;
+    v2.properties.raw[0] = 0xee;
+    const v4 = await ev.evaluateExpressionValue(modA, "module");
+    assert.deepEqual(Array.from(v4.properties.rows[0].properties.payload), [10, 20, 30, 40]);
+    assert.deepEqual(Array.from(v4.properties.raw), [1, 2, 3, 4]);
+
+    // Switching modules invalidates columnar cache cleanly (different generation)
+    const vb = await ev.evaluateExpressionValue(modB, "module");
+    assert.equal(vb.properties.title, "second");
+    assert.equal(vb.properties.count, 99n);
+    const vaAgain = await ev.evaluateExpressionValue(modA, "module");
+    assert.equal(vaAgain.properties.rows[0].properties.id, 1n);
+
+    // Warm eval-text & evaluateExpression fast paths (including repeated calls & errors)
+    const t1 = await ev.evaluateOutputText(modB);
+    const t2 = await ev.evaluateOutputText(modB);
+    assert.equal(t1, 'title = "second"\ncount = 99\n');
+    assert.equal(t2, t1);
+    assert.equal(await ev.evaluateExpression(modB, "count + 1"), "100");
+    assert.equal(await ev.evaluateExpression(modB, "count + 1"), "100");
+    await assert.rejects(
+      () => ev.evaluateExpression(modB, 'throw("fast-err")'),
+      (e) => e instanceof PklError && e.kind === "evaluation" && e.message.includes("fast-err"),
+    );
+
+    // Per-fact test evaluation: all-pass, mixed-fail + power assertions, and exception single-execution
+    const testSrc = ModuleSource.text(
+      `amends "pkl:test"\n` +
+        `facts {\n` +
+        `  ["all pass"] {\n` +
+        `    1 + 1 == 2\n` +
+        `    "abc".length == 3\n` +
+        `    List(1, 2).length == 2\n` +
+        `  }\n` +
+        `  ["fail with pa"] {\n` +
+        `    true\n` +
+        `    1 + 2 == 4\n` +
+        `    true\n` +
+        `  }\n` +
+        `  ["mixed throw"] {\n` +
+        `    1 == 1\n` +
+        `    throw("boom-fact")\n` +
+        `    1 == 2\n` +
+        `  }\n` +
+        `}\n`,
+      "file:///napi_batch_facts_test.pkl",
+    );
+    const tr = await ev.evaluateTest(testSrc);
+    assert.equal(tr.failed, true);
+    const byName = Object.fromEntries(tr.facts.results.map((r) => [r.name, r]));
+    assert.equal(byName["all pass"].failed, false);
+    assert.equal(byName["all pass"].totalAsserts, 3);
+    assert.equal(byName["fail with pa"].failed, true);
+    assert.equal(byName["fail with pa"].failures.length, 1);
+    assert.ok(byName["fail with pa"].failures[0].message.includes("1 + 2 == 4"));
+    assert.equal(byName["mixed throw"].failed, true);
+    assert.equal(byName["mixed throw"].totalAsserts, 3);
+    assert.equal(byName["mixed throw"].errors.length, 1);
+    assert.ok(byName["mixed throw"].errors[0].message.includes("boom-fact"));
+    assert.equal(byName["mixed throw"].failures.length, 1);
+
+    // Shared process timer wheel handles repeated explicit timeoutMs calls cleanly
+    for (let i = 0; i < 5; i += 1) {
+      assert.equal(await ev.evaluateExpression(modB, "count", { timeoutMs: 5000 }), "99");
+    }
+  } finally {
+    await ev.close();
+  }
+});
+
+await test("wave2b_audit_regressions_facts_side_effects_and_timeout_reuse", async () => {
+  // 1. Throwing fact in evaluateTest executes strictly once (no duplicate trace/side effects),
+  //    and failing fact powerAssertion runs before subsequent facts in index order.
+  const traced = [];
+  const ev = await createEvaluator({
+    powerAssertions: true,
+    logger: {
+      trace(message) {
+        traced.push(message);
+      },
+      warn() {},
+    },
+  });
+  try {
+    const src = ModuleSource.text(
+      `amends "pkl:test"\n` +
+        `facts {\n` +
+        `  ["single-exec"] {\n` +
+        `    trace("ok0") == "ok0"\n` +
+        `    trace("boom1") == "boom1" && throw("err")\n` +
+        `    trace("after2") == "after2"\n` +
+        `  }\n` +
+        `  ["pa-order"] {\n` +
+        `    trace("fail0") == "nope"\n` +
+        `    trace("pass1") == "pass1"\n` +
+        `  }\n` +
+        `}\n`,
+      "file:///napi_wave2b_facts_side_effects.pkl",
+    );
+    const tr = await ev.evaluateTest(src);
+    assert.equal(tr.failed, true);
+    const boomMatches = (tr.logs.match(/"boom1" = "boom1"/g) || []).length;
+    assert.equal(boomMatches, 1, `expected trace("boom1") once in logs, got:\n${tr.logs}`);
+    assert.equal(
+      traced.filter((m) => m.includes("boom1")).length,
+      1,
+      `expected trace("boom1") once in logger, got: ${JSON.stringify(traced)}`,
+    );
+    const firstFailIdx = traced.findIndex((m) => m.includes("fail0"));
+    const lastFailIdx = traced.findLastIndex((m) => m.includes("fail0"));
+    const passIdx = traced.findIndex((m) => m.includes("pass1"));
+    assert.ok(firstFailIdx >= 0 && passIdx > lastFailIdx, `expected powerAssertion probe for fail0 before pass1, got: ${JSON.stringify(traced)}`);
+
+    // 2. Timeout wheel firing synchronizes cleanly with stop() so the same Evaluator stays reusable
+    const slowMod = ModuleSource.text(
+      `function fib(n: Int): Int = if (n <= 1) n else fib(n - 1) + fib(n - 2)\nres = fib(42)\n`,
+      "file:///napi_wave2b_slow.pkl",
+    );
+    await assert.rejects(
+      () => ev.evaluateOutputText(slowMod, { timeoutMs: 25 }),
+      (e) => e instanceof PklError && e.kind === "timeout",
+    );
+    const fastMod = ModuleSource.text(`x = 42\n`, "file:///napi_wave2b_fast.pkl");
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal(await ev.evaluateExpression(fastMod, "x", { timeoutMs: 5000 }), "42");
+    }
+  } finally {
+    await ev.close();
   }
 });
 

@@ -26,25 +26,46 @@
 
 #![allow(dead_code)]
 
-const UTF8_REPLACEMENTS: [(&[u8], &[u8]); 17] = [
+const VERSION_0_33_0_TO_0_33_1: [(&[u8], &[u8]); 3] = [
+    (
+        b"https://github.com/apple/pkl/blob/0.33.0/stdlib/",
+        b"https://github.com/apple/pkl/blob/0.33.1/stdlib/",
+    ),
+    (
+        b", but your Pkl version is 0.33.0.",
+        b", but your Pkl version is 0.33.1.",
+    ),
+    (b"\nPkl 0.33.0 (", b"\nPkl 0.33.1 ("),
+];
+
+const UTF8_REPLACEMENTS: [(&[u8], &[u8]); 20] = [
     (
         b"https://github.com/apple/pkl/blob/0.32.0/stdlib/",
-        b"https://github.com/apple/pkl/blob/0.33.0/stdlib/",
+        b"https://github.com/apple/pkl/blob/0.33.1/stdlib/",
     ),
     (
         b"https://github.com/apple/pkl/blob/0.32.1/stdlib/",
+        b"https://github.com/apple/pkl/blob/0.33.1/stdlib/",
+    ),
+    (
         b"https://github.com/apple/pkl/blob/0.33.0/stdlib/",
+        b"https://github.com/apple/pkl/blob/0.33.1/stdlib/",
     ),
     (
         b", but your Pkl version is 0.32.0.",
-        b", but your Pkl version is 0.33.0.",
+        b", but your Pkl version is 0.33.1.",
     ),
     (
         b", but your Pkl version is 0.32.1.",
-        b", but your Pkl version is 0.33.0.",
+        b", but your Pkl version is 0.33.1.",
     ),
-    (b"\nPkl 0.32.0 (", b"\nPkl 0.33.0 ("),
-    (b"\nPkl 0.32.1 (", b"\nPkl 0.33.0 ("),
+    (
+        b", but your Pkl version is 0.33.0.",
+        b", but your Pkl version is 0.33.1.",
+    ),
+    (b"\nPkl 0.32.0 (", b"\nPkl 0.33.1 ("),
+    (b"\nPkl 0.32.1 (", b"\nPkl 0.33.1 ("),
+    (b"\nPkl 0.33.0 (", b"\nPkl 0.33.1 ("),
     // Apple Pkl 0.33.0 singular/plural message grammar fixes (#1898 / ChoiceFormat).
     (
         b"Expected 1 function arguments ",
@@ -142,7 +163,7 @@ fn parse_stdlib_frame_footer(ascii: &str) -> Option<StdlibFrameFooter<'_>> {
     if !ascii.starts_with("at ") {
         return None;
     }
-    const URL_PREFIX: &str = "https://github.com/apple/pkl/blob/0.33.0/stdlib/";
+    const URL_PREFIX: &str = "https://github.com/apple/pkl/blob/0.33.1/stdlib/";
     if let Some(pos) = ascii.find(URL_PREFIX) {
         let rest_start = pos + URL_PREFIX.len();
         let rest = &ascii[rest_start..];
@@ -475,6 +496,35 @@ pub fn project_utf16be_bytes(bytes: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// Projects an immutable Pkl 0.33.0 delta UTF-8 payload to Pkl 0.33.1 (version string only;
+/// zero stdlib line shifts occurred between 0.33.0 and 0.33.1).
+pub fn project_0_33_0_utf8(bytes: &[u8]) -> Vec<u8> {
+    let mut cur = bytes.to_vec();
+    for (from, to) in VERSION_0_33_0_TO_0_33_1 {
+        cur = replace_bytes(&cur, from, to);
+    }
+    cur
+}
+
+/// Projects an immutable Pkl 0.33.0 delta big-endian UTF-16 byte buffer to `Vec<u16>`.
+pub fn project_0_33_0_utf16be_units(bytes: &[u8]) -> Vec<u16> {
+    let mut cur = raw_utf16be_units(bytes);
+    for (from, to) in VERSION_0_33_0_TO_0_33_1 {
+        let from_u16: Vec<u16> = from.iter().map(|&b| u16::from(b)).collect();
+        let to_u16: Vec<u16> = to.iter().map(|&b| u16::from(b)).collect();
+        cur = replace_u16(&cur, &from_u16, &to_u16);
+    }
+    cur
+}
+
+/// Projects an immutable Pkl 0.33.0 delta big-endian UTF-16 byte buffer to big-endian bytes.
+pub fn project_0_33_0_utf16be_bytes(bytes: &[u8]) -> Vec<u8> {
+    project_0_33_0_utf16be_units(bytes)
+        .into_iter()
+        .flat_map(u16::to_be_bytes)
+        .collect()
+}
+
 /// Decodes a raw big-endian UTF-16 byte buffer with zero projection.
 pub fn raw_utf16be_units(bytes: &[u8]) -> Vec<u16> {
     let (pairs, tail) = bytes.as_chunks::<2>();
@@ -602,7 +652,7 @@ impl ExpectedDir {
     pub fn utf8_field(&self, stem: &str) -> Vec<u8> {
         let bytes = self.raw(&format!("{stem}.bin"));
         if self.is_live_0_33_0 {
-            bytes
+            project_0_33_0_utf8(&bytes)
         } else {
             project_utf8(&bytes)
         }
@@ -611,7 +661,7 @@ impl ExpectedDir {
     pub fn utf16be_units_field(&self, stem: &str) -> Vec<u16> {
         let bytes = self.raw(&format!("{stem}.code-units.bin"));
         if self.is_live_0_33_0 {
-            raw_utf16be_units(&bytes)
+            project_0_33_0_utf16be_units(&bytes)
         } else {
             project_utf16be_units(&bytes)
         }
@@ -620,7 +670,7 @@ impl ExpectedDir {
     pub fn utf16be_bytes_field(&self, stem: &str) -> Vec<u8> {
         let bytes = self.raw(&format!("{stem}.code-units.bin"));
         if self.is_live_0_33_0 {
-            bytes
+            project_0_33_0_utf16be_bytes(&bytes)
         } else {
             project_utf16be_bytes(&bytes)
         }
@@ -686,7 +736,7 @@ pub fn is_live_0_33_0_path(path: &std::path::Path) -> bool {
 pub fn read_utf8_at(dir: &std::path::Path, stem: &str) -> Vec<u8> {
     let bytes = std::fs::read(dir.join(format!("{stem}.bin"))).unwrap();
     if is_live_0_33_0_path(dir) {
-        bytes
+        project_0_33_0_utf8(&bytes)
     } else {
         project_utf8(&bytes)
     }
@@ -695,7 +745,7 @@ pub fn read_utf8_at(dir: &std::path::Path, stem: &str) -> Vec<u8> {
 pub fn read_utf16be_units_at(dir: &std::path::Path, stem: &str) -> Vec<u16> {
     let bytes = std::fs::read(dir.join(format!("{stem}.code-units.bin"))).unwrap();
     if is_live_0_33_0_path(dir) {
-        raw_utf16be_units(&bytes)
+        project_0_33_0_utf16be_units(&bytes)
     } else {
         project_utf16be_units(&bytes)
     }
@@ -704,7 +754,7 @@ pub fn read_utf16be_units_at(dir: &std::path::Path, stem: &str) -> Vec<u16> {
 pub fn read_utf16be_bytes_at(dir: &std::path::Path, stem: &str) -> Vec<u8> {
     let bytes = std::fs::read(dir.join(format!("{stem}.code-units.bin"))).unwrap();
     if is_live_0_33_0_path(dir) {
-        bytes
+        project_0_33_0_utf16be_bytes(&bytes)
     } else {
         project_utf16be_bytes(&bytes)
     }
@@ -758,21 +808,43 @@ pub fn oracle_0_33_0_outcome(rel_path: &str) -> Option<(&'static str, Vec<u16>, 
     } else {
         ("error", "result.stderr")
     };
-    let utf8 = std::fs::read(dir.join(format!("{stem}.bin"))).ok()?;
-    let utf16 = raw_utf16be_units(&std::fs::read(dir.join(format!("{stem}.code-units.bin"))).ok()?);
+    let utf8 = project_0_33_0_utf8(&std::fs::read(dir.join(format!("{stem}.bin"))).ok()?);
+    let utf16 = project_0_33_0_utf16be_units(
+        &std::fs::read(dir.join(format!("{stem}.code-units.bin"))).ok()?,
+    );
     Some((kind, utf16, utf8))
 }
 
-/// Returns raw live Apple Pkl 0.33.0 oracle `(exit_code, stdout, stderr)` for a
-/// captured CLI-profile module under `tests/fixtures/m2-0.33.0-oracle-deltas/<rel_path>`, if present.
+/// Returns the live Apple Pkl 0.33.1 oracle override directory/file under
+/// `tests/fixtures/m2-0.33.1-oracle-deltas/<rel_path>` for a frozen M2 fixture
+/// row whose upstream Apple Pkl 0.33.1 output legitimately changed.
+pub fn oracle_0_33_1_path(rel_path: &str) -> Option<std::path::PathBuf> {
+    let candidate = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/m2-0.33.1-oracle-deltas")
+        .join(rel_path);
+    candidate.exists().then_some(candidate)
+}
+
+/// Returns raw live Apple Pkl 0.33.1/0.33.0 oracle `(exit_code, stdout, stderr)` for a
+/// captured CLI-profile module under `tests/fixtures/m2-0.33.{1,0}-oracle-deltas/<rel_path>`, if present.
 pub fn oracle_0_33_0_cli(rel_path: &str) -> Option<(i32, Vec<u8>, Vec<u8>)> {
+    if let Some(dir) = oracle_0_33_1_path(rel_path) {
+        let exit: i32 = std::fs::read_to_string(dir.join("exit.txt"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()?;
+        let stdout = std::fs::read(dir.join("stdout.bin")).ok()?;
+        let stderr = std::fs::read(dir.join("stderr.bin")).ok()?;
+        return Some((exit, stdout, stderr));
+    }
     let dir = oracle_0_33_0_path(rel_path)?;
     let exit: i32 = std::fs::read_to_string(dir.join("exit.txt"))
         .ok()?
         .trim()
         .parse()
         .ok()?;
-    let stdout = std::fs::read(dir.join("stdout.bin")).ok()?;
-    let stderr = std::fs::read(dir.join("stderr.bin")).ok()?;
+    let stdout = project_0_33_0_utf8(&std::fs::read(dir.join("stdout.bin")).ok()?);
+    let stderr = project_0_33_0_utf8(&std::fs::read(dir.join("stderr.bin")).ok()?);
     Some((exit, stdout, stderr))
 }

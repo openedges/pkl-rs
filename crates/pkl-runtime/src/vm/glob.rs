@@ -19,7 +19,7 @@ pub struct Spec {
 #[derive(Clone, Debug)]
 pub(crate) struct Payload {
     spec: Spec,
-    entries: BTreeMap<PklString, PklString>,
+    pub(super) entries: BTreeMap<PklString, PklString>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub(super) struct Run {
     spec: Spec,
     authored: PklString,
     owner: ExecutableOwnerId,
-    site: (usize, usize),
+    site: Option<(usize, usize)>,
     phase: Phase,
     declaration: Option<crate::modules::ModuleKey>,
     module_uri: Option<PklString>,
@@ -113,10 +113,29 @@ impl Vm {
         spec: Spec,
         authored: PklString,
     ) -> Result<(), RuntimeError> {
-        let owner = self.current_executable()?;
         let frame = self.frames.last().ok_or_else(|| invalid("glob frame"))?;
         let site = (frame.block, frame.pc - 1);
-        if let Some(mapping) = self.heap.glob_mapping(owner, site, &authored)? {
+        self.begin_glob_with_site(spec, authored, Some(site))
+    }
+
+    pub(super) fn begin_glob_uncached(
+        &mut self,
+        spec: Spec,
+        authored: PklString,
+    ) -> Result<(), RuntimeError> {
+        self.begin_glob_with_site(spec, authored, None)
+    }
+
+    fn begin_glob_with_site(
+        &mut self,
+        spec: Spec,
+        authored: PklString,
+        site: Option<(usize, usize)>,
+    ) -> Result<(), RuntimeError> {
+        let owner = self.current_executable()?;
+        if let Some(site) = site
+            && let Some(mapping) = self.heap.glob_mapping(owner, site, &authored)?
+        {
             self.stack.push(Value::Object(mapping));
             return Ok(());
         }
@@ -283,8 +302,10 @@ impl Vm {
                 }
                 super::glob_traversal::Poll::Done(elements) => {
                     let mapping = self.publish_glob_mapping(&run, elements)?;
-                    self.heap
-                        .publish_glob_mapping(run.owner, run.site, run.authored, mapping)?;
+                    if let Some(site) = run.site {
+                        self.heap
+                            .publish_glob_mapping(run.owner, site, run.authored, mapping)?;
+                    }
                     self.stack.push(Value::Object(mapping));
                     self.state = State::Running;
                     return Ok(());
@@ -618,7 +639,7 @@ impl Vm {
                 fixed: false,
             });
         }
-        object.glob = Some(Arc::new(Payload {
+        object.cold_mut().glob = Some(Arc::new(Payload {
             spec: run.spec.clone(),
             entries,
         }));
@@ -638,8 +659,7 @@ impl Vm {
         let payload = self
             .heap
             .get(force.owner)?
-            .glob
-            .clone()
+            .glob()
             .ok_or_else(|| invalid("missing glob mapping payload"))?;
         let uri = payload
             .entries

@@ -1,6 +1,6 @@
 {
   "adapter": "language-jvm-classpath-output",
-  "baseline": "0.33.0",
+  "baseline": "0.33.1",
   "boundary": {
     "channels": [
       "stdout",
@@ -262,9 +262,9 @@
     "sha256": "7aaf723e09544493f6981867d05209f712e31a27652a86c2af2b6e214226b98c"
   },
   "original_case_id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/import1b.pkl",
-  "original_case_sha256": "6d0cac41b00b73d92de4356ec9525c20eeecae66cb2a9c5a0696bed22e988285",
+  "original_case_sha256": "12ccbbf90a8d8b423c84a2ca1fbba73888ac30d43f3150b61362128c44d2dad9",
   "reference": {
-    "revision": "5ee1f296e3503abd8ac8e9b27d197b2f779ea408",
+    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b",
     "sources": {
       "external/pkl/pkl-commons-cli/src/main/kotlin/org/pkl/commons/cli/CliCommand.kt": "e89a117320a7d0344b1d162281bf08cb33148829ab68314f34eb6ea9162535b5",
       "external/pkl/pkl-core/src/main/java/org/pkl/core/EvaluatorBuilder.java": "c30cef0943b62682305bf05aa6711a5beb2223f4655aa96ba9a04028c0e59ac6",
@@ -272,7 +272,7 @@
       "external/pkl/pkl-core/src/main/java/org/pkl/core/module/ModuleKeys.java": "137c1635b1bbc0894f30171355c50719a6c0c15b40e92aa44b51104f20103a05",
       "external/pkl/pkl-core/src/main/java/org/pkl/core/module/ResolvedModuleKeys.java": "259c02a6fa17d2811eb6446ad91bbdebf7bc10602a871212a827b862051bd8db",
       "external/pkl/pkl-core/src/main/java/org/pkl/core/runtime/ModuleCache.java": "c532586c68648d552bf3138eb25cd9f89bf8b0081b9314d87295b83c11893e8d",
-      "external/pkl/pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java": "ab1f361f58a94e98a6b502c94d02209003db7d0e5f6a4fe017c2ee236cefe58e",
+      "external/pkl/pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java": "4f7795041b88155ab5fbdfffed74e1eaef8ed7464d824e3ca0d4860797668aa1",
       "external/pkl/pkl-core/src/test/kotlin/org/pkl/core/LanguageSnippetTestsEngine.kt": "a675db7cb71ce9585ae01761a7685bdaf4ee61a01a73be297a75491ca2e336d7",
       "external/pkl/pkl-core/src/test/kotlin/org/pkl/core/module/TestModuleKeyFactory.kt": "29f307c1b4e8ec0613d7fb316e406a418ca09b501f9acdc7ed7e8eb383e85a72",
       "external/pkl/pkl-core/src/test/kotlin/org/pkl/core/resource/TestResourceReader.kt": "bc342c532d1300336dce490b1e3202189357e0ae102e9e30e46719ca87084613"

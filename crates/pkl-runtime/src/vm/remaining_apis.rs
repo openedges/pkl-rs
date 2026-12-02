@@ -236,7 +236,7 @@ impl Vm {
                         &obj.collection_members[idx]
                     } else if !obj.collection_members.is_empty() {
                         let base_len = obj
-                            .repeat_base_len
+                            .repeat_base_len()
                             .unwrap_or(obj.collection_members.len())
                             .max(1);
                         &obj.collection_members[idx % base_len]

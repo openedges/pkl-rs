@@ -150,6 +150,75 @@ impl Vm {
         match operation {
             Operation::Remove => unreachable!(),
             Operation::PutContains => {
+                if matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_))
+                    && let Ok(old) = self.heap.get(source)
+                    && old.collection_kind == CollectionKind::Map
+                    && old.parent.is_none()
+                    && !old.has_object_collection_key
+                    && old.map_key_order().is_none()
+                    && let Ok(key_hash) = equality::java_hash_on_heap(&self.heap, &key)
+                {
+                    let old_len = old.length;
+                    let replacing = {
+                        let map_index = old.map_index();
+                        map_index.assoc_candidates(key_hash).find(|slot| {
+                            map_index
+                                .entry(*slot)
+                                .is_some_and(|e| equality::same_key(&self.heap, &key, &e.key))
+                        })
+                    };
+                    let mut map_index = old.map_index.clone().unwrap_or_default();
+                    let key_is_str = matches!(key, Value::String(_));
+                    let val_is_str = matches!(value, Value::String(_));
+                    let val_is_int = matches!(value, Value::Int(_));
+                    let new_len = if let Some(slot) = replacing {
+                        map_index.set_entry_value(slot, value);
+                        old_len
+                    } else {
+                        map_index.insert_map_entry(key_hash, true, key, value, |existing_key| {
+                            equality::java_hash_on_heap(&self.heap, existing_key)
+                        })?;
+                        map_index.insertion_order().len()
+                    };
+                    let target = self.heap.allocate(Object {
+                        collection_kind: CollectionKind::Map,
+                        length: new_len,
+                        has_object_collection_key: false,
+                        map_index: Some(map_index),
+                        ..Default::default()
+                    });
+                    if key_is_str && self.verified_strict_collections.len() < 16384 {
+                        if old_len == 0
+                            || self
+                                .verified_strict_collections
+                                .contains_key(&(source, FastStrictTypeKey::MapStrAny))
+                        {
+                            self.verified_strict_collections
+                                .insert((target, FastStrictTypeKey::MapStrAny), ());
+                        }
+                        if val_is_str
+                            && (old_len == 0
+                                || self
+                                    .verified_strict_collections
+                                    .contains_key(&(source, FastStrictTypeKey::MapStrStr)))
+                        {
+                            self.verified_strict_collections
+                                .insert((target, FastStrictTypeKey::MapStrStr), ());
+                        } else if val_is_int
+                            && (old_len == 0
+                                || self
+                                    .verified_strict_collections
+                                    .contains_key(&(source, FastStrictTypeKey::MapStrInt)))
+                        {
+                            self.verified_strict_collections
+                                .insert((target, FastStrictTypeKey::MapStrInt), ());
+                        }
+                    }
+                    self.stack.push(Value::Object(target));
+                    let frame = self.frames.last_mut().unwrap();
+                    frame.pc = self.program.blocks[frame.block].len() - 1;
+                    return Ok(());
+                }
                 // VmMap.put checks containsKey before associating, including
                 // replacement. Separate instructions repeat uncached hashing.
                 if self.prepare_map_lookup(source, &key)? {
@@ -163,15 +232,14 @@ impl Vm {
                 let target = self.heap.allocate(Object {
                     collection_kind: CollectionKind::Map,
                     length: old.length,
-                    members: old.members.clone(),
-                    collection_members: old.collection_members.clone(),
-                    member_values: old.member_values.clone(),
-                    cache_map: old.cache_map.clone(),
-                    cache_slots: old.cache_slots.clone(),
                     has_object_collection_key: old.has_object_collection_key,
-                    cache_index: old.cache_index.clone(),
                     map_index: old.map_index.clone(),
-                    map_key_order: old.map_key_order.clone(),
+                    cold: old.map_key_order().map(|order| {
+                        Box::new(crate::heap::ObjectCold {
+                            map_key_order: Some(Box::new(order.to_vec())),
+                            ..crate::heap::ObjectCold::default()
+                        })
+                    }),
                     ..Default::default()
                 });
                 self.frames.last_mut().unwrap().builders.push(target);
@@ -209,53 +277,56 @@ impl Vm {
         removed: Option<(usize, Option<i32>)>,
         order_position: usize,
     ) -> Result<ObjectId, RuntimeError> {
-        let mut order = collections::ordered_members(&self.heap, source)?;
-        order.remove(order_position);
         let old = self.heap.get(source)?;
-        let removed_name = removed.map(|(slot, _)| old.collection_members[slot].name.clone());
-        let keep = |name: &PklString| removed_name.as_ref() != Some(name);
+        let preserve_implicit_order = old.map_key_order().is_none()
+            && removed.is_some_and(|(slot, _)| {
+                old.map_index().insertion_order().get(order_position) == Some(&slot)
+            });
         let map_index = match removed {
             Some((slot, hash)) => old.map_index().without_matched(hash, slot),
             None => old.map_index().clone(),
         };
-        let collection_members: Vec<_> = old
-            .collection_members
-            .iter()
-            .filter(|member| keep(&member.name))
-            .cloned()
-            .collect();
-        let has_object_collection_key = old.has_object_collection_key
-            && collection_members
-                .iter()
-                .any(|member| matches!(member.key, Value::Object(_)));
+        let (length, map_key_order) = if preserve_implicit_order {
+            (map_index.insertion_order().len(), None)
+        } else {
+            let mut order = collections::ordered_members(&self.heap, source)?;
+            order.remove(order_position);
+            if let Some((rem_slot, _)) = removed {
+                for member in &mut order {
+                    if let Some(slot) = collections::parse_entry_slot(&member.name) {
+                        if slot > rem_slot {
+                            member.name = collections::format_entry_internal_name(0, slot - 1);
+                        } else if slot == rem_slot {
+                            // Entry was removed from the trie while another order slot was removed.
+                            member.name = PklString::default();
+                        }
+                    }
+                }
+            }
+            let len = order.len();
+            (len, Some(Box::new(order)))
+        };
+        let mut has_object_collection_key = false;
+        if old.has_object_collection_key {
+            map_index.for_each_entry(|entry| {
+                if matches!(entry.key, Value::Object(_)) {
+                    has_object_collection_key = true;
+                }
+            });
+        }
         let target = self.heap.allocate(Object {
             collection_kind: CollectionKind::Map,
-            length: order.len(),
-            members: old
-                .members
-                .iter()
-                .filter(|member| keep(&member.name))
-                .cloned()
-                .collect(),
-            collection_members,
+            length,
             has_object_collection_key,
             map_index: Some(Box::new(map_index)),
-            map_key_order: Some(Box::new(order)),
-            member_values: old
-                .member_values
-                .iter()
-                .filter(|(key, _)| keep(&key.name))
-                .map(|(key, value)| (key.clone(), value.clone()))
-                .collect(),
-            cache_slots: old
-                .cache_slots
-                .iter()
-                .filter(|slot| keep(&slot.key.name))
-                .cloned()
-                .collect(),
+            cold: map_key_order.map(|order| {
+                Box::new(crate::heap::ObjectCold {
+                    map_key_order: Some(order),
+                    ..crate::heap::ObjectCold::default()
+                })
+            }),
             ..Default::default()
         });
-        self.heap.get_mut(target)?.rebuild_cache_map();
         // VmMap.remove calls its constructor directly, including empty results.
         Ok(target)
     }

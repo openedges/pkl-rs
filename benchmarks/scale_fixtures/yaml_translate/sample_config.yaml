@@ -1,0 +1,650 @@
+metadata:
+  schemaVersion: 2
+  cluster: synth-prod-cluster
+  region: region-central-1
+  owner: platform-ops
+  revision: 42
+globals:
+  defaultTimeoutMs: 5000
+  maxRetries: 3
+  enableTls: true
+  logLevel: info
+  metricsPort: 9102
+services:
+  svc-01:
+    enabled: true
+    tier: edge
+    replicas: 3
+    port: 8101
+    protocol: http
+    image: registry.example.invalid/synth/svc-01:1.1.0
+    resources:
+      cpuMillis: 375
+      memoryMiB: 768
+      diskGiB: 20
+      maxConn: 144
+    health:
+      path: /healthz/svc-01
+      intervalSec: 15
+      timeoutSec: 3
+      threshold: 3
+    routing:
+      prefix: /v1/edge/svc-01
+      weight: 14
+      rateLimitRps: 250
+      burstRps: 475
+    env:
+      APP_NAME: svc-01
+      APP_TIER: edge
+      APP_REGION: region-2
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 75
+    tags:
+      - edge
+      - group-2
+      - release-v2
+  svc-02:
+    enabled: true
+    tier: batch
+    replicas: 4
+    port: 8102
+    protocol: grpc
+    image: registry.example.invalid/synth/svc-02:1.2.0
+    resources:
+      cpuMillis: 500
+      memoryMiB: 1024
+      diskGiB: 30
+      maxConn: 160
+    health:
+      path: /healthz/svc-02
+      intervalSec: 20
+      timeoutSec: 4
+      threshold: 2
+    routing:
+      prefix: /v1/batch/svc-02
+      weight: 18
+      rateLimitRps: 300
+      burstRps: 550
+    env:
+      APP_NAME: svc-02
+      APP_TIER: batch
+      APP_REGION: region-3
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 90
+    tags:
+      - batch
+      - group-3
+      - release-v2
+  svc-03:
+    enabled: true
+    tier: storage
+    replicas: 5
+    port: 8103
+    protocol: http
+    image: registry.example.invalid/synth/svc-03:1.3.0
+    resources:
+      cpuMillis: 625
+      memoryMiB: 1280
+      diskGiB: 40
+      maxConn: 176
+    health:
+      path: /healthz/svc-03
+      intervalSec: 25
+      timeoutSec: 2
+      threshold: 3
+    routing:
+      prefix: /v1/storage/svc-03
+      weight: 22
+      rateLimitRps: 350
+      burstRps: 625
+    env:
+      APP_NAME: svc-03
+      APP_TIER: storage
+      APP_REGION: region-1
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 105
+    tags:
+      - storage
+      - group-4
+      - release-v2
+  svc-04:
+    enabled: true
+    tier: core
+    replicas: 6
+    port: 8104
+    protocol: grpc
+    image: registry.example.invalid/synth/svc-04:1.4.0
+    resources:
+      cpuMillis: 750
+      memoryMiB: 512
+      diskGiB: 50
+      maxConn: 192
+    health:
+      path: /healthz/svc-04
+      intervalSec: 10
+      timeoutSec: 3
+      threshold: 2
+    routing:
+      prefix: /v1/core/svc-04
+      weight: 26
+      rateLimitRps: 400
+      burstRps: 700
+    env:
+      APP_NAME: svc-04
+      APP_TIER: core
+      APP_REGION: region-2
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 120
+    tags:
+      - core
+      - group-1
+      - release-v2
+  svc-05:
+    enabled: false
+    tier: edge
+    replicas: 2
+    port: 8105
+    protocol: http
+    image: registry.example.invalid/synth/svc-05:1.5.0
+    resources:
+      cpuMillis: 875
+      memoryMiB: 768
+      diskGiB: 10
+      maxConn: 208
+    health:
+      path: /healthz/svc-05
+      intervalSec: 15
+      timeoutSec: 4
+      threshold: 3
+    routing:
+      prefix: /v1/edge/svc-05
+      weight: 30
+      rateLimitRps: 450
+      burstRps: 775
+    env:
+      APP_NAME: svc-05
+      APP_TIER: edge
+      APP_REGION: region-3
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 135
+    tags:
+      - edge
+      - group-2
+      - release-v2
+  svc-06:
+    enabled: true
+    tier: batch
+    replicas: 3
+    port: 8106
+    protocol: grpc
+    image: registry.example.invalid/synth/svc-06:1.6.0
+    resources:
+      cpuMillis: 250
+      memoryMiB: 1024
+      diskGiB: 20
+      maxConn: 224
+    health:
+      path: /healthz/svc-06
+      intervalSec: 20
+      timeoutSec: 2
+      threshold: 2
+    routing:
+      prefix: /v1/batch/svc-06
+      weight: 34
+      rateLimitRps: 500
+      burstRps: 850
+    env:
+      APP_NAME: svc-06
+      APP_TIER: batch
+      APP_REGION: region-1
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 150
+    tags:
+      - batch
+      - group-3
+      - release-v2
+  svc-07:
+    enabled: true
+    tier: storage
+    replicas: 4
+    port: 8107
+    protocol: http
+    image: registry.example.invalid/synth/svc-07:1.7.0
+    resources:
+      cpuMillis: 375
+      memoryMiB: 1280
+      diskGiB: 30
+      maxConn: 240
+    health:
+      path: /healthz/svc-07
+      intervalSec: 25
+      timeoutSec: 3
+      threshold: 3
+    routing:
+      prefix: /v1/storage/svc-07
+      weight: 38
+      rateLimitRps: 550
+      burstRps: 925
+    env:
+      APP_NAME: svc-07
+      APP_TIER: storage
+      APP_REGION: region-2
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 165
+    tags:
+      - storage
+      - group-4
+      - release-v2
+  svc-08:
+    enabled: true
+    tier: core
+    replicas: 5
+    port: 8108
+    protocol: grpc
+    image: registry.example.invalid/synth/svc-08:1.8.0
+    resources:
+      cpuMillis: 500
+      memoryMiB: 512
+      diskGiB: 40
+      maxConn: 256
+    health:
+      path: /healthz/svc-08
+      intervalSec: 10
+      timeoutSec: 4
+      threshold: 2
+    routing:
+      prefix: /v1/core/svc-08
+      weight: 42
+      rateLimitRps: 600
+      burstRps: 1000
+    env:
+      APP_NAME: svc-08
+      APP_TIER: core
+      APP_REGION: region-3
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 180
+    tags:
+      - core
+      - group-1
+      - release-v2
+  svc-09:
+    enabled: true
+    tier: edge
+    replicas: 6
+    port: 8109
+    protocol: http
+    image: registry.example.invalid/synth/svc-09:1.9.0
+    resources:
+      cpuMillis: 625
+      memoryMiB: 768
+      diskGiB: 50
+      maxConn: 272
+    health:
+      path: /healthz/svc-09
+      intervalSec: 15
+      timeoutSec: 2
+      threshold: 3
+    routing:
+      prefix: /v1/edge/svc-09
+      weight: 46
+      rateLimitRps: 650
+      burstRps: 1075
+    env:
+      APP_NAME: svc-09
+      APP_TIER: edge
+      APP_REGION: region-1
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 195
+    tags:
+      - edge
+      - group-2
+      - release-v2
+  svc-10:
+    enabled: false
+    tier: batch
+    replicas: 2
+    port: 8110
+    protocol: grpc
+    image: registry.example.invalid/synth/svc-10:1.10.0
+    resources:
+      cpuMillis: 750
+      memoryMiB: 1024
+      diskGiB: 10
+      maxConn: 288
+    health:
+      path: /healthz/svc-10
+      intervalSec: 20
+      timeoutSec: 3
+      threshold: 2
+    routing:
+      prefix: /v1/batch/svc-10
+      weight: 50
+      rateLimitRps: 700
+      burstRps: 1150
+    env:
+      APP_NAME: svc-10
+      APP_TIER: batch
+      APP_REGION: region-2
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 210
+    tags:
+      - batch
+      - group-3
+      - release-v2
+  svc-11:
+    enabled: true
+    tier: storage
+    replicas: 3
+    port: 8111
+    protocol: http
+    image: registry.example.invalid/synth/svc-11:1.11.0
+    resources:
+      cpuMillis: 875
+      memoryMiB: 1280
+      diskGiB: 20
+      maxConn: 304
+    health:
+      path: /healthz/svc-11
+      intervalSec: 25
+      timeoutSec: 4
+      threshold: 3
+    routing:
+      prefix: /v1/storage/svc-11
+      weight: 54
+      rateLimitRps: 750
+      burstRps: 1225
+    env:
+      APP_NAME: svc-11
+      APP_TIER: storage
+      APP_REGION: region-3
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 225
+    tags:
+      - storage
+      - group-4
+      - release-v2
+  svc-12:
+    enabled: true
+    tier: core
+    replicas: 4
+    port: 8112
+    protocol: grpc
+    image: registry.example.invalid/synth/svc-12:1.12.0
+    resources:
+      cpuMillis: 250
+      memoryMiB: 512
+      diskGiB: 30
+      maxConn: 320
+    health:
+      path: /healthz/svc-12
+      intervalSec: 10
+      timeoutSec: 2
+      threshold: 2
+    routing:
+      prefix: /v1/core/svc-12
+      weight: 58
+      rateLimitRps: 800
+      burstRps: 1300
+    env:
+      APP_NAME: svc-12
+      APP_TIER: core
+      APP_REGION: region-1
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 240
+    tags:
+      - core
+      - group-1
+      - release-v2
+  svc-13:
+    enabled: true
+    tier: edge
+    replicas: 5
+    port: 8113
+    protocol: http
+    image: registry.example.invalid/synth/svc-13:1.13.0
+    resources:
+      cpuMillis: 375
+      memoryMiB: 768
+      diskGiB: 40
+      maxConn: 336
+    health:
+      path: /healthz/svc-13
+      intervalSec: 15
+      timeoutSec: 3
+      threshold: 3
+    routing:
+      prefix: /v1/edge/svc-13
+      weight: 62
+      rateLimitRps: 850
+      burstRps: 1375
+    env:
+      APP_NAME: svc-13
+      APP_TIER: edge
+      APP_REGION: region-2
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 255
+    tags:
+      - edge
+      - group-2
+      - release-v2
+  svc-14:
+    enabled: true
+    tier: batch
+    replicas: 6
+    port: 8114
+    protocol: grpc
+    image: registry.example.invalid/synth/svc-14:1.14.0
+    resources:
+      cpuMillis: 500
+      memoryMiB: 1024
+      diskGiB: 50
+      maxConn: 352
+    health:
+      path: /healthz/svc-14
+      intervalSec: 20
+      timeoutSec: 4
+      threshold: 2
+    routing:
+      prefix: /v1/batch/svc-14
+      weight: 66
+      rateLimitRps: 900
+      burstRps: 1450
+    env:
+      APP_NAME: svc-14
+      APP_TIER: batch
+      APP_REGION: region-3
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 270
+    tags:
+      - batch
+      - group-3
+      - release-v2
+  svc-15:
+    enabled: false
+    tier: storage
+    replicas: 2
+    port: 8115
+    protocol: http
+    image: registry.example.invalid/synth/svc-15:1.15.0
+    resources:
+      cpuMillis: 625
+      memoryMiB: 1280
+      diskGiB: 10
+      maxConn: 368
+    health:
+      path: /healthz/svc-15
+      intervalSec: 25
+      timeoutSec: 2
+      threshold: 3
+    routing:
+      prefix: /v1/storage/svc-15
+      weight: 70
+      rateLimitRps: 950
+      burstRps: 1525
+    env:
+      APP_NAME: svc-15
+      APP_TIER: storage
+      APP_REGION: region-1
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 285
+    tags:
+      - storage
+      - group-4
+      - release-v2
+  svc-16:
+    enabled: true
+    tier: core
+    replicas: 3
+    port: 8116
+    protocol: grpc
+    image: registry.example.invalid/synth/svc-16:1.16.0
+    resources:
+      cpuMillis: 750
+      memoryMiB: 512
+      diskGiB: 20
+      maxConn: 384
+    health:
+      path: /healthz/svc-16
+      intervalSec: 10
+      timeoutSec: 3
+      threshold: 2
+    routing:
+      prefix: /v1/core/svc-16
+      weight: 74
+      rateLimitRps: 1000
+      burstRps: 1600
+    env:
+      APP_NAME: svc-16
+      APP_TIER: core
+      APP_REGION: region-2
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 300
+    tags:
+      - core
+      - group-1
+      - release-v2
+  svc-17:
+    enabled: true
+    tier: edge
+    replicas: 4
+    port: 8117
+    protocol: http
+    image: registry.example.invalid/synth/svc-17:1.17.0
+    resources:
+      cpuMillis: 875
+      memoryMiB: 768
+      diskGiB: 30
+      maxConn: 400
+    health:
+      path: /healthz/svc-17
+      intervalSec: 15
+      timeoutSec: 4
+      threshold: 3
+    routing:
+      prefix: /v1/edge/svc-17
+      weight: 78
+      rateLimitRps: 1050
+      burstRps: 1675
+    env:
+      APP_NAME: svc-17
+      APP_TIER: edge
+      APP_REGION: region-3
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 315
+    tags:
+      - edge
+      - group-2
+      - release-v2
+  svc-18:
+    enabled: true
+    tier: batch
+    replicas: 5
+    port: 8118
+    protocol: grpc
+    image: registry.example.invalid/synth/svc-18:1.18.0
+    resources:
+      cpuMillis: 250
+      memoryMiB: 1024
+      diskGiB: 40
+      maxConn: 416
+    health:
+      path: /healthz/svc-18
+      intervalSec: 20
+      timeoutSec: 2
+      threshold: 2
+    routing:
+      prefix: /v1/batch/svc-18
+      weight: 82
+      rateLimitRps: 1100
+      burstRps: 1750
+    env:
+      APP_NAME: svc-18
+      APP_TIER: batch
+      APP_REGION: region-1
+      APP_LOG_FORMAT: json
+      APP_CACHE_TTL: 330
+    tags:
+      - batch
+      - group-3
+      - release-v2
+policies:
+  pol-01:
+    priority: 120
+    action: limit
+    scope: tier-2
+    maxBurst: 60
+  pol-02:
+    priority: 140
+    action: audit
+    scope: tier-3
+    maxBurst: 70
+  pol-03:
+    priority: 160
+    action: route
+    scope: tier-4
+    maxBurst: 80
+  pol-04:
+    priority: 180
+    action: allow
+    scope: tier-1
+    maxBurst: 90
+  pol-05:
+    priority: 200
+    action: limit
+    scope: tier-2
+    maxBurst: 100
+  pol-06:
+    priority: 220
+    action: audit
+    scope: tier-3
+    maxBurst: 110
+  pol-07:
+    priority: 240
+    action: route
+    scope: tier-4
+    maxBurst: 120
+  pol-08:
+    priority: 260
+    action: allow
+    scope: tier-1
+    maxBurst: 130
+  pol-09:
+    priority: 280
+    action: limit
+    scope: tier-2
+    maxBurst: 140
+  pol-10:
+    priority: 300
+    action: audit
+    scope: tier-3
+    maxBurst: 150
+  pol-11:
+    priority: 320
+    action: route
+    scope: tier-4
+    maxBurst: 160
+  pol-12:
+    priority: 340
+    action: allow
+    scope: tier-1
+    maxBurst: 170

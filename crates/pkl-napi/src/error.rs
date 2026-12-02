@@ -148,6 +148,9 @@ pub fn to_js_outcome<'env, V: ToNapiValue>(
 
 /// Converts a `PklString` into a lossless JS UTF-16 string.
 pub fn js_pkl_string<'env>(env: &'env Env, text: &PklString) -> Result<JsString<'env>> {
+    if let Some(s) = text.as_str() {
+        return env.create_string(s);
+    }
     let units: Vec<u16> = text.encode_utf16().collect();
     env.create_string_utf16(units)
 }

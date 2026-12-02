@@ -134,6 +134,19 @@ pub struct Cursor {
     done: bool,
 }
 impl Cursor {
+    #[inline]
+    pub(crate) fn remaining_hint(&self) -> usize {
+        if self.done {
+            return 0;
+        }
+        if let Some(length) = self.length {
+            return length.saturating_sub(self.index).clamp(0, 1 << 20) as usize;
+        }
+        let span = self.last.abs_diff(self.next);
+        let step = self.step.unsigned_abs();
+        (span / step).saturating_add(1).min(1 << 20) as usize
+    }
+
     pub(crate) fn next(&mut self) -> Option<(i64, i64)> {
         if self.done || self.length.is_some_and(|length| self.index >= length) {
             return None;

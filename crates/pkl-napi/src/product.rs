@@ -15,9 +15,10 @@ use crate::error::{
 use crate::schema::module_schema_to_js;
 use crate::values::decoded_value_to_js;
 use napi::{
-    Env, Result, ScopedTask,
+    Env, JsString, Result, ScopedTask,
     bindgen_prelude::{
-        Array, AsyncTask, BigInt, BufferSlice, Function, Null, Object, Uint8Array, Utf16String,
+        Array, AsyncTask, BigInt, BufferSlice, Either3, Function, Null, Object, Uint8Array,
+        Utf16String,
     },
     threadsafe_function::UnknownReturnValue,
 };
@@ -33,7 +34,6 @@ use pkl_runtime::{
     diagnostic::TypeDiagnostic,
     evaluation::{frontend::DiagnosticProfile, session::SourceSession},
     external_reader::ExternalReaderConfig,
-    glob::{GlobCompletion, GlobHostError, GlobReader, GlobRequest, GlobRequestKind},
     host::{
         HostPoll, format_timeout_message,
         http::{HttpClientConfig, NoProxyRule, ProxyAddress, ProxyConfig},
@@ -41,9 +41,8 @@ use pkl_runtime::{
     },
     logging::FrameTransformer,
     modules::{
-        ModuleCapabilities, ModuleCompletion, ModuleHostError, ModuleIdentity, ModuleKeyId,
-        ModuleKeyKind, ModuleRequest, ModuleRequestKind, ModuleSource as RuntimeModuleSource,
-        ModuleSourceSpec, ResolvedModule, ResolvedModuleKey,
+        ModuleCapabilities, ModuleCompletion, ModuleHostError, ModuleKeyKind, ModuleRequestKind,
+        ModuleSource as RuntimeModuleSource, ModuleSourceSpec, ResolvedModule, ResolvedModuleKey,
         analyze::{AnalysisPoll, FailureCause, ImportGraphAnalysis, PendingGlobInfo},
     },
     packages::{
@@ -61,13 +60,14 @@ use pkl_runtime::{
     source::{SourceMap, SourceText},
     value::{ErrorKind, PklString, RuntimeError, Value},
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::cmp::Ordering as CmpOrdering;
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, Condvar, Mutex, OnceLock,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
 static PROCESS_CLOCK_EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -93,13 +93,177 @@ pub(crate) fn path_to_dir_uri(dir: &Path) -> PklString {
     PklString::from(uri)
 }
 
-/// Overflow-safe wall-clock timeout watchdog supporting full 64-bit unsigned millisecond budgets
-/// (including values `> 2^32 - 1` up to `u64::MAX`).
-pub(crate) struct SafeTimeoutWatchdog {
-    state: Arc<(Mutex<bool>, Condvar)>,
+struct TimeoutTargets {
+    call_cancel: Arc<AtomicBool>,
+    http_cancel: Arc<CancelFlag>,
+    host: Arc<NativeHost>,
+    bridge: Option<Arc<JsBridge>>,
+}
+
+enum TimeoutState {
+    Armed(TimeoutTargets),
+    Disarmed,
+    /// Timeout fired; carries an optional completion latch when external-reader cancellation
+    /// was offloaded to a helper thread so `stop()` can wait for it without blocking the wheel.
+    Fired(Option<Arc<(Mutex<bool>, Condvar)>>),
+}
+
+struct SharedTimeoutEntry {
+    deadline: Instant,
+    seq: u64,
+    cancelled: Arc<AtomicBool>,
     timed_out: Arc<AtomicBool>,
+    state: Arc<Mutex<TimeoutState>>,
+}
+
+impl PartialEq for SharedTimeoutEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.deadline == other.deadline && self.seq == other.seq
+    }
+}
+
+impl Eq for SharedTimeoutEntry {}
+
+impl PartialOrd for SharedTimeoutEntry {
+    fn partial_cmp(&self, other: &Self) -> Option<CmpOrdering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for SharedTimeoutEntry {
+    fn cmp(&self, other: &Self) -> CmpOrdering {
+        // Reverse order so `BinaryHeap` pops the earliest deadline first.
+        other
+            .deadline
+            .cmp(&self.deadline)
+            .then_with(|| other.seq.cmp(&self.seq))
+    }
+}
+
+struct SharedTimeoutWheel {
+    queue: Mutex<BinaryHeap<SharedTimeoutEntry>>,
+    cvar: Condvar,
+    next_seq: AtomicU64,
+}
+
+static SHARED_TIMEOUT_WHEEL: OnceLock<Option<Arc<SharedTimeoutWheel>>> = OnceLock::new();
+
+fn fire_timeout_entry(entry: &SharedTimeoutEntry) {
+    if entry.cancelled.load(Ordering::Acquire) {
+        return;
+    }
+    let mut guard = entry.state.lock().unwrap_or_else(|e| e.into_inner());
+    if entry.cancelled.load(Ordering::Acquire) {
+        *guard = TimeoutState::Disarmed;
+        return;
+    }
+    let prev = std::mem::replace(&mut *guard, TimeoutState::Disarmed);
+    let TimeoutState::Armed(targets) = prev else {
+        return;
+    };
+    // Hold `entry.state` across marking `timed_out`, setting cancel flags, waking JS bridge
+    // waiters, and transitioning to `TimeoutState::Fired(...)` so `stop()` cannot return
+    // `false` or hand the reusable `Evaluator` to a subsequent call while cancellation is
+    // still in flight.
+    entry.timed_out.store(true, Ordering::SeqCst);
+    targets.call_cancel.store(true, Ordering::SeqCst);
+    targets.http_cancel.cancel();
+    if let Some(ref b) = targets.bridge {
+        b.wake_all();
+    }
+    if !targets.host.external_readers().is_empty() {
+        let done = Arc::new((Mutex::new(false), Condvar::new()));
+        let done_bg = Arc::clone(&done);
+        let host = Arc::clone(&targets.host);
+        let spawned = thread::Builder::new()
+            .name("pkl-napi-ext-cancel".into())
+            .spawn(move || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    host.external_readers().cancel_all();
+                }));
+                let (lock, cvar) = &*done_bg;
+                let mut finished = lock.lock().unwrap_or_else(|e| e.into_inner());
+                *finished = true;
+                cvar.notify_all();
+            });
+        if spawned.is_ok() {
+            *guard = TimeoutState::Fired(Some(done));
+        } else {
+            // Fallback when thread spawn fails: run inline while holding `guard` so `stop()`
+            // cannot return before `cancel_all()` finishes.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                targets.host.external_readers().cancel_all();
+            }));
+            *guard = TimeoutState::Fired(None);
+        }
+    } else {
+        *guard = TimeoutState::Fired(None);
+    }
+}
+
+fn shared_timeout_wheel() -> Option<&'static Arc<SharedTimeoutWheel>> {
+    SHARED_TIMEOUT_WHEEL
+        .get_or_init(|| {
+            let wheel = Arc::new(SharedTimeoutWheel {
+                queue: Mutex::new(BinaryHeap::new()),
+                cvar: Condvar::new(),
+                next_seq: AtomicU64::new(1),
+            });
+            let bg = Arc::clone(&wheel);
+            thread::Builder::new()
+                .name("pkl-napi-timeout-wheel".into())
+                .spawn(move || {
+                    // Supervisor loop ensures no unexpected panic can terminate the shared wheel.
+                    loop {
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            let mut heap = bg.queue.lock().unwrap_or_else(|e| e.into_inner());
+                            loop {
+                                while heap
+                                    .peek()
+                                    .is_some_and(|e| e.cancelled.load(Ordering::Acquire))
+                                {
+                                    heap.pop();
+                                }
+                                let Some(top_deadline) = heap.peek().map(|e| e.deadline) else {
+                                    heap = bg.cvar.wait(heap).unwrap_or_else(|e| e.into_inner());
+                                    continue;
+                                };
+                                let now = Instant::now();
+                                if now >= top_deadline {
+                                    let entry = heap.pop().expect("peeked timeout entry");
+                                    drop(heap);
+                                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                                        || {
+                                            fire_timeout_entry(&entry);
+                                        },
+                                    ));
+                                    heap = bg.queue.lock().unwrap_or_else(|e| e.into_inner());
+                                    continue;
+                                }
+                                let wait = top_deadline.saturating_duration_since(now);
+                                let (next_heap, _) = bg
+                                    .cvar
+                                    .wait_timeout(heap, wait)
+                                    .unwrap_or_else(|e| e.into_inner());
+                                heap = next_heap;
+                            }
+                        }));
+                    }
+                })
+                .ok()
+                .map(|_| wheel)
+        })
+        .as_ref()
+}
+
+/// Overflow-safe wall-clock timeout watchdog supporting full 64-bit unsigned millisecond budgets
+/// (including values `> 2^32 - 1` up to `u64::MAX`), backed by a lazy shared process timer wheel
+/// so calls with explicit timeouts avoid per-call OS thread spawn/join overhead.
+pub(crate) struct SafeTimeoutWatchdog {
+    cancelled: Arc<AtomicBool>,
+    timed_out: Arc<AtomicBool>,
+    state: Option<Arc<Mutex<TimeoutState>>>,
     deadline: Option<Instant>,
-    handle: Option<JoinHandle<()>>,
 }
 
 impl SafeTimeoutWatchdog {
@@ -110,79 +274,66 @@ impl SafeTimeoutWatchdog {
         host: Arc<NativeHost>,
         bridge: Option<Arc<JsBridge>>,
     ) -> Self {
-        let state = Arc::new((Mutex::new(false), Condvar::new()));
+        let cancelled = Arc::new(AtomicBool::new(false));
         let timed_out = Arc::new(AtomicBool::new(false));
         let Some(ms) = timeout_ms else {
             return Self {
-                state,
+                cancelled,
                 timed_out,
+                state: None,
                 deadline: None,
-                handle: None,
             };
         };
         // Use checked_add so huge u64 budgets (e.g. > 2^44 ms or u64::MAX) never panic on macOS/Linux.
         let Some(deadline) = Instant::now().checked_add(Duration::from_millis(ms)) else {
             return Self {
-                state,
+                cancelled,
                 timed_out,
+                state: None,
                 deadline: None,
-                handle: None,
             };
         };
-        // Avoid spawning a sleeping thread for far-future deadlines (> 100 years) while still
+        // Avoid scheduling far-future deadlines (> 100 years) on the timer wheel while still
         // passing the exact 64-bit timeout_ms to SourceSession.
         if ms > 3_153_600_000_000 {
             return Self {
-                state,
+                cancelled,
                 timed_out,
+                state: None,
                 deadline: Some(deadline),
-                handle: None,
             };
         }
 
-        let state_bg = Arc::clone(&state);
-        let timed_out_bg = Arc::clone(&timed_out);
-        let handle = thread::Builder::new()
-            .name("pkl-napi-timeout".into())
-            .spawn(move || {
-                let (lock, cvar) = &*state_bg;
-                let mut done = lock.lock().unwrap_or_else(|e| e.into_inner());
-                while !*done {
-                    let now = Instant::now();
-                    if now >= deadline {
-                        timed_out_bg.store(true, Ordering::SeqCst);
-                        call_cancel.store(true, Ordering::SeqCst);
-                        http_cancel.cancel();
-                        host.external_readers().cancel_all();
-                        if let Some(ref b) = bridge {
-                            b.wake_all();
-                        }
-                        return;
-                    }
-                    let wait = deadline.saturating_duration_since(now);
-                    let (next, res) = cvar
-                        .wait_timeout(done, wait)
-                        .unwrap_or_else(|e| e.into_inner());
-                    done = next;
-                    if res.timed_out() && !*done {
-                        timed_out_bg.store(true, Ordering::SeqCst);
-                        call_cancel.store(true, Ordering::SeqCst);
-                        http_cancel.cancel();
-                        host.external_readers().cancel_all();
-                        if let Some(ref b) = bridge {
-                            b.wake_all();
-                        }
-                        return;
-                    }
-                }
-            })
-            .ok();
+        let state = Arc::new(Mutex::new(TimeoutState::Armed(TimeoutTargets {
+            call_cancel,
+            http_cancel,
+            host,
+            bridge,
+        })));
+        if let Some(wheel) = shared_timeout_wheel() {
+            let seq = wheel.next_seq.fetch_add(1, Ordering::Relaxed);
+            let mut heap = wheel.queue.lock().unwrap_or_else(|e| e.into_inner());
+            if heap.len() >= 32 {
+                heap.retain(|e| !e.cancelled.load(Ordering::Acquire));
+            }
+            let should_notify = heap.peek().is_none_or(|top| deadline < top.deadline);
+            heap.push(SharedTimeoutEntry {
+                deadline,
+                seq,
+                cancelled: Arc::clone(&cancelled),
+                timed_out: Arc::clone(&timed_out),
+                state: Arc::clone(&state),
+            });
+            if should_notify {
+                wheel.cvar.notify_one();
+            }
+        }
 
         Self {
-            state,
+            cancelled,
             timed_out,
+            state: Some(state),
             deadline: Some(deadline),
-            handle,
         }
     }
 
@@ -200,14 +351,22 @@ impl SafeTimeoutWatchdog {
     }
 
     fn finish_inner(&mut self) {
-        let (lock, cvar) = &*self.state;
-        {
-            let mut done = lock.lock().unwrap_or_else(|e| e.into_inner());
-            *done = true;
-        }
-        cvar.notify_all();
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
+        self.cancelled.store(true, Ordering::Release);
+        let pending_ext_cancel = if let Some(state) = self.state.take() {
+            let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+            match std::mem::replace(&mut *guard, TimeoutState::Disarmed) {
+                TimeoutState::Armed(_) | TimeoutState::Disarmed => None,
+                TimeoutState::Fired(done) => done,
+            }
+        } else {
+            None
+        };
+        if let Some(done) = pending_ext_cancel {
+            let (lock, cvar) = &*done;
+            let mut finished = lock.lock().unwrap_or_else(|e| e.into_inner());
+            while !*finished {
+                finished = cvar.wait(finished).unwrap_or_else(|e| e.into_inner());
+            }
         }
     }
 }
@@ -1148,6 +1307,8 @@ fn project_info_to_js<'env>(env: &'env Env, proj: &Project) -> Result<Object<'en
 struct SessionState {
     session: SourceSession,
     columnar_buf: pkl_runtime::vm::columnar_value::ColumnarValueBuffer,
+    fast_uris: Vec<PklString>,
+    fast_exprs: Vec<String>,
     closed: bool,
     pending_continue: bool,
 }
@@ -1484,6 +1645,8 @@ impl EvaluatorShared {
             if !guard.closed {
                 guard.closed = true;
                 guard.columnar_buf.clear_and_release();
+                guard.fast_uris.clear();
+                guard.fast_exprs.clear();
                 guard.session.close();
                 self.host.close();
                 self.pending_continue_cvar.notify_all();
@@ -2030,8 +2193,9 @@ new Mapping {
             let mut failures = Vec::new();
             let mut errors = Vec::new();
 
+            let escaped_group = pkl_escape_str(&group_name);
             for idx in 0..count {
-                let expr = format!("facts[{}][{idx}]", pkl_escape_str(&group_name));
+                let expr = format!("facts[{escaped_group}][{idx}]");
                 total_asserts += 1;
                 match self.eval_pkl_binary_locked(
                     session,
@@ -2709,6 +2873,8 @@ impl<'task> ScopedTask<'task> for EvalCloseTask {
             guard.closed = true;
             guard.pending_continue = false;
             guard.columnar_buf.clear_and_release();
+            guard.fast_uris.clear();
+            guard.fast_exprs.clear();
             guard.session.close();
             self.host.close();
             self.pending_continue_cvar.notify_all();
@@ -2747,6 +2913,8 @@ impl NativeEvaluator {
             state: Arc::new(Mutex::new(SessionState {
                 session,
                 columnar_buf: pkl_runtime::vm::columnar_value::ColumnarValueBuffer::new(),
+                fast_uris: Vec::new(),
+                fast_exprs: Vec::new(),
                 closed: false,
                 pending_continue: false,
             })),
@@ -2874,6 +3042,8 @@ impl NativeEvaluator {
                 guard.closed = true;
                 guard.pending_continue = false;
                 guard.columnar_buf.clear_and_release();
+                guard.fast_uris.clear();
+                guard.fast_exprs.clear();
                 guard.session.close();
                 self.shared.host.close();
             }
@@ -3058,6 +3228,202 @@ impl NativeEvaluator {
         let parsed =
             parse_opt_timeout(&timeout_ms).map(|t| (EvalOp::ContinueRunning { binary }, t));
         self.spawn_task_inner(parsed, call_id, true)
+    }
+
+    fn try_poll_warm_text_by_id<'env>(
+        &self,
+        env: &'env Env,
+        uri_id: u32,
+        has_contents: bool,
+        expr_id: Option<u32>,
+    ) -> Result<Either3<Null, JsString<'env>, Object<'env>>> {
+        if self.shared.has_js_callbacks
+            || self.shared.default_timeout_ms.is_some()
+            || self.shared.closed_flag.load(Ordering::Acquire)
+        {
+            return Ok(Either3::A(Null));
+        }
+        let Ok(mut guard) = self.shared.state.try_lock() else {
+            return Ok(Either3::A(Null));
+        };
+        if guard.closed || guard.pending_continue || guard.session.is_closed() {
+            return Ok(Either3::A(Null));
+        }
+        let SessionState {
+            session,
+            fast_uris,
+            fast_exprs,
+            pending_continue,
+            ..
+        } = &mut *guard;
+        let Some(uri_str) = fast_uris.get(uri_id as usize).and_then(PklString::as_str) else {
+            return Ok(Either3::A(Null));
+        };
+        if has_contents && uri_str == "repl:text" {
+            return Ok(Either3::A(Null));
+        }
+        let expr_str = match expr_id {
+            None => "output.text",
+            Some(id) => match fast_exprs.get(id as usize) {
+                Some(s) => s.as_str(),
+                None => return Ok(Either3::A(Null)),
+            },
+        };
+        let now = self.shared.host.clock_ms();
+        match session.try_start_warm_evaluation_str(uri_str, expr_str, now, None) {
+            Ok(false) => return Ok(Either3::A(Null)),
+            Err(err) => {
+                let mapped = self.shared.map_runtime_err(session, err, None);
+                return Ok(Either3::C(eval_output_to_js(env, Err(mapped))?));
+            }
+            Ok(true) => {}
+        }
+        match session.poll(now, 32_768) {
+            HostPoll::Ready(result) => match result.and_then(SourceSession::result_string) {
+                Ok(text) => Ok(Either3::B(js_pkl_string(env, &text)?)),
+                Err(err) => {
+                    let mapped = self.shared.map_runtime_err(session, err, None);
+                    Ok(Either3::C(eval_output_to_js(env, Err(mapped))?))
+                }
+            },
+            HostPoll::Yielded
+            | HostPoll::Module { .. }
+            | HostPoll::Read { .. }
+            | HostPoll::Glob { .. }
+            | HostPoll::Log { .. }
+            | HostPoll::TransformFrame { .. } => {
+                *pending_continue = true;
+                let mut marker = Object::new(env)?;
+                marker.set("__continueAsync", true)?;
+                Ok(Either3::C(marker))
+            }
+        }
+    }
+
+    #[napi]
+    pub fn register_fast_uri(&self, uri: Utf16String) -> u32 {
+        if self.shared.has_js_callbacks || self.shared.closed_flag.load(Ordering::Acquire) {
+            return u32::MAX;
+        }
+        let Ok(mut guard) = self.shared.state.try_lock() else {
+            return u32::MAX;
+        };
+        if guard.closed || guard.fast_uris.len() >= 64 {
+            return u32::MAX;
+        }
+        let uri_pkl = utf16_to_pkl(&uri);
+        let Some(uri_str) = uri_pkl.as_str() else {
+            return u32::MAX;
+        };
+        if uri_str == "repl:text" || uri_str.starts_with('@') {
+            return u32::MAX;
+        }
+        let id = guard.fast_uris.len() as u32;
+        guard.fast_uris.push(uri_pkl);
+        id
+    }
+
+    #[napi]
+    pub fn register_fast_expr(&self, expression: Utf16String) -> u32 {
+        if self.shared.has_js_callbacks || self.shared.closed_flag.load(Ordering::Acquire) {
+            return u32::MAX;
+        }
+        let Ok(mut guard) = self.shared.state.try_lock() else {
+            return u32::MAX;
+        };
+        if guard.closed || guard.fast_exprs.len() >= 64 {
+            return u32::MAX;
+        }
+        let Ok(expr_str) = utf16_to_string(&expression) else {
+            return u32::MAX;
+        };
+        let id = guard.fast_exprs.len() as u32;
+        guard.fast_exprs.push(expr_str);
+        id
+    }
+
+    #[napi]
+    pub fn try_evaluate_output_text_fast_by_id<'env>(
+        &self,
+        env: &'env Env,
+        uri_id: u32,
+        has_contents: bool,
+    ) -> Result<Either3<Null, JsString<'env>, Object<'env>>> {
+        self.try_poll_warm_text_by_id(env, uri_id, has_contents, None)
+    }
+
+    #[napi]
+    pub fn try_evaluate_expression_fast_by_id<'env>(
+        &self,
+        env: &'env Env,
+        uri_id: u32,
+        has_contents: bool,
+        expr_id: u32,
+    ) -> Result<Either3<Null, JsString<'env>, Object<'env>>> {
+        self.try_poll_warm_text_by_id(env, uri_id, has_contents, Some(expr_id))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[napi]
+    pub fn try_evaluate_expression_columnar_fast_by_id<'env>(
+        &self,
+        env: &'env Env,
+        uri_id: u32,
+        has_contents: bool,
+        expr_tag: u8,
+        expr_id: u32,
+        cached_gen: u32,
+        cached_len: u32,
+    ) -> Result<Either3<Null, bool, BufferSlice<'env>>> {
+        if self.shared.has_js_callbacks
+            || self.shared.default_timeout_ms.is_some()
+            || self.shared.closed_flag.load(Ordering::Acquire)
+        {
+            return Ok(Either3::A(Null));
+        }
+        let Ok(mut guard) = self.shared.state.try_lock() else {
+            return Ok(Either3::A(Null));
+        };
+        if guard.closed || guard.pending_continue || guard.session.is_closed() {
+            return Ok(Either3::A(Null));
+        }
+        let SessionState {
+            session,
+            columnar_buf,
+            fast_uris,
+            fast_exprs,
+            ..
+        } = &mut *guard;
+        let Some(uri_pkl) = fast_uris.get(uri_id as usize) else {
+            return Ok(Either3::A(Null));
+        };
+        if has_contents && uri_pkl == "repl:text" {
+            return Ok(Either3::A(Null));
+        }
+        let expr_str = match expr_tag {
+            0 => "module",
+            1 => "output.value",
+            2 => match fast_exprs.get(expr_id as usize) {
+                Some(s) => s.as_str(),
+                None => return Ok(Either3::A(Null)),
+            },
+            _ => return Ok(Either3::A(Null)),
+        };
+        if !session.try_pack_warm_expression_columnar(uri_pkl, expr_str, columnar_buf) {
+            return Ok(Either3::A(Null));
+        }
+        let bytes = columnar_buf.as_bytes();
+        let cur_gen = if bytes.len() >= 80 {
+            u32::from_le_bytes([bytes[76], bytes[77], bytes[78], bytes[79]])
+        } else {
+            0
+        };
+        if cached_gen != 0 && cur_gen == cached_gen && bytes.len() == cached_len as usize {
+            return Ok(Either3::B(true));
+        }
+        let copied = BufferSlice::copy_from(env, bytes)?;
+        columnar_buf.shrink_if_oversized();
+        Ok(Either3::C(copied))
     }
 
     #[napi]
@@ -3696,7 +4062,7 @@ pub struct AnalyzedGraphData {
     resolved_imports: Vec<(PklString, PklString)>,
 }
 
-/// Static import declarations for all 25 Pkl 0.33.0 standard library modules
+/// Static import declarations for all 25 Pkl 0.33.1 standard library modules
 /// (`crates/pkl-runtime/src/stdlib/*.pkl`), kept in lockstep with
 /// `crates/pkl-wasm/src/product/host_core.rs::stdlib_analysis_source`.
 fn stdlib_analysis_source(uri: &str) -> Option<&'static str> {
@@ -3816,492 +4182,6 @@ fn format_analysis_failure_for_napi(
     }
 }
 
-const MAX_ANALYSIS_GLOB_LIST_CALLS: usize = 4096;
-const MAX_ANALYSIS_GLOB_BRACE_EXPANSIONS: usize = 256;
-
-fn is_windows_drive_segment(seg: &str) -> bool {
-    let bytes = seg.as_bytes();
-    bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
-}
-
-fn percent_decode_segment(raw: &str) -> String {
-    if !raw.contains('%') {
-        return raw.to_string();
-    }
-    let bytes = raw.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
-        {
-            out.push((hi << 4) | lo);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn hex_nibble(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn encode_uri_segment(seg: &str) -> String {
-    let mut out = String::with_capacity(seg.len());
-    for ch in seg.chars() {
-        let cp = ch as u32;
-        if cp > 0x7f
-            || ch.is_ascii_alphanumeric()
-            || matches!(
-                ch,
-                '-' | '.'
-                    | '_'
-                    | '~'
-                    | '!'
-                    | '$'
-                    | '&'
-                    | '\''
-                    | '('
-                    | ')'
-                    | '*'
-                    | '+'
-                    | ','
-                    | ';'
-                    | '='
-                    | ':'
-                    | '@'
-            )
-        {
-            out.push(ch);
-        } else {
-            let mut buf = [0u8; 4];
-            for byte in ch.encode_utf8(&mut buf).as_bytes() {
-                out.push_str(&format!("%{byte:02X}"));
-            }
-        }
-    }
-    out
-}
-
-fn join_hierarchical_uri(prefix: &str, segments: &[String]) -> PklString {
-    if segments.is_empty() {
-        return PklString::from(format!("{prefix}/"));
-    }
-    let mut out = String::from(prefix);
-    for seg in segments {
-        out.push('/');
-        out.push_str(&encode_uri_segment(seg));
-    }
-    if segments.len() == 1 && is_windows_drive_segment(&segments[0]) {
-        out.push('/');
-    }
-    PklString::from(out)
-}
-
-fn has_glob_wildcard(seg: &str) -> bool {
-    let mut escaped = false;
-    for ch in seg.chars() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' => escaped = true,
-            '*' | '?' | '[' | '{' => return true,
-            _ => {}
-        }
-    }
-    false
-}
-
-fn unescape_glob_literal(seg: &str) -> String {
-    let mut out = String::with_capacity(seg.len());
-    let mut escaped = false;
-    for ch in seg.chars() {
-        if escaped {
-            out.push(ch);
-            escaped = false;
-        } else if ch == '\\' {
-            escaped = true;
-        } else {
-            out.push(ch);
-        }
-    }
-    if escaped {
-        out.push('\\');
-    }
-    out
-}
-
-fn expand_glob_braces(pattern: &str) -> std::result::Result<Vec<String>, &'static str> {
-    let mut results = vec![pattern.to_string()];
-    let mut idx = 0;
-    while idx < results.len() {
-        let cur = results[idx].clone();
-        let mut open = None;
-        let mut close = None;
-        let mut depth = 0usize;
-        let mut escaped = false;
-        for (byte_i, ch) in cur.char_indices() {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            match ch {
-                '\\' => escaped = true,
-                '{' => {
-                    if depth == 0 {
-                        open = Some(byte_i);
-                    }
-                    depth += 1;
-                }
-                '}' if depth > 0 => {
-                    depth -= 1;
-                    if depth == 0 {
-                        close = Some(byte_i);
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let (Some(start), Some(end)) = (open, close) else {
-            idx += 1;
-            continue;
-        };
-        let prefix = &cur[..start];
-        let body = &cur[start + 1..end];
-        let suffix = &cur[end + 1..];
-        let mut alts = Vec::new();
-        let mut part_start = 0usize;
-        let mut inner_depth = 0usize;
-        let mut inner_esc = false;
-        for (byte_i, ch) in body.char_indices() {
-            if inner_esc {
-                inner_esc = false;
-                continue;
-            }
-            match ch {
-                '\\' => inner_esc = true,
-                '{' => inner_depth += 1,
-                '}' if inner_depth > 0 => inner_depth -= 1,
-                ',' if inner_depth == 0 => {
-                    alts.push(&body[part_start..byte_i]);
-                    part_start = byte_i + 1;
-                }
-                _ => {}
-            }
-        }
-        alts.push(&body[part_start..]);
-        if results.len() - 1 + alts.len() > MAX_ANALYSIS_GLOB_BRACE_EXPANSIONS {
-            return Err("Glob brace expansion exceeded complexity limit.");
-        }
-        results.remove(idx);
-        for (offset, alt) in alts.into_iter().enumerate() {
-            let mut expanded = String::with_capacity(prefix.len() + alt.len() + suffix.len());
-            expanded.push_str(prefix);
-            expanded.push_str(alt);
-            expanded.push_str(suffix);
-            results.insert(idx + offset, expanded);
-        }
-    }
-    Ok(results)
-}
-
-#[derive(Debug)]
-enum GlobTok {
-    Branch {
-        skip_to: usize,
-    },
-    GlobStar,
-    Star,
-    AnyChar,
-    Literal(char),
-    CharClass {
-        negated: bool,
-        chars: Vec<char>,
-        ranges: Vec<(char, char)>,
-    },
-}
-
-fn segment_has_globstar(seg: &str) -> bool {
-    let chars: Vec<char> = seg.chars().collect();
-    let mut i = 0usize;
-    while i < chars.len() {
-        if chars[i] == '\\' {
-            i += 2;
-            continue;
-        }
-        if chars[i] == '*' && i + 1 < chars.len() && chars[i + 1] == '*' {
-            return true;
-        }
-        i += 1;
-    }
-    false
-}
-
-fn compile_glob_expr(pattern: &str, tokens: &mut Vec<GlobTok>) {
-    let chars: Vec<char> = pattern.chars().collect();
-    let mut i = 0usize;
-    while i < chars.len() {
-        match chars[i] {
-            '\\' if i + 1 < chars.len() => {
-                tokens.push(GlobTok::Literal(chars[i + 1]));
-                i += 2;
-            }
-            '*' => {
-                let mut star_count = 0usize;
-                while i + star_count < chars.len() && chars[i + star_count] == '*' {
-                    star_count += 1;
-                }
-                if star_count >= 2 {
-                    if !matches!(tokens.last(), Some(GlobTok::GlobStar)) {
-                        tokens.push(GlobTok::GlobStar);
-                    }
-                } else if !matches!(tokens.last(), Some(GlobTok::Star | GlobTok::GlobStar)) {
-                    tokens.push(GlobTok::Star);
-                }
-                i += star_count;
-            }
-            '?' => {
-                tokens.push(GlobTok::AnyChar);
-                i += 1;
-            }
-            '[' => {
-                let mut close = None;
-                let mut j = i + 1;
-                while j < chars.len() {
-                    if chars[j] == '\\' && j + 1 < chars.len() {
-                        j += 2;
-                        continue;
-                    }
-                    if chars[j] == ']' && j > i + 1 {
-                        close = Some(j);
-                        break;
-                    }
-                    j += 1;
-                }
-                if let Some(end) = close {
-                    let mut k = i + 1;
-                    let negated = k < end && matches!(chars[k], '!' | '^');
-                    if negated {
-                        k += 1;
-                    }
-                    let mut single_chars = Vec::new();
-                    let mut ranges = Vec::new();
-                    while k < end {
-                        let ch = if chars[k] == '\\' && k + 1 < end {
-                            k += 1;
-                            chars[k]
-                        } else {
-                            chars[k]
-                        };
-                        if k + 2 < end && chars[k + 1] == '-' {
-                            let hi = if chars[k + 2] == '\\' && k + 3 < end {
-                                k += 3;
-                                chars[k]
-                            } else {
-                                k += 2;
-                                chars[k]
-                            };
-                            ranges.push((ch, hi));
-                        } else {
-                            single_chars.push(ch);
-                        }
-                        k += 1;
-                    }
-                    tokens.push(GlobTok::CharClass {
-                        negated,
-                        chars: single_chars,
-                        ranges,
-                    });
-                    i = end + 1;
-                } else {
-                    tokens.push(GlobTok::Literal('['));
-                    i += 1;
-                }
-            }
-            ch => {
-                tokens.push(GlobTok::Literal(ch));
-                i += 1;
-            }
-        }
-    }
-}
-
-fn compile_path_glob(segments: &[String]) -> Vec<GlobTok> {
-    let mut tokens = Vec::new();
-    for (idx, seg) in segments.iter().enumerate() {
-        let is_last = idx + 1 == segments.len();
-        if seg == "**" && !is_last {
-            // Collapse redundant consecutive `**/` segments.
-            let redundant = tokens.len() >= 3
-                && matches!(tokens[tokens.len() - 1], GlobTok::Literal('/'))
-                && matches!(tokens[tokens.len() - 2], GlobTok::GlobStar)
-                && matches!(tokens[tokens.len() - 3], GlobTok::Branch { .. });
-            if !redundant {
-                let base_idx = tokens.len();
-                tokens.push(GlobTok::Branch {
-                    skip_to: base_idx + 3,
-                });
-                tokens.push(GlobTok::GlobStar);
-                tokens.push(GlobTok::Literal('/'));
-            }
-        } else {
-            compile_glob_expr(seg, &mut tokens);
-            if !is_last {
-                tokens.push(GlobTok::Literal('/'));
-            }
-        }
-    }
-    tokens
-}
-
-fn match_glob_tokens(tokens: &[GlobTok], text: &str) -> bool {
-    let text_chars: Vec<char> = text.chars().collect();
-    let t_len = tokens.len();
-    let s_len = text_chars.len();
-    let stride = s_len + 1;
-    let total_states = (t_len + 1).saturating_mul(stride);
-    if total_states > 4_000_000 {
-        return false;
-    }
-    let mut visited = vec![false; total_states];
-    let mut stack = vec![(0usize, 0usize)];
-    while let Some((ti, si)) = stack.pop() {
-        if ti == t_len {
-            if si == s_len {
-                return true;
-            }
-            continue;
-        }
-        let key = ti * stride + si;
-        if visited[key] {
-            continue;
-        }
-        visited[key] = true;
-        match &tokens[ti] {
-            GlobTok::Branch { skip_to } => {
-                stack.push((*skip_to, si));
-                stack.push((ti + 1, si));
-            }
-            GlobTok::GlobStar => {
-                stack.push((ti + 1, si));
-                if si < s_len {
-                    stack.push((ti, si + 1));
-                }
-            }
-            GlobTok::Star => {
-                stack.push((ti + 1, si));
-                if si < s_len && text_chars[si] != '/' {
-                    stack.push((ti, si + 1));
-                }
-            }
-            GlobTok::AnyChar => {
-                if si < s_len && text_chars[si] != '/' {
-                    stack.push((ti + 1, si + 1));
-                }
-            }
-            GlobTok::Literal(ch) => {
-                if si < s_len && text_chars[si] == *ch {
-                    stack.push((ti + 1, si + 1));
-                }
-            }
-            GlobTok::CharClass {
-                negated,
-                chars,
-                ranges,
-            } => {
-                if si < s_len && text_chars[si] != '/' {
-                    let ch = text_chars[si];
-                    let in_set =
-                        chars.contains(&ch) || ranges.iter().any(|&(lo, hi)| ch >= lo && ch <= hi);
-                    if if *negated { !in_set } else { in_set } {
-                        stack.push((ti + 1, si + 1));
-                    }
-                }
-            }
-        }
-    }
-    false
-}
-
-fn glob_segment_matches(pattern: &str, text: &str) -> std::result::Result<bool, &'static str> {
-    let expanded = expand_glob_braces(pattern)?;
-    for alt in expanded {
-        let mut tokens = Vec::new();
-        compile_glob_expr(&alt, &mut tokens);
-        if match_glob_tokens(&tokens, text) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-fn split_hierarchical_glob_uri(uri: &str, has_fragment_paths: bool) -> Option<(String, String)> {
-    if has_fragment_paths {
-        let hash = uri.find('#')?;
-        return Some((uri[..=hash].to_string(), uri[hash + 1..].to_string()));
-    }
-    let colon = uri.find(':')?;
-    let after_colon = &uri[colon + 1..];
-    let stripped = after_colon.split(['?', '#']).next().unwrap_or(after_colon);
-    if let Some(after_slashes) = stripped.strip_prefix("//") {
-        let slash = after_slashes.find('/')?;
-        let path_start = colon + 1 + 2 + slash;
-        Some((
-            uri[..path_start].to_string(),
-            stripped[2 + slash..].to_string(),
-        ))
-    } else if stripped.starts_with('/') {
-        Some((uri[..=colon].to_string(), stripped.to_string()))
-    } else {
-        None
-    }
-}
-
-fn parse_normalized_glob_segments(decoded_path: &str) -> Vec<String> {
-    let mut segments: Vec<String> = Vec::new();
-    for raw_seg in decoded_path.split('/') {
-        if raw_seg.is_empty() || raw_seg == "." {
-            continue;
-        }
-        let seg = raw_seg.to_string();
-        if seg == ".." {
-            if let Some(top) = segments.last()
-                && !segment_has_globstar(top)
-                && !has_glob_wildcard(top)
-                && !(segments.len() == 1 && is_windows_drive_segment(top))
-            {
-                segments.pop();
-            } else if !segments.is_empty()
-                && !(segments.len() == 1 && is_windows_drive_segment(&segments[0]))
-            {
-                segments.push(seg);
-            }
-            continue;
-        }
-        segments.push(seg);
-    }
-    segments
-}
-
-fn glob_host_error_to_module_error(err: GlobHostError) -> ModuleHostError {
-    match err {
-        GlobHostError::ReaderNotFound => ModuleHostError::NoLoader,
-        GlobHostError::Failure(inner) => inner,
-    }
-}
-
 fn resolve_analysis_glob_for_napi(
     host: &NativeHost,
     glob_info: &PendingGlobInfo,
@@ -4309,7 +4189,7 @@ fn resolve_analysis_glob_for_napi(
     watchdog: &SafeTimeoutWatchdog,
     timeout_ms: Option<u64>,
 ) -> std::result::Result<std::result::Result<Vec<PklString>, FailureCause>, NativeError> {
-    let check_abort = || -> std::result::Result<(), NativeError> {
+    pkl_host_native::analyze_glob::resolve_analysis_glob(host, glob_info, || {
         if watchdog.triggered() {
             return Err(NativeError::timeout(format_timeout_message(
                 timeout_ms.unwrap_or(0),
@@ -4321,306 +4201,7 @@ fn resolve_analysis_glob_for_napi(
             ));
         }
         Ok(())
-    };
-    check_abort()?;
-
-    if let Err(err) = host.check_resolve_module(&glob_info.pattern_uri) {
-        return Ok(Err(FailureCause::Host(err)));
-    }
-
-    let select_req = ModuleRequest {
-        id: u64::MAX - 1,
-        kind: ModuleRequestKind::SelectKey {
-            id: ModuleKeyId(u64::MAX - 1),
-            uri: glob_info.pattern_uri.clone(),
-            phase: pkl_runtime::modules::SelectionPhase::RuntimeImport,
-        },
-    };
-    let pattern_key = match host.handle_module_request(&select_req) {
-        ModuleCompletion::KeySelected(Ok(key)) => key,
-        ModuleCompletion::KeySelected(Err(err)) => return Ok(Err(FailureCause::Host(err))),
-        _ => {
-            return Ok(Err(FailureCause::Host(ModuleHostError::NoLoader)));
-        }
-    };
-
-    let globbable_req = GlobRequest {
-        id: 1,
-        kind: GlobRequestKind::IsGlobbable {
-            reader: GlobReader::Module(pattern_key.clone()),
-        },
-    };
-    match host.handle_glob_request(&globbable_req) {
-        GlobCompletion::Globbable(Ok(true)) => {}
-        GlobCompletion::Globbable(Ok(false)) => {
-            return Ok(Err(FailureCause::Host(ModuleHostError::EvalError {
-                message: format!(
-                    "Cannot resolve glob import `{}` because its scheme is not globbable.",
-                    glob_info.pattern_uri.to_java_utf8()
-                )
-                .into(),
-                hint: None,
-            })));
-        }
-        GlobCompletion::Globbable(Err(err)) => {
-            return Ok(Err(FailureCause::Host(glob_host_error_to_module_error(
-                err,
-            ))));
-        }
-        _ => {
-            return Ok(Err(FailureCause::Unsupported(
-                "Failed to query module reader glob capability.".into(),
-            )));
-        }
-    }
-
-    let hier_req = GlobRequest {
-        id: 2,
-        kind: GlobRequestKind::IsHierarchical {
-            reader: GlobReader::Module(pattern_key.clone()),
-        },
-    };
-    let is_hierarchical = match host.handle_glob_request(&hier_req) {
-        GlobCompletion::Hierarchical(Ok(val)) => val,
-        GlobCompletion::Hierarchical(Err(err)) => {
-            return Ok(Err(FailureCause::Host(glob_host_error_to_module_error(
-                err,
-            ))));
-        }
-        _ => false,
-    };
-
-    let caps_req = ModuleRequest {
-        id: u64::MAX - 2,
-        kind: ModuleRequestKind::Capabilities {
-            key: Some(pattern_key.clone()),
-            module: ModuleIdentity {
-                original_uri: pattern_key.uri.clone(),
-                resolved_uri: pattern_key.uri.clone(),
-            },
-        },
-    };
-    let pattern_uri_str = glob_info.pattern_uri.to_java_utf8();
-    let has_fragment_paths = match host.handle_module_request(&caps_req) {
-        ModuleCompletion::Capabilities(Ok(caps)) => caps.fragment_paths,
-        _ => {
-            pattern_uri_str
-                .get(..8)
-                .is_some_and(|p| p.eq_ignore_ascii_case("package:"))
-                || pattern_uri_str
-                    .get(..15)
-                    .is_some_and(|p| p.eq_ignore_ascii_case("projectpackage:"))
-        }
-    };
-
-    let mut matched = BTreeSet::new();
-    let mut next_glob_req_id = 10u64;
-    let mut list_calls = 0usize;
-
-    let mut list_dir = |dir_uri: &PklString| -> std::result::Result<
-        std::result::Result<Vec<pkl_runtime::glob::PathElement>, FailureCause>,
-        NativeError,
-    > {
-        check_abort()?;
-        list_calls += 1;
-        if list_calls > MAX_ANALYSIS_GLOB_LIST_CALLS {
-            return Ok(Err(FailureCause::Host(ModuleHostError::EvalError {
-                message: "Glob import exceeded maximum directory traversal limit.".into(),
-                hint: None,
-            })));
-        }
-        let req_id = next_glob_req_id;
-        next_glob_req_id += 1;
-        let req = GlobRequest {
-            id: req_id,
-            kind: GlobRequestKind::ListElements {
-                reader: GlobReader::Module(pattern_key.clone()),
-                uri: dir_uri.clone(),
-            },
-        };
-        match host.handle_glob_request(&req) {
-            GlobCompletion::Elements(Ok(elements)) => Ok(Ok(elements)),
-            GlobCompletion::Elements(Err(GlobHostError::Failure(ModuleHostError::NotFound))) => {
-                Ok(Ok(Vec::new()))
-            }
-            GlobCompletion::Elements(Err(err)) => Ok(Err(FailureCause::Host(
-                glob_host_error_to_module_error(err),
-            ))),
-            _ => Ok(Err(FailureCause::Unsupported(
-                "Unexpected response while listing glob elements.".into(),
-            ))),
-        }
-    };
-
-    if is_hierarchical {
-        let Some((prefix, path_str)) =
-            split_hierarchical_glob_uri(&pattern_uri_str, has_fragment_paths)
-        else {
-            return Ok(Err(FailureCause::Host(ModuleHostError::UriSyntax {
-                reason: format!("Invalid hierarchical glob URI `{pattern_uri_str}`.").into(),
-            })));
-        };
-        // Percent-decode once and expand `{...}` braces BEFORE splitting on `/` so patterns
-        // such as `{sub/a,top}.pkl` expand cleanly across path boundaries.
-        let decoded_path = percent_decode_segment(&path_str);
-        let expanded_paths = match expand_glob_braces(&decoded_path) {
-            Ok(paths) => paths,
-            Err(msg) => {
-                return Ok(Err(FailureCause::Host(ModuleHostError::EvalError {
-                    message: msg.into(),
-                    hint: None,
-                })));
-            }
-        };
-
-        for (expanded_idx, expanded_path) in expanded_paths.iter().enumerate() {
-            let pattern_segments = parse_normalized_glob_segments(expanded_path);
-            if pattern_segments.is_empty() {
-                continue;
-            }
-
-            let mut stack: Vec<(Vec<String>, usize)> = vec![(Vec::new(), 0)];
-            let mut visited_globstar: HashSet<(PklString, usize, usize)> = HashSet::new();
-
-            while let Some((dir_segments, seg_idx)) = stack.pop() {
-                check_abort()?;
-                if seg_idx >= pattern_segments.len() {
-                    continue;
-                }
-                let seg = &pattern_segments[seg_idx];
-                let is_last = seg_idx + 1 == pattern_segments.len();
-
-                if seg == ".." {
-                    if !is_last {
-                        let mut parent_segments = dir_segments;
-                        if !parent_segments.is_empty()
-                            && !(parent_segments.len() == 1
-                                && is_windows_drive_segment(&parent_segments[0]))
-                        {
-                            parent_segments.pop();
-                        }
-                        stack.push((parent_segments, seg_idx + 1));
-                    }
-                } else if segment_has_globstar(seg) {
-                    // Handle both standalone `**` and embedded globstars (`**.pkl`, `foo**bar.pkl`)
-                    // by compiling the remaining multi-segment tail and walking subdirectories.
-                    let tail_tokens = compile_path_glob(&pattern_segments[seg_idx..]);
-                    let mut subtree_stack: Vec<(Vec<String>, String)> =
-                        vec![(dir_segments, String::new())];
-                    while let Some((cur_segments, rel_prefix)) = subtree_stack.pop() {
-                        check_abort()?;
-                        let cur_uri = join_hierarchical_uri(&prefix, &cur_segments);
-                        if !visited_globstar.insert((cur_uri.clone(), expanded_idx, seg_idx)) {
-                            continue;
-                        }
-                        let elements = match list_dir(&cur_uri)? {
-                            Ok(els) => els,
-                            Err(cause) => return Ok(Err(cause)),
-                        };
-                        for el in elements {
-                            let name = el.name.to_java_utf8();
-                            let rel_path = if rel_prefix.is_empty() {
-                                name.clone()
-                            } else {
-                                format!("{rel_prefix}/{name}")
-                            };
-                            let mut next_segments = cur_segments.clone();
-                            next_segments.push(name);
-                            if el.is_directory {
-                                subtree_stack.push((next_segments, rel_path));
-                            } else if match_glob_tokens(&tail_tokens, &rel_path) {
-                                matched.insert(join_hierarchical_uri(&prefix, &next_segments));
-                            }
-                        }
-                    }
-                } else if !has_glob_wildcard(seg) {
-                    let lit = unescape_glob_literal(seg);
-                    if !is_last {
-                        let mut next_segments = dir_segments;
-                        next_segments.push(lit);
-                        stack.push((next_segments, seg_idx + 1));
-                    } else {
-                        let dir_uri = join_hierarchical_uri(&prefix, &dir_segments);
-                        let elements = match list_dir(&dir_uri)? {
-                            Ok(els) => els,
-                            Err(cause) => return Ok(Err(cause)),
-                        };
-                        for el in elements {
-                            if !el.is_directory && el.name.to_java_utf8() == lit {
-                                let mut next_segments = dir_segments.clone();
-                                next_segments.push(lit.clone());
-                                matched.insert(join_hierarchical_uri(&prefix, &next_segments));
-                                break;
-                            }
-                        }
-                    }
-                } else {
-                    let dir_uri = join_hierarchical_uri(&prefix, &dir_segments);
-                    let elements = match list_dir(&dir_uri)? {
-                        Ok(els) => els,
-                        Err(cause) => return Ok(Err(cause)),
-                    };
-                    let mut seg_tokens = Vec::new();
-                    compile_glob_expr(seg, &mut seg_tokens);
-                    for el in elements {
-                        let name = el.name.to_java_utf8();
-                        if !match_glob_tokens(&seg_tokens, &name) {
-                            continue;
-                        }
-                        let mut next_segments = dir_segments.clone();
-                        next_segments.push(name);
-                        if is_last {
-                            if !el.is_directory {
-                                matched.insert(join_hierarchical_uri(&prefix, &next_segments));
-                            }
-                        } else if el.is_directory {
-                            stack.push((next_segments, seg_idx + 1));
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        let Some(colon) = pattern_uri_str.find(':') else {
-            return Ok(Err(FailureCause::Host(ModuleHostError::UriSyntax {
-                reason: format!("Invalid glob URI `{pattern_uri_str}`.").into(),
-            })));
-        };
-        let scheme_prefix = &pattern_uri_str[..=colon];
-        let ssp_pattern = percent_decode_segment(&pattern_uri_str[colon + 1..]);
-        let list_uri = PklString::from(scheme_prefix);
-        let elements = match list_dir(&list_uri)? {
-            Ok(els) => els,
-            Err(cause) => return Ok(Err(cause)),
-        };
-        for el in elements {
-            if el.is_directory {
-                continue;
-            }
-            let name = el.name.to_java_utf8();
-            let is_match = match glob_segment_matches(&ssp_pattern, &name) {
-                Ok(m) => m,
-                Err(msg) => {
-                    return Ok(Err(FailureCause::Host(ModuleHostError::EvalError {
-                        message: msg.into(),
-                        hint: None,
-                    })));
-                }
-            };
-            if is_match {
-                matched.insert(PklString::from(format!("{scheme_prefix}{name}")));
-            }
-        }
-    }
-
-    let matched_uris: Vec<PklString> = matched.into_iter().collect();
-    for uri in &matched_uris {
-        check_abort()?;
-        if let Err(err) = host.check_resolve_module(uri) {
-            return Ok(Err(FailureCause::Host(err)));
-        }
-    }
-    Ok(Ok(matched_uris))
+    })
 }
 
 fn analyze_import_graph_with_stdlib(
@@ -4988,29 +4569,6 @@ mod v0_33_0_tests {
             stdlib_analysis_source("pkl:protobuf")
                 .unwrap()
                 .contains("\"pkl:json\"")
-        );
-    }
-
-    #[test]
-    fn glob_segment_matcher_supports_wildcards_braces_and_char_classes() {
-        assert_eq!(glob_segment_matches("*.pkl", "a.pkl"), Ok(true));
-        assert_eq!(glob_segment_matches("*.pkl", "a.txt"), Ok(false));
-        assert_eq!(glob_segment_matches("{a,b}.pkl", "a.pkl"), Ok(true));
-        assert_eq!(glob_segment_matches("{a,b}.pkl", "b.pkl"), Ok(true));
-        assert_eq!(glob_segment_matches("{a,b}.pkl", "c.pkl"), Ok(false));
-        assert_eq!(glob_segment_matches("item?.pkl", "item1.pkl"), Ok(true));
-        assert_eq!(glob_segment_matches("item[a-c].pkl", "itemb.pkl"), Ok(true));
-        assert_eq!(
-            glob_segment_matches("item[!a-c].pkl", "itemb.pkl"),
-            Ok(false)
-        );
-        assert_eq!(
-            glob_segment_matches("item[!a-c].pkl", "itemz.pkl"),
-            Ok(true)
-        );
-        assert_eq!(
-            parse_normalized_glob_segments("/a/b/../c/*.pkl"),
-            vec!["a", "c", "*.pkl"]
         );
     }
 }

@@ -112,6 +112,17 @@ pub trait ModuleKey: Send + Sync {
 pub trait ModuleKeyFactory: Send + Sync {
     fn create(&self, uri: &str) -> Option<Box<dyn ModuleKey>>;
 
+    /// Optional hint: returns the exclusive bare RFC 3986 non-built-in URI scheme handled by
+    /// this factory (e.g. `"memory"`, without a trailing `:`) if every key it produces uses that
+    /// scheme, has hierarchical URIs (`has_hierarchical_uris() == true`), and does NOT store
+    /// module paths in URI fragments (`has_fragment_paths() == false`).
+    ///
+    /// Returning `Some(scheme)` allows built-in `file:///` and `pkl:` fast paths to stay enabled
+    /// alongside this factory. Defaults to `None` (conservative).
+    fn exclusive_hierarchical_scheme(&self) -> Option<&str> {
+        None
+    }
+
     fn close(&self) {}
 }
 
@@ -248,6 +259,10 @@ impl CustomModuleReader for ModuleKeyFactoryAdapter {
         self.factory
             .create(&uri.to_java_utf8())
             .is_some_and(|k| k.has_fragment_paths())
+    }
+
+    fn exclusive_hierarchical_custom_scheme(&self) -> Option<&str> {
+        self.factory.exclusive_hierarchical_scheme()
     }
 
     fn resolve_module(

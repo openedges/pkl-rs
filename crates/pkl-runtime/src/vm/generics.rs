@@ -640,7 +640,7 @@ impl Vm {
             DefaultTask::InferredParent(cache) => {
                 let value = run.value.ok_or_else(cannot_infer_parent)?;
                 if let Some(key) = cache {
-                    self.type_parent_defaults.insert(key, value.clone());
+                    Arc::make_mut(&mut self.type_parent_defaults).insert(key, value.clone());
                     self.declaration_roots_dirty = true;
                 }
                 self.stack.push(value);
@@ -649,7 +649,7 @@ impl Vm {
             DefaultTask::Constructor(ty, source, cache) => {
                 if let Some(value) = run.value {
                     if let Some(key) = cache {
-                        self.type_parent_defaults.insert(key, value.clone());
+                        Arc::make_mut(&mut self.type_parent_defaults).insert(key, value.clone());
                         self.declaration_roots_dirty = true;
                     }
                     self.stack.push(value);
@@ -723,11 +723,11 @@ impl Vm {
                 run.value = Some(self.heap.allocate_null(run.value.take()));
             }
             DefaultTask::Publish(target) => {
-                self.heap.get_mut(target)?.collection_default = Some(run.value);
+                self.heap.get_mut(target)?.cold_mut().collection_default = Some(run.value);
                 return Ok(());
             }
             DefaultTask::Collection(id) => {
-                self.heap.get_mut(id)?.collection_default = Some(run.value.take());
+                self.heap.get_mut(id)?.cold_mut().collection_default = Some(run.value.take());
                 run.value = Some(Value::Object(id));
             }
             DefaultTask::Visit(ty) => match ty.into_resolved() {
@@ -852,7 +852,12 @@ impl Vm {
                             let id = self.heap.allocate(Object {
                                 parent: Some(parent),
                                 collection_kind: kind,
-                                collection_default_origin: run.origin.clone().map(Box::new),
+                                cold: run.origin.clone().map(|origin| {
+                                    Box::new(crate::heap::ObjectCold {
+                                        collection_default_origin: Some(Box::new(origin)),
+                                        ..crate::heap::ObjectCold::default()
+                                    })
+                                }),
                                 environment: self
                                     .frames
                                     .last()
@@ -1024,6 +1029,9 @@ impl SharedTypeCheck {
     }
     pub(super) fn as_ptr_id(&self) -> usize {
         self.0.as_ref().map_or(0, |a| Arc::as_ptr(a) as usize)
+    }
+    pub(super) fn inner(&self) -> &TypeCheck {
+        &self.node().ty
     }
     pub(super) fn noop(&self) -> bool {
         self.node().noop

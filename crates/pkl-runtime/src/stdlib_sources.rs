@@ -120,7 +120,7 @@ define_stdlib_source!(
     "pkl.shell"
 );
 define_stdlib_source!(
-    /// Unmodified Pkl 0.33.0 authored module; externals use the shared renderer VM.
+    /// Unmodified Pkl 0.33.1 authored module; externals use the shared renderer VM.
     protobuf,
     "protobuf.pkl",
     "pkl:protobuf",

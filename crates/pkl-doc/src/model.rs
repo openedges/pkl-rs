@@ -386,6 +386,73 @@ impl DocPackage {
         }
     }
 
+    /// Moves owned `ModuleSchema`s directly into `doc_modules` without retaining a duplicate
+    /// copy in `self.modules` (used by `DocGenerator` where only `doc_modules` is read).
+    pub(crate) fn from_owned_for_run(
+        doc_package_info: DocPackageInfo,
+        modules: Vec<ModuleSchema>,
+    ) -> Self {
+        let info = Arc::new(doc_package_info);
+        let mut example_modules_by_subject: BTreeMap<String, Vec<ModuleSchema>> = BTreeMap::new();
+        let mut non_example_modules = Vec::with_capacity(modules.len());
+        for module in modules {
+            if let Some(ann) = module.annotations.iter().find(|a| is_doc_example_ann(a)) {
+                let subjects = doc_example_subjects(ann);
+                if subjects.len() == 1 {
+                    example_modules_by_subject
+                        .entry(subjects.into_iter().next().unwrap())
+                        .or_default()
+                        .push(module);
+                } else {
+                    for subject in subjects {
+                        example_modules_by_subject
+                            .entry(subject)
+                            .or_default()
+                            .push(module.clone());
+                    }
+                }
+            } else {
+                non_example_modules.push(module);
+            }
+        }
+
+        let mut doc_modules = Vec::with_capacity(non_example_modules.len());
+        for module in non_example_modules {
+            let import_uri = info.get_module_import_uri(&module.module_name);
+            let source_url = info.get_module_source_code(&module.module_name);
+            let examples = example_modules_by_subject
+                .get(&module.module_name)
+                .cloned()
+                .unwrap_or_default();
+            doc_modules.push(DocModule::new(
+                Arc::clone(&info),
+                module,
+                info.version.clone(),
+                import_uri,
+                source_url,
+                examples,
+            ));
+        }
+
+        let min_pkl_version = doc_modules
+            .iter()
+            .filter_map(|m| m.min_pkl_version.clone())
+            .max();
+        let deprecation = annotations_deprecation(&info.annotations);
+        let is_unlisted = annotations_is_unlisted(&info.annotations);
+        let has_listed_module = doc_modules.iter().any(|m| !m.is_unlisted);
+
+        Self {
+            doc_package_info: info,
+            modules: Vec::new(),
+            doc_modules,
+            min_pkl_version,
+            deprecation,
+            is_unlisted,
+            has_listed_module,
+        }
+    }
+
     pub fn name(&self) -> &str {
         &self.doc_package_info.name
     }

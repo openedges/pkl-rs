@@ -777,7 +777,7 @@ fn default_native_user_agent() -> String {
     } else {
         std::env::consts::OS
     };
-    format!("pkl-rs/0.33.0 ({os}; native)")
+    format!("pkl-rs/0.33.1 ({os}; native)")
 }
 
 pub fn build_http_client_config(

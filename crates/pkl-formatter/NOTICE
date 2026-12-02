@@ -1,7 +1,7 @@
 pkl-rs
 Copyright 2025-2026 The pkl-rs Authors
 
-An independent pure-Rust implementation targeting Apple Pkl 0.33.0 compatibility.
+An independent pure-Rust implementation targeting Apple Pkl 0.33.1 compatibility.
 Repository: https://github.com/openedges/pkl-rs
 
 TRADEMARK & NON-AFFILIATION NOTICE
@@ -15,10 +15,10 @@ This product includes or adapts software and assets from the following third-par
 projects. Full license texts and dependency inventories are recorded in
 THIRD-PARTY-NOTICES.md.
 
-1. Apple Pkl 0.33.0 (Apache License, Version 2.0)
+1. Apple Pkl 0.33.1 (Apache License, Version 2.0)
    Copyright © 2024-2026 Apple Inc. and the Pkl project authors.
    - Standard library modules under crates/pkl-runtime/src/stdlib/ (all 25 `pkl:*`
-     `.pkl` modules, verbatim from Apple Pkl 0.33.0 with original Apache-2.0
+     `.pkl` modules, verbatim from Apple Pkl 0.33.1 with original Apache-2.0
      copyright headers retained).
    - Rust adaptations of upstream diagnostic, value rendering, ANSI/syntax
      highlighting, stack-frame compression, YAML resolver, and lexical path
@@ -80,5 +80,5 @@ THIRD-PARTY-NOTICES.md.
      (OPENEDGES Technology Inc., originally recorded in 2025 as OpenEdges Inc.;
      Apple Inc./Pkl project authors 2024-2025).
    - Compatibility oracle fixtures under tests/fixtures/ originate from the
-     pinned Apple Pkl 0.33.0 test suite (Apache-2.0) and are excluded from
+     pinned Apple Pkl 0.33.1 test suite (Apache-2.0) and are excluded from
      binary and npm distributions.

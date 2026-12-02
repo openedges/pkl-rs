@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline": "0.33.0",
+  "baseline": "0.33.1",
   "cases": [
     {
       "id": "m5:api:eval-text-json-props-env",
@@ -3377,7 +3377,7 @@
       "assertions": {
         "min_generated_files": 25,
         "expect_symlinks": {
-          "pkl/current": "0.33.0"
+          "pkl/current": "0.33.1"
         }
       },
       "comparison_mode": "pkldoc-progress",

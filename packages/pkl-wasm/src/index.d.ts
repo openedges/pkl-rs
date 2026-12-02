@@ -1,4 +1,4 @@
-export declare const PKL_VERSION: "0.33.0";
+export declare const PKL_VERSION: "0.33.1";
 
 export interface PklCapabilities {
   vfs: boolean;
@@ -132,6 +132,7 @@ export interface EvaluatorOptions {
   ) => Promise<HttpFetchResponse>;
   packageTransport?: (url: string, init?: { signal?: AbortSignal }) => Promise<Uint8Array>;
   platform?: { os?: string; osVersion?: string; arch?: string };
+  pollBudget?: number;
 }
 
 export interface CallOptions {

@@ -90,7 +90,7 @@ VALID_EXEC_MODES = {
     "packaging_matrix",
 }
 VALID_ORACLE_MODES = {"probe", "cli"}
-NATIVE_VERSION_RE = re.compile(rb"^(pkl-rs|pkldoc-rs) 0\.33\.0 \(([^,]+), native\)\n$")
+NATIVE_VERSION_RE = re.compile(rb"^(pkl-rs|pkldoc-rs) 0\.33\.1 \(([^,]+), native\)\n$")
 
 
 def digest(data: bytes) -> str:
@@ -586,11 +586,16 @@ def snapshot_sources(root: Path) -> dict[str, str]:
 
 
 def build_rust_bin(root: Path, package: str, bin_name: str, target_dir: Path, output: Path) -> tuple[Path, dict]:
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    if not cargo_bin:
+        raise ValueError(
+            "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+        )
     cmd = [
-        "cargo", "build", "--release", "-p", package,
+        cargo_bin, "build", "--release", "-p", package,
         "--bin", bin_name, "--locked", "--target-dir", str(target_dir),
     ]
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, timeout=600)
+    proc = subprocess.run(cmd, cwd=root, env=oracle.cargo_subprocess_env(cargo_bin), capture_output=True, timeout=600)
     (output / f"build-{bin_name}.stdout.bin").write_bytes(proc.stdout)
     (output / f"build-{bin_name}.stderr.bin").write_bytes(proc.stderr)
     rec = {
@@ -627,8 +632,15 @@ def build_and_pack_npm_package(
     if not build_script.is_file():
         raise ValueError(f"missing build script: {pkg_rel}/scripts/build.mjs")
 
-    build_cmd = ["node", str(build_script)]
-    bproc = subprocess.run(build_cmd, cwd=pkg_dir, capture_output=True, timeout=600)
+    node_bin = oracle.resolve_node_binary()
+    if not node_bin:
+        raise ValueError(
+            "working node executable not found (checked PKL_NODE_BIN, PATH, mise, nvm, and standard paths)"
+        )
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    node_env = oracle.cargo_subprocess_env(cargo_bin, oracle.node_subprocess_env(node_bin))
+    build_cmd = [node_bin, str(build_script)]
+    bproc = subprocess.run(build_cmd, cwd=pkg_dir, env=node_env, capture_output=True, timeout=600)
     (output / f"build-{role_name}.stdout.bin").write_bytes(bproc.stdout)
     (output / f"build-{role_name}.stderr.bin").write_bytes(bproc.stderr)
     if bproc.returncode != 0:
@@ -641,8 +653,12 @@ def build_and_pack_npm_package(
     pack_dir.mkdir(parents=True, exist_ok=True)
     npm_cache = output / "_npm_cache"
     npm_cache.mkdir(parents=True, exist_ok=True)
-    pack_env = {**os.environ, "npm_config_cache": str(npm_cache), "NPM_CONFIG_OFFLINE": "true"}
-    pack_cmd = ["npm", "pack", "--pack-destination", str(pack_dir)]
+    pack_env = oracle.node_subprocess_env(
+        node_bin,
+        {**os.environ, "npm_config_cache": str(npm_cache), "NPM_CONFIG_OFFLINE": "true"},
+    )
+    npm_bin = oracle.resolve_npm_binary(node_bin) or "npm"
+    pack_cmd = [npm_bin, "pack", "--pack-destination", str(pack_dir)]
     pproc = subprocess.run(pack_cmd, cwd=pkg_dir, env=pack_env, capture_output=True, timeout=180)
     (output / f"pack-{role_name}.stdout.bin").write_bytes(pproc.stdout)
     (output / f"pack-{role_name}.stderr.bin").write_bytes(pproc.stderr)
@@ -782,9 +798,15 @@ def run_js_driver(
     plan_path = work_dir / f"{driver_script.stem}.plan.json"
     result_path = work_dir / f"{driver_script.stem}.result.json"
     compat.write_json(plan_path, plan)
+    node_bin = oracle.resolve_node_binary()
+    if not node_bin:
+        raise RuntimeError(
+            "working node executable not found (checked PKL_NODE_BIN, PATH, mise, nvm, and standard paths)"
+        )
     proc = subprocess.run(
-        ["node", str(driver_script), str(plan_path), str(result_path)],
+        [node_bin, str(driver_script), str(plan_path), str(result_path)],
         cwd=ROOT,
+        env=oracle.node_subprocess_env(node_bin),
         capture_output=True,
         timeout=timeout,
     )
@@ -831,9 +853,14 @@ def run_downstream_rust_crate_check(
     (crate_dir / "src/main.rs").write_text(main_rs, encoding="utf-8")
     shutil.copyfile(root / "Cargo.lock", crate_dir / "Cargo.lock")
 
-    env = dict(os.environ)
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    if not cargo_bin:
+        raise ValueError(
+            "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+        )
+    env = oracle.cargo_subprocess_env(cargo_bin)
     bproc = subprocess.run(
-        ["cargo", "build", "--release", "--offline", "--target-dir", str(target_dir / "m6-downstream-target")],
+        [cargo_bin, "build", "--release", "--offline", "--target-dir", str(target_dir / "m6-downstream-target")],
         cwd=crate_dir,
         env=env,
         capture_output=True,
@@ -1243,9 +1270,14 @@ def execute(
                     else:
                         script_to_run = root / RUNNERS_DIR / "run_packaging_check.mjs"
                         run_cwd = root
+                    node_bin = oracle.resolve_node_binary()
+                    if not node_bin:
+                        raise RuntimeError(
+                            "working node executable not found (checked PKL_NODE_BIN, PATH, mise, nvm, and standard paths)"
+                        )
                     proc = subprocess.run(
                         [
-                            "node",
+                            node_bin,
                             str(script_to_run),
                             mode_arg,
                             target_dir_arg,
@@ -1253,6 +1285,7 @@ def execute(
                             str(res_json),
                         ],
                         cwd=run_cwd,
+                        env=oracle.node_subprocess_env(node_bin),
                         capture_output=True,
                         timeout=timeout,
                     )

@@ -168,10 +168,54 @@ fn parse_lock(contents: &str) -> Result<BTreeMap<String, String>> {
             ));
         }
     }
-    for key in ["pkl.version", "pkl-pantry.pkl-version"] {
-        equal(key, &values[key], &values["baseline.pkl"])?;
-    }
+    equal(
+        "pkl.version",
+        &values["pkl.version"],
+        &values["baseline.pkl"],
+    )?;
+    verify_pantry_compatible_version(&values["pkl-pantry.pkl-version"], &values["baseline.pkl"])?;
     Ok(values)
+}
+
+fn parse_semver_component(s: &str) -> Option<u64> {
+    if s == "0" || (!s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())) {
+        s.parse::<u64>().ok()
+    } else {
+        None
+    }
+}
+
+fn parse_semver_triple(label: &str, value: &str) -> Result<(u64, u64, u64)> {
+    let mut parts = value.split('.');
+    let major = parts
+        .next()
+        .and_then(parse_semver_component)
+        .ok_or_else(|| format!("{label}: expected major.minor.patch, found {value:?}"))?;
+    let minor = parts
+        .next()
+        .and_then(parse_semver_component)
+        .ok_or_else(|| format!("{label}: expected major.minor.patch, found {value:?}"))?;
+    let patch = parts
+        .next()
+        .and_then(parse_semver_component)
+        .ok_or_else(|| format!("{label}: expected major.minor.patch, found {value:?}"))?;
+    if parts.next().is_some() {
+        return Err(format!(
+            "{label}: expected major.minor.patch, found {value:?}"
+        ));
+    }
+    Ok((major, minor, patch))
+}
+
+fn verify_pantry_compatible_version(pantry: &str, baseline: &str) -> Result<()> {
+    let (p_maj, p_min, p_pat) = parse_semver_triple("pkl-pantry.pkl-version", pantry)?;
+    let (b_maj, b_min, b_pat) = parse_semver_triple("baseline.pkl", baseline)?;
+    if (p_maj, p_min) != (b_maj, b_min) || p_pat > b_pat {
+        return Err(format!(
+            "pkl-pantry.pkl-version: expected {b_maj}.{b_min}.x with patch <= {b_pat}, found {pantry}"
+        ));
+    }
+    Ok(())
 }
 
 fn verify_reference(root: &Path, name: &str, lock: &BTreeMap<String, String>) -> Result<()> {
@@ -334,7 +378,7 @@ mod tests {
                 fs::create_dir_all(&checkout).unwrap();
                 git(&checkout, &["init", "--quiet"]).unwrap();
                 if name == "pkl" {
-                    fs::write(checkout.join("gradle.properties"), "version=0.33.0\n").unwrap();
+                    fs::write(checkout.join("gradle.properties"), "version=0.33.1\n").unwrap();
                 } else {
                     fs::create_dir(checkout.join("gradle")).unwrap();
                     fs::write(
@@ -403,7 +447,7 @@ mod tests {
 
     #[test]
     fn lock_rejects_missing_duplicate_unknown_and_invalid_fields() {
-        assert_eq!(parse_lock(LOCK).unwrap()["baseline.pkl"], "0.33.0");
+        assert_eq!(parse_lock(LOCK).unwrap()["baseline.pkl"], "0.33.1");
         for (contents, expected) in [
             (LOCK.replace("schema=1\n", ""), "missing key schema"),
             (format!("{LOCK}\nschema=1\n"), "duplicate key schema"),
@@ -412,15 +456,22 @@ mod tests {
             (LOCK.replace("schema=1", "schema=2"), "schema: expected"),
             (LOCK.replace("schema=1", "schema"), "expected key=value"),
             (
-                LOCK.replace("pkl.version=0.33.0", "pkl.version=0.31.0"),
+                LOCK.replace("pkl.version=0.33.1", "pkl.version=0.31.0"),
                 "pkl.version: expected",
+            ),
+            (
+                LOCK.replace(
+                    "pkl-pantry.pkl-version=0.33.0",
+                    "pkl-pantry.pkl-version=0.31.0",
+                ),
+                "pkl-pantry.pkl-version: expected",
             ),
             (
                 LOCK.replace("pkl.path=external/pkl", "pkl.path=../pkl"),
                 "pkl path: expected",
             ),
             (
-                LOCK.replace("5ee1f296e3503abd8ac8e9b27d197b2f779ea408", "5ee1f29"),
+                LOCK.replace("98b6f96b697292a9aadfb7632e1892efa838a12b", "98b6f96"),
                 "full lowercase Git SHA-1",
             ),
         ] {
@@ -430,9 +481,35 @@ mod tests {
     }
 
     #[test]
+    fn pantry_compatible_version_validates_semver_and_ordering() {
+        assert!(verify_pantry_compatible_version("0.33.0", "0.33.1").is_ok());
+        assert!(verify_pantry_compatible_version("0.33.1", "0.33.1").is_ok());
+
+        for (pantry, baseline, expected) in [
+            ("0.33.2", "0.33.1", "expected 0.33.x with patch <= 1"),
+            ("1.33.0", "0.33.1", "expected 0.33.x with patch <= 1"),
+            ("0.31.0", "0.33.1", "expected 0.33.x with patch <= 1"),
+            ("0.33.0-rc.1", "0.33.1", "expected major.minor.patch"),
+            ("0.33", "0.33.1", "expected major.minor.patch"),
+            ("0.33.0.1", "0.33.1", "expected major.minor.patch"),
+            ("+0.+33.+0", "0.33.1", "expected major.minor.patch"),
+            ("00.033.00", "0.33.1", "expected major.minor.patch"),
+            ("0.033.0", "0.33.1", "expected major.minor.patch"),
+            ("0.33.+0", "0.33.1", "expected major.minor.patch"),
+            ("0.33.0", "0.33.1-rc.1", "expected major.minor.patch"),
+        ] {
+            let error = verify_pantry_compatible_version(pantry, baseline).unwrap_err();
+            assert!(
+                error.contains(expected),
+                "pantry={pantry:?} baseline={baseline:?}: {error}"
+            );
+        }
+    }
+
+    #[test]
     fn verifies_staged_submodules_before_initial_parent_commit() {
         let fixture = Fixture::new();
-        assert_eq!(verify(&fixture.0).unwrap(), "0.33.0");
+        assert_eq!(verify(&fixture.0).unwrap(), "0.33.1");
         let build = fixture.0.join("external/pkl/build");
         fs::create_dir(&build).unwrap();
         fs::write(build.join("output.txt"), "ignored output").unwrap();

@@ -28,7 +28,7 @@ pub use http::{HttpClient, HttpClientBuilder};
 pub use logger::{BufferedLogger, Logger, Loggers};
 pub use module_source::ModuleSource;
 pub use pkl_runtime::packages::project::PackageSpec;
-pub use project::Project;
+pub use project::{Project, ProjectDependencies, ProjectDependenciesBuilder};
 pub use reader::{
     ModuleKey, ModuleKeyFactories, ModuleKeyFactory, PathElement, ResolvedModuleKey, Resource,
     ResourceReader, ResourceValue,

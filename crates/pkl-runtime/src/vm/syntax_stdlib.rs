@@ -644,7 +644,10 @@ impl Vm {
             parent: Some(prototype),
             instance_class: Some(class),
             members,
-            syntax_data: Some(Box::new(SyntaxObjectData::ParsedNode(data))),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                syntax_data: Some(Box::new(SyntaxObjectData::ParsedNode(data))),
+                ..crate::heap::ObjectCold::default()
+            })),
             ..Object::default()
         }))
     }
@@ -661,7 +664,10 @@ impl Vm {
             parent: Some(prototype),
             instance_class: Some(class),
             members,
-            syntax_data: Some(Box::new(SyntaxObjectData::Span { span, source_uri })),
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                syntax_data: Some(Box::new(SyntaxObjectData::Span { span, source_uri })),
+                ..crate::heap::ObjectCold::default()
+            })),
             ..Object::default()
         }))
     }
@@ -679,10 +685,13 @@ impl Vm {
             parent: Some(prototype),
             instance_class: Some(class),
             members,
-            syntax_data: Some(Box::new(SyntaxObjectData::SourceLocation {
-                line,
-                column,
-                source_uri,
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                syntax_data: Some(Box::new(SyntaxObjectData::SourceLocation {
+                    line,
+                    column,
+                    source_uri,
+                })),
+                ..crate::heap::ObjectCold::default()
             })),
             ..Object::default()
         }))
@@ -793,10 +802,10 @@ impl Vm {
         let data = self
             .heap
             .get(owner)?
-            .syntax_data
-            .clone()
+            .syntax_data()
+            .cloned()
             .ok_or_else(|| invalid("missing syntax factory payload"))?;
-        match (*data, prop) {
+        match (data, prop) {
             (SyntaxObjectData::ParsedNode(nd), SyntaxProp::NodeType) => {
                 let name = nd.cst_node().kind.as_str();
                 self.stack.push(Value::string(name));
@@ -1404,7 +1413,7 @@ impl Vm {
                             // Fast path: verbatim parsed node still carrying its own storage.
                             let node_id = top.node_vm;
                             if let Some(SyntaxObjectData::ParsedNode(nd)) =
-                                self.heap.get(node_id)?.syntax_data.as_deref()
+                                self.heap.get(node_id)?.syntax_data()
                             {
                                 let materialized = nd.cst_node().clone_materialized(&nd.source);
                                 if is_root {
@@ -2055,7 +2064,7 @@ impl Vm {
                                 let node_id = *node;
                                 let parent_id = *parent;
                                 if let Some(SyntaxObjectData::ParsedNode(nd)) =
-                                    self.heap.get(node_id)?.syntax_data.as_deref()
+                                    self.heap.get(node_id)?.syntax_data()
                                 {
                                     let copied = nd.with_parent(parent_id);
                                     let new_id = self.allocate_parsed_node(copied)?;

@@ -119,14 +119,14 @@ impl Vm {
                 self.check_class_instantiable(&class)?;
                 self.validate_object_members(parent, &self.program.objects[unit.template])?;
                 let members = self.program.objects[unit.template].clone();
+                let published = members.iter().map(|member| member.code).collect();
                 let class = self.heap.object_class(parent)?;
                 let module = self.heap.get_mut(receiver)?;
                 module.instance_class = class;
                 module.is_module = true;
                 module.parent = Some(parent);
                 module.members = members.into();
-                module.published_module_members =
-                    module.members.iter().map(|member| member.code).collect();
+                module.cold_mut().published_module_members = published;
             }
         }
         // Linking a module parent mutates the published receiver/class hierarchy in

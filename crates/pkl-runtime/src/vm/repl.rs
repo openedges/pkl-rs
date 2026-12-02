@@ -122,12 +122,20 @@ impl Vm {
             Some(p) => Some(p),
             None => Some(self.base_module_prototype()?),
         };
+        let (member_annotations, member_deprecations, published_module_members) = match src.cold {
+            Some(cold) => (
+                cold.member_annotations,
+                cold.member_deprecations,
+                cold.published_module_members,
+            ),
+            None => Default::default(),
+        };
         self.alloc_repl_module_from(
             parent_obj,
             src.members,
-            src.member_annotations,
-            src.member_deprecations,
-            src.published_module_members,
+            member_annotations,
+            member_deprecations,
+            published_module_members,
             src.environment,
             None,
             working_dir_uri,
@@ -143,12 +151,20 @@ impl Vm {
     ) -> Result<ObjectId, RuntimeError> {
         let src = self.heap.get(current)?.clone();
         let cache_snapshot = (src.cache_map, src.cache_slots, src.cache_index);
+        let (member_annotations, member_deprecations, published_module_members) = match src.cold {
+            Some(cold) => (
+                cold.member_annotations,
+                cold.member_deprecations,
+                cold.published_module_members,
+            ),
+            None => Default::default(),
+        };
         self.alloc_repl_module_from(
             src.parent,
             src.members,
-            src.member_annotations,
-            src.member_deprecations,
-            src.published_module_members,
+            member_annotations,
+            member_deprecations,
+            published_module_members,
             src.environment,
             Some(cache_snapshot),
             working_dir_uri,
@@ -227,13 +243,16 @@ impl Vm {
                 open: true,
                 abstract_: false,
             })),
-            class_superclass_initialized: true,
             parent,
             members,
-            member_annotations,
-            member_deprecations,
-            published_module_members,
             environment,
+            cold: Some(Box::new(crate::heap::ObjectCold {
+                class_superclass_initialized: true,
+                member_annotations,
+                member_deprecations,
+                published_module_members,
+                ..crate::heap::ObjectCold::default()
+            })),
             ..Object::default()
         };
         if let Some((cache_map, cache_slots, cache_index)) = cache_snapshot {
@@ -461,7 +480,7 @@ impl Vm {
                 obj.cache_remove_key(key);
             }
         }
-        obj.published_module_members.insert(member.code);
+        obj.cold_mut().published_module_members.insert(member.code);
         obj.members.push(member);
         self.declaration_roots_dirty = true;
         Ok(())
@@ -525,7 +544,7 @@ impl Vm {
                 break;
             }
             let obj = self.heap.get(id)?;
-            if obj.builtin_type.is_some() {
+            if obj.builtin_type().is_some() {
                 if let Some(cls_def) = &obj.class_definition {
                     collect_builtin_class_members(
                         out,
@@ -551,9 +570,9 @@ impl Vm {
             Some(cls) => Some(cls),
             None => {
                 let obj = self.heap.get(composite)?;
-                let builtin = if obj.pair.is_some() {
+                let builtin = if obj.pair().is_some() {
                     Some(classes::BuiltinClass::Pair)
-                } else if obj.reference.is_some() {
+                } else if obj.reference().is_some() {
                     Some(classes::BuiltinClass::Reference)
                 } else {
                     classes::BuiltinClass::from_type(&TypeCheck::Collection(obj.collection_kind))
@@ -571,7 +590,7 @@ impl Vm {
             }
             let record = self.heap.get_class(cls_id)?.clone();
             let proto = self.heap.get(record.prototype)?;
-            if proto.builtin_type.is_some() {
+            if proto.builtin_type().is_some() {
                 if let Some(cls_def) = &proto.class_definition {
                     collect_builtin_class_members(
                         out,
@@ -901,6 +920,8 @@ fn new_repl_compiler<'a>(
         replaying_prefix_error: false,
         type_compile_depth: 0,
         type_compile_nodes: 0,
+        zero_arg_alias_cache: crate::heap::FastMap::default(),
+        precompiled_fallback_args: Vec::new(),
     }
 }
 

@@ -1,20 +1,20 @@
-# Pinned Pkl 0.33.0 Oracles (JVM, GraalVM CE, and Official Native Image)
+# Pinned Pkl 0.33.1 Oracles (JVM, GraalVM CE, and Official Native Image)
 
-Verification uses three explicitly pinned, checksummed Apple Pkl **0.33.0**
+Verification uses three explicitly pinned, checksummed Apple Pkl **0.33.1**
 reference profiles locked in [oracle.lock.json](../oracle.lock.json). All three
 are strictly for verification and baseline measurement — never as a production
 fallback in Rust evaluation paths. A successful bootstrap or repeated oracle
 result never by itself establishes Rust compatibility or performance parity.
 
 1. **`reference` (default JVM oracle)**: Official Maven Central
-   `org.pkl-lang:pkl-tools:0.33.0` shaded JAR running on exact pinned **Eclipse
+   `org.pkl-lang:pkl-tools:0.33.1` shaded JAR running on exact pinned **Eclipse
    Adoptium Temurin OpenJDK `21.0.13.1+2-LTS`** (`java.version=21.0.13.1`).
    Authoritative byte oracle for M0–M6 differential compatibility, M7 fuzzing,
    and all 19 embedded API + JS/Wasm performance workloads.
-2. **`native-image` (primary CLI/server/`pkldoc` performance oracle, updated 2026-11-30)**:
-   Official GitHub Release `0.33.0` prebuilt `native-image` CLI executables
-   (`pkl-macos-aarch64` [`88,494,016 B`, SHA-256 `e39c157d...743849b2`] and
-   `pkldoc-macos-aarch64` [`86,111,064 B`, SHA-256 `f5a3a210...86dae9c4`] for
+2. **`native-image` (primary CLI/server/`pkldoc` performance oracle, updated 2026-12-01)**:
+   Official GitHub Release `0.33.1` prebuilt `native-image` CLI executables
+   (`pkl-macos-aarch64` [`88,477,504 B`, SHA-256 `6f93ddf6...a0ba16b7`] and
+   `pkldoc-macos-aarch64` [`86,094,552 B`, SHA-256 `9b755c4f...0398f9d`] for
    `Darwin-arm64`). Primary `<= 1.00x` execution time and `os.wait4` peak RSS
    strict gate for all 15 CLI, server, and `pkldoc` workloads (`cold-cli` and
    `steady-server`).
@@ -23,8 +23,8 @@ result never by itself establishes Rust compatibility or performance parity.
    the archived M0 optimizing-JIT baseline in `reports/m0/benchmarks.json`.
 
 [oracle.lock.json](../oracle.lock.json) pins download URLs, byte sizes,
-SHA-256 digests, embedded release version (`0.33.0`) and source commit
-(`5ee1f29`, matching [references.lock](../references.lock)), source metadata
+SHA-256 digests, embedded release version (`0.33.1`) and source commit
+(`98b6f96`, matching [references.lock](../references.lock)), source metadata
 hashes, JDK identity, heap settings, and execution policy. No reference
 checkout under `external/` is modified.
 
@@ -36,19 +36,19 @@ Requirements are Python 3.9+ (Python 3.10+ for M2/M7 scripts using
 [Adoptium's official releases](https://adoptium.net/temurin/releases/)). Select
 the pinned JDK with `PKL_ORACLE_JAVA` when it is not `java` on `PATH`. For the
 `native-image` profile, `fetch --profile native-image` installs into
-`.cache/oracle/native-image-0.33.0/`, or pre-provisioned executables may be
+`.cache/oracle/native-image-0.33.1/`, or pre-provisioned executables may be
 pointed to via `PKL_ORACLE_NATIVE_PKL` and `PKL_ORACLE_NATIVE_PKLDOC` (still
 strictly checked for exact byte size, SHA-256, executable bit, and `--version`):
 
 ```sh
 export PKL_ORACLE_JAVA=/absolute/path/to/pinned-jdk/bin/java
 
-# 1) Default JVM reference oracle (Temurin 21 + pkl-tools-0.33.0.jar)
+# 1) Default JVM reference oracle (Temurin 21 + pkl-tools-0.33.1.jar)
 python3 tools/oracle.py fetch
 python3 tools/oracle.py verify
 python3 tools/oracle.py smoke
 
-# 2) Official Apple Pkl 0.33.0 native-image CLI oracle (pkl + pkldoc)
+# 2) Official Apple Pkl 0.33.1 native-image CLI oracle (pkl + pkldoc)
 python3 tools/oracle.py fetch --profile native-image
 python3 tools/oracle.py verify --profile native-image
 
@@ -61,7 +61,7 @@ PYTHONPATH=tools python3 -m unittest tools/tests/test_oracle.py -v
 ```
 
 `fetch` downloads the fixed HTTPS URL to a temporary file, verifies SHA-256 and
-embedded metadata, and atomically installs `.cache/oracle/pkl-tools-0.33.0.jar`.
+embedded metadata, and atomically installs `.cache/oracle/pkl-tools-0.33.1.jar`.
 It never replaces an existing corrupt artifact. Remove a corrupt cache file
 explicitly before fetching again. `verify` and `smoke` never fetch artifacts;
 a missing or corrupted artifact, wrong JDK vendor/build, dirty reference
@@ -148,7 +148,7 @@ absolute paths for JVM API probes. Keep subprocess output as bytes.
 Use `ensure_oracle(repository_root, fetch=False, profile="performance")` for
 measurements against the optimizing GraalVM runtime, and
 `ensure_native_image_oracle(repository_root, fetch=False)` to retrieve verified
-paths and hashes for the pinned Official Apple Pkl `0.33.0` `native-image`
+paths and hashes for the pinned Official Apple Pkl `0.33.1` `native-image`
 `pkl` and `pkldoc` CLI executables (`exact_native_image_lock_match: true`).
 
 ## Upstream build, Truffle, and licensing

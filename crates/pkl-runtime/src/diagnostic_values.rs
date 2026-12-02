@@ -52,8 +52,7 @@ pub(crate) fn function_arity(id: ObjectId, heap: &Heap) -> Result<usize, Runtime
         .map(|function| function.arity)
         .or_else(|| {
             object
-                .native_function
-                .as_ref()
+                .native_function()
                 .map(|function| match function.name.as_ref() {
                     "Reference" => 3,
                     "contains" | "containsKey" | "getOrNull" => 1,
@@ -85,11 +84,11 @@ pub(crate) fn type_name(
         Value::Class(_) => "Class".into(),
         Value::TypeAlias(_) => "TypeAlias".into(),
         Value::Object(id) => {
-            if heap.get(*id)?.pair.is_some() {
+            if heap.get(*id)?.pair().is_some() {
                 "Pair".into()
-            } else if heap.get(*id)?.reference.is_some() {
+            } else if heap.get(*id)?.reference().is_some() {
                 "pkl.ref#Reference".into()
-            } else if heap.get(*id)?.ref_module {
+            } else if heap.get(*id)?.ref_module() {
                 "pkl.ref".into()
             } else if heap.get(*id)?.is_module {
                 heap.object_class(*id)?
@@ -455,7 +454,7 @@ impl Renderer<'_> {
                 self.append("{}");
             }
             Value::TypeAlias(id) => {
-                let name = self.heap.get(*id)?.type_alias.as_ref().ok_or_else(|| {
+                let name = self.heap.get(*id)?.type_alias().ok_or_else(|| {
                     RuntimeError::new(ErrorKind::InvalidBytecode, "type alias has no definition")
                 })?;
                 // VmTypeAlias.toString uses the simple name for pkl.base.
@@ -488,7 +487,7 @@ impl Renderer<'_> {
             ));
         }
         self.tasks.push(RenderTask::Exit(id));
-        if self.heap.get(id)?.foreign_map_entry.is_some() {
+        if self.heap.get(id)?.foreign_map_entry().is_some() {
             let is_set = self
                 .tasks
                 .iter()
@@ -509,7 +508,7 @@ impl Renderer<'_> {
                 "Unknown VM value type: java.util.KeyValueHolder",
             ));
         }
-        if let Some(pair) = &self.heap.get(id)?.pair {
+        if let Some(pair) = &self.heap.get(id)?.pair() {
             self.schedule([
                 RenderTask::Text("Pair(".into()),
                 RenderTask::Value(pair[0].clone(), false, depth),
@@ -519,7 +518,7 @@ impl Renderer<'_> {
             ]);
             return Ok(());
         }
-        if let Some(reference) = &self.heap.get(id)?.reference {
+        if let Some(reference) = &self.heap.get(id)?.reference() {
             let mut tasks = vec![
                 RenderTask::Text("Reference(".into()),
                 RenderTask::Value(reference.domain.clone(), false, depth),
@@ -718,7 +717,7 @@ impl Renderer<'_> {
                         !matches!(
                             self.heap.get(*id)?.collection_kind,
                             CollectionKind::List | CollectionKind::Map | CollectionKind::Set
-                        ) && self.heap.get(*id)?.reference.is_none()
+                        ) && self.heap.get(*id)?.reference().is_none()
                     }
                     Some(Value::Function(_)) => true,
                     _ => false,

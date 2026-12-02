@@ -1,0 +1,22 @@
+/// Synthetic manifest builder 03.
+module synthapp.builders.Builder03
+
+import "../catalog/stage_03.pkl" as stA
+import "../catalog/stage_07.pkl" as stB
+import "../catalog/domain_09.pkl" as domExtra
+
+const batchName: String = "batch-03"
+
+local rawSets: List<List<Dynamic>> = List(
+  stA.stageNodes,
+  stB.localNodes.take(8),
+  domExtra.buildDomainNodes(batchName, 1500)
+)
+
+batch: Dynamic = new Dynamic {
+  stageName = batchName
+  nodes = rawSets
+    .flatMap((xs) -> xs)
+    .filter((n) -> (n.toMap()["revision"] as Int) >= 1)
+    .take(25)
+}

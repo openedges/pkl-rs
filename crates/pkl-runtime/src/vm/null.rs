@@ -55,7 +55,7 @@ impl Vm {
             Value::Function(_) => true,
             Value::Object(id) => {
                 let object = self.heap.get(*id)?;
-                object.pair.is_none()
+                object.pair().is_none()
                     && matches!(
                         object.collection_kind,
                         CollectionKind::Dynamic | CollectionKind::Listing | CollectionKind::Mapping

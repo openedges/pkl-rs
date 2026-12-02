@@ -1605,11 +1605,16 @@ def build_bin(
     target_dir: Path,
     output: Path,
 ) -> tuple[Path, dict]:
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    if not cargo_bin:
+        raise ValueError(
+            "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+        )
     cmd = [
-        "cargo", "build", "--release", "-p", package,
+        cargo_bin, "build", "--release", "-p", package,
         "--bin", bin_name, "--locked", "--target-dir", str(target_dir),
     ]
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, timeout=600)
+    proc = subprocess.run(cmd, cwd=root, env=oracle.cargo_subprocess_env(cargo_bin), capture_output=True, timeout=600)
     (output / f"build-{bin_name}.stdout.bin").write_bytes(proc.stdout)
     (output / f"build-{bin_name}.stderr.bin").write_bytes(proc.stderr)
     record = {
@@ -1636,11 +1641,16 @@ def build_example(
     target_dir: Path,
     output: Path,
 ) -> tuple[Path, dict]:
+    cargo_bin = oracle.resolve_cargo_binary(root)
+    if not cargo_bin:
+        raise ValueError(
+            "working cargo executable not found (checked PKL_CARGO_BIN, PATH, rustup toolchains, and standard paths)"
+        )
     cmd = [
-        "cargo", "build", "-p", package, "--locked", "--release",
+        cargo_bin, "build", "-p", package, "--locked", "--release",
         "--example", example_name, "--target-dir", str(target_dir),
     ]
-    proc = subprocess.run(cmd, cwd=root, capture_output=True, timeout=600)
+    proc = subprocess.run(cmd, cwd=root, env=oracle.cargo_subprocess_env(cargo_bin), capture_output=True, timeout=600)
     (output / f"build-{example_name}.stdout.bin").write_bytes(proc.stdout)
     (output / f"build-{example_name}.stderr.bin").write_bytes(proc.stderr)
     record = {

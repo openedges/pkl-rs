@@ -39,6 +39,7 @@ const WASM_ARTIFACT = join(
   'pkl_wasm.wasm',
 );
 const SKIP_CARGO = process.argv.includes('--skip-cargo');
+const INCLUDE_M1_PROBES = process.argv.includes('--m1-probes');
 // Binaryen `wasm-opt -Os/-Oz` re-inlines outlined `wasm32` cold helpers, empirically
 // doubling V8 Liftoff/TurboFan peak RSS (+174 MiB) and regressing gzip-9 size (+84 KiB).
 // Keep `wasm-opt` strictly opt-in (`--wasm-opt`) so builds stay deterministic and lean.
@@ -118,6 +119,7 @@ if (!SKIP_CARGO) {
     'pkl-wasm',
     '--target',
     'wasm32-unknown-unknown',
+    ...(INCLUDE_M1_PROBES ? [] : ['--no-default-features']),
     ...(WASM_PROFILE === 'release' ? ['--release'] : ['--profile', WASM_PROFILE]),
     '--locked',
   ];

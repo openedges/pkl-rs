@@ -1,0 +1,12 @@
+amends "pkl:Project"
+
+package {
+  name = "synthapp"
+  baseUri = "package://localhost:0/synthapp"
+  version = "1.0.0"
+  packageZipUrl = "https://localhost:0/synthapp@1.0.0/synthapp@1.0.0.zip"
+}
+
+dependencies {
+  ["synthcore"] = import("../core_lib/PklProject")
+}

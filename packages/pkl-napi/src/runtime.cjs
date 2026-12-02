@@ -52,7 +52,7 @@ function loadNativeAddon() {
 
 const native = loadNativeAddon();
 
-const PKL_VERSION = native.productPklVersion ? native.productPklVersion() : "0.33.0";
+const PKL_VERSION = native.productPklVersion ? native.productPklVersion() : "0.33.1";
 const MAX_U64 = (1n << 64n) - 1n;
 const MIN_I64 = -(1n << 63n);
 const MAX_I64 = (1n << 63n) - 1n;
@@ -1240,6 +1240,10 @@ class Evaluator {
     this._closePromise = null;
     this._nextCallId = 1n;
     this._pendingFastContinue = 0;
+    this._colCache = { ab: null, base: -1, len: -1, gen: 0, hdr: null, rootFn: null };
+    this._colAlignedBuf = null;
+    this._fastUriIds = new Map();
+    this._fastExprIds = new Map();
     this._clearBridge = clearBridge;
     this._signal = signal || null;
     this._onAbort = null;
@@ -1266,6 +1270,10 @@ class Evaluator {
       return this._closePromise || Promise.resolve();
     }
     this._closed = true;
+    this._colCache = null;
+    this._colAlignedBuf = null;
+    this._fastUriIds = null;
+    this._fastExprIds = null;
     if (this._clearBridge) {
       this._clearBridge();
       this._clearBridge = null;
@@ -1341,22 +1349,66 @@ class Evaluator {
     return unwrapOutcome(invoke(timeoutMs));
   }
 
+  _getFastUriId(uri) {
+    if (this._fastUriIds === null || typeof this._native.registerFastUri !== "function") {
+      return undefined;
+    }
+    let id = this._fastUriIds.get(uri);
+    if (id === undefined && this._fastUriIds.size < 64) {
+      const registered = this._native.registerFastUri(uri);
+      if (registered !== 0xffffffff) {
+        id = registered;
+        this._fastUriIds.set(uri, id);
+      }
+    }
+    return id;
+  }
+
+  _getFastExprId(expr) {
+    if (this._fastExprIds === null || typeof this._native.registerFastExpr !== "function") {
+      return undefined;
+    }
+    let id = this._fastExprIds.get(expr);
+    if (id === undefined && this._fastExprIds.size < 64) {
+      const registered = this._native.registerFastExpr(expr);
+      if (registered !== 0xffffffff) {
+        id = registered;
+        this._fastExprIds.set(expr, id);
+      }
+    }
+    return id;
+  }
+
   async evaluateOutputText(source, callOptions = undefined) {
     const { uri, contents } = normalizeSource(source);
     if (
       !(contents !== undefined && uri === "repl:text") &&
-      !this.isClosed &&
+      !this._closed &&
       this._pendingFastContinue === 0 &&
       !this._signal?.aborted &&
       !callOptions?.signal &&
       callOptions?.timeoutMs === undefined
     ) {
-      const fast = this._native.tryEvaluateOutputTextFast(uri, contents);
-      if (fast !== null && fast !== undefined) {
-        if (fast.__continueAsync) {
-          return this._continueFastAsync(false, callOptions);
+      const uriId = this._getFastUriId(uri);
+      if (uriId !== undefined) {
+        const fast = this._native.tryEvaluateOutputTextFastById(uriId, contents !== undefined);
+        if (typeof fast === "string") {
+          return fast;
         }
-        return unwrapOutcome(fast);
+        if (fast !== null && fast !== undefined) {
+          if (fast.__continueAsync) {
+            return this._continueFastAsync(false, callOptions);
+          }
+          return unwrapOutcome(fast);
+        }
+      } else {
+        const fast = this._native.tryEvaluateOutputTextFast(uri, contents);
+        if (fast !== null && fast !== undefined) {
+          if (fast.__continueAsync) {
+            return this._continueFastAsync(false, callOptions);
+          }
+          return unwrapOutcome(fast);
+        }
       }
     }
     return this._runAsync(callOptions, (t, id) =>
@@ -1425,18 +1477,37 @@ class Evaluator {
     }
     if (
       !(contents !== undefined && uri === "repl:text") &&
-      !this.isClosed &&
+      !this._closed &&
       this._pendingFastContinue === 0 &&
       !this._signal?.aborted &&
       !callOptions?.signal &&
       callOptions?.timeoutMs === undefined
     ) {
-      const fast = this._native.tryEvaluateExpressionFast(uri, contents, expr);
-      if (fast !== null && fast !== undefined) {
-        if (fast.__continueAsync) {
-          return this._continueFastAsync(false, callOptions);
+      const uriId = this._getFastUriId(uri);
+      const exprId = uriId !== undefined ? this._getFastExprId(expr) : undefined;
+      if (uriId !== undefined && exprId !== undefined) {
+        const fast = this._native.tryEvaluateExpressionFastById(
+          uriId,
+          contents !== undefined,
+          exprId,
+        );
+        if (typeof fast === "string") {
+          return fast;
         }
-        return unwrapOutcome(fast);
+        if (fast !== null && fast !== undefined) {
+          if (fast.__continueAsync) {
+            return this._continueFastAsync(false, callOptions);
+          }
+          return unwrapOutcome(fast);
+        }
+      } else {
+        const fast = this._native.tryEvaluateExpressionFast(uri, contents, expr);
+        if (fast !== null && fast !== undefined) {
+          if (fast.__continueAsync) {
+            return this._continueFastAsync(false, callOptions);
+          }
+          return unwrapOutcome(fast);
+        }
       }
     }
     return this._runAsync(callOptions, (t, id) =>
@@ -1461,13 +1532,75 @@ class Evaluator {
     }
     if (
       !(contents !== undefined && uri === "repl:text") &&
-      !this.isClosed &&
+      !this._closed &&
       this._pendingFastContinue === 0 &&
       !this._signal?.aborted &&
       !callOptions?.signal &&
       callOptions?.timeoutMs === undefined
     ) {
-      if (expr === "module" || expr === "output.value") {
+      const hasContents = contents !== undefined;
+      const uriId = this._getFastUriId(uri);
+      let exprTag = -1;
+      let exprId = 0;
+      if (expr === "module") {
+        exprTag = 0;
+      } else if (expr === "output.value") {
+        exprTag = 1;
+      } else if (uriId !== undefined) {
+        const eid = this._getFastExprId(expr);
+        if (eid !== undefined) {
+          exprTag = 2;
+          exprId = eid;
+        }
+      }
+      if (
+        uriId !== undefined &&
+        exprTag >= 0 &&
+        this._colCache !== null &&
+        typeof this._native.tryEvaluateExpressionColumnarFastById === "function"
+      ) {
+        const cache = this._colCache;
+        const cachedGen = cache.ab !== null ? cache.gen : 0;
+        const cachedLen = cache.ab !== null ? cache.len : 0;
+        const colRes = this._native.tryEvaluateExpressionColumnarFastById(
+          uriId,
+          hasContents,
+          exprTag,
+          exprId,
+          cachedGen,
+          cachedLen,
+        );
+        if (colRes === true) {
+          const unpacked = unpackColumnarSlice(cache.ab, cache.base, cache.len, cache);
+          if (unpacked !== DECODE_FALLBACK) {
+            return unpacked;
+          }
+        } else if (colRes !== null && colRes !== undefined) {
+          const byteLen = colRes.byteLength;
+          const canCache = byteLen <= 262144;
+          let ab;
+          let base;
+          if (canCache) {
+            cache.gen = 0;
+            cache.rootFn = null;
+            if (this._colAlignedBuf === null || this._colAlignedBuf.byteLength < byteLen) {
+              this._colAlignedBuf = new Uint8Array(Math.max(byteLen, 4096));
+            }
+            this._colAlignedBuf.set(colRes, 0);
+            ab = this._colAlignedBuf.buffer;
+            base = 0;
+          } else {
+            this._colCache = { ab: null, base: -1, len: -1, gen: 0, hdr: null, rootFn: null };
+            this._colAlignedBuf = null;
+            ab = colRes.buffer;
+            base = colRes.byteOffset;
+          }
+          const unpacked = unpackColumnarSlice(ab, base, byteLen, canCache ? this._colCache : null);
+          if (unpacked !== DECODE_FALLBACK) {
+            return unpacked;
+          }
+        }
+      } else if (expr === "module" || expr === "output.value") {
         const colBuf = this._native.tryEvaluateExpressionColumnarFast(uri, contents, expr);
         if (colBuf !== null && colBuf !== undefined) {
           const unpacked = unpackColumnarBuffer(colBuf);
@@ -1503,7 +1636,7 @@ class Evaluator {
     }
     if (
       !(contents !== undefined && uri === "repl:text") &&
-      !this.isClosed &&
+      !this._closed &&
       this._pendingFastContinue === 0 &&
       !this._signal?.aborted &&
       !callOptions?.signal &&
@@ -2385,12 +2518,12 @@ function getShapePropsFactory(keys) {
   return fn;
 }
 
-function getColumnarTableReader(keys, colTypes) {
+function getColumnarTableReader(keys, colTypes, usePreSliced = false) {
   if (!canUseNewFunction || keys.length === 0 || keys.length > 32) return null;
   for (let i = 0; i < keys.length; i += 1) {
     if (keys[i] === "__proto__") return null;
   }
-  const sig = `${JSON.stringify(keys)}|${colTypes.join(",")}`;
+  const sig = `${JSON.stringify(keys)}|${colTypes.join(",")}|${usePreSliced ? 1 : 0}`;
   let fn = COLUMNAR_TABLE_READERS.get(sig);
   if (fn !== undefined) return fn;
   try {
@@ -2408,13 +2541,17 @@ function getColumnarTableReader(keys, colTypes) {
       } else if (t === 2) {
         propExprs[c] = `${k}: bools[bbi++] !== 0`;
       } else if (t === 3) {
-        lines.push(
-          `  const l${c} = lens[si++]; const s${c} = bigStr.slice(soff, soff + l${c}); soff += l${c};`,
-        );
-        propExprs[c] = `${k}: s${c}`;
+        if (usePreSliced) {
+          propExprs[c] = `${k}: valStrs[si++]`;
+        } else {
+          lines.push(
+            `  const l${c} = lens[si++]; const s${c} = bigStr.slice(soff, soff + l${c}); soff += l${c};`,
+          );
+          propExprs[c] = `${k}: s${c}`;
+        }
       } else if (t === 4) {
         lines.push(
-          `  const bn${c} = binLens[bli++]; let u${c}; if (bn${c} <= 16) { u${c} = new Uint8Array(bn${c}); for (let j = 0; j < bn${c}; j += 1) u${c}[j] = bins[bo + j]; } else { u${c} = bins.slice(bo, bo + bn${c}); } bo += bn${c};`,
+          `  const bn${c} = binLens[bli++]; let u${c}; if (bn${c} === 4) { u${c} = new Uint8Array(4); u${c}[0] = bins[bo]; u${c}[1] = bins[bo + 1]; u${c}[2] = bins[bo + 2]; u${c}[3] = bins[bo + 3]; } else if (bn${c} === 0) { u${c} = new Uint8Array(0); } else if (bn${c} <= 16) { u${c} = new Uint8Array(bn${c}); for (let j = 0; j < bn${c}; j += 1) u${c}[j] = bins[bo + j]; } else { u${c} = bins.slice(bo, bo + bn${c}); } bo += bn${c};`,
         );
         propExprs[c] = `${k}: u${c}`;
       } else if (t === 5) {
@@ -2446,6 +2583,7 @@ function getColumnarTableReader(keys, colTypes) {
       "bins",
       "binLens",
       "st",
+      "valStrs",
       lines.join("\n"),
     );
   } catch {
@@ -2456,248 +2594,134 @@ function getColumnarTableReader(keys, colTypes) {
   return fn;
 }
 
-function unpackColumnarBuffer(bytes) {
-  if (!IS_LITTLE_ENDIAN || !(bytes instanceof Uint8Array) || bytes.byteLength < 80) {
-    return DECODE_FALLBACK;
+function emitOwnedBytesCopy(varName, lenConst, offExpr, bufName) {
+  if (lenConst === 0) {
+    return `const ${varName} = new Uint8Array(0);`;
   }
-  let src = bytes;
-  let alignedCopyOversized = false;
-  if ((bytes.byteOffset & 7) !== 0) {
-    const need = bytes.byteLength;
-    if (columnarAlignBuf === null || columnarAlignBuf.byteLength < need) {
-      columnarAlignBuf = new Uint8Array(Math.max(need, 4096));
+  if (lenConst <= 8) {
+    let s = `const ${varName} = new Uint8Array(${lenConst});`;
+    for (let j = 0; j < lenConst; j += 1) {
+      s += ` ${varName}[${j}] = ${bufName}[${offExpr}${j === 0 ? "" : ` + ${j}`}];`;
     }
-    columnarAlignBuf.set(bytes, 0);
-    src = columnarAlignBuf.subarray(0, need);
-    alignedCopyOversized = columnarAlignBuf.byteLength > 262144;
+    return s;
   }
-  try {
-    return unpackColumnarAligned(src.buffer, src.byteOffset, src.byteLength);
-  } finally {
-    if (alignedCopyOversized) {
-      columnarAlignBuf = null;
-    }
+  if (lenConst <= 16) {
+    return `const ${varName} = new Uint8Array(${lenConst}); for (let j = 0; j < ${lenConst}; j += 1) ${varName}[j] = ${bufName}[${offExpr} + j];`;
   }
+  return `const ${varName} = ${bufName}.slice(${offExpr}, ${offExpr} + ${lenConst});`;
 }
 
-function unpackColumnarAligned(ab, base, byteLen) {
-  const header = new Uint32Array(ab, base, 20);
-  if (header[0] !== COLUMNAR_MAGIC) {
-    return DECODE_FALLBACK;
-  }
+function compileColumnarRootUnpacker(vc) {
   if (
-    !isValidColumnarSection(header[1], header[2], 4, 4, byteLen) ||
-    !isValidColumnarSection(header[3], header[4], 8, 8, byteLen) ||
-    !isValidColumnarSection(header[5], header[6], 8, 8, byteLen) ||
-    !isValidColumnarSection(header[7], header[8], 1, 1, byteLen) ||
-    !isValidColumnarSection(header[9], header[10], 4, 4, byteLen) ||
-    !isValidColumnarSection(header[11], header[12], 1, 1, byteLen) ||
-    !isValidColumnarSection(header[13], header[14], 4, 4, byteLen) ||
-    !isValidColumnarSection(header[15], header[16], 1, 1, byteLen)
+    !canUseNewFunction ||
+    vc.bigVals === null ||
+    vc.valStrs === null ||
+    vc.valStrs === false ||
+    vc.ops.length > 256
   ) {
-    return DECODE_FALLBACK;
+    return false;
   }
-  const ops = new Int32Array(ab, base + header[1], header[2]);
-  const bigs = new BigInt64Array(ab, base + header[3], header[4]);
-  const floats = new Float64Array(ab, base + header[5], header[6]);
-  const bools = new Uint8Array(ab, base + header[7], header[8]);
-  const strLens = new Uint32Array(ab, base + header[9], header[10]);
-  const strUtf8 = new Uint8Array(ab, base + header[11], header[12]);
-  const binLens = new Uint32Array(ab, base + header[13], header[14]);
-  const binBytes = new Uint8Array(ab, base + header[15], header[16]);
-  const shapeCount = header[17];
-  const shapeStrCount = header[18];
-
-  if (shapeStrCount > strLens.length || shapeCount * 3 > ops.length) {
-    return DECODE_FALLBACK;
-  }
-
-  let bigStr;
-  if (strUtf8.byteLength === 0) {
-    bigStr = "";
-  } else {
-    try {
-      bigStr = FAST_UTF8_DECODER.decode(strUtf8);
-    } catch {
-      return DECODE_FALLBACK;
-    }
-  }
-
-  let soff = 0;
-  const bigStrLen = bigStr.length;
-  const shapeStrs = new Array(shapeStrCount);
-  for (let i = 0; i < shapeStrCount; i += 1) {
-    const l = strLens[i];
-    if (soff + l > bigStrLen) return DECODE_FALLBACK;
-    shapeStrs[i] = bigStr.slice(soff, soff + l);
-    soff += l;
-  }
-
-  let op = 0;
+  const ops = vc.ops;
   const opsLen = ops.length;
-  const shapes = new Array(shapeCount);
-  for (let s = 0; s < shapeCount; s += 1) {
-    if (op + 3 > opsLen) return DECODE_FALLBACK;
-    const clsIdx = ops[op++];
-    const uriIdx = ops[op++];
-    const klen = ops[op++];
-    if (
-      clsIdx < 0 ||
-      clsIdx >= shapeStrCount ||
-      uriIdx < 0 ||
-      uriIdx >= shapeStrCount ||
-      klen < 0 ||
-      klen > opsLen - op
-    ) {
-      return DECODE_FALLBACK;
-    }
-    const cls = shapeStrs[clsIdx];
-    const uri = shapeStrs[uriIdx];
-    const keys = new Array(klen);
-    for (let k = 0; k < klen; k += 1) {
-      const keyIdx = ops[op++];
-      if (keyIdx < 0 || keyIdx >= shapeStrCount) return DECODE_FALLBACK;
-      keys[k] = shapeStrs[keyIdx];
-    }
-    shapes[s] = { cls, uri, keys, fn: getShapePropsFactory(keys) };
-  }
+  const bigsLen = vc.bigVals.length;
+  const floatsLen = vc.floats.length;
+  const boolsLen = vc.bools.length;
+  const strsLen = vc.valStrs.length;
+  const binLens = vc.binLens;
+  const binLensLen = binLens.length;
+  const binBytesLen = vc.binBytes.length;
+  const shapes = vc.shapes;
+  const shapesLen = shapes.length;
 
+  let op = vc.rootOp;
   let bi = 0;
   let fli = 0;
   let bbi = 0;
-  let si = shapeStrCount;
+  let si = 0;
   let bli = 0;
   let bo = 0;
-  const bigsLen = bigs.length;
-  const floatsLen = floats.length;
-  const boolsLen = bools.length;
-  const strLensLen = strLens.length;
-  const binLensLen = binLens.length;
-  const binBytesLen = binBytes.length;
-  const shapesLen = shapes.length;
+  let tmpId = 0;
+  let nodeCount = 0;
+  const lines = [];
+  const shapeVars = new Map();
 
-  function readVal(depth) {
-    if (depth > MAX_COLUMNAR_DEPTH || op >= opsLen) return DECODE_FALLBACK;
+  function shapeRef(shIdx) {
+    let name = shapeVars.get(shIdx);
+    if (name === undefined) {
+      name = `sh${shIdx}`;
+      shapeVars.set(shIdx, name);
+      lines.unshift(`const ${name} = shapes[${shIdx}];`);
+    }
+    return name;
+  }
+
+  function emitVal(depth) {
+    if (depth > MAX_COLUMNAR_DEPTH || op >= opsLen || ++nodeCount > 64) return null;
     const tag = ops[op++];
-    if (tag === 0) return null;
+    if (tag === 0) return "null";
     if (tag === 1) {
-      if (bi >= bigsLen) return DECODE_FALLBACK;
-      return bigs[bi++];
+      if (bi >= bigsLen) return null;
+      return `bigs[${bi++}]`;
     }
     if (tag === 2) {
-      if (fli >= floatsLen) return DECODE_FALLBACK;
-      return floats[fli++];
+      if (fli >= floatsLen) return null;
+      return `floats[${fli++}]`;
     }
-    if (tag === 3) return false;
-    if (tag === 4) return true;
+    if (tag === 3) return "false";
+    if (tag === 4) return "true";
     if (tag === 5) {
-      if (si >= strLensLen) return DECODE_FALLBACK;
-      const l = strLens[si++];
-      if (soff + l > bigStrLen) return DECODE_FALLBACK;
-      const s = bigStr.slice(soff, soff + l);
-      soff += l;
-      return s;
+      if (si >= strsLen) return null;
+      return `valStrs[${si++}]`;
     }
     if (tag === 6) {
-      if (bli >= binLensLen) return DECODE_FALLBACK;
+      if (bli >= binLensLen) return null;
       const n = binLens[bli++];
-      if (bo + n > binBytesLen) return DECODE_FALLBACK;
-      let owned;
-      if (n <= 16) {
-        owned = new Uint8Array(n);
-        for (let j = 0; j < n; j += 1) owned[j] = binBytes[bo + j];
-      } else {
-        owned = binBytes.slice(bo, bo + n);
-      }
+      if (bo + n > binBytesLen) return null;
+      const v = `b${tmpId++}`;
+      lines.push(emitOwnedBytesCopy(v, n, String(bo), "binBytes"));
       bo += n;
-      return owned;
+      return v;
     }
     if (tag === 7) {
-      if (op >= opsLen) return DECODE_FALLBACK;
+      if (op >= opsLen) return null;
       const n = ops[op++];
-      if (n < 0 || n > opsLen - op) return DECODE_FALLBACK;
-      const arr = new Array(n);
-      const nextDepth = depth + 1;
+      if (n < 0 || n > 32 || n > opsLen - op) return null;
+      const elems = new Array(n);
       for (let i = 0; i < n; i += 1) {
-        const item = readVal(nextDepth);
-        if (item === DECODE_FALLBACK) return DECODE_FALLBACK;
-        arr[i] = item;
+        const expr = emitVal(depth + 1);
+        if (expr === null) return null;
+        elems[i] = expr;
       }
-      return arr;
+      return `[${elems.join(",")}]`;
     }
     if (tag === 10) {
-      if (op >= opsLen) return DECODE_FALLBACK;
+      if (op >= opsLen) return null;
       const shIdx = ops[op++];
-      if (shIdx < 0 || shIdx >= shapesLen) return DECODE_FALLBACK;
+      if (shIdx < 0 || shIdx >= shapesLen) return null;
       const sh = shapes[shIdx];
       const keys = sh.keys;
       const klen = keys.length;
-      const nextDepth = depth + 1;
-      let props;
-      if (sh.fn !== null) {
-        if (klen === 4) {
-          const a0 = readVal(nextDepth);
-          const a1 = readVal(nextDepth);
-          const a2 = readVal(nextDepth);
-          const a3 = readVal(nextDepth);
-          if (
-            a0 === DECODE_FALLBACK ||
-            a1 === DECODE_FALLBACK ||
-            a2 === DECODE_FALLBACK ||
-            a3 === DECODE_FALLBACK
-          ) {
-            return DECODE_FALLBACK;
-          }
-          props = sh.fn(a0, a1, a2, a3);
-        } else if (klen === 5) {
-          const a0 = readVal(nextDepth);
-          const a1 = readVal(nextDepth);
-          const a2 = readVal(nextDepth);
-          const a3 = readVal(nextDepth);
-          const a4 = readVal(nextDepth);
-          if (
-            a0 === DECODE_FALLBACK ||
-            a1 === DECODE_FALLBACK ||
-            a2 === DECODE_FALLBACK ||
-            a3 === DECODE_FALLBACK ||
-            a4 === DECODE_FALLBACK
-          ) {
-            return DECODE_FALLBACK;
-          }
-          props = sh.fn(a0, a1, a2, a3, a4);
-        } else {
-          const vals = new Array(klen);
-          for (let i = 0; i < klen; i += 1) {
-            const v = readVal(nextDepth);
-            if (v === DECODE_FALLBACK) return DECODE_FALLBACK;
-            vals[i] = v;
-          }
-          props = sh.fn.apply(null, vals);
-        }
-      } else {
-        props = {};
-        for (let i = 0; i < klen; i += 1) {
-          const v = readVal(nextDepth);
-          if (v === DECODE_FALLBACK) return DECODE_FALLBACK;
-          const k = keys[i];
-          if (k === "__proto__") {
-            definePropSafe(props, k, v);
-          } else {
-            props[k] = v;
-          }
-        }
+      if (klen > 32) return null;
+      const pairs = new Array(klen);
+      for (let i = 0; i < klen; i += 1) {
+        const k = keys[i];
+        if (k === "__proto__") return null;
+        const expr = emitVal(depth + 1);
+        if (expr === null) return null;
+        pairs[i] = `${JSON.stringify(k)}:${expr}`;
       }
-      return new PklObject(sh.cls, sh.uri, props);
+      const sr = shapeRef(shIdx);
+      return `new PklObject(${sr}.cls,${sr}.uri,{${pairs.join(",")}})`;
     }
     if (tag === 12) {
-      if (op + 2 > opsLen) return DECODE_FALLBACK;
+      if (op + 2 > opsLen) return null;
       const shIdx = ops[op++];
       const count = ops[op++];
-      if (shIdx < 0 || shIdx >= shapesLen || count < 0) return DECODE_FALLBACK;
+      if (shIdx < 0 || shIdx >= shapesLen || count < 0 || count > 2_000_000) return null;
       const sh = shapes[shIdx];
       const keys = sh.keys;
       const klen = keys.length;
-      if (op + klen > opsLen) return DECODE_FALLBACK;
+      if (klen === 0 || klen > 32 || op + klen > opsLen) return null;
       const colTypes = new Array(klen);
       let needBigs = 0;
       let needBools = 0;
@@ -2705,6 +2729,7 @@ function unpackColumnarAligned(ab, base, byteLen) {
       let needBins = 0;
       let needFloats = 0;
       for (let c = 0; c < klen; c += 1) {
+        if (keys[c] === "__proto__") return null;
         const t = ops[op++];
         colTypes[c] = t;
         if (t === 1) needBigs += count;
@@ -2712,145 +2737,816 @@ function unpackColumnarAligned(ab, base, byteLen) {
         else if (t === 3) needStrs += count;
         else if (t === 4) needBins += count;
         else if (t === 5) needFloats += count;
-        else if (t !== 6) return DECODE_FALLBACK;
+        else if (t !== 6) return null;
+      }
+      if (count === 0) {
+        return "[]";
       }
       if (
-        count > 2_000_000 ||
         bi + needBigs > bigsLen ||
         bbi + needBools > boolsLen ||
-        si + needStrs > strLensLen ||
+        si + needStrs > strsLen ||
         bli + needBins > binLensLen ||
         fli + needFloats > floatsLen
       ) {
-        return DECODE_FALLBACK;
+        return null;
       }
+      let totalBinBytes = 0;
+      let constBinLen = -1;
       if (needBins > 0) {
-        let totalBinBytes = 0;
-        for (let i = 0; i < needBins; i += 1) totalBinBytes += binLens[bli + i];
-        if (bo + totalBinBytes > binBytesLen) return DECODE_FALLBACK;
-      }
-      const reader = getColumnarTableReader(keys, colTypes);
-      if (reader !== null) {
-        COL_STATE[0] = bi;
-        COL_STATE[1] = si;
-        COL_STATE[2] = soff;
-        COL_STATE[3] = bo;
-        COL_STATE[4] = bli;
-        COL_STATE[5] = fli;
-        COL_STATE[6] = bbi;
-        const out = reader(
-          PklObject,
-          sh.cls,
-          sh.uri,
-          count,
-          bigs,
-          bools,
-          floats,
-          strLens,
-          bigStr,
-          binBytes,
-          binLens,
-          COL_STATE,
-        );
-        bi = COL_STATE[0];
-        si = COL_STATE[1];
-        soff = COL_STATE[2];
-        bo = COL_STATE[3];
-        bli = COL_STATE[4];
-        fli = COL_STATE[5];
-        bbi = COL_STATE[6];
-        if (soff > bigStrLen || bo > binBytesLen) return DECODE_FALLBACK;
-        return out;
-      }
-      const out = new Array(count);
-      for (let i = 0; i < count; i += 1) {
-        const props = {};
-        for (let c = 0; c < klen; c += 1) {
-          const t = colTypes[c];
-          let v;
-          if (t === 1) v = bigs[bi++];
-          else if (t === 2) v = bools[bbi++] !== 0;
-          else if (t === 3) {
-            const l = strLens[si++];
-            if (soff + l > bigStrLen) return DECODE_FALLBACK;
-            v = bigStr.slice(soff, soff + l);
-            soff += l;
-          } else if (t === 4) {
-            const bn = binLens[bli++];
-            if (bo + bn > binBytesLen) return DECODE_FALLBACK;
-            if (bn <= 16) {
-              v = new Uint8Array(bn);
-              for (let j = 0; j < bn; j += 1) v[j] = binBytes[bo + j];
-            } else {
-              v = binBytes.slice(bo, bo + bn);
-            }
-            bo += bn;
-          } else if (t === 5) v = floats[fli++];
-          else if (t === 6) v = null;
-          else return DECODE_FALLBACK;
-          const k = keys[c];
-          if (k === "__proto__") {
-            definePropSafe(props, k, v);
-          } else {
-            props[k] = v;
-          }
+        const firstLen = binLens[bli];
+        let uniform = firstLen <= 8;
+        for (let i = 0; i < needBins; i += 1) {
+          const l = binLens[bli + i];
+          totalBinBytes += l;
+          if (uniform && l !== firstLen) uniform = false;
         }
-        out[i] = new PklObject(sh.cls, sh.uri, props);
+        if (bo + totalBinBytes > binBytesLen) return null;
+        if (uniform) constBinLen = firstLen;
       }
-      return out;
+      const id = tmpId++;
+      const arrVar = `a${id}`;
+      const sr = shapeRef(shIdx);
+      const clsVar = `c${id}`;
+      const uriVar = `u${id}`;
+      lines.push(`const ${arrVar} = new Array(${count});`);
+      lines.push(`const ${clsVar} = ${sr}.cls, ${uriVar} = ${sr}.uri;`);
+      const decls = [];
+      if (needBigs > 0) decls.push(`bi${id} = ${bi}`);
+      if (needBools > 0) decls.push(`bbi${id} = ${bbi}`);
+      if (needStrs > 0) decls.push(`si${id} = ${si}`);
+      if (needFloats > 0) decls.push(`fli${id} = ${fli}`);
+      if (needBins > 0) {
+        decls.push(`bo${id} = ${bo}`);
+        if (constBinLen < 0) decls.push(`bli${id} = ${bli}`);
+      }
+      if (decls.length > 0) lines.push(`let ${decls.join(", ")};`);
+      lines.push(`for (let i${id} = 0; i${id} < ${count}; i${id} += 1) {`);
+      const propExprs = new Array(klen);
+      for (let c = 0; c < klen; c += 1) {
+        const t = colTypes[c];
+        const k = JSON.stringify(keys[c]);
+        if (t === 1) {
+          propExprs[c] = `${k}:bigs[bi${id}++]`;
+        } else if (t === 2) {
+          propExprs[c] = `${k}:bools[bbi${id}++] !== 0`;
+        } else if (t === 3) {
+          propExprs[c] = `${k}:valStrs[si${id}++]`;
+        } else if (t === 4) {
+          const bv = `ub${id}_${c}`;
+          if (constBinLen >= 0) {
+            lines.push(`  ${emitOwnedBytesCopy(bv, constBinLen, `bo${id}`, "binBytes")}`);
+            if (constBinLen > 0) lines.push(`  bo${id} += ${constBinLen};`);
+          } else {
+            lines.push(
+              `  const bn${c} = binLens[bli${id}++]; let ${bv}; if (bn${c} === 4) { ${bv} = new Uint8Array(4); ${bv}[0] = binBytes[bo${id}]; ${bv}[1] = binBytes[bo${id} + 1]; ${bv}[2] = binBytes[bo${id} + 2]; ${bv}[3] = binBytes[bo${id} + 3]; } else if (bn${c} === 0) { ${bv} = new Uint8Array(0); } else if (bn${c} <= 16) { ${bv} = new Uint8Array(bn${c}); for (let j = 0; j < bn${c}; j += 1) ${bv}[j] = binBytes[bo${id} + j]; } else { ${bv} = binBytes.slice(bo${id}, bo${id} + bn${c}); } bo${id} += bn${c};`,
+            );
+          }
+          propExprs[c] = `${k}:${bv}`;
+        } else if (t === 5) {
+          propExprs[c] = `${k}:floats[fli${id}++]`;
+        } else {
+          propExprs[c] = `${k}:null`;
+        }
+      }
+      lines.push(`  ${arrVar}[i${id}] = new PklObject(${clsVar},${uriVar},{${propExprs.join(",")}});`);
+      lines.push("}");
+      bi += needBigs;
+      bbi += needBools;
+      si += needStrs;
+      bli += needBins;
+      bo += totalBinBytes;
+      fli += needFloats;
+      return arrVar;
     }
     if (tag === 13) {
-      if (fli >= floatsLen || si >= strLensLen) return DECODE_FALLBACK;
-      const val = floats[fli++];
-      const l = strLens[si++];
-      if (soff + l > bigStrLen) return DECODE_FALLBACK;
-      const unit = bigStr.slice(soff, soff + l);
-      soff += l;
-      return new PklDuration(val, unit);
+      if (fli >= floatsLen || si >= strsLen) return null;
+      return `new PklDuration(floats[${fli++}],valStrs[${si++}])`;
     }
     if (tag === 14) {
-      if (fli >= floatsLen || si >= strLensLen) return DECODE_FALLBACK;
-      const val = floats[fli++];
-      const l = strLens[si++];
-      if (soff + l > bigStrLen) return DECODE_FALLBACK;
-      const unit = bigStr.slice(soff, soff + l);
-      soff += l;
-      return new PklDataSize(val, unit);
+      if (fli >= floatsLen || si >= strsLen) return null;
+      return `new PklDataSize(floats[${fli++}],valStrs[${si++}])`;
     }
     if (tag === 15) {
-      const nextDepth = depth + 1;
-      const first = readVal(nextDepth);
-      if (first === DECODE_FALLBACK) return DECODE_FALLBACK;
-      const second = readVal(nextDepth);
-      if (second === DECODE_FALLBACK) return DECODE_FALLBACK;
-      return new PklPair(first, second);
+      const a = emitVal(depth + 1);
+      if (a === null) return null;
+      const b = emitVal(depth + 1);
+      if (b === null) return null;
+      return `new PklPair(${a},${b})`;
     }
     if (tag === 16) {
-      if (si >= strLensLen) return DECODE_FALLBACK;
-      const l = strLens[si++];
-      if (soff + l > bigStrLen) return DECODE_FALLBACK;
-      const pat = bigStr.slice(soff, soff + l);
-      soff += l;
-      return new PklRegex(pat);
+      if (si >= strsLen) return null;
+      return `new PklRegex(valStrs[${si++}])`;
     }
     if (tag === 17) {
-      if (bi + 3 > bigsLen) return DECODE_FALLBACK;
-      const start = bigs[bi++];
-      const end = bigs[bi++];
-      const step = bigs[bi++];
-      return new PklIntSeq(start, end, step);
+      if (bi + 3 > bigsLen) return null;
+      const s0 = bi++;
+      const s1 = bi++;
+      const s2 = bi++;
+      return `new PklIntSeq(bigs[${s0}],bigs[${s1}],bigs[${s2}])`;
     }
     if (tag === 18) {
-      return new PklFunction();
+      return "new PklFunction()";
     }
-    return DECODE_FALLBACK;
+    return null;
   }
 
-  const root = readVal(0);
-  if (root === DECODE_FALLBACK || op !== opsLen || soff > bigStrLen || bo > binBytesLen) {
+  const rootExpr = emitVal(0);
+  if (rootExpr === null || op !== opsLen) {
+    return false;
+  }
+  lines.push(`return ${rootExpr};`);
+  try {
+    return new Function(
+      "PklObject",
+      "PklDuration",
+      "PklDataSize",
+      "PklPair",
+      "PklRegex",
+      "PklIntSeq",
+      "PklFunction",
+      "bigs",
+      "floats",
+      "bools",
+      "valStrs",
+      "binBytes",
+      "binLens",
+      "shapes",
+      lines.join("\n"),
+    );
+  } catch {
+    canUseNewFunction = false;
+    return false;
+  }
+}
+
+const COL_READ = {
+  ops: null,
+  bigs: null,
+  floats: null,
+  bools: null,
+  strLens: null,
+  valStrs: null,
+  binLens: null,
+  binBytes: null,
+  shapes: null,
+  bigStr: "",
+  op: 0,
+  bi: 0,
+  fli: 0,
+  bbi: 0,
+  si: 0,
+  soff: 0,
+  bli: 0,
+  bo: 0,
+  opsLen: 0,
+  bigsLen: 0,
+  floatsLen: 0,
+  boolsLen: 0,
+  strLensLen: 0,
+  bigStrLen: 0,
+  binLensLen: 0,
+  binBytesLen: 0,
+  shapesLen: 0,
+};
+
+function readColumnarVal(depth) {
+  const c = COL_READ;
+  if (depth > MAX_COLUMNAR_DEPTH || c.op >= c.opsLen) return DECODE_FALLBACK;
+  const tag = c.ops[c.op++];
+  if (tag === 0) return null;
+  if (tag === 1) {
+    if (c.bi >= c.bigsLen) return DECODE_FALLBACK;
+    return c.bigs[c.bi++];
+  }
+  if (tag === 2) {
+    if (c.fli >= c.floatsLen) return DECODE_FALLBACK;
+    return c.floats[c.fli++];
+  }
+  if (tag === 3) return false;
+  if (tag === 4) return true;
+  if (tag === 5) {
+    if (c.si >= c.strLensLen) return DECODE_FALLBACK;
+    if (c.valStrs !== null) {
+      return c.valStrs[c.si++];
+    }
+    const l = c.strLens[c.si++];
+    if (c.soff + l > c.bigStrLen) return DECODE_FALLBACK;
+    const s = c.bigStr.slice(c.soff, c.soff + l);
+    c.soff += l;
+    return s;
+  }
+  if (tag === 6) {
+    if (c.bli >= c.binLensLen) return DECODE_FALLBACK;
+    const n = c.binLens[c.bli++];
+    if (c.bo + n > c.binBytesLen) return DECODE_FALLBACK;
+    let owned;
+    if (n === 4) {
+      owned = new Uint8Array(4);
+      owned[0] = c.binBytes[c.bo];
+      owned[1] = c.binBytes[c.bo + 1];
+      owned[2] = c.binBytes[c.bo + 2];
+      owned[3] = c.binBytes[c.bo + 3];
+    } else if (n === 0) {
+      owned = new Uint8Array(0);
+    } else if (n <= 16) {
+      owned = new Uint8Array(n);
+      for (let j = 0; j < n; j += 1) owned[j] = c.binBytes[c.bo + j];
+    } else {
+      owned = c.binBytes.slice(c.bo, c.bo + n);
+    }
+    c.bo += n;
+    return owned;
+  }
+  if (tag === 7) {
+    if (c.op >= c.opsLen) return DECODE_FALLBACK;
+    const n = c.ops[c.op++];
+    if (n < 0 || n > c.opsLen - c.op) return DECODE_FALLBACK;
+    const arr = new Array(n);
+    const nextDepth = depth + 1;
+    for (let i = 0; i < n; i += 1) {
+      const item = readColumnarVal(nextDepth);
+      if (item === DECODE_FALLBACK) return DECODE_FALLBACK;
+      arr[i] = item;
+    }
+    return arr;
+  }
+  if (tag === 10) {
+    if (c.op >= c.opsLen) return DECODE_FALLBACK;
+    const shIdx = c.ops[c.op++];
+    if (shIdx < 0 || shIdx >= c.shapesLen) return DECODE_FALLBACK;
+    const sh = c.shapes[shIdx];
+    const keys = sh.keys;
+    const klen = keys.length;
+    const nextDepth = depth + 1;
+    let props;
+    if (sh.fn !== null) {
+      if (klen === 4) {
+        const a0 = readColumnarVal(nextDepth);
+        const a1 = readColumnarVal(nextDepth);
+        const a2 = readColumnarVal(nextDepth);
+        const a3 = readColumnarVal(nextDepth);
+        if (
+          a0 === DECODE_FALLBACK ||
+          a1 === DECODE_FALLBACK ||
+          a2 === DECODE_FALLBACK ||
+          a3 === DECODE_FALLBACK
+        ) {
+          return DECODE_FALLBACK;
+        }
+        props = sh.fn(a0, a1, a2, a3);
+      } else if (klen === 5) {
+        const a0 = readColumnarVal(nextDepth);
+        const a1 = readColumnarVal(nextDepth);
+        const a2 = readColumnarVal(nextDepth);
+        const a3 = readColumnarVal(nextDepth);
+        const a4 = readColumnarVal(nextDepth);
+        if (
+          a0 === DECODE_FALLBACK ||
+          a1 === DECODE_FALLBACK ||
+          a2 === DECODE_FALLBACK ||
+          a3 === DECODE_FALLBACK ||
+          a4 === DECODE_FALLBACK
+        ) {
+          return DECODE_FALLBACK;
+        }
+        props = sh.fn(a0, a1, a2, a3, a4);
+      } else {
+        const vals = new Array(klen);
+        for (let i = 0; i < klen; i += 1) {
+          const v = readColumnarVal(nextDepth);
+          if (v === DECODE_FALLBACK) return DECODE_FALLBACK;
+          vals[i] = v;
+        }
+        props = sh.fn.apply(null, vals);
+      }
+    } else {
+      props = {};
+      for (let i = 0; i < klen; i += 1) {
+        const v = readColumnarVal(nextDepth);
+        if (v === DECODE_FALLBACK) return DECODE_FALLBACK;
+        const k = keys[i];
+        if (k === "__proto__") {
+          definePropSafe(props, k, v);
+        } else {
+          props[k] = v;
+        }
+      }
+    }
+    return new PklObject(sh.cls, sh.uri, props);
+  }
+  if (tag === 12) {
+    if (c.op + 2 > c.opsLen) return DECODE_FALLBACK;
+    const shIdx = c.ops[c.op++];
+    const count = c.ops[c.op++];
+    if (shIdx < 0 || shIdx >= c.shapesLen || count < 0) return DECODE_FALLBACK;
+    const sh = c.shapes[shIdx];
+    const keys = sh.keys;
+    const klen = keys.length;
+    if (c.op + klen > c.opsLen) return DECODE_FALLBACK;
+    const colOpStart = c.op;
+    c.op += klen;
+    let needBigs = 0;
+    let needBools = 0;
+    let needStrs = 0;
+    let needBins = 0;
+    let needFloats = 0;
+    for (let col = 0; col < klen; col += 1) {
+      const t = c.ops[colOpStart + col];
+      if (t === 1) needBigs += count;
+      else if (t === 2) needBools += count;
+      else if (t === 3) needStrs += count;
+      else if (t === 4) needBins += count;
+      else if (t === 5) needFloats += count;
+      else if (t !== 6) return DECODE_FALLBACK;
+    }
+    if (
+      count > 2_000_000 ||
+      c.bi + needBigs > c.bigsLen ||
+      c.bbi + needBools > c.boolsLen ||
+      c.si + needStrs > c.strLensLen ||
+      c.bli + needBins > c.binLensLen ||
+      c.fli + needFloats > c.floatsLen
+    ) {
+      return DECODE_FALLBACK;
+    }
+    if (needBins > 0) {
+      let totalBinBytes = 0;
+      for (let i = 0; i < needBins; i += 1) totalBinBytes += c.binLens[c.bli + i];
+      if (c.bo + totalBinBytes > c.binBytesLen) return DECODE_FALLBACK;
+    }
+    const usePreSliced = c.valStrs !== null;
+    let reader = usePreSliced ? sh.tableReaderPre : sh.tableReader;
+    const readerOpStart = usePreSliced ? sh.tableOpStartPre : sh.tableOpStart;
+    if (reader === null || reader === undefined || readerOpStart !== colOpStart) {
+      const colTypes = new Array(klen);
+      for (let col = 0; col < klen; col += 1) colTypes[col] = c.ops[colOpStart + col];
+      reader = getColumnarTableReader(keys, colTypes, usePreSliced);
+      if (usePreSliced) {
+        sh.tableReaderPre = reader;
+        sh.tableOpStartPre = colOpStart;
+      } else {
+        sh.tableReader = reader;
+        sh.tableOpStart = colOpStart;
+      }
+    }
+    if (reader !== null) {
+      COL_STATE[0] = c.bi;
+      COL_STATE[1] = c.si;
+      COL_STATE[2] = c.soff;
+      COL_STATE[3] = c.bo;
+      COL_STATE[4] = c.bli;
+      COL_STATE[5] = c.fli;
+      COL_STATE[6] = c.bbi;
+      const out = reader(
+        PklObject,
+        sh.cls,
+        sh.uri,
+        count,
+        c.bigs,
+        c.bools,
+        c.floats,
+        c.strLens,
+        c.bigStr,
+        c.binBytes,
+        c.binLens,
+        COL_STATE,
+        c.valStrs,
+      );
+      c.bi = COL_STATE[0];
+      c.si = COL_STATE[1];
+      c.soff = COL_STATE[2];
+      c.bo = COL_STATE[3];
+      c.bli = COL_STATE[4];
+      c.fli = COL_STATE[5];
+      c.bbi = COL_STATE[6];
+      if ((!usePreSliced && c.soff > c.bigStrLen) || c.bo > c.binBytesLen) return DECODE_FALLBACK;
+      return out;
+    }
+    const out = new Array(count);
+    for (let i = 0; i < count; i += 1) {
+      const props = {};
+      for (let col = 0; col < klen; col += 1) {
+        const t = c.ops[colOpStart + col];
+        let v;
+        if (t === 1) v = c.bigs[c.bi++];
+        else if (t === 2) v = c.bools[c.bbi++] !== 0;
+        else if (t === 3) {
+          if (usePreSliced) {
+            v = c.valStrs[c.si++];
+          } else {
+            const l = c.strLens[c.si++];
+            if (c.soff + l > c.bigStrLen) return DECODE_FALLBACK;
+            v = c.bigStr.slice(c.soff, c.soff + l);
+            c.soff += l;
+          }
+        } else if (t === 4) {
+          const bn = c.binLens[c.bli++];
+          if (c.bo + bn > c.binBytesLen) return DECODE_FALLBACK;
+          if (bn === 4) {
+            v = new Uint8Array(4);
+            v[0] = c.binBytes[c.bo];
+            v[1] = c.binBytes[c.bo + 1];
+            v[2] = c.binBytes[c.bo + 2];
+            v[3] = c.binBytes[c.bo + 3];
+          } else if (bn === 0) {
+            v = new Uint8Array(0);
+          } else if (bn <= 16) {
+            v = new Uint8Array(bn);
+            for (let j = 0; j < bn; j += 1) v[j] = c.binBytes[c.bo + j];
+          } else {
+            v = c.binBytes.slice(c.bo, c.bo + bn);
+          }
+          c.bo += bn;
+        } else if (t === 5) v = c.floats[c.fli++];
+        else if (t === 6) v = null;
+        else return DECODE_FALLBACK;
+        const k = keys[col];
+        if (k === "__proto__") {
+          definePropSafe(props, k, v);
+        } else {
+          props[k] = v;
+        }
+      }
+      out[i] = new PklObject(sh.cls, sh.uri, props);
+    }
+    return out;
+  }
+  if (tag === 13) {
+    if (c.fli >= c.floatsLen || c.si >= c.strLensLen) return DECODE_FALLBACK;
+    const val = c.floats[c.fli++];
+    let unit;
+    if (c.valStrs !== null) {
+      unit = c.valStrs[c.si++];
+    } else {
+      const l = c.strLens[c.si++];
+      if (c.soff + l > c.bigStrLen) return DECODE_FALLBACK;
+      unit = c.bigStr.slice(c.soff, c.soff + l);
+      c.soff += l;
+    }
+    return new PklDuration(val, unit);
+  }
+  if (tag === 14) {
+    if (c.fli >= c.floatsLen || c.si >= c.strLensLen) return DECODE_FALLBACK;
+    const val = c.floats[c.fli++];
+    let unit;
+    if (c.valStrs !== null) {
+      unit = c.valStrs[c.si++];
+    } else {
+      const l = c.strLens[c.si++];
+      if (c.soff + l > c.bigStrLen) return DECODE_FALLBACK;
+      unit = c.bigStr.slice(c.soff, c.soff + l);
+      c.soff += l;
+    }
+    return new PklDataSize(val, unit);
+  }
+  if (tag === 15) {
+    const nextDepth = depth + 1;
+    const first = readColumnarVal(nextDepth);
+    if (first === DECODE_FALLBACK) return DECODE_FALLBACK;
+    const second = readColumnarVal(nextDepth);
+    if (second === DECODE_FALLBACK) return DECODE_FALLBACK;
+    return new PklPair(first, second);
+  }
+  if (tag === 16) {
+    if (c.si >= c.strLensLen) return DECODE_FALLBACK;
+    let pat;
+    if (c.valStrs !== null) {
+      pat = c.valStrs[c.si++];
+    } else {
+      const l = c.strLens[c.si++];
+      if (c.soff + l > c.bigStrLen) return DECODE_FALLBACK;
+      pat = c.bigStr.slice(c.soff, c.soff + l);
+      c.soff += l;
+    }
+    return new PklRegex(pat);
+  }
+  if (tag === 17) {
+    if (c.bi + 3 > c.bigsLen) return DECODE_FALLBACK;
+    const start = c.bigs[c.bi++];
+    const end = c.bigs[c.bi++];
+    const step = c.bigs[c.bi++];
+    return new PklIntSeq(start, end, step);
+  }
+  if (tag === 18) {
+    return new PklFunction();
+  }
+  return DECODE_FALLBACK;
+}
+
+function unpackColumnarBuffer(bytes, viewCache = null) {
+  if (!IS_LITTLE_ENDIAN || !(bytes instanceof Uint8Array) || bytes.byteLength < 80) {
     return DECODE_FALLBACK;
   }
-  return root;
+  return unpackColumnarSlice(bytes.buffer, bytes.byteOffset, bytes.byteLength, viewCache);
+}
+
+function unpackColumnarSlice(rawAb, rawBase, rawByteLen, viewCache = null) {
+  if (
+    !IS_LITTLE_ENDIAN ||
+    !rawAb ||
+    !Number.isInteger(rawBase) ||
+    !Number.isInteger(rawByteLen) ||
+    rawBase < 0 ||
+    rawByteLen < 80 ||
+    rawBase + rawByteLen > rawAb.byteLength
+  ) {
+    return DECODE_FALLBACK;
+  }
+  let ab = rawAb;
+  let base = rawBase;
+  const byteLen = rawByteLen;
+  let alignedCopyOversized = false;
+  let canCacheViews = viewCache !== null;
+  if ((rawBase & 7) !== 0) {
+    canCacheViews = false;
+    if (columnarAlignBuf === null || columnarAlignBuf.byteLength < byteLen) {
+      columnarAlignBuf = new Uint8Array(Math.max(byteLen, 4096));
+    }
+    columnarAlignBuf.set(new Uint8Array(rawAb, rawBase, byteLen), 0);
+    ab = columnarAlignBuf.buffer;
+    base = 0;
+    alignedCopyOversized = columnarAlignBuf.byteLength > 262144;
+  }
+  try {
+    return unpackColumnarAligned(ab, base, byteLen, canCacheViews ? viewCache : null);
+  } finally {
+    if (alignedCopyOversized) {
+      columnarAlignBuf = null;
+    }
+  }
+}
+
+function unpackColumnarAligned(ab, base, byteLen, viewCache) {
+  const canCacheViews = viewCache !== null;
+
+  let ops;
+  let bigs;
+  let floats;
+  let bools;
+  let strLens;
+  let valStrs = null;
+  let binLens;
+  let binBytes;
+  let shapes;
+  let shapeStrCount;
+  let rootOp;
+  let bigStr;
+  let soff;
+
+  if (
+    canCacheViews &&
+    viewCache.ab === ab &&
+    viewCache.base === base &&
+    viewCache.len === byteLen &&
+    viewCache.hdr[0] === COLUMNAR_MAGIC &&
+    viewCache.hdr[19] === viewCache.gen &&
+    viewCache.gen !== 0
+  ) {
+    if (typeof viewCache.rootFn === "function") {
+      return viewCache.rootFn(
+        PklObject,
+        PklDuration,
+        PklDataSize,
+        PklPair,
+        PklRegex,
+        PklIntSeq,
+        PklFunction,
+        viewCache.bigVals,
+        viewCache.floats,
+        viewCache.bools,
+        viewCache.valStrs,
+        viewCache.binBytes,
+        viewCache.binLens,
+        viewCache.shapes,
+      );
+    }
+    ops = viewCache.ops;
+    floats = viewCache.floats;
+    bools = viewCache.bools;
+    strLens = viewCache.strLens;
+    binLens = viewCache.binLens;
+    binBytes = viewCache.binBytes;
+    shapes = viewCache.shapes;
+    shapeStrCount = viewCache.shapeStrCount;
+    rootOp = viewCache.rootOp;
+    bigStr = viewCache.valBigStr;
+    soff = 0;
+    if (viewCache.bigVals === null) {
+      const rawBigs = viewCache.bigs;
+      const bLen = rawBigs.length;
+      const cachedBigs = new Array(bLen);
+      for (let i = 0; i < bLen; i += 1) cachedBigs[i] = rawBigs[i];
+      viewCache.bigVals = cachedBigs;
+    }
+    bigs = viewCache.bigVals;
+    if (viewCache.valStrs === null) {
+      const vCount = strLens.length - shapeStrCount;
+      const cachedStrs = new Array(vCount);
+      let pos = 0;
+      const bsLen = bigStr.length;
+      let ok = true;
+      for (let i = 0; i < vCount; i += 1) {
+        const l = strLens[shapeStrCount + i];
+        if (pos + l > bsLen) {
+          ok = false;
+          break;
+        }
+        cachedStrs[i] = bigStr.slice(pos, pos + l);
+        pos += l;
+      }
+      viewCache.valStrs = ok ? cachedStrs : false;
+    }
+    if (viewCache.valStrs !== false) {
+      valStrs = viewCache.valStrs;
+      if (viewCache.rootFn === null) {
+        viewCache.rootFn = compileColumnarRootUnpacker(viewCache);
+      }
+      if (typeof viewCache.rootFn === "function") {
+        return viewCache.rootFn(
+          PklObject,
+          PklDuration,
+          PklDataSize,
+          PklPair,
+          PklRegex,
+          PklIntSeq,
+          PklFunction,
+          bigs,
+          floats,
+          bools,
+          valStrs,
+          binBytes,
+          binLens,
+          shapes,
+        );
+      }
+    }
+  } else {
+    const header = new Uint32Array(ab, base, 20);
+    if (header[0] !== COLUMNAR_MAGIC) {
+      return DECODE_FALLBACK;
+    }
+    if (
+      !isValidColumnarSection(header[1], header[2], 4, 4, byteLen) ||
+      !isValidColumnarSection(header[3], header[4], 8, 8, byteLen) ||
+      !isValidColumnarSection(header[5], header[6], 8, 8, byteLen) ||
+      !isValidColumnarSection(header[7], header[8], 1, 1, byteLen) ||
+      !isValidColumnarSection(header[9], header[10], 4, 4, byteLen) ||
+      !isValidColumnarSection(header[11], header[12], 1, 1, byteLen) ||
+      !isValidColumnarSection(header[13], header[14], 4, 4, byteLen) ||
+      !isValidColumnarSection(header[15], header[16], 1, 1, byteLen)
+    ) {
+      return DECODE_FALLBACK;
+    }
+    ops = new Int32Array(ab, base + header[1], header[2]);
+    bigs = new BigInt64Array(ab, base + header[3], header[4]);
+    floats = new Float64Array(ab, base + header[5], header[6]);
+    bools = new Uint8Array(ab, base + header[7], header[8]);
+    strLens = new Uint32Array(ab, base + header[9], header[10]);
+    const strUtf8 = new Uint8Array(ab, base + header[11], header[12]);
+    binLens = new Uint32Array(ab, base + header[13], header[14]);
+    binBytes = new Uint8Array(ab, base + header[15], header[16]);
+    const shapeCount = header[17];
+    shapeStrCount = header[18];
+
+    if (shapeStrCount > strLens.length || shapeCount * 3 > ops.length) {
+      return DECODE_FALLBACK;
+    }
+
+    if (strUtf8.byteLength === 0) {
+      bigStr = "";
+    } else {
+      try {
+        bigStr = FAST_UTF8_DECODER.decode(strUtf8);
+      } catch {
+        return DECODE_FALLBACK;
+      }
+    }
+
+    soff = 0;
+    const bigStrTotalLen = bigStr.length;
+    const shapeStrs = new Array(shapeStrCount);
+    for (let i = 0; i < shapeStrCount; i += 1) {
+      const l = strLens[i];
+      if (soff + l > bigStrTotalLen) return DECODE_FALLBACK;
+      shapeStrs[i] = bigStr.slice(soff, soff + l);
+      soff += l;
+    }
+
+    let opIdx = 0;
+    const opsTotalLen = ops.length;
+    shapes = new Array(shapeCount);
+    for (let s = 0; s < shapeCount; s += 1) {
+      if (opIdx + 3 > opsTotalLen) return DECODE_FALLBACK;
+      const clsIdx = ops[opIdx++];
+      const uriIdx = ops[opIdx++];
+      const klen = ops[opIdx++];
+      if (
+        clsIdx < 0 ||
+        clsIdx >= shapeStrCount ||
+        uriIdx < 0 ||
+        uriIdx >= shapeStrCount ||
+        klen < 0 ||
+        klen > opsTotalLen - opIdx
+      ) {
+        return DECODE_FALLBACK;
+      }
+      const cls = shapeStrs[clsIdx];
+      const uri = shapeStrs[uriIdx];
+      const keys = new Array(klen);
+      for (let k = 0; k < klen; k += 1) {
+        const keyIdx = ops[opIdx++];
+        if (keyIdx < 0 || keyIdx >= shapeStrCount) return DECODE_FALLBACK;
+        keys[k] = shapeStrs[keyIdx];
+      }
+      shapes[s] = {
+        cls,
+        uri,
+        keys,
+        fn: getShapePropsFactory(keys),
+        tableReader: null,
+        tableOpStart: -1,
+        tableReaderPre: null,
+        tableOpStartPre: -1,
+      };
+    }
+    rootOp = opIdx;
+
+    if (canCacheViews && header[19] !== 0) {
+      viewCache.ab = ab;
+      viewCache.base = base;
+      viewCache.len = byteLen;
+      viewCache.gen = header[19];
+      viewCache.hdr = header;
+      viewCache.ops = ops;
+      viewCache.bigs = bigs;
+      viewCache.floats = floats;
+      viewCache.bools = bools;
+      viewCache.strLens = strLens;
+      viewCache.binLens = binLens;
+      viewCache.binBytes = binBytes;
+      viewCache.shapes = shapes;
+      viewCache.shapeStrCount = shapeStrCount;
+      viewCache.rootOp = rootOp;
+      viewCache.valBigStr = soff === 0 ? bigStr : bigStr.slice(soff);
+      viewCache.bigVals = null;
+      viewCache.valStrs = null;
+      viewCache.rootFn = null;
+    }
+  }
+
+  const c = COL_READ;
+  c.ops = ops;
+  c.bigs = bigs;
+  c.floats = floats;
+  c.bools = bools;
+  c.strLens = strLens;
+  c.valStrs = valStrs;
+  c.binLens = binLens;
+  c.binBytes = binBytes;
+  c.shapes = shapes;
+  c.bigStr = bigStr;
+  c.op = rootOp;
+  c.bi = 0;
+  c.fli = 0;
+  c.bbi = 0;
+  c.si = valStrs !== null ? 0 : shapeStrCount;
+  c.soff = soff;
+  c.bli = 0;
+  c.bo = 0;
+  c.opsLen = ops.length;
+  c.bigsLen = bigs.length;
+  c.floatsLen = floats.length;
+  c.boolsLen = bools.length;
+  c.strLensLen = valStrs !== null ? valStrs.length : strLens.length;
+  c.bigStrLen = bigStr.length;
+  c.binLensLen = binLens.length;
+  c.binBytesLen = binBytes.length;
+  c.shapesLen = shapes.length;
+
+  try {
+    const root = readColumnarVal(0);
+    if (
+      root === DECODE_FALLBACK ||
+      c.op !== c.opsLen ||
+      (valStrs === null && c.soff > c.bigStrLen) ||
+      c.bo > c.binBytesLen
+    ) {
+      return DECODE_FALLBACK;
+    }
+    return root;
+  } finally {
+    c.ops = null;
+    c.bigs = null;
+    c.floats = null;
+    c.bools = null;
+    c.strLens = null;
+    c.valStrs = null;
+    c.binLens = null;
+    c.binBytes = null;
+    c.shapes = null;
+    c.bigStr = "";
+  }
 }
 
 function decodePklBinary(bytes, options = undefined) {

@@ -1242,9 +1242,9 @@ fn release_info(platform: Option<&crate::logging::PlatformMetadata>) -> String {
             } else {
                 format!("Java {java_version}")
             };
-            format!("Pkl 0.33.0 ({os_part}, {flavor})")
+            format!("Pkl 0.33.1 ({os_part}, {flavor})")
         }
-        None => "Pkl 0.33.0 (unknown, pkl-rust 0.33.0)".to_string(),
+        None => "Pkl 0.33.1 (unknown, pkl-rust 0.33.1)".to_string(),
     }
 }
 

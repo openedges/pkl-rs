@@ -52,6 +52,7 @@ struct Members {
     strict: bool,
     array: bool,
     stream: bool,
+    has_class_annotations: bool,
 }
 struct MemberRun {
     members: Box<Members>,
@@ -738,11 +739,23 @@ impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn step_pcf(&mut self) -> Result<(), RuntimeError> {
         let index = self.frames.len() - 1;
+        let base_depth = self.frames.len();
         let mut run = self.frames[index]
             .pcf_render
             .take()
             .expect("renderer continuation");
-        let result = self.advance_pcf(&mut run);
+        let mut result = Ok(false);
+        for _ in 0..64 {
+            result = self.advance_pcf(&mut run);
+            match &result {
+                Ok(false)
+                    if run.await_.is_none()
+                        && self.frames.len() == base_depth
+                        && !self.frames[index].has_pending_run()
+                        && matches!(self.state, State::Running) => {}
+                _ => break,
+            }
+        }
         match result {
             Ok(true) if run.format == Format::PklBinary => {
                 self.stack
@@ -1399,7 +1412,7 @@ impl Vm {
                 // VmFunction is an ObjectLike in the pinned Java root gate,
                 // but subsequently fails its ordinary unsupported-type visit.
                 let valid = matches!(&value, Value::Function(_))
-                    || matches!(&value, Value::Object(id) if self.heap.get(*id)?.pair.is_none() && self.heap.get(*id)?.reference.is_none());
+                    || matches!(&value, Value::Object(id) if self.heap.get(*id)?.pair().is_none() && self.heap.get(*id)?.reference().is_none());
                 if !valid {
                     let ty = crate::diagnostic_values::type_name(
                         &value,
@@ -1672,13 +1685,13 @@ impl Vm {
                     self.force(id, id, "before".into(), false, true, false)?;
                     return Ok(false);
                 }
-                if self.heap.get(id)?.foreign_map_entry.is_some() {
+                if self.heap.get(id)?.foreign_map_entry().is_some() {
                     return Err(RuntimeError::foreign(
                         crate::java_exception::provenance::ForeignOperation::KeyValueHolderTypeVisitor { is_set: false },
                         "Unknown VM value type: java.util.KeyValueHolder",
                     ));
                 }
-                if let Some(pair) = self.heap.get(id)?.pair.clone() {
+                if let Some(pair) = self.heap.get(id)?.pair() {
                     if run.format != Format::Pcf {
                         return self.pcf_unrenderable(run, &Value::Object(id));
                     }
@@ -1689,7 +1702,7 @@ impl Vm {
                     run.value(pair[0].clone(), depth, true, false, false, path);
                     return Ok(false);
                 }
-                if self.heap.get(id)?.reference.is_some() {
+                if self.heap.get(id)?.reference().is_some() {
                     return self.pcf_unrenderable(run, &Value::Object(id));
                 }
                 if !run.active.insert(id) {
@@ -1792,6 +1805,7 @@ impl Vm {
                         strict: true,
                         array,
                         stream: false,
+                        has_class_annotations: false,
                         path,
                     })));
                 } else {
@@ -1850,7 +1864,7 @@ impl Vm {
                 let kind = self.heap.get(receiver)?.collection_kind;
                 if run.format == Format::PklBinary
                     && kind == CollectionKind::Mapping
-                    && self.heap.get(receiver)?.mapping_length.is_none()
+                    && self.heap.get(receiver)?.mapping_length().is_none()
                 {
                     // VmMapping.getLength hashes keys before the first member
                     // converter; reuse the ordinary resumable length operation.
@@ -1913,6 +1927,12 @@ impl Vm {
                         },
                     );
                 }
+                let strict = matches!(
+                    self.heap.get(receiver)?.collection_kind,
+                    CollectionKind::List | CollectionKind::Set | CollectionKind::Map
+                );
+                let has_class_annotations =
+                    !strict && self.object_has_class_annotations(receiver)?;
                 run.tasks.push(Task::Members(Box::new(Members {
                     xml: None,
                     receiver,
@@ -1926,12 +1946,10 @@ impl Vm {
                     depth: depth + usize::from(!doc && run.format != Format::Xml),
                     document_root: doc,
                     emitted: false,
-                    strict: matches!(
-                        self.heap.get(receiver)?.collection_kind,
-                        CollectionKind::List | CollectionKind::Set | CollectionKind::Map
-                    ),
+                    strict,
                     array,
                     stream,
+                    has_class_annotations,
                     path,
                 })));
             }
@@ -2045,8 +2063,11 @@ impl Vm {
                 if needs_key_dedup {
                     m.hash = self.java_hash(&descriptor.key)?;
                     let is_prop = descriptor.kind == CollectionMemberKind::Property;
+                    let use_buckets = m.members.len() > 24;
                     let mut duplicate = false;
-                    if let Some(h) = m.hash {
+                    if let Some(h) = m.hash
+                        && use_buckets
+                    {
                         let bucket_key = (is_prop, Some(h));
                         let bucket_len = m.seen_buckets.get(&bucket_key).map_or(0, Vec::len);
                         while m.compare < bucket_len {
@@ -2072,9 +2093,14 @@ impl Vm {
                         }
                     } else {
                         while m.compare < m.seen.len() {
-                            let (seen, _) = &m.seen[m.compare];
+                            let (seen, seen_hash) = &m.seen[m.compare];
                             m.compare += 1;
                             if (seen.kind == CollectionMemberKind::Property) != is_prop {
+                                continue;
+                            }
+                            if let Some(h) = m.hash
+                                && *seen_hash != Some(h)
+                            {
                                 continue;
                             }
                             if !matches!(
@@ -2103,7 +2129,7 @@ impl Vm {
                     }
                     let seen_idx = m.seen.len();
                     m.seen.push((descriptor.clone(), m.hash));
-                    if let Some(h) = m.hash {
+                    if use_buckets && let Some(h) = m.hash {
                         m.seen_buckets
                             .entry((is_prop, Some(h)))
                             .or_default()
@@ -2189,7 +2215,8 @@ impl Vm {
                 return Ok(false);
             }
             if !run.has_value_converters
-                && (descriptor.kind != CollectionMemberKind::Property
+                && (!m.has_class_annotations
+                    || descriptor.kind != CollectionMemberKind::Property
                     || self
                         .pcf_property_annotations(m.receiver, &descriptor.name)?
                         .is_empty())
@@ -2305,7 +2332,9 @@ impl Vm {
     ) -> Result<bool, RuntimeError> {
         if member.step == 0 {
             member.step = 1;
-            if member.descriptor.kind == CollectionMemberKind::Property {
+            if member.members.has_class_annotations
+                && member.descriptor.kind == CollectionMemberKind::Property
+            {
                 let annotations = self
                     .pcf_property_annotations(member.members.receiver, &member.descriptor.name)?;
                 if !annotations.is_empty() {
@@ -2669,7 +2698,7 @@ impl Vm {
                         "Property conversion returned a non-Pair value (pinned Java internal error).",
                     ));
                 };
-                let pair = self.heap.get(id)?.pair.as_ref().ok_or_else(|| {
+                let pair = self.heap.get(id)?.pair().ok_or_else(|| {
                     RuntimeError::new(
                         ErrorKind::Unsupported,
                         "Property conversion returned a non-Pair value (pinned Java internal error).",
@@ -2759,6 +2788,23 @@ impl Vm {
             ],
         ))
     }
+    fn object_has_class_annotations(&self, receiver: ObjectId) -> Result<bool, RuntimeError> {
+        let mut cur = Some(receiver);
+        for _ in 0..64 {
+            let Some(id) = cur else {
+                return Ok(false);
+            };
+            let object = self.heap.get(id)?;
+            if collections::is_canonical_object_root(object) {
+                return Ok(false);
+            }
+            if object.class_definition.is_some() && !object.member_annotations_is_empty() {
+                return Ok(true);
+            }
+            cur = object.parent;
+        }
+        Ok(true)
+    }
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn pcf_property_annotations(
         &self,
@@ -2772,7 +2818,10 @@ impl Vm {
                 break;
             };
             let object = self.heap.get(id)?;
-            if object.class_definition.is_some() && !object.member_annotations.is_empty() {
+            if collections::is_canonical_object_root(object) {
+                return Ok(Vec::new());
+            }
+            if object.class_definition.is_some() && !object.member_annotations_is_empty() {
                 has_any_annotations = true;
                 break;
             }
@@ -2814,8 +2863,7 @@ impl Vm {
             for value in self
                 .heap
                 .get(*id)?
-                .member_annotations
-                .get(&member.code)
+                .member_annotations_get(&member.code)
                 .into_iter()
                 .flatten()
             {
@@ -2837,13 +2885,13 @@ impl Vm {
     }
     fn pcf_object_like(&self, value: &Value) -> Result<bool, RuntimeError> {
         Ok(
-            matches!(value,Value::Object(id) if self.heap.get(*id)?.reference.is_none() && self.heap.get(*id)?.pair.is_none() && !matches!(self.heap.get(*id)?.collection_kind,CollectionKind::List|CollectionKind::Map|CollectionKind::Set)),
+            matches!(value,Value::Object(id) if self.heap.get(*id)?.reference().is_none() && self.heap.get(*id)?.pair().is_none() && !matches!(self.heap.get(*id)?.collection_kind,CollectionKind::List|CollectionKind::Map|CollectionKind::Set)),
         )
     }
     fn properties_document_value(&self, value: &Value) -> Result<bool, RuntimeError> {
         Ok(
-            matches!(value, Value::Object(id) if self.heap.get(*id)?.reference.is_none()
-            && self.heap.get(*id)?.pair.is_none()
+            matches!(value, Value::Object(id) if self.heap.get(*id)?.reference().is_none()
+            && self.heap.get(*id)?.pair().is_none()
             && (collections::is_typed_class(&self.heap, *id)?
                 || matches!(self.heap.get(*id)?.collection_kind,
                     CollectionKind::Dynamic | CollectionKind::Mapping | CollectionKind::Map))),
@@ -2851,7 +2899,7 @@ impl Vm {
     }
     fn pcf_document_value(&self, value: &Value) -> Result<bool, RuntimeError> {
         Ok(
-            matches!(value,Value::Object(id) if self.heap.get(*id)?.reference.is_none() && self.heap.get(*id)?.pair.is_none() && (collections::is_typed_class(&self.heap,*id)? || self.heap.get(*id)?.collection_kind==CollectionKind::Dynamic)),
+            matches!(value,Value::Object(id) if self.heap.get(*id)?.reference().is_none() && self.heap.get(*id)?.pair().is_none() && (collections::is_typed_class(&self.heap,*id)? || self.heap.get(*id)?.collection_kind==CollectionKind::Dynamic)),
         )
     }
     fn pcf_unrenderable(&self, run: &RenderRun, value: &Value) -> Result<bool, RuntimeError> {
@@ -3295,7 +3343,7 @@ fn write_fast_scalar_text(out: &mut String, value: &Value) -> bool {
 }
 
 impl Vm {
-    fn instance_class_is_none_or_builtin(
+    pub(super) fn instance_class_is_none_or_builtin(
         &self,
         instance_class: Option<ObjectId>,
         expected: classes::BuiltinClass,
@@ -3307,7 +3355,7 @@ impl Vm {
                     .get_class(cls)
                     .ok()
                     .and_then(|c| self.heap.get_fast(c.prototype))
-                    .and_then(|p| p.builtin_type.as_deref())
+                    .and_then(|p| p.builtin_type())
                     .and_then(classes::BuiltinClass::from_type)
                     == Some(expected)
             }
@@ -3333,13 +3381,12 @@ impl Vm {
             if pobj.collection_kind != kind
                 || pobj.is_module
                 || !pobj.collection_members.is_empty()
-                || !pobj.member_annotations.is_empty()
+                || !pobj.member_annotations_is_empty()
             {
                 return false;
             }
             if pobj
-                .builtin_type
-                .as_deref()
+                .builtin_type()
                 .and_then(classes::BuiltinClass::from_type)
                 == Some(expected)
             {
@@ -3353,7 +3400,102 @@ impl Vm {
         true
     }
 
-    fn is_pure_shallow_member_block(&self, obj: &Object, member: &Member) -> bool {
+    fn classify_pure_shallow_block(&mut self, code: usize) -> Option<u64> {
+        if let Some(&summary) = self.pure_shallow_blocks.get(&code) {
+            return (summary != 0).then_some(summary);
+        }
+        let instructions = self.program.blocks.get(code)?;
+        let is_scalar = |val: &Value| {
+            matches!(
+                val,
+                Value::Null
+                    | Value::Bool(_)
+                    | Value::Int(_)
+                    | Value::Float(_)
+                    | Value::String(_)
+                    | Value::Duration(_)
+                    | Value::DataSize(_)
+                    | Value::Bytes(_)
+            )
+        };
+        let mut produced_object = false;
+        let mut local_mask: u64 = 0;
+        let mut pure = true;
+        for instr in instructions {
+            match instr {
+                Instruction::Constant(val) if is_scalar(val) => {}
+                Instruction::LoadLocal(depth) => {
+                    if *depth >= 63 {
+                        // Overflow depths fall back to direct per-instance check without caching.
+                        return None;
+                    }
+                    local_mask |= 1u64 << *depth;
+                }
+                Instruction::Observe(_)
+                | Instruction::ObserveNativeLiteral { .. }
+                | Instruction::Duplicate
+                | Instruction::Pop
+                | Instruction::Swap
+                | Instruction::Return
+                | Instruction::Add
+                | Instruction::AddIntConstant(_)
+                | Instruction::Subtract
+                | Instruction::Multiply
+                | Instruction::Divide
+                | Instruction::IntegerDivide
+                | Instruction::Remainder
+                | Instruction::Power
+                | Instruction::Negate
+                | Instruction::Not
+                | Instruction::Less
+                | Instruction::LessEqual
+                | Instruction::Greater
+                | Instruction::GreaterEqual
+                | Instruction::CheckBoolean
+                | Instruction::CheckLogicalLeft { .. }
+                | Instruction::CheckLogicalRight { .. }
+                | Instruction::Jump(_)
+                | Instruction::JumpIfFalse(_)
+                | Instruction::JumpIfNull(_)
+                | Instruction::JumpIfNotNull(_)
+                | Instruction::NonNull
+                | Instruction::CheckByte
+                | Instruction::MakeBytes { .. } => {}
+                Instruction::Equal
+                | Instruction::NotEqual
+                | Instruction::CheckInterpolate
+                | Instruction::FinishInterpolation(_)
+                | Instruction::PrepareSetElement
+                | Instruction::AddSetElement
+                | Instruction::PrepareMapEntry
+                | Instruction::AddMapEntry
+                | Instruction::BeginCollection {
+                    kind: CollectionKind::List | CollectionKind::Set | CollectionKind::Map,
+                    has_parent: false,
+                    ..
+                } if !produced_object => {}
+                Instruction::GetMember(_) if !produced_object => {
+                    produced_object = true;
+                }
+                Instruction::MakeList { .. }
+                | Instruction::MakePair
+                | Instruction::EndCollection => {
+                    produced_object = true;
+                }
+                _ => {
+                    pure = false;
+                    break;
+                }
+            }
+        }
+        let summary = if pure { 1u64 | (local_mask << 1) } else { 0 };
+        if self.pure_shallow_blocks.len() < 4096 {
+            self.pure_shallow_blocks.insert(code, summary);
+        }
+        (summary != 0).then_some(summary)
+    }
+
+    fn is_pure_shallow_member_block_uncached(&self, obj: &Object, member: &Member) -> bool {
         if member.code == usize::MAX {
             return true;
         }
@@ -3453,36 +3595,111 @@ impl Vm {
         true
     }
 
-    fn is_plain_shallow_forceable(&self, id: ObjectId) -> bool {
+    pub(super) fn is_plain_shallow_forceable(&mut self, id: ObjectId) -> bool {
         if self.in_stdlib_bootstrap() {
             return false;
         }
-        let Some(obj) = self.heap.get_fast(id) else {
-            return false;
+        let member_len = {
+            let Some(obj) = self.heap.get_fast(id) else {
+                return false;
+            };
+            let expected = match obj.collection_kind {
+                CollectionKind::Dynamic => classes::BuiltinClass::Dynamic,
+                CollectionKind::Listing => classes::BuiltinClass::Listing,
+                CollectionKind::Mapping => classes::BuiltinClass::Mapping,
+                _ => return false,
+            };
+            if obj.is_module
+                || obj.pair().is_some()
+                || obj.reference().is_some()
+                || obj.foreign_map_entry().is_some()
+                || obj.function.is_some()
+                || obj.native_function().is_some()
+                || !self.instance_class_is_none_or_builtin(obj.instance_class, expected)
+                || !self.parent_is_empty_builtin(obj.parent, obj.collection_kind, expected)
+            {
+                return false;
+            }
+            obj.members.len()
         };
-        let expected = match obj.collection_kind {
-            CollectionKind::Dynamic => classes::BuiltinClass::Dynamic,
-            CollectionKind::Listing => classes::BuiltinClass::Listing,
-            CollectionKind::Mapping => classes::BuiltinClass::Mapping,
-            _ => return false,
+        let is_scalar = |val: &Value| {
+            matches!(
+                val,
+                Value::Null
+                    | Value::Bool(_)
+                    | Value::Int(_)
+                    | Value::Float(_)
+                    | Value::String(_)
+                    | Value::Duration(_)
+                    | Value::DataSize(_)
+                    | Value::Bytes(_)
+            )
         };
-        !obj.is_module
-            && obj.pair.is_none()
-            && obj.reference.is_none()
-            && obj.foreign_map_entry.is_none()
-            && obj.function.is_none()
-            && obj.native_function.is_none()
-            && self.instance_class_is_none_or_builtin(obj.instance_class, expected)
-            && self.parent_is_empty_builtin(obj.parent, obj.collection_kind, expected)
-            && obj.members.iter().all(|m| {
-                m.local
+        for i in 0..member_len {
+            let code = {
+                let Some(obj) = self.heap.get_fast(id) else {
+                    return false;
+                };
+                let m = &obj.members[i];
+                if m.local
                     || m.method
                     || m.external()
                     || m.abstract_member()
                     || m.hidden()
-                    || (!m.entry && m.name.as_str() == Some("default"))
-                    || self.is_pure_shallow_member_block(obj, m)
-            })
+                    || (!m.entry && m.name == "default")
+                    || m.code == usize::MAX
+                {
+                    continue;
+                }
+                m.code
+            };
+            match self.classify_pure_shallow_block(code) {
+                Some(summary) => {
+                    let mask = summary >> 1;
+                    if mask != 0 {
+                        let Some(obj) = self.heap.get_fast(id) else {
+                            return false;
+                        };
+                        let m = &obj.members[i];
+                        let env = if obj.member_environments.is_empty() {
+                            &obj.environment
+                        } else {
+                            let cache_key = CacheKey {
+                                owner: None,
+                                name: m.name.clone(),
+                                method: false,
+                                entry: m.entry,
+                            };
+                            obj.member_environments
+                                .get(&cache_key)
+                                .unwrap_or(&obj.environment)
+                        };
+                        let mut bits = mask;
+                        while bits != 0 {
+                            let depth = bits.trailing_zeros() as usize;
+                            bits &= bits - 1;
+                            if !depth
+                                .checked_add(1)
+                                .and_then(|offset| env.locals.len().checked_sub(offset))
+                                .and_then(|idx| env.locals.get(idx))
+                                .is_some_and(is_scalar)
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                None => {
+                    let Some(obj) = self.heap.get_fast(id) else {
+                        return false;
+                    };
+                    if !self.is_pure_shallow_member_block_uncached(obj, &obj.members[i]) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
     }
 
     fn begin_shallow_force_for_render(
@@ -3515,11 +3732,11 @@ impl Vm {
         let Some(obj) = self.heap.get_fast(id) else {
             return Ok(false);
         };
-        if obj.pair.is_some()
-            || obj.reference.is_some()
-            || obj.foreign_map_entry.is_some()
+        if obj.pair().is_some()
+            || obj.reference().is_some()
+            || obj.foreign_map_entry().is_some()
             || obj.function.is_some()
-            || obj.native_function.is_some()
+            || obj.native_function().is_some()
         {
             return Ok(false);
         }
@@ -3550,9 +3767,12 @@ impl Vm {
         if self.is_plain_shallow_forceable(id) {
             return self.try_force_plain_object_sync(id);
         }
+        let Some(obj) = self.heap.get_fast(id) else {
+            return Ok(false);
+        };
         if obj.collection_kind != CollectionKind::Dynamic
             || obj.is_module
-            || obj.collection_cast.is_some()
+            || obj.collection_cast().is_some()
             || obj.class_definition.is_some()
             || obj.instance_class.is_none()
             || collections::is_typed_class(&self.heap, id).ok() != Some(true)
@@ -3571,8 +3791,8 @@ impl Vm {
             let Some(anc) = self.heap.get_fast(anc_id) else {
                 return Ok(false);
             };
-            if !anc.member_annotations.is_empty()
-                || anc.collection_cast.is_some()
+            if !anc.member_annotations_is_empty()
+                || anc.collection_cast().is_some()
                 || anc.members.iter().any(|m| !m.local && !m.method && m.entry)
             {
                 return Ok(false);
@@ -4017,19 +4237,20 @@ impl Vm {
     fn try_eval_pure_member(
         &mut self,
         receiver: ObjectId,
-        member: &Member,
+        member_code: usize,
+        member_has_ty: bool,
         cache_key: &CacheKey,
     ) -> Option<Value> {
-        if self.active_type_trackers != 0 || member.ty.is_some() || member.code == usize::MAX {
+        if self.active_type_trackers != 0 || member_has_ty || member_code == usize::MAX {
             return None;
         }
-        let instructions_len = self.program.blocks.get(member.code)?.len();
+        let instructions_len = self.program.blocks.get(member_code)?.len();
         if instructions_len == 0 || instructions_len > 64 {
             return None;
         }
         let (locals_len, restore_for_bindings) = {
             let object = self.heap.get_fast(receiver)?;
-            if object.collection_cast.is_some() || !object.member_values.is_empty() {
+            if object.collection_cast().is_some() || !object.member_values.is_empty() {
                 return None;
             }
             if object.cache_contains_key(cache_key) {
@@ -4044,7 +4265,7 @@ impl Vm {
         let mut stack: Vec<Value> = Vec::with_capacity(8);
         let mut building_set: Option<Vec<Value>> = None;
         for idx in 0..instructions_len {
-            let instr = &self.program.blocks[member.code][idx];
+            let instr = &self.program.blocks[member_code][idx];
             match instr {
                 Instruction::Observe(_) | Instruction::ObserveNativeLiteral { .. } => {}
                 Instruction::Constant(val) => stack.push(val.clone()),
@@ -4120,7 +4341,7 @@ impl Vm {
                 | Instruction::EndCollection
                 | Instruction::MakeList { .. } => {
                     self.try_eval_pure_member_collection(
-                        member.code,
+                        member_code,
                         idx,
                         restore_for_bindings,
                         &mut stack,
@@ -4139,7 +4360,10 @@ impl Vm {
         None
     }
 
-    fn try_force_plain_object_sync(&mut self, receiver: ObjectId) -> Result<bool, RuntimeError> {
+    pub(super) fn try_force_plain_object_sync(
+        &mut self,
+        receiver: ObjectId,
+    ) -> Result<bool, RuntimeError> {
         if self.frames.last().is_some_and(|f| f.equality_run.is_some()) {
             return Ok(false);
         }
@@ -4157,7 +4381,7 @@ impl Vm {
             return Ok(false);
         }
         for idx in 0..len {
-            let next_member = {
+            let (member_code, member_has_ty, member_entry, member_name) = {
                 let object = self.heap.get(receiver)?;
                 if object.forced {
                     return Ok(true);
@@ -4168,7 +4392,7 @@ impl Vm {
                     || member.external()
                     || member.abstract_member()
                     || member.hidden()
-                    || (!member.entry && member.name.as_str() == Some("default"))
+                    || (!member.entry && member.name == "default")
                 {
                     continue;
                 }
@@ -4176,18 +4400,23 @@ impl Vm {
                 {
                     continue;
                 }
-                member.clone()
+                (
+                    member.code,
+                    member.ty.is_some(),
+                    member.entry,
+                    member.name.clone(),
+                )
             };
             let cache_key = CacheKey {
                 owner: None,
-                name: next_member.name.clone(),
+                name: member_name,
                 method: false,
-                entry: next_member.entry,
+                entry: member_entry,
             };
-            let entry_probe = if next_member.entry {
+            let entry_probe = if member_entry {
                 let obj = self.heap.get(receiver)?;
                 if let Some(cm) = obj.collection_members.get(idx)
-                    && cm.name == next_member.name
+                    && cm.name == cache_key.name
                     && cm.kind != CollectionMemberKind::Property
                 {
                     Some(cm.key.clone())
@@ -4213,7 +4442,8 @@ impl Vm {
             if entry_probe
                 .as_ref()
                 .is_none_or(|p| !matches!(p, Value::Object(_)))
-                && let Some(val) = self.try_eval_pure_member(receiver, &next_member, &cache_key)
+                && let Some(val) =
+                    self.try_eval_pure_member(receiver, member_code, member_has_ty, &cache_key)
             {
                 self.complete_cache_probe(receiver, cache_key, val, entry_probe)?;
                 continue;
@@ -4244,7 +4474,7 @@ impl Vm {
                     || member.external()
                     || member.abstract_member()
                     || member.hidden()
-                    || (!member.entry && member.name.as_str() == Some("default"))
+                    || (!member.entry && member.name == "default")
                 {
                     continue;
                 }
@@ -4311,7 +4541,12 @@ impl Vm {
                     }
                 };
             if can_complete_sync
-                && let Some(val) = self.try_eval_pure_member(receiver, &next_member, &cache_key)
+                && let Some(val) = self.try_eval_pure_member(
+                    receiver,
+                    next_member.code,
+                    next_member.ty.is_some(),
+                    &cache_key,
+                )
             {
                 self.complete_cache_probe(receiver, cache_key, val, entry_probe)?;
                 continue;
@@ -4348,11 +4583,11 @@ impl Vm {
         };
         obj.collection_kind == CollectionKind::Dynamic
             && !obj.is_module
-            && obj.pair.is_none()
-            && obj.reference.is_none()
-            && obj.foreign_map_entry.is_none()
+            && obj.pair().is_none()
+            && obj.reference().is_none()
+            && obj.foreign_map_entry().is_none()
             && obj.function.is_none()
-            && obj.native_function.is_none()
+            && obj.native_function().is_none()
             && self.instance_class_is_none_or_builtin(
                 obj.instance_class,
                 classes::BuiltinClass::Dynamic,
@@ -4403,43 +4638,35 @@ impl Vm {
         scratch: &mut Vec<FastMember<'a>>,
     ) -> Option<FastObjectKind<'a>> {
         let base = scratch.len();
-        if let Some(order) = obj.map_key_order.as_deref() {
+        if let Some(order) = obj.map_key_order() {
             if order.len() != obj.length {
                 return None;
             }
+            let map_index = obj.map_index();
             for cm in order {
-                let Some(val) = fast_lookup_member_cached(obj, &cm.name, true) else {
+                let Some(slot) = collections::parse_entry_slot(&cm.name) else {
                     scratch.truncate(base);
                     return None;
                 };
-                scratch.push(FastMember::Entry(&cm.key, val));
+                let Some(entry) = map_index.entry(slot) else {
+                    scratch.truncate(base);
+                    return None;
+                };
+                scratch.push(FastMember::Entry(&cm.key, &entry.value));
             }
             return Some(FastObjectKind::StrictMap(order.len()));
         }
-        let order = obj.map_index().insertion_order();
+        let map_index = obj.map_index();
+        let order = map_index.insertion_order();
         if order.len() != obj.length {
             return None;
         }
-        let slots_aligned = obj.cache_slots.len() == obj.collection_members.len();
-        for &slot_idx in order {
-            let Some(cm) = obj.collection_members.get(slot_idx) else {
+        for &slot_idx in order.iter() {
+            let Some(entry) = map_index.entry(slot_idx) else {
                 scratch.truncate(base);
                 return None;
             };
-            let val = if slots_aligned
-                && obj.cache_slots[slot_idx].key.entry
-                && !obj.cache_slots[slot_idx].key.method
-                && obj.cache_slots[slot_idx].key.owner.is_none()
-                && obj.cache_slots[slot_idx].key.name == cm.name
-            {
-                &obj.cache_slots[slot_idx].value
-            } else if let Some(val) = fast_lookup_member_cached(obj, &cm.name, true) {
-                val
-            } else {
-                scratch.truncate(base);
-                return None;
-            };
-            scratch.push(FastMember::Entry(&cm.key, val));
+            scratch.push(FastMember::Entry(&entry.key, &entry.value));
         }
         Some(FastObjectKind::StrictMap(order.len()))
     }
@@ -4453,7 +4680,7 @@ impl Vm {
         check_xml_marker: bool,
     ) -> Option<FastObjectKind<'a>> {
         if obj.collection_kind != CollectionKind::Dynamic
-            || obj.collection_cast.is_some()
+            || obj.collection_cast().is_some()
             || obj.class_definition.is_some()
             || obj.instance_class.is_none()
             || collections::is_typed_class(&self.heap, id).ok() != Some(true)
@@ -4475,8 +4702,11 @@ impl Vm {
                 return None;
             }
             let anc = self.heap.get_fast(anc_id)?;
-            if !anc.member_annotations.is_empty()
-                || anc.collection_cast.is_some()
+            if collections::is_canonical_object_root(anc) {
+                break;
+            }
+            if !anc.member_annotations_is_empty()
+                || anc.collection_cast().is_some()
                 || anc.members.iter().any(|m| !m.local && !m.method && m.entry)
             {
                 return None;
@@ -4666,7 +4896,7 @@ impl Vm {
         let count = scratch.len() - base;
         match obj.collection_kind {
             CollectionKind::Dynamic => {
-                if let Some(expected) = obj.dynamic_regular_member_count
+                if let Some(expected) = obj.dynamic_regular_member_count()
                     && expected != count
                 {
                     scratch.truncate(base);
@@ -4712,10 +4942,9 @@ impl Vm {
         let parent_ok = match obj.parent {
             None => true,
             Some(p) => self.heap.get_fast(p).is_some_and(|pobj| {
-                pobj.member_annotations.is_empty()
+                pobj.member_annotations_is_empty()
                     && (pobj
-                        .builtin_type
-                        .as_deref()
+                        .builtin_type()
                         .and_then(classes::BuiltinClass::from_type)
                         == Some(classes::BuiltinClass::Ordinary(output::MODULE))
                         || pobj
@@ -4829,11 +5058,11 @@ impl Vm {
         check_xml_marker: bool,
     ) -> Option<FastObjectKind<'a>> {
         let obj = self.heap.get_fast(id)?;
-        if obj.pair.is_some()
-            || obj.reference.is_some()
-            || obj.foreign_map_entry.is_some()
+        if obj.pair().is_some()
+            || obj.reference().is_some()
+            || obj.foreign_map_entry().is_some()
             || obj.function.is_some()
-            || obj.native_function.is_some()
+            || obj.native_function().is_some()
         {
             return None;
         }
@@ -4857,7 +5086,7 @@ impl Vm {
             CollectionKind::Dynamic | CollectionKind::Listing | CollectionKind::Mapping => {}
         }
 
-        if !obj.member_annotations.is_empty() {
+        if !obj.member_annotations_is_empty() {
             return None;
         }
 
@@ -5032,7 +5261,7 @@ impl Vm {
             }
             Format::Plist => {
                 if document {
-                    let valid = matches!(root, Value::Object(id) if self.heap.get_fast(*id).is_some_and(|o| o.pair.is_none() && o.reference.is_none()));
+                    let valid = matches!(root, Value::Object(id) if self.heap.get_fast(*id).is_some_and(|o| o.pair().is_none() && o.reference().is_none()));
                     if !valid {
                         return None;
                     }
@@ -5266,7 +5495,7 @@ impl Vm {
                     return false;
                 };
                 if run.document {
-                    let valid = matches!(&run.root, Value::Object(id) if self.heap.get_fast(*id).is_some_and(|o| o.pair.is_none() && o.reference.is_none()));
+                    let valid = matches!(&run.root, Value::Object(id) if self.heap.get_fast(*id).is_some_and(|o| o.pair().is_none() && o.reference().is_none()));
                     if !valid {
                         return false;
                     }
@@ -5456,66 +5685,131 @@ impl Vm {
                 let Some(indent) = run.indent.as_str() else {
                     return false;
                 };
-                let mut buf = String::with_capacity(256);
-                let ok = self.write_fast_pcf_object(
-                    receiver,
-                    &mut buf,
-                    indent,
-                    run.omit_null,
-                    run.custom,
-                    run.document,
-                    depth,
-                    standalone,
-                    root,
-                    !run.output_empty(),
-                    Some(&run.active),
-                    &mut active,
-                    &mut scratch,
-                );
-                if ok {
-                    run.output.push_str(&buf);
+                let non_empty = !run.output_empty();
+                let omit_null = run.omit_null;
+                let custom = run.custom;
+                let document = run.document;
+                if let Some(out) = run.output.utf8_mut() {
+                    let cp = out.len();
+                    let ok = self.write_fast_pcf_object(
+                        receiver,
+                        out,
+                        indent,
+                        omit_null,
+                        custom,
+                        document,
+                        depth,
+                        standalone,
+                        root,
+                        non_empty,
+                        Some(&run.active),
+                        &mut active,
+                        &mut scratch,
+                    );
+                    if !ok {
+                        out.truncate(cp);
+                    }
+                    ok
+                } else {
+                    let mut buf = String::with_capacity(256);
+                    let ok = self.write_fast_pcf_object(
+                        receiver,
+                        &mut buf,
+                        indent,
+                        omit_null,
+                        custom,
+                        document,
+                        depth,
+                        standalone,
+                        root,
+                        non_empty,
+                        Some(&run.active),
+                        &mut active,
+                        &mut scratch,
+                    );
+                    if ok {
+                        run.output.push_str(&buf);
+                    }
+                    ok
                 }
-                ok
             }
             Format::Json => {
                 let Some(indent) = run.indent.as_str() else {
                     return false;
                 };
-                let mut buf = String::with_capacity(256);
-                let ok = self.write_fast_json_object(
-                    receiver,
-                    &mut buf,
-                    indent,
-                    run.omit_null,
-                    depth,
-                    Some(&run.active),
-                    &mut active,
-                    &mut scratch,
-                );
-                if ok {
-                    run.output.push_str(&buf);
+                let omit_null = run.omit_null;
+                if let Some(out) = run.output.utf8_mut() {
+                    let cp = out.len();
+                    let ok = self.write_fast_json_object(
+                        receiver,
+                        out,
+                        indent,
+                        omit_null,
+                        depth,
+                        Some(&run.active),
+                        &mut active,
+                        &mut scratch,
+                    );
+                    if !ok {
+                        out.truncate(cp);
+                    }
+                    ok
+                } else {
+                    let mut buf = String::with_capacity(256);
+                    let ok = self.write_fast_json_object(
+                        receiver,
+                        &mut buf,
+                        indent,
+                        omit_null,
+                        depth,
+                        Some(&run.active),
+                        &mut active,
+                        &mut scratch,
+                    );
+                    if ok {
+                        run.output.push_str(&buf);
+                    }
+                    ok
                 }
-                ok
             }
             Format::Jsonnet => {
                 let Some(indent) = run.indent.as_str() else {
                     return false;
                 };
-                let mut buf = String::with_capacity(256);
-                let ok = self.write_fast_jsonnet_object(
-                    receiver,
-                    &mut buf,
-                    indent,
-                    run.omit_null,
-                    depth,
-                    Some(&run.active),
-                    &mut active,
-                    &mut scratch,
-                );
-                if ok {
-                    run.output.push_str(&buf);
+                let omit_null = run.omit_null;
+                if let Some(out) = run.output.utf8_mut() {
+                    let cp = out.len();
+                    let ok = self.write_fast_jsonnet_object(
+                        receiver,
+                        out,
+                        indent,
+                        omit_null,
+                        depth,
+                        Some(&run.active),
+                        &mut active,
+                        &mut scratch,
+                    );
+                    if !ok {
+                        out.truncate(cp);
+                    }
+                    ok
+                } else {
+                    let mut buf = String::with_capacity(256);
+                    let ok = self.write_fast_jsonnet_object(
+                        receiver,
+                        &mut buf,
+                        indent,
+                        omit_null,
+                        depth,
+                        Some(&run.active),
+                        &mut active,
+                        &mut scratch,
+                    );
+                    if ok {
+                        run.output.push_str(&buf);
+                    }
+                    ok
                 }
-                ok
             }
             Format::Yaml => {
                 let Some(yaml) = run.yaml.as_mut() else {
@@ -5998,7 +6292,7 @@ impl Vm {
                     return false;
                 };
                 active.push(*id);
-                let ok = if let Some(pair) = obj.pair.as_deref() {
+                let ok = if let Some(pair) = obj.pair() {
                     buf.push_str("Pair(");
                     if self.write_fast_pcf_value(
                         &pair[0],

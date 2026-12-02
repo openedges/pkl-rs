@@ -117,7 +117,7 @@ class HistoricalRegistryTests(unittest.TestCase):
     def test_total_ids_and_other_original_contracts_unchanged(self):
         manifest=m2_manifest.current_manifest()
         originals=json.loads((self.root/'compatibility/regressions.json').read_bytes())['cases']
-        self.assertEqual(len(manifest['cases']),4703)
+        self.assertEqual(len(manifest['cases']),4706)
         token_ids={f'token-stage97-{token}-{boundary}'
             for token in ('true','false','null')
             for boundary in ('identifier-classes','delimiter-classes','literal-at-EOF',
@@ -135,7 +135,7 @@ class HistoricalRegistryTests(unittest.TestCase):
         self.assertEqual(len(candidates),40)
         self.assertEqual(sum(x['execution']['state']=='ready' for x in candidates),29)
         self.assertEqual(sum(x['execution']['state']=='unmapped' for x in candidates),11)
-        self.assertEqual(manifest['counts']['cases_by_execution'],{'ready':4692,'unmapped':11})
+        self.assertEqual(manifest['counts']['cases_by_execution'],{'ready':4695,'unmapped':11})
         admitted={'rev1:t36-foreign-nominal-identity','rev1:t40-imported-declaration-authority','rev1:t40-foreign-namesake'}
         for original in originals:
             case=next(x for x in manifest['cases'] if x['id']=='m2:'+original['id'])
@@ -149,7 +149,7 @@ class HistoricalRegistryTests(unittest.TestCase):
         cli_registry=historical.cli_registry_cases(self.root)
         self.assertEqual(len(cli_selected),21)
         self.assertEqual([x['id'] for x in cli_selected],list(cli_registry.keys()))
-        self.assertEqual(len(m2_language.selected_cases(manifest)),4692)
+        self.assertEqual(len(m2_language.selected_cases(manifest)),4695)
         self.assertTrue(any(selected[0]['id'] in error for error in m2_manifest.full_gate_failures(manifest,[])))
 
     def test_unselected_promotion_and_missing_id_rejected(self):
@@ -331,7 +331,7 @@ class MainRunnerDispatchTests(unittest.TestCase):
                 self.assertEqual(report['schema_version'],6)
                 self.assertEqual(report['selection']['case_ids'],[c['id'] for c in cases])
                 self.assertEqual(report['selected_count'],8)
-                self.assertEqual(report['inventory_counts']['cases'],4703)
+                self.assertEqual(report['inventory_counts']['cases'],4706)
                 self.assertEqual(report['module_candidate']['source_binding'],'unbound-caller-supplied')
                 self.assertEqual(acquire.call_count,1)
                 self.assertEqual(acquire.call_args.args[2],cases)
@@ -362,7 +362,7 @@ class MainRunnerDispatchTests(unittest.TestCase):
                 self.assertEqual(report['schema_version'],6)
                 self.assertEqual(report['selection']['case_ids'],[c['id'] for c in cases])
                 self.assertEqual(report['selected_count'],21)
-                self.assertEqual(report['inventory_counts']['cases'],4703)
+                self.assertEqual(report['inventory_counts']['cases'],4706)
                 self.assertEqual(report['module_candidate']['source_binding'],'unbound-caller-supplied')
                 self.assertEqual(acquire.call_count,1)
                 self.assertEqual(acquire.call_args.args[2],cases)

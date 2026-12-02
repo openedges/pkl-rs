@@ -1,0 +1,3361 @@
+/// Synthetic reactive schema DSL library (~3.5K LOC `open module`).
+/// Exercises open-module `const function` dispatch, 12-class node hierarchy,
+/// `is Class` chains, `Listing` uniqueness constraints, `Regex(pattern)` type
+/// constraints, `Map().put(...)` state folds, and `YamlRenderer` converters.
+open module synth.reactive.DslLib
+
+import "pkl:json"
+import "pkl:yaml"
+
+typealias Identifier = String(matches(Regex("^[a-z][a-z0-9_.-]{1,63}$")))
+typealias SemanticTag = String(matches(Regex("^[a-z0-9][a-z0-9_-]{0,31}$")))
+typealias EndpointHost = String(matches(Regex("^[a-z0-9]([a-z0-9.-]{0,120}[a-z0-9])?$")))
+typealias DurationLiteral = String(matches(Regex("^[0-9]+(ms|s|m|h)$")))
+typealias UniqueKeys = Listing<Identifier>(this.toSet().length == this.length)
+
+open class FieldNode {
+  key: Identifier
+  label: String(!isEmpty)
+  description: String = ""
+  required: Boolean = false
+  readOnly: Boolean = false
+  category: String = "general"
+  tags: List<SemanticTag> = List()
+}
+
+open class ScalarField extends FieldNode {
+  exportPath: String = key
+  sensitive: Boolean = false
+}
+
+class TextField extends ScalarField {
+  defaultValue: String = ""
+  minLength: Int(this >= 0) = 0
+  maxLength: Int(isPositive) = 256
+  pattern: String = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder: String = ""
+}
+
+class NumberField extends ScalarField {
+  defaultValue: Int = 0
+  minValue: Int = 0
+  maxValue: Int = 100000
+  step: Int(isPositive) = 1
+  unit: String = ""
+}
+
+class ToggleField extends ScalarField {
+  defaultValue: Boolean = false
+  trueLabel: String = "enabled"
+  falseLabel: String = "disabled"
+}
+
+class SelectField extends ScalarField {
+  options: Listing<String>(!isEmpty && this.toSet().length == this.length)
+  defaultValue: String
+}
+
+class MultiSelectField extends ScalarField {
+  options: Listing<String>(!isEmpty && this.toSet().length == this.length)
+  defaultValues: List<String> = List()
+  maxSelections: Int(isPositive) = 8
+}
+
+class SecretField extends ScalarField {
+  sensitive = true
+  minEntropyChars: Int(isPositive) = 12
+  pattern: String = "^[A-Za-z0-9._+=/-]{8,128}$"
+  defaultValue: String = "placeholder-secret-token"
+}
+
+class DurationField extends ScalarField {
+  defaultValue: DurationLiteral = "30s"
+  minSeconds: Int(this >= 0) = 1
+  maxSeconds: Int(isPositive) = 86400
+}
+
+class HostField extends ScalarField {
+  defaultValue: EndpointHost = "service.example.invalid"
+  allowWildcard: Boolean = false
+  defaultPort: Int(isBetween(1, 65535)) = 443
+}
+
+class TagMapField extends ScalarField {
+  defaultEntries: Map<String, String> = Map()
+  maxEntries: Int(isPositive) = 32
+  keyPattern: String = "^[a-z][a-z0-9_.-]{0,48}$"
+}
+
+open class ContainerField extends FieldNode {
+  collapsible: Boolean = true
+  initiallyExpanded: Boolean = true
+}
+
+class SectionField extends ContainerField {
+  children: Listing<FieldNode>
+  childKeys: UniqueKeys = children.map((c) -> c.key).toListing()
+}
+
+class RepeatGroupField extends ContainerField {
+  minItems: Int(this >= 0) = 0
+  maxItems: Int(isPositive) = 16
+  itemTemplate: Listing<FieldNode>
+  itemKeys: UniqueKeys = itemTemplate.map((c) -> c.key).toListing()
+}
+
+class MatrixField extends ContainerField {
+  columns: Listing<Identifier>(!isEmpty && this.toSet().length == this.length)
+  rows: Listing<Identifier>(!isEmpty && this.toSet().length == this.length)
+  defaultCell: String = "auto"
+}
+
+class DiagnosticItem {
+  path: String
+  severity: "error" | "warning" | "info"
+  code: String
+  message: String
+}
+
+class FieldView {
+  key: String
+  kind: String
+  label: String
+  category: String
+  value: Any?
+  valid: Boolean
+  summary: String
+}
+
+/// Overridable schema root properties for `amends "dsl_lib.pkl"` modules.
+schemaId: Identifier = "base-schema"
+schemaVersion: Int(isPositive) = 1
+sections: Listing<SectionField> = new {}
+defaultOverrides: Map<String, Any> = Map()
+
+/// Core type-dispatch `is Class` chains across the 12-class hierarchy.
+const function nodeKind(node: FieldNode): String =
+  if (node is TextField) "text"
+  else if (node is NumberField) "number"
+  else if (node is ToggleField) "toggle"
+  else if (node is SelectField) "select"
+  else if (node is MultiSelectField) "multiselect"
+  else if (node is SecretField) "secret"
+  else if (node is DurationField) "duration"
+  else if (node is HostField) "host"
+  else if (node is TagMapField) "tagmap"
+  else if (node is SectionField) "section"
+  else if (node is RepeatGroupField) "repeat"
+  else if (node is MatrixField) "matrix"
+  else "unknown"
+
+const function defaultForNode(node: FieldNode): Any =
+  if (node is TextField) node.defaultValue
+  else if (node is NumberField) node.defaultValue
+  else if (node is ToggleField) node.defaultValue
+  else if (node is SelectField) node.defaultValue
+  else if (node is MultiSelectField) node.defaultValues
+  else if (node is SecretField) node.defaultValue
+  else if (node is DurationField) node.defaultValue
+  else if (node is HostField) node.defaultValue
+  else if (node is TagMapField) node.defaultEntries
+  else if (node is SectionField) collectSectionDefaults(node)
+  else if (node is RepeatGroupField) List(collectNodeListDefaults(node.itemTemplate.toList()))
+  else if (node is MatrixField) buildMatrixDefault(node)
+  else ""
+
+const function buildMatrixDefault(node: MatrixField): Map<String, Map<String, String>> =
+  node.rows.toList().fold(Map(), (rowAcc, r) ->
+    rowAcc.put(r, node.columns.toList().fold(Map(), (colAcc, c) -> colAcc.put(c, node.defaultCell)))
+  )
+
+const function collectNodeListDefaults(nodes: List<FieldNode>): Map<String, Any> =
+  nodes.fold(Map(), (acc, n) -> acc.put(n.key, defaultForNode(n)))
+
+const function collectSectionDefaults(sec: SectionField): Map<String, Any> =
+  collectNodeListDefaults(sec.children.toList())
+
+const function flattenLeafNodes(nodes: List<FieldNode>, prefix: String): List<Pair<String, FieldNode>> =
+  nodes.flatMap((node) ->
+    let (fullKey = if (prefix.isEmpty) node.key else "\(prefix).\(node.key)")
+      if (node is SectionField) flattenLeafNodes(node.children.toList(), fullKey)
+      else if (node is RepeatGroupField) flattenLeafNodes(node.itemTemplate.toList(), "\(fullKey)[0]")
+      else List(Pair(fullKey, node))
+  )
+
+const function flattenAllSections(secs: List<SectionField>): List<Pair<String, FieldNode>> =
+  secs.flatMap((s) -> flattenLeafNodes(s.children.toList(), s.key))
+
+const function buildDefaultStateMap(secs: List<SectionField>, overrides: Map<String, Any>): Map<String, Any> =
+  let (leaves = flattenAllSections(secs))
+    let (baseState = leaves.fold(Map(), (acc, pair) -> acc.put(pair.first, defaultForNode(pair.second))))
+      overrides.keys.toList().fold(baseState, (acc, k) -> acc.put(k, overrides[k]))
+
+const function applyStatePatch(state: Map<String, Any>, patch: Map<String, Any>): Map<String, Any> =
+  patch.keys.toList().fold(state, (acc, k) -> acc.put(k, patch[k]))
+
+const function validateNodeValue(path: String, node: FieldNode, val: Any?): List<DiagnosticItem> =
+  if (node is TextField) validateTextField(path, node, val)
+  else if (node is NumberField) validateNumberField(path, node, val)
+  else if (node is ToggleField) validateToggleField(path, node, val)
+  else if (node is SelectField) validateSelectField(path, node, val)
+  else if (node is MultiSelectField) validateMultiSelectField(path, node, val)
+  else if (node is SecretField) validateSecretField(path, node, val)
+  else if (node is DurationField) validateDurationField(path, node, val)
+  else if (node is HostField) validateHostField(path, node, val)
+  else if (node is TagMapField) validateTagMapField(path, node, val)
+  else if (node is MatrixField) validateMatrixField(path, node, val)
+  else List()
+
+const function validateTextField(fieldPath: String, node: TextField, val: Any?): List<DiagnosticItem> =
+  if (val is String)
+    if (node.required && val.isEmpty)
+      List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "TEXT_REQUIRED"; message = "\(node.label) is required" })
+    else if (val.length < node.minLength || val.length > node.maxLength)
+      List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "TEXT_LEN"; message = "\(node.label) length out of bounds" })
+    else if (!val.matches(Regex(node.pattern)))
+      List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "TEXT_REGEX"; message = "\(node.label) pattern mismatch" })
+    else List()
+  else
+    List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "TEXT_TYPE"; message = "Expected string" })
+
+const function validateNumberField(fieldPath: String, node: NumberField, val: Any?): List<DiagnosticItem> =
+  if (val is Int)
+    if (val < node.minValue || val > node.maxValue)
+      List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "NUM_RANGE"; message = "\(node.label) out of range" })
+    else if ((val - node.minValue) % node.step != 0)
+      List(new DiagnosticItem { path = fieldPath; severity = "warning"; code = "NUM_STEP"; message = "\(node.label) step misalignment" })
+    else List()
+  else
+    List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "NUM_TYPE"; message = "Expected integer" })
+
+const function validateToggleField(fieldPath: String, node: ToggleField, val: Any?): List<DiagnosticItem> =
+  if (val is Boolean) List()
+  else List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "TOGGLE_TYPE"; message = "\(node.label) must be boolean" })
+
+const function validateSelectField(fieldPath: String, node: SelectField, val: Any?): List<DiagnosticItem> =
+  if (val is String)
+    if (node.options.toList().contains(val)) List()
+    else List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "SELECT_OPT"; message = "\(node.label) invalid option" })
+  else
+    List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "SELECT_TYPE"; message = "Expected option string" })
+
+const function validateMultiSelectField(fieldPath: String, node: MultiSelectField, val: Any?): List<DiagnosticItem> =
+  if (val is List)
+    if (val.length > node.maxSelections)
+      List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "MULTI_MAX"; message = "\(node.label) exceeds max selections" })
+    else if (val.every((item) -> item is String && node.options.toList().contains(item))) List()
+    else List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "MULTI_OPT"; message = "\(node.label) contains unknown option" })
+  else
+    List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "MULTI_TYPE"; message = "Expected list of strings" })
+
+const function validateSecretField(fieldPath: String, node: SecretField, val: Any?): List<DiagnosticItem> =
+  if (val is String)
+    if (val.length < node.minEntropyChars)
+      List(new DiagnosticItem { path = fieldPath; severity = "warning"; code = "SECRET_SHORT"; message = "\(node.label) below recommended length" })
+    else if (!val.matches(Regex(node.pattern)))
+      List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "SECRET_FMT"; message = "\(node.label) invalid format" })
+    else List()
+  else
+    List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "SECRET_TYPE"; message = "Expected secret string" })
+
+const function validateDurationField(fieldPath: String, node: DurationField, val: Any?): List<DiagnosticItem> =
+  if (val is String)
+    if (val.matches(Regex("^[0-9]+(ms|s|m|h)$"))) List()
+    else List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "DUR_FMT"; message = "\(node.label) invalid duration literal" })
+  else
+    List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "DUR_TYPE"; message = "Expected duration string" })
+
+const function validateHostField(fieldPath: String, node: HostField, val: Any?): List<DiagnosticItem> =
+  if (val is String)
+    if (val.matches(Regex("^[a-z0-9]([a-z0-9.-]{0,120}[a-z0-9])?$"))) List()
+    else List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "HOST_FMT"; message = "\(node.label) invalid hostname" })
+  else
+    List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "HOST_TYPE"; message = "Expected host string" })
+
+const function validateTagMapField(fieldPath: String, node: TagMapField, val: Any?): List<DiagnosticItem> =
+  if (val is Map)
+    if (val.length > node.maxEntries)
+      List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "TAG_MAX"; message = "\(node.label) exceeds max entries" })
+    else List()
+  else
+    List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "TAG_TYPE"; message = "Expected tag map" })
+
+const function validateMatrixField(fieldPath: String, node: MatrixField, val: Any?): List<DiagnosticItem> =
+  if (val is Map)
+    if (val.length == node.rows.length) List()
+    else List(new DiagnosticItem { path = fieldPath; severity = "warning"; code = "MATRIX_ROWS"; message = "\(node.label) row mismatch" })
+  else
+    List(new DiagnosticItem { path = fieldPath; severity = "error"; code = "MATRIX_TYPE"; message = "Expected matrix map" })
+
+const function summarizeNodeValue(node: FieldNode, val: Any?): String =
+  if (node is TextField) "text:\(val)"
+  else if (node is NumberField) "num:\(val)\(node.unit)"
+  else if (node is ToggleField) if (val == true) node.trueLabel else node.falseLabel
+  else if (node is SelectField) "opt:\(val)"
+  else if (node is MultiSelectField) "multi:\(if (val is List) val.length else 0)"
+  else if (node is SecretField) "secret:[masked]"
+  else if (node is DurationField) "dur:\(val)"
+  else if (node is HostField) "host:\(val):\(node.defaultPort)"
+  else if (node is TagMapField) "tags:\(if (val is Map) val.length else 0)"
+  else if (node is MatrixField) "matrix:\(node.rows.length)x\(node.columns.length)"
+  else "node:\(node.key)"
+
+const function buildFieldView(path: String, node: FieldNode, state: Map<String, Any>, diags: List<DiagnosticItem>): FieldView =
+  let (val = state.getOrNull(path))
+    let (hasErr = diags.any((d) -> d.path == path && d.severity == "error"))
+      new FieldView {
+        key = path
+        kind = nodeKind(node)
+        label = node.label
+        category = node.category
+        value = if (node is SecretField) "***" else val
+        valid = !hasErr
+        summary = summarizeNodeValue(node, val)
+      }
+
+const function buildExportTree(leaves: List<Pair<String, FieldNode>>, state: Map<String, Any>): Map<String, Any> =
+  leaves.fold(Map(), (acc, pair) ->
+    let (path = pair.first)
+      let (node = pair.second)
+        let (val = state.getOrNull(path))
+          if (node is SecretField) acc.put(path, "<redacted>")
+          else if (val != null) acc.put(path, val)
+          else acc
+  )
+
+const function buildCategoryIndex(views: List<FieldView>): Map<String, Int> =
+  views.fold(Map(), (acc, v) -> acc.put(v.category, (acc.getOrNull(v.category) ?? 0) + 1))
+
+const function buildKindIndex(views: List<FieldView>): Map<String, Int> =
+  views.fold(Map(), (acc, v) -> acc.put(v.kind, (acc.getOrNull(v.kind) ?? 0) + 1))
+
+local const yamlSubmitRenderer = new YamlRenderer {
+  omitNullProperties = true
+  converters {
+    [String] = (s) -> if (s.startsWith("placeholder-")) "<unset>" else s
+    [Int] = (n) -> n
+  }
+}
+
+local const jsonOutputRenderer = new JsonRenderer {
+  omitNullProperties = true
+  indent = "  "
+}
+
+const function renderSubmitYaml(schemaName: String, ver: Int, exportMap: Map<String, Any>): String =
+  yamlSubmitRenderer.renderValue(new Dynamic {
+    schema = schemaName
+    version = ver
+    entryCount = exportMap.length
+    values = exportMap
+  })
+
+const function evaluatePreflight(
+  schemaName: String,
+  ver: Int,
+  secs: List<SectionField>,
+  overrides: Map<String, Any>,
+  patch: Map<String, Any>
+): String =
+  let (leaves = flattenAllSections(secs))
+    let (state = applyStatePatch(buildDefaultStateMap(secs, overrides), patch))
+      let (diags = leaves.flatMap((p) -> validateNodeValue(p.first, p.second, state.getOrNull(p.first))))
+        let (errCount = diags.filter((d) -> d.severity == "error").length)
+          jsonOutputRenderer.renderValue(new Dynamic {
+            schema = schemaName
+            version = ver
+            mode = "preflight"
+            fieldCount = leaves.length
+            patchedKeys = patch.length
+            errorCount = errCount
+            valid = errCount == 0
+          }) + "\n"
+
+const function evaluateFormPayload(
+  schemaName: String,
+  ver: Int,
+  modeVal: String,
+  secs: List<SectionField>,
+  overrides: Map<String, Any>,
+  patch: Map<String, Any>,
+  includeYaml: Boolean
+): String =
+  let (leaves = flattenAllSections(secs))
+    let (state = applyStatePatch(buildDefaultStateMap(secs, overrides), patch))
+      let (diags = leaves.flatMap((p) -> validateNodeValue(p.first, p.second, state.getOrNull(p.first))))
+        let (views = leaves.map((p) -> buildFieldView(p.first, p.second, state, diags)))
+          let (catIdx = buildCategoryIndex(views))
+            let (kindIdx = buildKindIndex(views))
+              let (exportMap = buildExportTree(leaves, state))
+                let (yamlText = if (includeYaml) renderSubmitYaml(schemaName, ver, exportMap) else null)
+                  jsonOutputRenderer.renderValue(new Dynamic {
+                    schema = schemaName
+                    version = ver
+                    mode = modeVal
+                    sectionCount = secs.length
+                    fieldCount = views.length
+                    errorCount = diags.filter((d) -> d.severity == "error").length
+                    warningCount = diags.filter((d) -> d.severity == "warning").length
+                    categoryCounts = catIdx
+                    kindCounts = kindIdx
+                    diagnostics = diags
+                    fields = views
+                    stateSnapshot = exportMap
+                    renderedYaml = yamlText
+                  }) + "\n"
+
+// === Category DSL builders & validators: network ===
+const function networkTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic network text field variant 1 (id 1)"
+  required = req
+  category = "network"
+  tags = List("network", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "network-1-value"
+}
+
+const function networkNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic network numeric control variant 1 (id 1)"
+  required = true
+  category = "network"
+  tags = List("network", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function networkToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic network boolean switch variant 1 (id 1)"
+  category = "network"
+  tags = List("network", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "network-on"
+  falseLabel = "network-off"
+}
+
+const function networkPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function networkTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic network text field variant 2 (id 2)"
+  required = req
+  category = "network"
+  tags = List("network", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "network-2-value"
+}
+
+const function networkNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic network numeric control variant 2 (id 2)"
+  required = true
+  category = "network"
+  tags = List("network", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function networkToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic network boolean switch variant 2 (id 2)"
+  category = "network"
+  tags = List("network", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "network-on"
+  falseLabel = "network-off"
+}
+
+const function networkPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function networkTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic network text field variant 3 (id 3)"
+  required = req
+  category = "network"
+  tags = List("network", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "network-3-value"
+}
+
+const function networkNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic network numeric control variant 3 (id 3)"
+  required = true
+  category = "network"
+  tags = List("network", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function networkToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic network boolean switch variant 3 (id 3)"
+  category = "network"
+  tags = List("network", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "network-on"
+  falseLabel = "network-off"
+}
+
+const function networkPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: compute ===
+const function computeTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic compute text field variant 1 (id 4)"
+  required = req
+  category = "compute"
+  tags = List("compute", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "compute-1-value"
+}
+
+const function computeNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic compute numeric control variant 1 (id 4)"
+  required = true
+  category = "compute"
+  tags = List("compute", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function computeToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic compute boolean switch variant 1 (id 4)"
+  category = "compute"
+  tags = List("compute", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "compute-on"
+  falseLabel = "compute-off"
+}
+
+const function computePolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function computeTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic compute text field variant 2 (id 5)"
+  required = req
+  category = "compute"
+  tags = List("compute", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "compute-2-value"
+}
+
+const function computeNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic compute numeric control variant 2 (id 5)"
+  required = true
+  category = "compute"
+  tags = List("compute", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function computeToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic compute boolean switch variant 2 (id 5)"
+  category = "compute"
+  tags = List("compute", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "compute-on"
+  falseLabel = "compute-off"
+}
+
+const function computePolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function computeTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic compute text field variant 3 (id 6)"
+  required = req
+  category = "compute"
+  tags = List("compute", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "compute-3-value"
+}
+
+const function computeNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic compute numeric control variant 3 (id 6)"
+  required = true
+  category = "compute"
+  tags = List("compute", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function computeToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic compute boolean switch variant 3 (id 6)"
+  category = "compute"
+  tags = List("compute", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "compute-on"
+  falseLabel = "compute-off"
+}
+
+const function computePolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: storage ===
+const function storageTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic storage text field variant 1 (id 7)"
+  required = req
+  category = "storage"
+  tags = List("storage", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "storage-1-value"
+}
+
+const function storageNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic storage numeric control variant 1 (id 7)"
+  required = true
+  category = "storage"
+  tags = List("storage", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function storageToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic storage boolean switch variant 1 (id 7)"
+  category = "storage"
+  tags = List("storage", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "storage-on"
+  falseLabel = "storage-off"
+}
+
+const function storagePolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function storageTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic storage text field variant 2 (id 8)"
+  required = req
+  category = "storage"
+  tags = List("storage", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "storage-2-value"
+}
+
+const function storageNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic storage numeric control variant 2 (id 8)"
+  required = true
+  category = "storage"
+  tags = List("storage", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function storageToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic storage boolean switch variant 2 (id 8)"
+  category = "storage"
+  tags = List("storage", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "storage-on"
+  falseLabel = "storage-off"
+}
+
+const function storagePolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function storageTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic storage text field variant 3 (id 9)"
+  required = req
+  category = "storage"
+  tags = List("storage", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "storage-3-value"
+}
+
+const function storageNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic storage numeric control variant 3 (id 9)"
+  required = true
+  category = "storage"
+  tags = List("storage", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function storageToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic storage boolean switch variant 3 (id 9)"
+  category = "storage"
+  tags = List("storage", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "storage-on"
+  falseLabel = "storage-off"
+}
+
+const function storagePolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: security ===
+const function securityTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic security text field variant 1 (id 10)"
+  required = req
+  category = "security"
+  tags = List("security", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "security-1-value"
+}
+
+const function securityNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic security numeric control variant 1 (id 10)"
+  required = true
+  category = "security"
+  tags = List("security", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function securityToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic security boolean switch variant 1 (id 10)"
+  category = "security"
+  tags = List("security", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "security-on"
+  falseLabel = "security-off"
+}
+
+const function securityPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function securityTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic security text field variant 2 (id 11)"
+  required = req
+  category = "security"
+  tags = List("security", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "security-2-value"
+}
+
+const function securityNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic security numeric control variant 2 (id 11)"
+  required = true
+  category = "security"
+  tags = List("security", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function securityToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic security boolean switch variant 2 (id 11)"
+  category = "security"
+  tags = List("security", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "security-on"
+  falseLabel = "security-off"
+}
+
+const function securityPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function securityTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic security text field variant 3 (id 12)"
+  required = req
+  category = "security"
+  tags = List("security", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "security-3-value"
+}
+
+const function securityNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic security numeric control variant 3 (id 12)"
+  required = true
+  category = "security"
+  tags = List("security", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function securityToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic security boolean switch variant 3 (id 12)"
+  category = "security"
+  tags = List("security", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "security-on"
+  falseLabel = "security-off"
+}
+
+const function securityPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: telemetry ===
+const function telemetryTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic telemetry text field variant 1 (id 13)"
+  required = req
+  category = "telemetry"
+  tags = List("telemetry", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "telemetry-1-value"
+}
+
+const function telemetryNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic telemetry numeric control variant 1 (id 13)"
+  required = true
+  category = "telemetry"
+  tags = List("telemetry", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function telemetryToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic telemetry boolean switch variant 1 (id 13)"
+  category = "telemetry"
+  tags = List("telemetry", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "telemetry-on"
+  falseLabel = "telemetry-off"
+}
+
+const function telemetryPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function telemetryTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic telemetry text field variant 2 (id 14)"
+  required = req
+  category = "telemetry"
+  tags = List("telemetry", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "telemetry-2-value"
+}
+
+const function telemetryNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic telemetry numeric control variant 2 (id 14)"
+  required = true
+  category = "telemetry"
+  tags = List("telemetry", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function telemetryToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic telemetry boolean switch variant 2 (id 14)"
+  category = "telemetry"
+  tags = List("telemetry", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "telemetry-on"
+  falseLabel = "telemetry-off"
+}
+
+const function telemetryPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function telemetryTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic telemetry text field variant 3 (id 15)"
+  required = req
+  category = "telemetry"
+  tags = List("telemetry", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "telemetry-3-value"
+}
+
+const function telemetryNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic telemetry numeric control variant 3 (id 15)"
+  required = true
+  category = "telemetry"
+  tags = List("telemetry", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function telemetryToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic telemetry boolean switch variant 3 (id 15)"
+  category = "telemetry"
+  tags = List("telemetry", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "telemetry-on"
+  falseLabel = "telemetry-off"
+}
+
+const function telemetryPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: routing ===
+const function routingTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic routing text field variant 1 (id 16)"
+  required = req
+  category = "routing"
+  tags = List("routing", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "routing-1-value"
+}
+
+const function routingNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic routing numeric control variant 1 (id 16)"
+  required = true
+  category = "routing"
+  tags = List("routing", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function routingToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic routing boolean switch variant 1 (id 16)"
+  category = "routing"
+  tags = List("routing", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "routing-on"
+  falseLabel = "routing-off"
+}
+
+const function routingPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function routingTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic routing text field variant 2 (id 17)"
+  required = req
+  category = "routing"
+  tags = List("routing", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "routing-2-value"
+}
+
+const function routingNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic routing numeric control variant 2 (id 17)"
+  required = true
+  category = "routing"
+  tags = List("routing", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function routingToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic routing boolean switch variant 2 (id 17)"
+  category = "routing"
+  tags = List("routing", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "routing-on"
+  falseLabel = "routing-off"
+}
+
+const function routingPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function routingTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic routing text field variant 3 (id 18)"
+  required = req
+  category = "routing"
+  tags = List("routing", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "routing-3-value"
+}
+
+const function routingNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic routing numeric control variant 3 (id 18)"
+  required = true
+  category = "routing"
+  tags = List("routing", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function routingToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic routing boolean switch variant 3 (id 18)"
+  category = "routing"
+  tags = List("routing", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "routing-on"
+  falseLabel = "routing-off"
+}
+
+const function routingPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: scaling ===
+const function scalingTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic scaling text field variant 1 (id 19)"
+  required = req
+  category = "scaling"
+  tags = List("scaling", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "scaling-1-value"
+}
+
+const function scalingNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic scaling numeric control variant 1 (id 19)"
+  required = true
+  category = "scaling"
+  tags = List("scaling", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function scalingToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic scaling boolean switch variant 1 (id 19)"
+  category = "scaling"
+  tags = List("scaling", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "scaling-on"
+  falseLabel = "scaling-off"
+}
+
+const function scalingPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function scalingTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic scaling text field variant 2 (id 20)"
+  required = req
+  category = "scaling"
+  tags = List("scaling", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "scaling-2-value"
+}
+
+const function scalingNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic scaling numeric control variant 2 (id 20)"
+  required = true
+  category = "scaling"
+  tags = List("scaling", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function scalingToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic scaling boolean switch variant 2 (id 20)"
+  category = "scaling"
+  tags = List("scaling", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "scaling-on"
+  falseLabel = "scaling-off"
+}
+
+const function scalingPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function scalingTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic scaling text field variant 3 (id 21)"
+  required = req
+  category = "scaling"
+  tags = List("scaling", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "scaling-3-value"
+}
+
+const function scalingNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic scaling numeric control variant 3 (id 21)"
+  required = true
+  category = "scaling"
+  tags = List("scaling", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function scalingToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic scaling boolean switch variant 3 (id 21)"
+  category = "scaling"
+  tags = List("scaling", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "scaling-on"
+  falseLabel = "scaling-off"
+}
+
+const function scalingPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: scheduling ===
+const function schedulingTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic scheduling text field variant 1 (id 22)"
+  required = req
+  category = "scheduling"
+  tags = List("scheduling", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "scheduling-1-value"
+}
+
+const function schedulingNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic scheduling numeric control variant 1 (id 22)"
+  required = true
+  category = "scheduling"
+  tags = List("scheduling", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function schedulingToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic scheduling boolean switch variant 1 (id 22)"
+  category = "scheduling"
+  tags = List("scheduling", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "scheduling-on"
+  falseLabel = "scheduling-off"
+}
+
+const function schedulingPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function schedulingTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic scheduling text field variant 2 (id 23)"
+  required = req
+  category = "scheduling"
+  tags = List("scheduling", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "scheduling-2-value"
+}
+
+const function schedulingNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic scheduling numeric control variant 2 (id 23)"
+  required = true
+  category = "scheduling"
+  tags = List("scheduling", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function schedulingToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic scheduling boolean switch variant 2 (id 23)"
+  category = "scheduling"
+  tags = List("scheduling", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "scheduling-on"
+  falseLabel = "scheduling-off"
+}
+
+const function schedulingPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function schedulingTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic scheduling text field variant 3 (id 24)"
+  required = req
+  category = "scheduling"
+  tags = List("scheduling", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "scheduling-3-value"
+}
+
+const function schedulingNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic scheduling numeric control variant 3 (id 24)"
+  required = true
+  category = "scheduling"
+  tags = List("scheduling", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function schedulingToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic scheduling boolean switch variant 3 (id 24)"
+  category = "scheduling"
+  tags = List("scheduling", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "scheduling-on"
+  falseLabel = "scheduling-off"
+}
+
+const function schedulingPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: messaging ===
+const function messagingTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic messaging text field variant 1 (id 25)"
+  required = req
+  category = "messaging"
+  tags = List("messaging", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "messaging-1-value"
+}
+
+const function messagingNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic messaging numeric control variant 1 (id 25)"
+  required = true
+  category = "messaging"
+  tags = List("messaging", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function messagingToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic messaging boolean switch variant 1 (id 25)"
+  category = "messaging"
+  tags = List("messaging", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "messaging-on"
+  falseLabel = "messaging-off"
+}
+
+const function messagingPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function messagingTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic messaging text field variant 2 (id 26)"
+  required = req
+  category = "messaging"
+  tags = List("messaging", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "messaging-2-value"
+}
+
+const function messagingNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic messaging numeric control variant 2 (id 26)"
+  required = true
+  category = "messaging"
+  tags = List("messaging", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function messagingToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic messaging boolean switch variant 2 (id 26)"
+  category = "messaging"
+  tags = List("messaging", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "messaging-on"
+  falseLabel = "messaging-off"
+}
+
+const function messagingPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function messagingTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic messaging text field variant 3 (id 27)"
+  required = req
+  category = "messaging"
+  tags = List("messaging", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "messaging-3-value"
+}
+
+const function messagingNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic messaging numeric control variant 3 (id 27)"
+  required = true
+  category = "messaging"
+  tags = List("messaging", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function messagingToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic messaging boolean switch variant 3 (id 27)"
+  category = "messaging"
+  tags = List("messaging", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "messaging-on"
+  falseLabel = "messaging-off"
+}
+
+const function messagingPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: caching ===
+const function cachingTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic caching text field variant 1 (id 28)"
+  required = req
+  category = "caching"
+  tags = List("caching", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "caching-1-value"
+}
+
+const function cachingNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic caching numeric control variant 1 (id 28)"
+  required = true
+  category = "caching"
+  tags = List("caching", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function cachingToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic caching boolean switch variant 1 (id 28)"
+  category = "caching"
+  tags = List("caching", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "caching-on"
+  falseLabel = "caching-off"
+}
+
+const function cachingPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function cachingTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic caching text field variant 2 (id 29)"
+  required = req
+  category = "caching"
+  tags = List("caching", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "caching-2-value"
+}
+
+const function cachingNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic caching numeric control variant 2 (id 29)"
+  required = true
+  category = "caching"
+  tags = List("caching", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function cachingToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic caching boolean switch variant 2 (id 29)"
+  category = "caching"
+  tags = List("caching", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "caching-on"
+  falseLabel = "caching-off"
+}
+
+const function cachingPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function cachingTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic caching text field variant 3 (id 30)"
+  required = req
+  category = "caching"
+  tags = List("caching", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "caching-3-value"
+}
+
+const function cachingNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic caching numeric control variant 3 (id 30)"
+  required = true
+  category = "caching"
+  tags = List("caching", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function cachingToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic caching boolean switch variant 3 (id 30)"
+  category = "caching"
+  tags = List("caching", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "caching-on"
+  falseLabel = "caching-off"
+}
+
+const function cachingPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: identity ===
+const function identityTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic identity text field variant 1 (id 31)"
+  required = req
+  category = "identity"
+  tags = List("identity", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "identity-1-value"
+}
+
+const function identityNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic identity numeric control variant 1 (id 31)"
+  required = true
+  category = "identity"
+  tags = List("identity", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function identityToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic identity boolean switch variant 1 (id 31)"
+  category = "identity"
+  tags = List("identity", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "identity-on"
+  falseLabel = "identity-off"
+}
+
+const function identityPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function identityTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic identity text field variant 2 (id 32)"
+  required = req
+  category = "identity"
+  tags = List("identity", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "identity-2-value"
+}
+
+const function identityNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic identity numeric control variant 2 (id 32)"
+  required = true
+  category = "identity"
+  tags = List("identity", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function identityToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic identity boolean switch variant 2 (id 32)"
+  category = "identity"
+  tags = List("identity", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "identity-on"
+  falseLabel = "identity-off"
+}
+
+const function identityPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function identityTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic identity text field variant 3 (id 33)"
+  required = req
+  category = "identity"
+  tags = List("identity", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "identity-3-value"
+}
+
+const function identityNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic identity numeric control variant 3 (id 33)"
+  required = true
+  category = "identity"
+  tags = List("identity", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function identityToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic identity boolean switch variant 3 (id 33)"
+  category = "identity"
+  tags = List("identity", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "identity-on"
+  falseLabel = "identity-off"
+}
+
+const function identityPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: governance ===
+const function governanceTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic governance text field variant 1 (id 34)"
+  required = req
+  category = "governance"
+  tags = List("governance", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "governance-1-value"
+}
+
+const function governanceNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic governance numeric control variant 1 (id 34)"
+  required = true
+  category = "governance"
+  tags = List("governance", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function governanceToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic governance boolean switch variant 1 (id 34)"
+  category = "governance"
+  tags = List("governance", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "governance-on"
+  falseLabel = "governance-off"
+}
+
+const function governancePolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function governanceTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic governance text field variant 2 (id 35)"
+  required = req
+  category = "governance"
+  tags = List("governance", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "governance-2-value"
+}
+
+const function governanceNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic governance numeric control variant 2 (id 35)"
+  required = true
+  category = "governance"
+  tags = List("governance", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function governanceToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic governance boolean switch variant 2 (id 35)"
+  category = "governance"
+  tags = List("governance", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "governance-on"
+  falseLabel = "governance-off"
+}
+
+const function governancePolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function governanceTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic governance text field variant 3 (id 36)"
+  required = req
+  category = "governance"
+  tags = List("governance", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "governance-3-value"
+}
+
+const function governanceNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic governance numeric control variant 3 (id 36)"
+  required = true
+  category = "governance"
+  tags = List("governance", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function governanceToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic governance boolean switch variant 3 (id 36)"
+  category = "governance"
+  tags = List("governance", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "governance-on"
+  falseLabel = "governance-off"
+}
+
+const function governancePolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: lifecycle ===
+const function lifecycleTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic lifecycle text field variant 1 (id 37)"
+  required = req
+  category = "lifecycle"
+  tags = List("lifecycle", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "lifecycle-1-value"
+}
+
+const function lifecycleNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic lifecycle numeric control variant 1 (id 37)"
+  required = true
+  category = "lifecycle"
+  tags = List("lifecycle", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function lifecycleToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic lifecycle boolean switch variant 1 (id 37)"
+  category = "lifecycle"
+  tags = List("lifecycle", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "lifecycle-on"
+  falseLabel = "lifecycle-off"
+}
+
+const function lifecyclePolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function lifecycleTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic lifecycle text field variant 2 (id 38)"
+  required = req
+  category = "lifecycle"
+  tags = List("lifecycle", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "lifecycle-2-value"
+}
+
+const function lifecycleNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic lifecycle numeric control variant 2 (id 38)"
+  required = true
+  category = "lifecycle"
+  tags = List("lifecycle", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function lifecycleToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic lifecycle boolean switch variant 2 (id 38)"
+  category = "lifecycle"
+  tags = List("lifecycle", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "lifecycle-on"
+  falseLabel = "lifecycle-off"
+}
+
+const function lifecyclePolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function lifecycleTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic lifecycle text field variant 3 (id 39)"
+  required = req
+  category = "lifecycle"
+  tags = List("lifecycle", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "lifecycle-3-value"
+}
+
+const function lifecycleNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic lifecycle numeric control variant 3 (id 39)"
+  required = true
+  category = "lifecycle"
+  tags = List("lifecycle", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function lifecycleToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic lifecycle boolean switch variant 3 (id 39)"
+  category = "lifecycle"
+  tags = List("lifecycle", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "lifecycle-on"
+  falseLabel = "lifecycle-off"
+}
+
+const function lifecyclePolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: resilience ===
+const function resilienceTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic resilience text field variant 1 (id 40)"
+  required = req
+  category = "resilience"
+  tags = List("resilience", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "resilience-1-value"
+}
+
+const function resilienceNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic resilience numeric control variant 1 (id 40)"
+  required = true
+  category = "resilience"
+  tags = List("resilience", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function resilienceToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic resilience boolean switch variant 1 (id 40)"
+  category = "resilience"
+  tags = List("resilience", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "resilience-on"
+  falseLabel = "resilience-off"
+}
+
+const function resiliencePolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function resilienceTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic resilience text field variant 2 (id 41)"
+  required = req
+  category = "resilience"
+  tags = List("resilience", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "resilience-2-value"
+}
+
+const function resilienceNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic resilience numeric control variant 2 (id 41)"
+  required = true
+  category = "resilience"
+  tags = List("resilience", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function resilienceToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic resilience boolean switch variant 2 (id 41)"
+  category = "resilience"
+  tags = List("resilience", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "resilience-on"
+  falseLabel = "resilience-off"
+}
+
+const function resiliencePolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function resilienceTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic resilience text field variant 3 (id 42)"
+  required = req
+  category = "resilience"
+  tags = List("resilience", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "resilience-3-value"
+}
+
+const function resilienceNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic resilience numeric control variant 3 (id 42)"
+  required = true
+  category = "resilience"
+  tags = List("resilience", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function resilienceToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic resilience boolean switch variant 3 (id 42)"
+  category = "resilience"
+  tags = List("resilience", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "resilience-on"
+  falseLabel = "resilience-off"
+}
+
+const function resiliencePolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+
+// === Category DSL builders & validators: observability ===
+const function observabilityTextField1(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic observability text field variant 1 (id 43)"
+  required = req
+  category = "observability"
+  tags = List("observability", "v1", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "observability-1-value"
+}
+
+const function observabilityNumberField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic observability numeric control variant 1 (id 43)"
+  required = true
+  category = "observability"
+  tags = List("observability", "v1", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function observabilityToggleField1(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic observability boolean switch variant 1 (id 43)"
+  category = "observability"
+  tags = List("observability", "v1", "toggle")
+  defaultValue = defVal
+  trueLabel = "observability-on"
+  falseLabel = "observability-off"
+}
+
+const function observabilityPolicyCheck1(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function observabilityTextField2(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic observability text field variant 2 (id 44)"
+  required = req
+  category = "observability"
+  tags = List("observability", "v2", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "observability-2-value"
+}
+
+const function observabilityNumberField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic observability numeric control variant 2 (id 44)"
+  required = true
+  category = "observability"
+  tags = List("observability", "v2", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function observabilityToggleField2(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic observability boolean switch variant 2 (id 44)"
+  category = "observability"
+  tags = List("observability", "v2", "toggle")
+  defaultValue = defVal
+  trueLabel = "observability-on"
+  falseLabel = "observability-off"
+}
+
+const function observabilityPolicyCheck2(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+const function observabilityTextField3(
+  k: Identifier,
+  lbl: String,
+  defVal: String,
+  req: Boolean,
+  maxLen: Int
+): TextField = new TextField {
+  key = k
+  label = lbl
+  description = "Synthetic observability text field variant 3 (id 45)"
+  required = req
+  category = "observability"
+  tags = List("observability", "v3", "text")
+  defaultValue = defVal
+  minLength = if (req) 1 else 0
+  maxLength = maxLen
+  pattern = "^[A-Za-z0-9_.:/@ -]*$"
+  placeholder = "observability-3-value"
+}
+
+const function observabilityNumberField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Int,
+  minV: Int,
+  maxV: Int,
+  unitLabel: String
+): NumberField = new NumberField {
+  key = k
+  label = lbl
+  description = "Synthetic observability numeric control variant 3 (id 45)"
+  required = true
+  category = "observability"
+  tags = List("observability", "v3", "numeric")
+  defaultValue = defVal
+  minValue = minV
+  maxValue = maxV
+  step = 1
+  unit = unitLabel
+}
+
+const function observabilityToggleField3(
+  k: Identifier,
+  lbl: String,
+  defVal: Boolean
+): ToggleField = new ToggleField {
+  key = k
+  label = lbl
+  description = "Synthetic observability boolean switch variant 3 (id 45)"
+  category = "observability"
+  tags = List("observability", "v3", "toggle")
+  defaultValue = defVal
+  trueLabel = "observability-on"
+  falseLabel = "observability-off"
+}
+
+const function observabilityPolicyCheck3(
+  keyName: String,
+  numVal: Int,
+  enabledFlag: Boolean
+): Boolean =
+  !keyName.isEmpty && numVal >= 0 && (enabledFlag || numVal <= 1024)
+// === Generic typed builders for select, multiselect, secret, duration, host, tagmap, matrix, repeat ===
+
+const function makeSelectField(
+  k: Identifier,
+  lbl: String,
+  cat: String,
+  opts: List<String>,
+  defVal: String
+): SelectField = new SelectField {
+  key = k
+  label = lbl
+  category = cat
+  tags = List(cat, "select")
+  options = opts.toListing()
+  defaultValue = defVal
+}
+
+const function makeMultiSelectField(
+  k: Identifier,
+  lbl: String,
+  cat: String,
+  opts: List<String>,
+  defVals: List<String>,
+  maxSel: Int
+): MultiSelectField = new MultiSelectField {
+  key = k
+  label = lbl
+  category = cat
+  tags = List(cat, "multiselect")
+  options = opts.toListing()
+  defaultValues = defVals
+  maxSelections = maxSel
+}
+
+const function makeSecretField(
+  k: Identifier,
+  lbl: String,
+  cat: String,
+  defVal: String
+): SecretField = new SecretField {
+  key = k
+  label = lbl
+  category = cat
+  tags = List(cat, "secret")
+  defaultValue = defVal
+}
+
+const function makeDurationField(
+  k: Identifier,
+  lbl: String,
+  cat: String,
+  defVal: DurationLiteral,
+  minS: Int,
+  maxS: Int
+): DurationField = new DurationField {
+  key = k
+  label = lbl
+  category = cat
+  tags = List(cat, "duration")
+  defaultValue = defVal
+  minSeconds = minS
+  maxSeconds = maxS
+}
+
+const function makeHostField(
+  k: Identifier,
+  lbl: String,
+  cat: String,
+  defVal: EndpointHost,
+  port: Int
+): HostField = new HostField {
+  key = k
+  label = lbl
+  category = cat
+  tags = List(cat, "host")
+  defaultValue = defVal
+  defaultPort = port
+}
+
+const function makeTagMapField(
+  k: Identifier,
+  lbl: String,
+  cat: String,
+  entries: Map<String, String>
+): TagMapField = new TagMapField {
+  key = k
+  label = lbl
+  category = cat
+  tags = List(cat, "tagmap")
+  defaultEntries = entries
+}
+
+const function makeMatrixField(
+  k: Identifier,
+  lbl: String,
+  cat: String,
+  rowNames: List<Identifier>,
+  colNames: List<Identifier>,
+  defCell: String
+): MatrixField = new MatrixField {
+  key = k
+  label = lbl
+  category = cat
+  tags = List(cat, "matrix")
+  rows = rowNames.toListing()
+  columns = colNames.toListing()
+  defaultCell = defCell
+}
+
+const function makeRepeatField(
+  k: Identifier,
+  lbl: String,
+  cat: String,
+  tpl: List<FieldNode>,
+  maxIt: Int
+): RepeatGroupField = new RepeatGroupField {
+  key = k
+  label = lbl
+  category = cat
+  tags = List(cat, "repeat")
+  maxItems = maxIt
+  itemTemplate = tpl.toListing()
+}
+
+const function makeSection(
+  k: Identifier,
+  lbl: String,
+  cat: String,
+  items: List<FieldNode>
+): SectionField = new SectionField {
+  key = k
+  label = lbl
+  category = cat
+  tags = List(cat, "section")
+  children = items.toListing()
+}

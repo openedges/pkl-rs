@@ -383,7 +383,7 @@ impl Vm {
     fn class_declaration(&self, class: ObjectId) -> Result<Declaration, RuntimeError> {
         let prototype = self.heap.get_class(class)?.prototype;
         let object = self.heap.get(prototype)?;
-        if let Some(code) = object.declaration_code {
+        if let Some(code) = object.declaration_code() {
             return self.declaration(prototype, code);
         }
         let class_def = self.heap.class_definition(class)?;
@@ -407,12 +407,11 @@ impl Vm {
     }
     fn alias_declaration(&self, alias: ObjectId) -> Result<Declaration, RuntimeError> {
         let object = self.heap.get(alias)?;
-        if let Some(code) = object.declaration_code {
+        if let Some(code) = object.declaration_code() {
             return self.declaration(alias, code);
         }
         let qualified = object
-            .type_alias
-            .as_ref()
+            .type_alias()
             .ok_or_else(|| invalid("alias declaration name"))?;
         let qualified_text = crate::source::SourceText::from(qualified);
         let name = qualified_text
@@ -907,6 +906,15 @@ impl Vm {
             Data::Module(module) => self.reflection_module_field(module, name, run)?,
             Data::Class(class) => self.reflection_class_field(class, name, run)?,
             Data::TypeAlias(alias) => {
+                if !self.program.base_full_metadata_loaded
+                    && self
+                        .heap
+                        .get(alias)?
+                        .type_alias()
+                        .is_some_and(|t| t.starts_with("pkl.base#"))
+                {
+                    self.ensure_base_full_metadata()?;
+                }
                 let declaration = self.alias_declaration(alias)?;
                 match name {
                     "reflectee" => run.values.push(Value::TypeAlias(alias)),
@@ -1065,16 +1073,15 @@ impl Vm {
                 declaration.syntax.recipe,
                 DeclarationRecipe::Class { .. } | DeclarationRecipe::TypeAlias { .. }
             ) {
-                Ok(object.annotations.to_vec())
+                Ok(object.annotations().to_vec())
             } else {
                 Ok(object
-                    .member_annotations
-                    .get(&code)
+                    .member_annotations_get(&code)
                     .cloned()
                     .unwrap_or_default())
             }
         } else {
-            Ok(object.annotations.to_vec())
+            Ok(object.annotations().to_vec())
         }
     }
 
@@ -1110,10 +1117,18 @@ impl Vm {
             let object = self.heap.get(module)?;
             (
                 object.module_unit,
-                object.annotations.clone(),
+                object.annotations().to_vec(),
                 object.parent,
             )
         };
+        if !self.program.base_full_metadata_loaded
+            && let Some(uid) = unit_id
+            && self.program.units.get(uid.0 as usize).is_some_and(|unit| {
+                unit.standard_library && unit.singleton_cache_key == Some("pkl:base")
+            })
+        {
+            self.ensure_base_full_metadata()?;
+        }
         let unit = unit_id
             .and_then(|unit| self.program.units.get(unit.0 as usize))
             .ok_or_else(|| invalid("module mirror unit"))?;
@@ -1173,7 +1188,7 @@ impl Vm {
                     },
                 }));
             }
-            "annotations" => run.sequence(annotations.into_vec()),
+            "annotations" => run.sequence(annotations),
             "modifiers" => run.values.push(self.reflection_modifier_set(
                 if unit_mode == modules::ModuleMode::Amends {
                     0
@@ -1342,6 +1357,26 @@ impl Vm {
         run: &mut Run,
     ) -> Result<(), RuntimeError> {
         let prototype = self.heap.get_class(class)?.prototype;
+        if !self.program.base_full_metadata_loaded {
+            let is_base_class = if self.heap.get(prototype)?.is_module {
+                self.heap
+                    .get(prototype)?
+                    .module_unit
+                    .and_then(|uid| self.program.units.get(uid.0 as usize))
+                    .is_some_and(|unit| {
+                        unit.standard_library && unit.singleton_cache_key == Some("pkl:base")
+                    })
+            } else {
+                self.heap
+                    .class_definition(class)
+                    .ok()
+                    .and_then(|def| def.origin_uri.as_ref())
+                    .is_some_and(|uri| uri.as_str() == Some("pkl:base"))
+            };
+            if is_base_class {
+                self.ensure_base_full_metadata()?;
+            }
+        }
         if self.heap.get(prototype)?.is_module
             && matches!(
                 name,
@@ -1508,7 +1543,7 @@ impl Vm {
         for class in chain {
             let owner = self.heap.get_class(class)?.prototype;
             let object = self.heap.get(owner)?;
-            let declarations = if object.builtin_type.is_some() {
+            let declarations = if object.builtin_type().is_some() {
                 let class_def = self.heap.class_definition(class)?;
                 let uri = class_def
                     .origin_uri
@@ -1845,7 +1880,7 @@ output {
         };
         assert_eq!(
             String::from_utf8(bytes.to_vec()).unwrap(),
-            "https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L995|https://github.com/apple/pkl/blob/0.33.0/stdlib/base.pkl#L1600|custom://transformed"
+            "https://github.com/apple/pkl/blob/0.33.1/stdlib/base.pkl#L995|https://github.com/apple/pkl/blob/0.33.1/stdlib/base.pkl#L1600|custom://transformed"
         );
         assert_eq!(host_transformed_uris, vec!["file:///reflect-loc-test.pkl"]);
         session.close();

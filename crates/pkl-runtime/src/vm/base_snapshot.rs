@@ -13,20 +13,20 @@ use std::sync::OnceLock;
 pub(super) struct BaseSnapshot {
     program: Arc<Program>,
     heap: crate::heap::FrozenBaseHeap,
-    modules_stdlib: modules::ModuleCache,
+    modules_stdlib: Arc<modules::ModuleCache>,
     modules_original: modules::ModuleCache,
     modules_resolved: modules::ModuleCache,
-    class_singletons: BTreeMap<usize, ObjectId>,
-    builtin_classes: BTreeMap<classes::BuiltinClass, ObjectId>,
+    class_singletons: Arc<BTreeMap<usize, ObjectId>>,
+    builtin_classes: Arc<BTreeMap<classes::BuiltinClass, ObjectId>>,
     builtin_fast_classes: FastBuiltinClasses,
-    alias_singletons: BTreeMap<usize, ObjectId>,
+    alias_singletons: Arc<BTreeMap<usize, ObjectId>>,
     empty_collections: [Option<ObjectId>; 3],
     empty_objects: [Option<ObjectId>; 3],
     resolved_declarations:
-        crate::heap::FastMap<(usize, ObjectId), type_resolution::DeclarationValue>,
-    type_parent_defaults: crate::heap::FastMap<(usize, usize), Value>,
+        Arc<crate::heap::FastMap<(usize, ObjectId), type_resolution::DeclarationValue>>,
+    type_parent_defaults: Arc<crate::heap::FastMap<(usize, usize), Value>>,
     executable_roots: ExecutableRoots,
-    unowned_declaration_roots: Vec<Value>,
+    unowned_declaration_roots: Arc<Vec<Value>>,
     declaration_roots_dirty: bool,
     declaration_roots_lens: (usize, usize, usize, usize, usize, usize),
 }
@@ -66,6 +66,9 @@ fn build_base_snapshot() -> BaseSnapshot {
         Some(Arc::new(std::mem::take(&mut program_mut.alias_definitions)));
     program_mut.base_class_declarations = Some(Arc::new(std::mem::take(
         &mut program_mut.class_declarations,
+    )));
+    program_mut.base_constraint_origins = Some(Arc::new(std::mem::take(
+        &mut program_mut.constraint_origins,
     )));
     program_mut.module_name = PklString::default();
     program_mut.module_template = None;
@@ -163,6 +166,7 @@ impl Vm {
             cached_module_uris: BTreeSet::new(),
             last_warm_module: None,
             fast_int_cache: FastIntCache::default(),
+            pure_shallow_blocks: crate::heap::FastMap::default(),
             fast_int_captured: Vec::new(),
             fast_int_vals: Vec::new(),
             fast_int_locals: Vec::new(),

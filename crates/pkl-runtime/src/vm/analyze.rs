@@ -11,10 +11,13 @@ use crate::modules::{
 };
 use std::collections::VecDeque;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 enum Stage {
     Analyze,
-    Glob { base_uri: PklString },
+    Glob {
+        base_uri: PklString,
+        site: Option<crate::modules::analyze::ImportSite>,
+    },
     Module,
     GraphClass,
     ImportClass,
@@ -79,6 +82,12 @@ impl Run {
     }
     pub(super) fn awaiting_host(&self) -> bool {
         self.pending.is_some()
+    }
+    pub(super) fn active_glob_site(&self) -> Option<&crate::modules::analyze::ImportSite> {
+        match &self.stage {
+            Stage::Glob { site, .. } => site.as_ref().filter(|s| !s.parent_clause),
+            _ => None,
+        }
     }
     fn key(&self, key: &ModuleKey) -> Result<ModuleKey, RuntimeError> {
         let mut result = key.clone();
@@ -324,12 +333,13 @@ impl Vm {
                         unit: unit_id,
                         member_block: 0,
                     };
-                    self.frames[index].pc = self.frames[index].pc.max(1) + 1;
+                    let site = run.analysis.as_ref().and_then(|a| a.active_glob_site());
                     run.stage = Stage::Glob {
                         base_uri: glob.base_uri,
+                        site,
                     };
                     self.frames[index].analysis = Some(run);
-                    return self.begin_glob(spec, glob.authored);
+                    return self.begin_glob_uncached(spec, glob.authored);
                 }
                 match run
                     .analysis
@@ -363,14 +373,25 @@ impl Vm {
                     AnalysisPoll::Closed => return Err(invalid("closed analysis resumed")),
                 }
             }
-            Stage::Glob { base_uri } => {
+            Stage::Glob { base_uri, .. } => {
                 let mapping = self.pop()?.as_object()?;
                 let mut matched_uris = Vec::new();
                 let object = self.heap.get(mapping)?;
                 let is_package_base =
                     base_uri.starts_with("package:") || base_uri.starts_with("projectpackage:");
                 for member in &object.collection_members {
-                    if let Value::String(path) = &member.key {
+                    // Apple Pkl 0.33.1 (#1992): glob mappings preserve the exact resolved
+                    // element URI in `object.glob.entries` (e.g. `projectpackage://...` for
+                    // `@dep/...` dependency-notation globs), while `member.key` keeps the
+                    // authored display key (`@dep/...`).
+                    if let Some(uri) = object
+                        .glob()
+                        .map(|v| v.as_ref())
+                        .and_then(|payload| payload.entries.get(&member.name))
+                        .cloned()
+                    {
+                        matched_uris.push(uri);
+                    } else if let Value::String(path) = &member.key {
                         let uri = if is_package_base && !path.contains(":") {
                             crate::host::resources::resolve_authored_resource_uri(
                                 path,
@@ -518,7 +539,7 @@ impl Vm {
         Ok(())
     }
 }
-fn attach_analysis_site_frame(
+pub(super) fn attach_analysis_site_frame(
     error: &mut RuntimeError,
     site: Option<&crate::modules::analyze::ImportSite>,
     root: Option<&BlockMetadata>,
@@ -616,9 +637,7 @@ fn analysis_error(failure: AnalysisFailure, root: Option<&BlockMetadata>) -> Run
             }
             error
         }
-        FailureCause::Host(
-            host_err @ ModuleHostError::SecurityManagerException { message: Some(msg) },
-        ) if msg.starts_with("Refusing to ") => {
+        FailureCause::Host(host_err @ ModuleHostError::SecurityManagerException { .. }) => {
             let display_uri = failure
                 .site
                 .as_ref()

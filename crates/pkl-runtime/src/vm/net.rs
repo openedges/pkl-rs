@@ -1456,7 +1456,7 @@ impl Vm {
             ("rawFragment", opt_val(&parsed.fragment)),
         ];
         let id = self.instantiate_typed(class_id, properties)?;
-        self.heap.get_mut(id)?.parsed_url = Some(Arc::new(parsed));
+        self.heap.get_mut(id)?.cold_mut().parsed_url = Some(Arc::new(parsed));
         Ok(Value::Object(id))
     }
 
@@ -1679,7 +1679,7 @@ impl Vm {
             }
             Operation::Authority => {
                 let url = self.this_receiver()?.as_object()?;
-                if let Some(parsed) = self.heap.get(url)?.parsed_url.clone() {
+                if let Some(parsed) = self.heap.get(url)?.parsed_url() {
                     let result = match parsed.authority() {
                         Some(auth) => Value::String(auth),
                         None => Value::Null,
@@ -1702,7 +1702,7 @@ impl Vm {
             | Operation::PathSegments
             | Operation::QueryParameters => {
                 let url = self.this_receiver()?.as_object()?;
-                if let Some(parsed) = self.heap.get(url)?.parsed_url.clone() {
+                if let Some(parsed) = self.heap.get(url)?.parsed_url().cloned() {
                     let result = self.finish_single_prop_parsed(operation, &parsed)?;
                     self.stack.push(result);
                     return Ok(());
@@ -1714,7 +1714,7 @@ impl Vm {
             }
             Operation::ToString => {
                 let url = self.this_receiver()?.as_object()?;
-                if let Some(parsed) = self.heap.get(url)?.parsed_url.clone() {
+                if let Some(parsed) = self.heap.get(url)?.parsed_url().cloned() {
                     self.stack.push(Value::String(parsed.serialize()));
                     return Ok(());
                 }
@@ -1725,7 +1725,7 @@ impl Vm {
             }
             Operation::Normalized => {
                 let url = self.this_receiver()?.as_object()?;
-                if let Some(parsed) = self.heap.get(url)?.parsed_url.clone() {
+                if let Some(parsed) = self.heap.get(url)?.parsed_url().cloned() {
                     let obj = self.create_url_object(normalize_url(&parsed))?;
                     self.stack.push(obj);
                     return Ok(());
@@ -1740,7 +1740,7 @@ impl Vm {
                 let args = self.net_args(1)?;
                 match &args[0] {
                     Value::String(ref_str) => {
-                        if let Some(base) = self.heap.get(url)?.parsed_url.clone() {
+                        if let Some(base) = self.heap.get(url)?.parsed_url().cloned() {
                             let reference = parse_url(ref_str)
                                 .map_err(|hint| cannot_parse_url_error(ref_str, hint))?;
                             let obj = self.resolve_parsed_urls(&base, &reference)?;
@@ -1758,8 +1758,8 @@ impl Vm {
                     }
                     Value::Object(other) => {
                         let other = *other;
-                        let base_cached = self.heap.get(url)?.parsed_url.clone();
-                        let other_cached = self.heap.get(other)?.parsed_url.clone();
+                        let base_cached = self.heap.get(url)?.parsed_url().cloned();
+                        let other_cached = self.heap.get(other)?.parsed_url().cloned();
                         if let (Some(base), Some(reference)) =
                             (base_cached.as_ref(), other_cached.as_ref())
                         {
@@ -1793,8 +1793,8 @@ impl Vm {
                 let url = self.this_receiver()?.as_object()?;
                 let args = self.net_args(1)?;
                 let other = args[0].as_object()?;
-                let left_cached = self.heap.get(url)?.parsed_url.clone();
-                let right_cached = self.heap.get(other)?.parsed_url.clone();
+                let left_cached = self.heap.get(url)?.parsed_url().cloned();
+                let right_cached = self.heap.get(other)?.parsed_url().cloned();
                 if let (Some(left), Some(right)) = (left_cached.as_ref(), right_cached.as_ref()) {
                     self.stack.push(Value::Bool(is_equivalent_url(left, right)));
                     return Ok(());
@@ -1989,7 +1989,7 @@ impl Vm {
                     let obj = state.object;
                     let parsed = state.clone().finish();
                     let serialized = parsed.serialize();
-                    self.heap.get_mut(obj)?.parsed_url = Some(Arc::new(parsed));
+                    self.heap.get_mut(obj)?.cold_mut().parsed_url = Some(Arc::new(parsed));
                     self.stack.push(Value::String(serialized));
                     return Ok(());
                 }
@@ -2015,7 +2015,7 @@ impl Vm {
                     let obj = state.object;
                     let parsed = state.clone().finish();
                     let normalized = normalize_url(&parsed);
-                    self.heap.get_mut(obj)?.parsed_url = Some(Arc::new(parsed));
+                    self.heap.get_mut(obj)?.cold_mut().parsed_url = Some(Arc::new(parsed));
                     let result = self.create_url_object(normalized)?;
                     self.stack.push(result);
                     return Ok(());
@@ -2042,7 +2042,8 @@ impl Vm {
                     let obj = base.object;
                     let parsed_base = base.clone().finish();
                     let ref_str = ref_str.clone();
-                    self.heap.get_mut(obj)?.parsed_url = Some(Arc::new(parsed_base.clone()));
+                    self.heap.get_mut(obj)?.cold_mut().parsed_url =
+                        Some(Arc::new(parsed_base.clone()));
                     let reference = parse_url(&ref_str)
                         .map_err(|hint| cannot_parse_url_error(&ref_str, hint))?;
                     let result = self.resolve_parsed_urls(&parsed_base, &reference)?;
@@ -2070,14 +2071,14 @@ impl Vm {
                     }
                     let obj = state.object;
                     let parsed = state.clone().finish();
-                    self.heap.get_mut(obj)?.parsed_url = Some(Arc::new(parsed.clone()));
+                    self.heap.get_mut(obj)?.cold_mut().parsed_url = Some(Arc::new(parsed.clone()));
                     if let Some(parsed_base) = base.take() {
                         let result = self.resolve_parsed_urls(&parsed_base, &parsed)?;
                         self.stack.push(result);
                         return Ok(());
                     }
                     let other_id = *other;
-                    if let Some(other_cached) = self.heap.get(other_id)?.parsed_url.clone() {
+                    if let Some(other_cached) = self.heap.get(other_id)?.parsed_url().cloned() {
                         let result = self.resolve_parsed_urls(&parsed, &other_cached)?;
                         self.stack.push(result);
                         return Ok(());
@@ -2107,14 +2108,14 @@ impl Vm {
                     }
                     let obj = state.object;
                     let parsed = state.clone().finish();
-                    self.heap.get_mut(obj)?.parsed_url = Some(Arc::new(parsed.clone()));
+                    self.heap.get_mut(obj)?.cold_mut().parsed_url = Some(Arc::new(parsed.clone()));
                     if let Some(parsed_left) = left.take() {
                         self.stack
                             .push(Value::Bool(is_equivalent_url(&parsed_left, &parsed)));
                         return Ok(());
                     }
                     let other_id = *other;
-                    if let Some(other_cached) = self.heap.get(other_id)?.parsed_url.clone() {
+                    if let Some(other_cached) = self.heap.get(other_id)?.parsed_url().cloned() {
                         self.stack
                             .push(Value::Bool(is_equivalent_url(&parsed, &other_cached)));
                         return Ok(());

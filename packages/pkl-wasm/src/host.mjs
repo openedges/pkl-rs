@@ -1,9 +1,24 @@
 import { PklError, toPklError } from './errors.mjs';
-import { fileUriToPath, isUnderRootDir, normalizeVfsPath, pathToFileUri } from './vfs.mjs';
+import {
+  collapseUnescapedGlobstar,
+  compileGlobSegment,
+  encodeUriPath,
+  fileUriToPath,
+  fileUriToRawPath,
+  hasUnescapedGlobstar,
+  isUnderRootDir,
+  normalizeVfsPath,
+  pathToFileUri,
+  percentDecodeUtf8,
+  validateGlobPattern,
+} from './vfs.mjs';
 
 const U64_MAX = 18446744073709551615n;
+const MAX_SAFE_INT_BIG = 9007199254740991n;
 const MAX_TIMER_DELAY_MS = 2_147_483_647n;
 const DEFAULT_POLL_BUDGET = 65536;
+const MACROTASK_SLICE_MS = 16;
+const HAS_PERF_NOW = typeof performance !== 'undefined' && typeof performance.now === 'function';
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
@@ -42,20 +57,50 @@ export function normalizeTimeoutMs(value, label = 'timeoutMs') {
 
 /**
  * Returns a strictly monotonic 64-bit millisecond timestamp (`BigInt`).
- * @param {{ last: bigint }} state
+ * @param {{ last: bigint, lastNum?: number }} state
  * @returns {bigint}
  */
 export function monotonicNowMs(state) {
-  const rawMs =
-    typeof performance !== 'undefined' && typeof performance.now === 'function'
-      ? Math.floor(performance.now())
-      : Date.now();
-  const current = BigInt(Math.max(0, rawMs));
-  if (current < state.last) {
-    return state.last;
+  const rawMs = HAS_PERF_NOW ? Math.floor(performance.now()) : Date.now();
+  const clamped = rawMs > 0 ? rawMs : 0;
+  let lastBig = state.last;
+  if (state.lastNum !== undefined && state.lastNum > 0) {
+    const numBig = BigInt(state.lastNum);
+    if (numBig > lastBig) lastBig = numBig;
+  }
+  const current = BigInt(clamped);
+  if (current < lastBig) {
+    state.last = lastBig;
+    return lastBig;
   }
   state.last = current;
+  if (clamped <= Number.MAX_SAFE_INTEGER) {
+    state.lastNum = clamped;
+  }
   return current;
+}
+
+/**
+ * Returns a strictly monotonic millisecond timestamp as a JS `number` when within
+ * `0..=Number.MAX_SAFE_INTEGER` (hitting Rust's zero-allocation `f64` fast path)
+ * and seamlessly promotes to a 64-bit `BigInt` above `2^53 - 1`.
+ * @param {{ last: bigint, lastNum?: number }} state
+ * @returns {number | bigint}
+ */
+export function monotonicNowMsJs(state) {
+  const rawMs = HAS_PERF_NOW ? Math.floor(performance.now()) : Date.now();
+  const clamped = rawMs > 0 ? rawMs : 0;
+  if (state.last <= MAX_SAFE_INT_BIG && clamped <= Number.MAX_SAFE_INTEGER) {
+    let prev = state.lastNum !== undefined ? state.lastNum : Number(state.last);
+    if (state.last > 0n) {
+      const lb = Number(state.last);
+      if (lb > prev) prev = lb;
+    }
+    const next = clamped >= prev ? clamped : prev;
+    state.lastNum = next;
+    return next;
+  }
+  return monotonicNowMs(state);
 }
 
 /**
@@ -236,12 +281,19 @@ export function buildRustHostConfig(options = {}) {
       resourceReaders,
       useColor: resolveColorOption(options.color),
       powerAssertions: Boolean(options.powerAssertions),
+      pollBudget:
+        typeof options.pollBudget === 'number' &&
+        Number.isInteger(options.pollBudget) &&
+        options.pollBudget >= 256 &&
+        options.pollBudget <= 1_048_576
+          ? options.pollBudget
+          : DEFAULT_POLL_BUDGET,
     },
   };
 }
 
 /**
- * Formats a millisecond timeout matching Pkl 0.33.0's `format_timeout_message`.
+ * Formats a millisecond timeout matching Pkl 0.33.1's `format_timeout_message`.
  * @param {bigint} timeoutMs
  * @returns {string}
  */
@@ -300,18 +352,15 @@ export async function driveWasmSession({
   isAnalyzer = false,
   onCapturedLog = undefined,
 }) {
-  /** @type {Map<string, AbortController>} */
-  const inFlight = new Map();
+  /** @type {Map<string, AbortController> | null} */
+  let inFlight = null;
   let abortedKind = /** @type {"cancelled" | "closed" | "timeout" | null} */ (null);
   let timerId = /** @type {any} */ (null);
   let rejectAbort = /** @type {((err: Error) => void) | null} */ (null);
-  const abortPromise = new Promise((_, reject) => {
-    rejectAbort = reject;
-  });
-  // Prevent unhandled rejection when abort fires outside a pending Promise.race.
-  abortPromise.catch(() => {});
-  const startNow = monotonicNowMs(clockState);
-  const deadline = timeoutMs !== null ? startNow + timeoutMs : null;
+  let abortPromise = /** @type {Promise<never> | null} */ (null);
+  const pollBudget = hostHooks?.pollBudget ?? DEFAULT_POLL_BUDGET;
+  const deadline =
+    timeoutMs !== null ? monotonicNowMs(clockState) + timeoutMs : null;
 
   const makeAbortError = (kind) => {
     if (kind === 'timeout') {
@@ -323,21 +372,39 @@ export async function driveWasmSession({
     return new PklError('Evaluation was cancelled.', 'cancelled');
   };
 
+  const getAbortPromise = () => {
+    if (abortPromise === null) {
+      abortPromise = new Promise((_, reject) => {
+        rejectAbort = reject;
+      });
+      // Prevent unhandled rejection when abort fires outside a pending Promise.race.
+      abortPromise.catch(() => {});
+    }
+    return abortPromise;
+  };
+
   const abortAllInFlight = () => {
+    if (abortedKind === null && (inFlight === null || inFlight.size === 0)) {
+      return;
+    }
     if (typeof wasmObj.drainCancelledOperations === 'function') {
       const drained = wasmObj.drainCancelledOperations();
-      for (const tok of drained) {
-        const ctrl = inFlight.get(tok);
-        if (ctrl) {
-          ctrl.abort();
-          inFlight.delete(tok);
+      if (inFlight !== null) {
+        for (const tok of drained) {
+          const ctrl = inFlight.get(tok);
+          if (ctrl) {
+            ctrl.abort();
+            inFlight.delete(tok);
+          }
         }
       }
     }
-    for (const ctrl of inFlight.values()) {
-      ctrl.abort();
+    if (inFlight !== null) {
+      for (const ctrl of inFlight.values()) {
+        ctrl.abort();
+      }
+      inFlight.clear();
     }
-    inFlight.clear();
   };
 
   const triggerAbort = (kind) => {
@@ -404,23 +471,37 @@ export async function driveWasmSession({
   let completedCleanly = false;
   try {
     throwIfAborted();
-    armTimer();
+    if (deadline !== null) {
+      armTimer();
+    }
 
     let yieldCounter = 0;
+    let lastMacroYieldMs = HAS_PERF_NOW ? performance.now() : Date.now();
     while (true) {
       throwIfAborted();
-      const now = monotonicNowMs(clockState);
-      if (deadline !== null && now >= deadline) {
-        triggerAbort('timeout');
-        throwIfAborted();
+      let event;
+      if (isAnalyzer) {
+        if (deadline !== null && monotonicNowMs(clockState) >= deadline) {
+          triggerAbort('timeout');
+          throwIfAborted();
+        }
+        event = wasmObj.poll();
+      } else {
+        const now = monotonicNowMsJs(clockState);
+        if (deadline !== null && (typeof now === 'bigint' ? now : BigInt(now)) >= deadline) {
+          triggerAbort('timeout');
+          throwIfAborted();
+        }
+        event = wasmObj.poll(now, pollBudget);
       }
-
-      const event = isAnalyzer ? wasmObj.poll() : wasmObj.poll(now, DEFAULT_POLL_BUDGET);
 
       if (event.kind === 'yielded') {
         yieldCounter += 1;
-        if (yieldCounter % 4 === 0) {
+        const nowPerf = HAS_PERF_NOW ? performance.now() : Date.now();
+        if (nowPerf - lastMacroYieldMs >= MACROTASK_SLICE_MS || yieldCounter >= 32) {
+          yieldCounter = 0;
           await yieldEventLoop();
+          lastMacroYieldMs = HAS_PERF_NOW ? performance.now() : Date.now();
         } else {
           await Promise.resolve();
         }
@@ -441,6 +522,9 @@ export async function driveWasmSession({
         );
       }
 
+      if (inFlight === null) {
+        inFlight = new Map();
+      }
       await Promise.race([
         dispatchSuspendEvent({
           event,
@@ -452,8 +536,9 @@ export async function driveWasmSession({
           onCapturedLog,
           isAborted: () => abortedKind !== null,
         }),
-        abortPromise,
+        getAbortPromise(),
       ]);
+      lastMacroYieldMs = HAS_PERF_NOW ? performance.now() : Date.now();
     }
   } catch (err) {
     if (abortedKind !== null) {
@@ -498,7 +583,7 @@ async function dispatchSuspendEvent({
   const controller = new AbortController();
   inFlight.set(token, controller);
 
-  const now = () => monotonicNowMs(clockState);
+  const now = () => monotonicNowMsJs(clockState);
   const passNow = (fn, ...args) => (isAnalyzer ? fn(...args) : fn(...args, now()));
 
   try {
@@ -641,7 +726,11 @@ async function dispatchSuspendEvent({
       }
       case 'resolveAnalysisGlob': {
         try {
-          const matched = await resolveAnalysisGlobPattern(event.patternUri, hostHooks);
+          const matched = await resolveAnalysisGlobPattern(
+            event.patternUri,
+            hostHooks,
+            isAborted,
+          );
           if (!isAborted()) {
             wasmObj.completeAnalysisGlob(matched);
           }
@@ -652,7 +741,11 @@ async function dispatchSuspendEvent({
               wasmObj.rejectAnalysisGlob('capability-unavailable', msg, err.capability ?? 'nativeFs');
             } else {
               const errKind =
-                err instanceof PklError && err.kind === 'security' ? 'security' : 'io';
+                err instanceof PklError && err.kind === 'security'
+                  ? 'security'
+                  : err instanceof PklError && err.kind === 'evaluation'
+                    ? 'eval'
+                    : 'io';
               wasmObj.rejectAnalysisGlob(errKind, msg, null);
             }
           }
@@ -1038,10 +1131,287 @@ function safeErrMessage(err) {
   }
 }
 
-async function resolveAnalysisGlobPattern(patternUri, hostHooks) {
+const MAX_ANALYSIS_GLOB_LIST_CALLS = 16384;
+
+function segmentHasGlobWildcard(seg) {
+  let escaped = false;
+  for (let i = 0; i < seg.length; i += 1) {
+    const ch = seg[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+    } else if (ch === '*' || ch === '?' || ch === '[' || ch === '{') {
+      return true;
+    }
+  }
+  return false;
+}
+
+function unescapeGlobLiteral(seg) {
+  let out = '';
+  let escaped = false;
+  for (let i = 0; i < seg.length; i += 1) {
+    const ch = seg[i];
+    if (escaped) {
+      out += ch;
+      escaped = false;
+    } else if (ch === '\\') {
+      escaped = true;
+    } else {
+      out += ch;
+    }
+  }
+  if (escaped) out += '\\';
+  return out;
+}
+
+async function resolveCustomReaderAnalysisGlob(patternUri, scheme, reader, isAborted = null) {
+  const aborted = () => Boolean(isAborted && isAborted());
+  if (aborted()) return [];
+  if (!reader.isGlobbable) {
+    throw new PklError(
+      `Cannot glob \`${patternUri}\`: custom module reader for scheme \`${scheme}:\` is not globbable.`,
+      'evaluation',
+    );
+  }
+  if (typeof reader.listElements !== 'function') {
+    throw new PklError(
+      `Cannot glob \`${patternUri}\`: custom module reader for scheme \`${scheme}:\` does not implement \`listElements\`.`,
+      'evaluation',
+    );
+  }
+  const colonIdx = patternUri.indexOf(':');
+  let afterScheme = patternUri.slice(colonIdx + 1);
+  const hashIdx = afterScheme.indexOf('#');
+  if (hashIdx >= 0) afterScheme = afterScheme.slice(0, hashIdx);
+  const queryIdx = afterScheme.indexOf('?');
+  if (queryIdx >= 0) afterScheme = afterScheme.slice(0, queryIdx);
+
+  if (!reader.hasHierarchicalUris) {
+    const decoded = percentDecodeUtf8(afterScheme);
+    validateGlobPattern(decoded);
+    if (aborted()) return [];
+    const baseUri = patternUri.slice(0, colonIdx + 1);
+    const elems = (await reader.listElements(baseUri)) || [];
+    if (aborted()) return [];
+    const matcher = compileGlobSegment(collapseUnescapedGlobstar(decoded));
+    const out = new Set();
+    for (const elem of elems) {
+      if (!elem || elem.isDirectory || typeof elem.name !== 'string') continue;
+      if (matcher(elem.name)) {
+        out.add(`${baseUri}${encodeUriPath(elem.name)}`);
+      }
+    }
+    return Array.from(out).sort();
+  }
+
+  let uriPrefix;
+  let pathPart;
+  if (afterScheme.startsWith('//')) {
+    const afterSlashes = afterScheme.slice(2);
+    const slashIdx = afterSlashes.indexOf('/');
+    const authority = slashIdx >= 0 ? afterSlashes.slice(0, slashIdx) : afterSlashes;
+    uriPrefix = `${patternUri.slice(0, colonIdx)}://${authority}`;
+    pathPart = slashIdx >= 0 ? afterSlashes.slice(slashIdx) : '/';
+  } else {
+    uriPrefix = patternUri.slice(0, colonIdx + 1);
+    pathPart = afterScheme;
+  }
+
+  const decodedPath = percentDecodeUtf8(pathPart);
+  validateGlobPattern(decodedPath);
+  const rawSegs = decodedPath.split('/');
+  const segs = [];
+  for (let i = 0; i < rawSegs.length; i += 1) {
+    const s = rawSegs[i];
+    if (s === '' || s === '.') continue;
+    if (s === '..') {
+      if (segs.length > 0 && !segmentHasGlobWildcard(segs[segs.length - 1])) {
+        segs.pop();
+      } else {
+        throw new PklError(
+          `Invalid glob pattern \`${patternUri}\`: cannot traverse above root.`,
+          'evaluation',
+        );
+      }
+    } else {
+      segs.push(s);
+    }
+  }
+
+  const buildUri = (dirSegs, trailingSlash) => {
+    if (dirSegs.length === 0) return `${uriPrefix}/`;
+    const encoded = dirSegs.map((s) => encodeUriPath(s)).join('/');
+    return `${uriPrefix}/${encoded}${trailingSlash ? '/' : ''}`;
+  };
+
+  /** @type {Map<string, Array<{ name: string, isDirectory: boolean }>>} */
+  const listCache = new Map();
+  let listCalls = 0;
+  const listDir = async (dirSegs) => {
+    if (aborted()) return [];
+    const uri = buildUri(dirSegs, true);
+    const cached = listCache.get(uri);
+    if (cached !== undefined) return cached;
+    listCalls += 1;
+    if (listCalls > MAX_ANALYSIS_GLOB_LIST_CALLS) {
+      throw new PklError(
+        `Glob pattern \`${patternUri}\` exceeded maximum directory listing limit (${MAX_ANALYSIS_GLOB_LIST_CALLS}).`,
+        'evaluation',
+      );
+    }
+    const raw = await reader.listElements(uri);
+    if (aborted()) return [];
+    const entries = Array.isArray(raw) ? raw : [];
+    listCache.set(uri, entries);
+    return entries;
+  };
+
+  /** @type {Set<string>} */
+  const results = new Set();
+
+  const walk = async (dirSegs, segIdx) => {
+    if (aborted() || segIdx >= segs.length) {
+      return;
+    }
+    const seg = segs[segIdx];
+    const isLast = segIdx === segs.length - 1;
+
+    if (seg === '**') {
+      const queue = [dirSegs];
+      const seenDirs = new Set([buildUri(dirSegs, true)]);
+      while (queue.length > 0 && !aborted()) {
+        const cur = queue.shift();
+        const entries = await listDir(cur);
+        if (aborted()) return;
+        for (const entry of entries) {
+          if (aborted()) return;
+          if (!entry || typeof entry.name !== 'string') continue;
+          if (entry.isDirectory) {
+            const nextDir = [...cur, entry.name];
+            const nextKey = buildUri(nextDir, true);
+            if (!seenDirs.has(nextKey)) {
+              seenDirs.add(nextKey);
+              queue.push(nextDir);
+            }
+            if (!isLast) {
+              await walk(nextDir, segIdx + 1);
+              if (aborted()) return;
+            }
+          } else if (isLast) {
+            results.add(buildUri([...cur, entry.name], false));
+          }
+        }
+      }
+      return;
+    }
+
+    if (hasUnescapedGlobstar(seg)) {
+      const nameMatcher = compileGlobSegment(collapseUnescapedGlobstar(seg));
+      const queue = [dirSegs];
+      const seenDirs = new Set([buildUri(dirSegs, true)]);
+      while (queue.length > 0 && !aborted()) {
+        const cur = queue.shift();
+        const entries = await listDir(cur);
+        if (aborted()) return;
+        for (const entry of entries) {
+          if (aborted()) return;
+          if (!entry || typeof entry.name !== 'string') continue;
+          if (entry.isDirectory) {
+            const nextDir = [...cur, entry.name];
+            const nextKey = buildUri(nextDir, true);
+            if (!seenDirs.has(nextKey)) {
+              seenDirs.add(nextKey);
+              queue.push(nextDir);
+            }
+            if (!isLast && nameMatcher(entry.name)) {
+              await walk(nextDir, segIdx + 1);
+              if (aborted()) return;
+            }
+          } else if (isLast && nameMatcher(entry.name)) {
+            results.add(buildUri([...cur, entry.name], false));
+          }
+        }
+      }
+      return;
+    }
+
+    if (!segmentHasGlobWildcard(seg)) {
+      const lit = unescapeGlobLiteral(seg);
+      if (isLast) {
+        if (aborted()) return;
+        const candUri = buildUri([...dirSegs, lit], false);
+        if (typeof reader.hasElement === 'function') {
+          if (await reader.hasElement(candUri)) {
+            if (aborted()) return;
+            results.add(candUri);
+          }
+        } else {
+          const entries = await listDir(dirSegs);
+          if (aborted()) return;
+          if (entries.some((e) => e && !e.isDirectory && e.name === lit)) {
+            results.add(candUri);
+          }
+        }
+      } else {
+        await walk([...dirSegs, lit], segIdx + 1);
+      }
+      return;
+    }
+
+    const matcher = compileGlobSegment(seg);
+    const entries = await listDir(dirSegs);
+    if (aborted()) return;
+    for (const entry of entries) {
+      if (aborted()) return;
+      if (!entry || typeof entry.name !== 'string' || !matcher(entry.name)) continue;
+      if (isLast) {
+        if (!entry.isDirectory) {
+          results.add(buildUri([...dirSegs, entry.name], false));
+        }
+      } else if (entry.isDirectory) {
+        await walk([...dirSegs, entry.name], segIdx + 1);
+        if (aborted()) return;
+      }
+    }
+  };
+
+  await walk([], 0);
+  return aborted() ? [] : Array.from(results).sort();
+}
+
+async function resolveAnalysisGlobPattern(patternUri, hostHooks, isAborted = null) {
   // Security checks on `patternUri` and each returned URI are enforced once in Rust
   // (`WasmImportAnalyzer::poll` and `WasmImportAnalyzer::complete_analysis_glob`).
-  if (patternUri.toLowerCase().startsWith('file:')) {
+  const colonIdx = patternUri.indexOf(':');
+  const scheme = colonIdx > 0 ? patternUri.slice(0, colonIdx).toLowerCase() : '';
+
+  if (scheme === 'projectpackage') {
+    throw new PklError(
+      `Cannot glob \`${patternUri}\`: \`projectpackage:\` project dependency resolution is unavailable in Wasm.`,
+      'capability-unavailable',
+      'projectResolution',
+    );
+  }
+  if (scheme === 'modulepath' || scheme === 'jar') {
+    throw new PklError(
+      `Cannot glob \`${patternUri}\`: \`${scheme}:\` classpath/JAR module loading is unavailable in Wasm.`,
+      'capability-unavailable',
+      'modulePathJar',
+    );
+  }
+
+  const customReader = (hostHooks.moduleReaders || []).find(
+    (r) => String(r.scheme).toLowerCase() === scheme,
+  );
+  if (customReader) {
+    return resolveCustomReaderAnalysisGlob(patternUri, scheme, customReader, isAborted);
+  }
+
+  if (scheme === 'file') {
     if (!hostHooks.vfs) {
       throw new PklError(
         `Cannot glob \`${patternUri}\`: native filesystem is unavailable in Wasm.`,
@@ -1049,13 +1419,26 @@ async function resolveAnalysisGlobPattern(patternUri, hostHooks) {
         'nativeFs',
       );
     }
-    const vfsPattern = fileUriToPath(patternUri);
+    const rawPath = fileUriToRawPath(patternUri);
+    // Validate glob syntax before path normalization so cross-`/` braces like
+    // `{../secret,top}.pkl` are rejected cleanly rather than silently dropped.
+    validateGlobPattern(rawPath);
+    const vfsPattern = normalizeVfsPath(rawPath);
     const rootDir = hostHooks.rootDir ?? hostHooks.vfs.rootDir;
     const matchedPaths = hostHooks.vfs
       .glob(vfsPattern)
       .filter((p) => !rootDir || isUnderRootDir(p, rootDir));
     return matchedPaths.map((p) => pathToFileUri(p));
   }
+
+  if (scheme === 'package' && !hostHooks.packageTransport && !hostHooks.httpFetch) {
+    throw new PklError(
+      `Cannot glob \`${patternUri}\`: package fetch requires \`packageTransport\` or \`httpFetch\` in Wasm.`,
+      'capability-unavailable',
+      'nativeHttp',
+    );
+  }
+
   throw new PklError(
     `Unsupported glob pattern in import analyzer: \`${patternUri}\``,
     'evaluation',

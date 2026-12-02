@@ -741,6 +741,11 @@ impl CustomModuleReader for JsModuleReaderAdapter {
         self.spec.has_fragment_paths
     }
 
+    fn exclusive_hierarchical_custom_scheme(&self) -> Option<&str> {
+        (self.spec.has_hierarchical_uris && !self.spec.has_fragment_paths)
+            .then_some(self.spec.scheme.as_str())
+    }
+
     fn resolve_module(
         &self,
         uri: &PklString,
