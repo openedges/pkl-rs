@@ -509,15 +509,23 @@ mod tests {
             assert_eq!(err.kind(), crate::PklErrorKind::Security);
         }
 
-        // 5. P2: Leading `..` in `projectpackage://` fragment is preserved and fails confinement.
+        // 5. P2: Leading `..` in `projectpackage://` fragment clamps at virtual package root `/`
+        //    per upstream Apple Pkl 0.33.1 `Dependency.java:55-68` (never escaping `pkg_dep`),
+        //    while escaping symlinks inside `pkg_dep` still fail confinement.
         let pkg_app = base.join("pkg_app");
         let pkg_dep = base.join("pkg_dep");
         std::fs::create_dir_all(&pkg_app).unwrap();
         std::fs::create_dir_all(&pkg_dep).unwrap();
+        std::fs::write(base.join("outside_pkg.pkl"), "secret = true\n").unwrap();
         std::fs::write(pkg_dep.join("one.pkl"), "x = 1\n").unwrap();
         std::fs::write(
-            pkg_app.join("escape_pkg.pkl"),
+            pkg_app.join("clamped_pkg.pkl"),
             "import* \"projectpackage://example.com/a@1.0.0#/../one.pkl\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            pkg_app.join("escape_parent_pkg.pkl"),
+            "import* \"projectpackage://example.com/a@1.0.0#/../outside_pkg.pkl\"\n",
         )
         .unwrap();
         let pkg_deps = ProjectDependencies::builder(&pkg_app)
@@ -528,13 +536,74 @@ mod tests {
             .with_project_dependencies(pkg_deps)
             .build()
             .unwrap();
-        let esc_pkg_uri = ModuleSource::path(pkg_app.join("escape_pkg.pkl"))
+        let clamped_pkg_uri = ModuleSource::path(pkg_app.join("clamped_pkg.pkl"))
             .get_uri()
             .to_string();
-        let pkg_err = analyzer_pkg
-            .import_graph([esc_pkg_uri.as_str()])
-            .expect_err("leading .. in projectpackage fragment must fail confinement");
-        assert_eq!(pkg_err.kind(), crate::PklErrorKind::Security);
+        let g_clamped = analyzer_pkg
+            .import_graph([clamped_pkg_uri.as_str()])
+            .expect("leading .. in projectpackage fragment clamps to package root");
+        let canon_dep_one =
+            pkl_host_native::path_to_file_uri(&pkg_dep.join("one.pkl").canonicalize().unwrap())
+                .to_java_utf8();
+        assert_eq!(
+            g_clamped
+                .resolved_imports
+                .get("projectpackage://example.com/a@1.0.0#/../one.pkl")
+                .map(String::as_str),
+            Some(canon_dep_one.as_str()),
+            "leading .. must clamp inside pkg_dep"
+        );
+        let escape_parent_uri = ModuleSource::path(pkg_app.join("escape_parent_pkg.pkl"))
+            .get_uri()
+            .to_string();
+        let g_escape = analyzer_pkg
+            .import_graph([escape_parent_uri.as_str()])
+            .expect("clamped glob targeting absent file inside pkg_dep yields empty matches");
+        assert!(
+            g_escape.imports[&escape_parent_uri].is_empty(),
+            "leading .. glob must clamp inside pkg_dep and never match sibling outside_pkg.pkl: {g_escape:?}"
+        );
+        assert!(
+            !g_escape
+                .resolved_imports
+                .values()
+                .any(|v| v.contains("outside_pkg.pkl")),
+            "leading .. glob must never resolve outside_pkg.pkl: {g_escape:?}"
+        );
+        std::fs::write(
+            pkg_app.join("escape_direct_pkg.pkl"),
+            "import \"projectpackage://example.com/a@1.0.0#/../outside_pkg.pkl\"\n",
+        )
+        .unwrap();
+        let escape_direct_uri = ModuleSource::path(pkg_app.join("escape_direct_pkg.pkl"))
+            .get_uri()
+            .to_string();
+        assert!(
+            analyzer_pkg
+                .import_graph([escape_direct_uri.as_str()])
+                .is_err(),
+            "direct leading .. import must never read sibling file outside pkg_dep"
+        );
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(
+                base.join("outside_pkg.pkl").canonicalize().unwrap(),
+                pkg_dep.join("sym_escape.pkl"),
+            )
+            .unwrap();
+            std::fs::write(
+                pkg_app.join("sym_escape_pkg.pkl"),
+                "import* \"projectpackage://example.com/a@1.0.0#/sym_escape.pkl\"\n",
+            )
+            .unwrap();
+            let sym_escape_uri = ModuleSource::path(pkg_app.join("sym_escape_pkg.pkl"))
+                .get_uri()
+                .to_string();
+            let sym_err = analyzer_pkg
+                .import_graph([sym_escape_uri.as_str()])
+                .expect_err("escaping symlink inside local projectpackage must fail confinement");
+            assert_eq!(sym_err.kind(), crate::PklErrorKind::Security);
+        }
 
         // 6. P2: Invalid glob syntax (cross-`/` braces, nested braces, unclosed `[`, POSIX class,
         //    extglob, bad escapes) rejected cleanly.
