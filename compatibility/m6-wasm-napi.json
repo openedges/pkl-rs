@@ -458,7 +458,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-host-native/src/driver.rs",
-          "sha256": "ea821c627cf207a8ec18ad5ab458666833dcc8a120e2f1acba2f0b8f490b15a6",
+          "sha256": "e8d03c1261fb2905fbd0a535842f68aefc7c129a1d9bf3bb56937fbe7fd62b22",
           "symbol": "NativeHost"
         },
         {

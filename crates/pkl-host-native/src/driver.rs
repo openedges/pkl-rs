@@ -2880,8 +2880,32 @@ impl NativeHost {
                     ),
                 });
             };
-            let (entry, resolved_asset) =
-                mgr.resolve_dependency_notation(base_str, base_is_hierarchical, authored_str)?;
+            // Project directories loaded via `Project::load_from_path` are canonicalized
+            // (`std::fs::canonicalize`, expanding Windows 8.3 short paths such as `RUNNER~1`
+            // and macOS `/var` -> `/private/var`), whereas `analyzeImportGraph` preserves the
+            // caller's authored `file:` root URI. Canonicalize `base_uri` when needed so
+            // equivalent filesystem aliases within the project still match `mgr.has_uri(...)`
+            // without admitting files outside the project tree.
+            let canonical_base = if !mgr.has_uri(base_str) && base_str.starts_with("file:") {
+                crate::fs::file_uri_to_path(base_uri).ok().and_then(|path| {
+                    std::fs::canonicalize(&path)
+                        .ok()
+                        .or_else(|| {
+                            let parent = path.parent()?;
+                            let name = path.file_name()?;
+                            Some(std::fs::canonicalize(parent).ok()?.join(name))
+                        })
+                        .map(|canon| crate::fs::path_to_file_uri(&canon).to_java_utf8())
+                })
+            } else {
+                None
+            };
+            let effective_base = canonical_base.as_deref().unwrap_or(base_str);
+            let (entry, resolved_asset) = mgr.resolve_dependency_notation(
+                effective_base,
+                base_is_hierarchical,
+                authored_str,
+            )?;
             let target = entry
                 .package_uri()
                 .to_project_package_uri()
@@ -5200,5 +5224,99 @@ mod security_surrogate_tests {
         )
         .unwrap();
         assert!(!host_arb.can_use_pure_standard_host());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_dependency_resolution_canonicalizes_aliased_file_base_uri() {
+        use pkl_runtime::packages::PackageUri;
+        use pkl_runtime::packages::project::{
+            DeclaredDependenciesTree, ProjectDependenciesManager, ProjectDeps,
+        };
+
+        let base = std::env::temp_dir().join(format!(
+            "pkl-driver-alias-proj-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let real_root = base.join("real");
+        let app_dir = real_root.join("app");
+        let dep_dir = real_root.join("dep_a");
+        let outside_dir = base.join("outside");
+        let alias_root = base.join("alias");
+        std::fs::create_dir_all(&app_dir).unwrap();
+        std::fs::create_dir_all(dep_dir.join("mods")).unwrap();
+        std::fs::create_dir_all(&outside_dir).unwrap();
+        std::fs::write(dep_dir.join("mods").join("one.pkl"), "x = 1\n").unwrap();
+        std::fs::write(app_dir.join("glob.pkl"), "import* \"@a/mods/*.pkl\"\n").unwrap();
+        std::fs::write(outside_dir.join("out.pkl"), "import* \"@a/mods/*.pkl\"\n").unwrap();
+        std::os::unix::fs::symlink(&real_root, &alias_root).unwrap();
+
+        let canon_app = std::fs::canonicalize(&app_dir).unwrap();
+        let project_file_uri =
+            crate::fs::path_to_file_uri(&canon_app.join("PklProject")).to_java_utf8();
+        let local_deps = vec![(
+            "a".to_string(),
+            DeclaredDependenciesTree {
+                package_uri: Some(PackageUri::parse("package://example.com/a@1.0.0").unwrap()),
+                project_file_uri: crate::fs::path_to_file_uri(
+                    &std::fs::canonicalize(&dep_dir).unwrap().join("PklProject"),
+                )
+                .to_java_utf8(),
+                remote_dependencies: Vec::new(),
+                local_dependencies: Vec::new(),
+            },
+        )];
+        let declared = DeclaredDependenciesTree {
+            package_uri: None,
+            project_file_uri: project_file_uri.clone(),
+            remote_dependencies: Vec::new(),
+            local_dependencies: local_deps,
+        };
+        let deps = ProjectDeps::parse(
+            r#"{"schemaVersion":1,"resolvedDependencies":{"package://example.com/a@1":{"type":"local","uri":"projectpackage://example.com/a@1.0.0","path":"../dep_a"}}}"#,
+            &format!("{project_file_uri}.deps.json"),
+        )
+        .unwrap();
+        let mgr = ProjectDependenciesManager::with_deps(declared, canon_app, deps).unwrap();
+
+        let host = NativeHost::new(NativeHostConfig {
+            project_dependencies: Some(mgr),
+            ..Default::default()
+        })
+        .unwrap();
+
+        // Aliased path inside project (mirrors Windows 8.3 `RUNNER~1` or macOS `/var` alias)
+        let aliased_uri = crate::fs::path_to_file_uri(&alias_root.join("app").join("glob.pkl"));
+        let graph = host
+            .analyze_import_graph(vec![aliased_uri.clone()])
+            .expect("aliased file URI inside canonicalized project dir must resolve @dep globs");
+        let node = graph
+            .nodes
+            .iter()
+            .find(|n| n.uri == aliased_uri)
+            .expect("aliased root node present");
+        assert_eq!(
+            node.imports,
+            vec![PklString::from(
+                "projectpackage://example.com/a@1.0.0#/mods/one.pkl"
+            )]
+        );
+
+        // File outside project must still fail confinement even via canonicalization
+        let outside_uri = crate::fs::path_to_file_uri(&outside_dir.join("out.pkl"));
+        let err = host
+            .analyze_import_graph(vec![outside_uri])
+            .expect_err("file outside project must not resolve project dependencies");
+        assert!(
+            format!("{err:?}")
+                .contains("Cannot resolve dependency because there is no project found."),
+            "unexpected error: {err:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
