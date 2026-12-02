@@ -463,7 +463,7 @@
         },
         {
           "path": "crates/pkl/src/analyzer.rs",
-          "sha256": "ce8adf5083a8e40a75033e8bc1b1edec17f2a9996b4df9d4752ec21d22de1e3f",
+          "sha256": "f8c121d4e00ecf217eb5bd9a42498ed7a358b77d4da0e16d24f5475a3f6ea1ca",
           "symbol": "Analyzer"
         },
         {

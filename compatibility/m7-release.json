@@ -401,7 +401,7 @@
       "description": "16 requirement groups, 142 5-lane Rust API, CLI, REPL, server, formatter, and pkldoc cases",
       "manifest": "compatibility/m5-product-tools.json",
       "milestone": "M5",
-      "sha256": "5a8edfebb7b19b52c0a86594e7233c933a170bf693191eaa54e1ad008148f2d0"
+      "sha256": "0ebe4d9d29831a6486411a9a2fe9b10d9aa2e6eed92437554102a940e2d958aa"
     },
     {
       "bytes": 37159,
@@ -437,7 +437,7 @@
       "description": "14 requirement groups, 80 executable + 6 capability-blocked Wasm/N-API & packaging cases",
       "manifest": "compatibility/m6-wasm-napi.json",
       "milestone": "M6",
-      "sha256": "546c0aae71563fade9711952ff6b90b9a74bfe6b62715584235ce4b15fff2e49"
+      "sha256": "d4ccd4fb5e390d51022b357933fd9dbebcb17feb1b44930208f6935afa509641"
     }
   ],
   "requirements": {
@@ -810,8 +810,8 @@
     "compatibility/m2-language.json": "2368f605924607bcfb559cabeba641081e2691d6ac011d31d6ab321b4d0dc08d",
     "compatibility/m3-stdlib-output.json": "593dc9e70810482378b1b775bfb88a7360afad06ae04b8981fefc0d5df5bbffe",
     "compatibility/m4-io-packages.json": "891e33f221a1683963c930c64063c21a95a305b7274b85d581a0c40ebe89fac2",
-    "compatibility/m5-product-tools.json": "5a8edfebb7b19b52c0a86594e7233c933a170bf693191eaa54e1ad008148f2d0",
-    "compatibility/m6-wasm-napi.json": "546c0aae71563fade9711952ff6b90b9a74bfe6b62715584235ce4b15fff2e49",
+    "compatibility/m5-product-tools.json": "0ebe4d9d29831a6486411a9a2fe9b10d9aa2e6eed92437554102a940e2d958aa",
+    "compatibility/m6-wasm-napi.json": "d4ccd4fb5e390d51022b357933fd9dbebcb17feb1b44930208f6935afa509641",
     "compatibility/m7-mappings.json": "d5ff1d6b838582bb46fc26baee0958d7e504851d3d227622c91c3be3ea4506f4",
     "oracle.lock.json": "065ca0b368683e27dc6a1385dfa486a9968e0175fc6439568f7724d5815f9183",
     "references.lock": "18c76468beeab1259ee6205332830d419fe0331ca03719a4770ce2813e58ff86",
