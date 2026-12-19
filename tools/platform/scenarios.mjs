@@ -1,3 +1,4 @@
+import { sequenceDeltas, scalarDeltas } from './java-0.33.2.mjs';
 import { legacyJavaUtf8Observation } from './legacy-java-utf8.mjs';
 import { FakeHostOperations, waitingEvaluation } from './host-adapter.mjs';
 import { classPublicationCases } from './class-publication-cases.mjs';
@@ -68,221 +69,46 @@ export async function scenarios(api, { legacyUtf8Observations = [] } = {}) {
       '–– Pkl Error ––\nDivision by zero.\n\n1 | result = 1 ~/ 0\n             ^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n');
     eq(api.evaluateLanguage('result = "한글🙂"', uri, 'm2-platform', 'result'), '한글🙂');
   });
-  await check('m2-class-publication-sequences', () => {
-    for (const fixture of classPublicationCases) {
-      // Run each list twice on fresh evaluators. Within a list, every failure
-      // and retry shares one evaluator/module and the original call ordering.
-      for (let repetition = 0; repetition < 2; repetition++) {
-        const actual = api.evaluateLanguageSequence(fixture.source,
-          'file:///m2-platform.pkl', 'm2-platform', fixture.expressions, false);
-        eq(actual.length, fixture.expected.length);
-        for (let index = 0; index < actual.length; index++) {
-          eq(actual[index], fixture.expected[index]);
-        }
-      }
+  // Each repetition starts fresh. Failures and retries within it share one evaluator.
+  function checkSequence(fixture, {uri, moduleName, powerAssertions}) {
+    const delta = sequenceDeltas[fixture.id];
+    for (let repetition = 0; repetition < 2; repetition++) {
+      const actual = api.evaluateLanguageSequence(fixture.source, uri, moduleName,
+        fixture.expressions, powerAssertions);
+      eq(actual.length, fixture.expected.length);
+      for (let i = 0; i < actual.length; i++) eq(actual[i], delta?.[i] ?? fixture.expected[i]);
     }
+  }
+  await check('m2-class-publication-sequences', () => {
+    for (const fixture of classPublicationCases) checkSequence(fixture, {
+      uri: 'file:///m2-platform.pkl', moduleName: 'm2-platform', powerAssertions: false,
+    });
   });
-  for (const fixture of typeMetadataCases) {
-    await check(fixture.scenario, () => {
-      for (let repetition = 0; repetition < 2; repetition++) {
-        const actual = api.evaluateLanguageSequence(fixture.source,
-          typeMetadataOracle.uri, typeMetadataOracle.moduleName,
-          fixture.expressions, typeMetadataOracle.powerAssertions);
-        eq(actual.length, fixture.expected.length);
-        for (let index = 0; index < actual.length; index++) {
-          eq(actual[index], fixture.expected[index]);
-        }
-      }
-    });
+  for (const [cases, oracle] of [
+    [typeMetadataCases, typeMetadataOracle],
+    [typeResolutionCases, typeResolutionOracle],
+    [recursiveTypesCases, recursiveTypesOracle],
+    [constraintSlotsCases, constraintSlotsOracle],
+  ]) {
+    for (const f of cases) await check(f.scenario, () => checkSequence(f, oracle));
   }
-  for (const fixture of typeResolutionCases) {
-    await check(fixture.scenario, () => {
-      for (let repetition = 0; repetition < 2; repetition++) {
-        const actual = api.evaluateLanguageSequence(fixture.source,
-          typeResolutionOracle.uri, typeResolutionOracle.moduleName,
-          fixture.expressions, typeResolutionOracle.powerAssertions);
-        eq(actual.length, fixture.expected.length);
-        for (let index = 0; index < actual.length; index++) {
-          eq(actual[index], fixture.expected[index]);
-        }
-      }
-    });
-  }
-  for (const fixture of recursiveTypesCases) {
-    await check(fixture.scenario, () => {
-      for (let repetition = 0; repetition < 2; repetition++) {
-        const actual = api.evaluateLanguageSequence(fixture.source,
-          recursiveTypesOracle.uri, recursiveTypesOracle.moduleName,
-          fixture.expressions, recursiveTypesOracle.powerAssertions);
-        eq(actual.length, fixture.expected.length);
-        for (let index = 0; index < actual.length; index++) {
-          eq(actual[index], fixture.expected[index]);
-        }
-      }
-    });
-  }
-  for (const fixture of constraintSlotsCases) {
-    await check(fixture.scenario, () => {
-      for (let repetition = 0; repetition < 2; repetition++) {
-        const actual = api.evaluateLanguageSequence(fixture.source,
-          constraintSlotsOracle.uri, constraintSlotsOracle.moduleName,
-          fixture.expressions, constraintSlotsOracle.powerAssertions);
-        eq(actual.length, fixture.expected.length);
-        for (let index = 0; index < actual.length; index++) {
-          eq(actual[index], fixture.expected[index]);
-        }
-      }
-    });
-  }
-  for (const group of localResolutionGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            localResolutionContext.uri, localResolutionContext.moduleName,
-            fixture.expressions, localResolutionContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
-  }
-  for (const group of genericTypesGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            genericTypesContext.uri, genericTypesContext.moduleName,
-            fixture.expressions, genericTypesContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
-  }
-  for (const group of genericMetadataGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            genericMetadataContext.uri, genericMetadataContext.moduleName,
-            fixture.expressions, genericMetadataContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
-  }
-  for (const group of genericDefaultsGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            genericDefaultsContext.uri, genericDefaultsContext.moduleName,
-            fixture.expressions, genericDefaultsContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
-  }
-  for (const group of genericConstructorsGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            genericConstructorsContext.uri, genericConstructorsContext.moduleName,
-            fixture.expressions, genericConstructorsContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
-  }
-  for (const group of strictMapGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            strictMapContext.uri, strictMapContext.moduleName,
-            fixture.expressions, strictMapContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
-  }
-  for (const group of strictSetGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            strictSetContext.uri, strictSetContext.moduleName,
-            fixture.expressions, strictSetContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
-  }
-  for (const group of collectionTypeGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            collectionTypeContext.uri, collectionTypeContext.moduleName,
-            fixture.expressions, collectionTypeContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
-  }
-  for (const group of frontendDepthGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            frontendDepthContext.uri, frontendDepthContext.moduleName,
-            fixture.expressions, frontendDepthContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
-  }
-  for (const group of stringFrontendGroups) {
-    await check(group.scenario, () => {
-      for (const fixture of group.fixtures) {
-        for (let repetition = 0; repetition < 2; repetition++) {
-          const actual = api.evaluateLanguageSequence(fixture.source,
-            stringFrontendContext.uri, stringFrontendContext.moduleName,
-            fixture.expressions, stringFrontendContext.powerAssertions);
-          eq(actual.length, fixture.expected.length);
-          for (let index = 0; index < actual.length; index++) {
-            eq(actual[index], fixture.expected[index]);
-          }
-        }
-      }
-    });
+  for (const [groups, context] of [
+    [localResolutionGroups, localResolutionContext],
+    [genericTypesGroups, genericTypesContext],
+    [genericMetadataGroups, genericMetadataContext],
+    [genericDefaultsGroups, genericDefaultsContext],
+    [genericConstructorsGroups, genericConstructorsContext],
+    [strictMapGroups, strictMapContext],
+    [strictSetGroups, strictSetContext],
+    [collectionTypeGroups, collectionTypeContext],
+    [frontendDepthGroups, frontendDepthContext],
+    [stringFrontendGroups, stringFrontendContext],
+  ]) {
+    for (const group of groups) {
+      await check(group.scenario, () => {
+        for (const f of group.fixtures) checkSequence(f, context);
+      });
+    }
   }
   await check('m2-lexical-diagnostic-recovery', () => {
     for (let repetition = 0; repetition < 2; repetition++) {
@@ -330,17 +156,19 @@ export async function scenarios(api, { legacyUtf8Observations = [] } = {}) {
   await check('m2-lossless-diagnostic-frame-identity', () => {
     for (let repetition = 0; repetition < 2; repetition++) {
       for (const fixture of diagnosticFrameIdentityCases) {
+        const oracle = scalarDeltas[fixture.id] ?? fixture;
         const evaluate = () => api.evaluateLanguage(fixture.source,
           diagnosticFrameIdentityContext.uri, diagnosticFrameIdentityContext.moduleName,
           fixture.expression);
         let actual, expected;
-        if (Object.hasOwn(fixture, 'expectedError')) {
+        if (Object.hasOwn(oracle, 'expectedError')) {
           let caught;
           try { evaluate(); } catch (error) { caught = error; }
           assert(caught instanceof Error, 'expected a JavaScript Error');
-          actual = caught.message; expected = fixture.expectedError;
-        } else { actual = evaluate(); expected = fixture.expectedValue; }
-        const observation = legacyJavaUtf8Observation(actual, expected);
+          actual = caught.message; expected = oracle.expectedError;
+        } else { actual = evaluate(); expected = oracle.expectedValue; }
+        if (oracle !== fixture) eq(actual, expected);
+        const observation = legacyJavaUtf8Observation(actual, oracle.legacyUtf8 ?? expected);
         legacyUtf8Observations.push({id: fixture.id, repetition, ...observation});
         assert(observation.matches, 'historical Java UTF8 mismatch: ' + fixture.id);
       }
@@ -349,13 +177,14 @@ export async function scenarios(api, { legacyUtf8Observations = [] } = {}) {
   await check('m2-numeric-value-frame-spans', () => {
     for (let repetition = 0; repetition < 2; repetition++) {
       for (const fixture of numericValueFrameCases) {
+        const oracle = scalarDeltas[fixture.id] ?? fixture;
         const evaluate = () => api.evaluateLanguage(fixture.source,
           numericValueFrameContext.uri, numericValueFrameContext.moduleName,
           fixture.expression);
-        if (Object.hasOwn(fixture, 'expectedError')) {
-          throws(evaluate, fixture.expectedError);
+        if (Object.hasOwn(oracle, 'expectedError')) {
+          throws(evaluate, oracle.expectedError);
         } else {
-          eq(evaluate(), fixture.expectedValue);
+          eq(evaluate(), oracle.expectedValue);
         }
       }
     }
@@ -386,13 +215,14 @@ export async function scenarios(api, { legacyUtf8Observations = [] } = {}) {
     // starts a fresh evaluator, including unused-body and accepted controls.
     for (let repetition = 0; repetition < 2; repetition++) {
       for (const fixture of frontendParentCases) {
+        const oracle = scalarDeltas[fixture.id] ?? fixture;
         const evaluate = () => api.evaluateLanguage(fixture.source,
           frontendParentContext.uri, frontendParentContext.moduleName,
           fixture.expression, frontendParentContext.powerAssertions);
-        if (Object.hasOwn(fixture, 'expectedError')) {
-          throws(evaluate, fixture.expectedError);
+        if (Object.hasOwn(oracle, 'expectedError')) {
+          throws(evaluate, oracle.expectedError);
         } else {
-          eq(evaluate(), fixture.expectedValue);
+          eq(evaluate(), oracle.expectedValue);
         }
       }
     }
@@ -503,17 +333,17 @@ export async function scenarios(api, { legacyUtf8Observations = [] } = {}) {
   });
   await check('m2-hashed-key-buckets', () => {
     eq(api.evaluateLanguage("left=new Listing {1;17};right=new Listing {1;17};p=new Mapping {[left]=0};c=(p){[right]=7};result=c.length\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "1");
-    eq(api.evaluateLanguage("left=new Listing {1;17};right=new Listing {1;17};p=new Mapping {[left]=0};c=(p){[right]=7};result=let(wleft=left[1]) c.length\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "2");
+    eq(api.evaluateLanguage("left=new Listing {1;17};right=new Listing {1;17};p=new Mapping {[left]=0};c=(p){[right]=7};result=let(wleft=left[1]) c.length\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "1");
     eq(api.evaluateLanguage("left=new Listing {local x=0+0;x};right=new Listing {0};p=new Mapping {[left]=0};c=(p){[right]=7};result=c.length\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "1");
     eq(api.evaluateLanguage("left=new Listing {local x=0+0;x};right=new Listing {0};p=new Mapping {[right]=0};c=(p){[left]=7};result=c.length\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "2");
     eq(api.evaluateLanguage("p=new Mapping {[new Dynamic {x=1}]=0};c=(p){[new Dynamic {x=1}]=7};result=c.length\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "1");
-    throws(() => api.evaluateLanguage("key=new Listing {local x=1+0;default=(_)->x;0};result=let(index=new Mapping {[key]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}) let(warm=key.default.apply(0)) index[key]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nCannot find key `new Listing { 0 }`.\n\n1 | key=new Listing {local x=1+0;default=(_)->x;0};result=let(index=new Mapping {[key]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}) let(warm=key.default.apply(0)) index[key]\n                                                                                                                                                           ^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | key=new Listing {local x=1+0;default=(_)->x;0};result=let(index=new Mapping {[key]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}) let(warm=key.default.apply(0)) index[key]\n                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result.<let expr> (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
+    eq(api.evaluateLanguage("key=new Listing {local x=1+0;default=(_)->x;0};result=let(index=new Mapping {[key]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}) let(warm=key.default.apply(0)) index[key]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "10");
     eq(api.evaluateLanguage("key=new Listing {local x=1+0;default=(_)->x;2};result=let(index=new Mapping {[key]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}) let(warm=key.default.apply(0)) index[key]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "10");
     eq(api.evaluateLanguage("m=new Mapping {[0.0]=0;[-0.0]=1;[NaN]=2;[Infinity]=3;[-Infinity]=4;[1.0]=5;};result=m[0.0]==0 && m[-0.0]==1 && m[NaN]==2 && m[Infinity]==3 && m[-Infinity]==4 && m[1.0]==5\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "true");
     eq(api.evaluateLanguage("result=new Mapping {[List(0)]=0;[List(32)]=1;[List(64)]=2;[List(96)]=3;[List(128)]=4;[List(160)]=5;[List(192)]=6;[List(224)]=7;[List(256)]=8;[List(288)]=9;[List(320)]=10;[List(352)]=11;[List(384)]=12;[List(416)]=13;[List(448)]=14;[List(480)]=15;[List(512)]=16;[List(544)]=17;[List(576)]=18;[List(608)]=19;[List(640)]=20;[List(672)]=21;[List(704)]=22;}[List(704)]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "22");
     eq(api.evaluateLanguage("left=new Listing {1;17};right=new Listing {1;17};result=let(w=left[1]) new Mapping {[left]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}[right]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "10");
-    throws(() => api.evaluateLanguage("left=new Listing {1;2};right=new Listing {1;2};result=let(w=left[1]) new Mapping {[left]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}[right]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nCannot find key `new Listing { 1; 2 }`.\n\n1 | left=new Listing {1;2};right=new Listing {1;2};result=let(w=left[1]) new Mapping {[left]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}[right]\n                                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | left=new Listing {1;2};right=new Listing {1;2};result=let(w=left[1]) new Mapping {[left]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}[right]\n                                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result.<let expr> (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
-    eq(api.evaluateLanguage("left=new Listing {1;-15};right=new Listing {1;-15};result=let(w=left[1]) let(m=new Mapping {[left]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4;[right]=20}) m[right]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "20");
+    eq(api.evaluateLanguage("left=new Listing {1;2};right=new Listing {1;2};result=let(w=left[1]) new Mapping {[left]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4}[right]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "10");
+    throws(() => api.evaluateLanguage("left=new Listing {1;-15};right=new Listing {1;-15};result=let(w=left[1]) let(m=new Mapping {[left]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4;[right]=20}) m[right]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nDuplicate definition of member `new Listing { 1; -15 }`.\n\n1 | left=new Listing {1;-15};right=new Listing {1;-15};result=let(w=left[1]) let(m=new Mapping {[left]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4;[right]=20}) m[right]\n                                                                                                                                           ^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | left=new Listing {1;-15};right=new Listing {1;-15};result=let(w=left[1]) let(m=new Mapping {[left]=10;[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4;[right]=20}) m[right]\n                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result.<let expr> (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
   });
   await check('m2-cache-fifth-publication', () => {
     eq(api.evaluateLanguage("key=new Listing {throw(\"cache hash\")};p=new Mapping {[key]=9};c=(p) {[\"a\"]=1;[\"b\"]=2;[\"c\"]=3;[\"d\"]=4};result=List(c[key],c[\"a\"],c[\"b\"],c[\"c\"])[3]\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "3");
@@ -522,35 +352,32 @@ export async function scenarios(api, { legacyUtf8Observations = [] } = {}) {
   await check('m2-let-diagnostic-scopes', () => {
     throws(() => api.evaluateLanguage("result: Int(let(_=1) throw(\"wildcard\"))=0\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nwildcard\n\n1 | result: Int(let(_=1) throw(\"wildcard\"))=0\n                         ^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result: Int(let(_=1) throw(\"wildcard\"))=0\n                                            ^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
     throws(() => api.evaluateLanguage("result=let(x=1) (0 as Int(let(_=this) throw(\"wildcard\")))\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nwildcard\n\n1 | result=let(x=1) (0 as Int(let(_=this) throw(\"wildcard\")))\n                                          ^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result=let(x=1) (0 as Int(let(_=this) throw(\"wildcard\")))\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result.<let expr> (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
-    throws(() => api.evaluateLanguage("result: Int(let(_=1) let(x=this) throw(\"named\"))=0\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nnamed\n\n1 | result: Int(let(_=1) let(x=this) throw(\"named\"))=0\n                                     ^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result: Int(let(_=1) let(x=this) throw(\"named\"))=0\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result.<let expr> (file:///m2-platform.pkl)\n\n1 | result: Int(let(_=1) let(x=this) throw(\"named\"))=0\n                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result: Int(let(_=1) let(x=this) throw(\"named\"))=0\n                                                     ^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
+    throws(() => api.evaluateLanguage("result: Int(let(_=1) let(x=this) throw(\"named\"))=0\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nnamed\n\n1 | result: Int(let(_=1) let(x=this) throw(\"named\"))=0\n                                     ^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result: Int(let(_=1) let(x=this) throw(\"named\"))=0\n                                                     ^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
     throws(() => api.evaluateLanguage("result=let(x=1) new Dynamic { y=let(z=2) throw(\"member\") }.y\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nmember\n\n1 | result=let(x=1) new Dynamic { y=let(z=2) throw(\"member\") }.y\n                                             ^^^^^^^^^^^^^^^\nat m2-platform#result.<let expr>.y (file:///m2-platform.pkl)\n\n1 | result=let(x=1) new Dynamic { y=let(z=2) throw(\"member\") }.y\n                                    ^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result.<let expr>.y.<let expr> (file:///m2-platform.pkl)\n\n1 | result=let(x=1) new Dynamic { y=let(z=2) throw(\"member\") }.y\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result=let(x=1) new Dynamic { y=let(z=2) throw(\"member\") }.y\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result.<let expr> (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
     throws(() => api.evaluateLanguage("result=let(x=throw(\"initializer\")) x\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\ninitializer\n\n1 | result=let(x=throw(\"initializer\")) x\n                 ^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
     throws(() => api.evaluateLanguage("module demo.lets\nresult = let (message = \"😀\")\n  throw(message)\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\n😀\n\n3 | throw(message)\n    ^^^^^^^^^^^^^^\nat demo.lets#result (file:///m2-platform.pkl)\n\n2 | result = let (message = \"😀\")\n             ^^^^^^^^^^^^^^^^^^^^\nat demo.lets#result.<let expr> (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
   });
-  // Stage 10 expectations are complete pinned Java captures at this exact URI.
+  // Java 0.33.2 expectations are complete pinned Java captures at this exact URI.
   await check('m2-reference-paths-and-rendering', () => {
-    eq(api.evaluateLanguage("import \"pkl:ref\" as deferred\nclass D extends deferred.Domain {\n  function renderReference(r): String = r.getData() + \"/\" + r.getPath()[0].property + \"[\" + r.getPath()[1].key + \"]\"\n}\nclass Holder { values: Mapping<String, String> = throw(\"referent must stay deferred\") }\nlocal r = deferred.Reference(new D {}, Holder, \"root\").values[\"x\"]\nresult = \"resolved: \\(r)\"\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "resolved: root/values[x]");
+    eq(api.evaluateLanguage("import \"pkl:ref\" as deferred\nclass D extends deferred.AbstractDomain {\n  function renderReference(r): String = r.getData() + \"/\" + r.getPath()[0].property + \"[\" + r.getPath()[1].key + \"]\"\n}\nclass Holder { values: Mapping<String, String> = throw(\"referent must stay deferred\") }\nlocal r = deferred.Reference<D, Holder>(new D {}, \"root\").values[\"x\"]\nresult = \"resolved: \\(r)\"\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "resolved: root/values[x]");
   });
   await check('m2-reference-equality-and-type-checks', () => {
-    eq(api.evaluateLanguage("import \"pkl:ref\"\nclass D extends ref.Domain { function renderReference(r): String = throw(\"comparison must not render\") }\nclass A { value: String(length > 0) = throw(\"left referent must stay deferred\") }\nclass B { value: String = throw(\"right referent must stay deferred\") }\nlocal d = new D {}\nlocal left = ref.Reference(d, A, 42).value\nlocal right = ref.Reference(d, B, 42).value\nresult = left == right && left is ref.Reference<D, String> && left.getPath()[0].isProperty\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "true");
+    eq(api.evaluateLanguage("import \"pkl:ref\"\nclass D extends ref.AbstractDomain { function renderReference(r): String = throw(\"comparison must not render\") }\nclass A { value: String(length > 0) = throw(\"left referent must stay deferred\") }\nclass B { value: String = throw(\"right referent must stay deferred\") }\nlocal d = new D {}\nlocal left = ref.Reference<D, A>(d, 42).value\nlocal right = ref.Reference<D, B>(d, 42).value\nresult = left == right && left is ref.Reference<D, String> && left.getPath()[0].isProperty\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "true");
   });
   await check('m2-reference-stdlib-diagnostics', () => {
-    throws(() => api.evaluateLanguage("import \"pkl:ref\"\nresult = ref.Reference(42, String, null)\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nType constraint `this is Domain` violated.\nValue: 42\n\n49 | domain: D(this is Domain),\n               ^^^^^^^^^^^^^^\nat pkl.ref#Reference (https://github.com/apple/pkl/blob/0.32.0/stdlib/ref.pkl#L49)\n\n2 | result = ref.Reference(42, String, null)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
-    throws(() => api.evaluateLanguage("import \"pkl:ref\"\nclass D extends ref.Domain { function renderReference(r): String = throw(\"domain render failed\") }\nresult = ref.Reference(new D {}, String, null).toString()\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\ndomain render failed\n\n2 | class D extends ref.Domain { function renderReference(r): String = throw(\"domain render failed\") }\n                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#D.renderReference (file:///m2-platform.pkl)\n\n201 | function toString(): String = getDomain().renderReference(this)\n                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat pkl.ref#Reference.toString (https://github.com/apple/pkl/blob/0.32.0/stdlib/ref.pkl#L201)\n\n3 | result = ref.Reference(new D {}, String, null).toString()\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
+    throws(() => api.evaluateLanguage("import \"pkl:ref\"\nresult = ref.Reference<Int, String>(42, null)\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nType constraint `this is AbstractDomain` violated.\nValue: 42\n\n39 | domain: Domain(this is AbstractDomain),\n                    ^^^^^^^^^^^^^^^^^^^^^^\nat pkl.ref#Reference (https://github.com/apple/pkl/blob/0.33.2/stdlib/ref.pkl#L39)\n\n2 | result = ref.Reference<Int, String>(42, null)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
+    throws(() => api.evaluateLanguage("import \"pkl:ref\"\nclass D extends ref.AbstractDomain { function renderReference(r): String = throw(\"domain render failed\") }\nresult = ref.Reference<D, String>(new D {}, null).toString()\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\ndomain render failed\n\n2 | class D extends ref.AbstractDomain { function renderReference(r): String = throw(\"domain render failed\") }\n                                                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#D.renderReference (file:///m2-platform.pkl)\n\n190 | function toString(): String = getDomain().renderReference(this)\n                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat pkl.ref#Reference.toString (https://github.com/apple/pkl/blob/0.33.2/stdlib/ref.pkl#L190)\n\n3 | result = ref.Reference<D, String>(new D {}, null).toString()\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
   });
-  // Complete pinned Java captures: target/m2/stage11-platform-java-01.
   await check("m2-fixed-inheritance-and-virtual-receivers", () => {
     eq(api.evaluateLanguage("open class Base { fixed value: Int = offset + 1; offset: Int = 1 }\nclass Child extends Base { offset = 40 }\nlocal child = new Child {}\nlocal amended = (child) { offset = 41 }\nresult = amended.value\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "42");
   });
-  // Complete pinned Java captures: target/m2/stage11-platform-java-01.
   await check("m2-fixed-reference-declaration-metadata", () => {
-    eq(api.evaluateLanguage("import \"pkl:ref\"\nclass D extends ref.Domain { function renderReference(r): String = throw(\"render must stay deferred\") }\nopen class Base { hidden fixed value: String = throw(\"referent must stay deferred\") }\nclass Child extends Base {}\nlocal r = ref.Reference(new D {}, Child, 42).value\nresult = r is ref.Reference<D, String> && r.getPath()[0].property == \"value\" && r.getData() == 42\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "true");
+    eq(api.evaluateLanguage("import \"pkl:ref\"\nclass D extends ref.AbstractDomain { function renderReference(r): String = throw(\"render must stay deferred\") }\nopen class Base { hidden fixed value: String = throw(\"referent must stay deferred\") }\nclass Child extends Base {}\nlocal r = ref.Reference<D, Child>(new D {}, 42).value\nresult = r is ref.Reference<D, String> && r.getPath()[0].property == \"value\" && r.getData() == 42\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "true");
   });
-  // Complete pinned Java captures: target/m2/stage11-platform-java-01.
   await check("m2-fixed-property-diagnostics", () => {
     throws(() => api.evaluateLanguage("class C { fixed value: Int = 42 }\nresult = new C { value = 1 }.value\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nCannot assign to fixed property `value`.\n\n2 | result = new C { value = 1 }.value\n                     ^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
-    throws(() => api.evaluateLanguage("open class Base { fixed value: Int = 42 }\nclass Child extends Base { value: Int = 1 }\nresult = new Child {}.value\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nMissing modifier `fixed`.\n\n2 | class Child extends Base { value: Int = 1 }\n                               ^^^^^^^^^^\nat m2-platform#Child (file:///m2-platform.pkl)\n\nProperty `value` must be declared fixed, because it overrides a fixed property on parent class `m2-platform#Base`.\n\n3 | result = new Child {}.value\n                 ^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
-    throws(() => api.evaluateLanguage("abstract class C { abstract fixed value: Int = 42 }\nresult = 42\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nAbstract members cannot have a body.\n\n1 | abstract class C { abstract fixed value: Int = 42 }\n                       ^^^^^^^^^^^^^^^^^^^^^^^^^\nat m2-platform#C.value (file:///m2-platform.pkl)\n");
+    throws(() => api.evaluateLanguage("open class Base { fixed value: Int = 42 }\nclass Child extends Base { value: Int = 1 }\nresult = new Child {}.value\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "–– Pkl Error ––\nMissing modifier `fixed`.\n\n2 | class Child extends Base { value: Int = 1 }\n                               ^^^^^^^^^^\nat m2-platform#Child (file:///m2-platform.pkl)\n\nProperty `value` must be declared fixed, because it overrides a fixed property on parent class `m2-platform#Base`.\n\n3 | result = new Child {}.value\n                 ^^^^^\nat m2-platform#result (file:///m2-platform.pkl)\n\n3 | result = new Child {}.value\n             ^^^^^^^^^^^^\nat <unknown> (file:///m2-platform.pkl)\n\n1 | result\n    ^^^^^^\nat  (repl:text)\n");
+    eq(api.evaluateLanguage("abstract class C { abstract fixed value: Int = 42 }\nresult = 42\n", 'file:///m2-platform.pkl', 'm2-platform', 'result', false), "42");
   });
   await check('utf8-utf16-string-boundary', () => {
     for (const value of ['', '한글🙂e\u0301\0\r\n', '𐐀漢字']) eq(api.roundtripString(value), value);

@@ -1,6 +1,22 @@
 # 구현 계획
 
-## 현재 상태 — `v0.33.1` 대규모 성능·메모리 최적화, 최종 `projectpackage:` 루트 클램핑 수정 및 로컬 검증 완료 (`2026-12-02`, 고정 `rustc 1.98.1`, `release_ready: false` [호스티드 CI 7타깃 대기])
+## 현재 상태 — Pkl `0.33.2` 후속 검증 (2026-12-19)
+
+1. [후속 검증 보고서](reports/m7/0.33.2-follow-up.md)에 Java 원본 캡처, 변경 내역, 검증 결과와 작업별 성능을 기록했다. 코드 정리와 함께 별칭 제약, 추상 메서드 진단, 컬렉션 키, 정규식 후방 탐색, Map 변환과 렌더링을 수정했다.
+2. M1의 네이티브·N-API·Chromium 비교는 각각 6,078건을 통과했다. M2 필수 4,720건 중 4,716건과 변형 관계 88건이 통과했다. 순환 진단 차이 1건과 Java 내부 오류 3건은 남아 있다. M3~M6 실행 가능 사례는 통과했다.
+3. 성능 목표는 작업별로 Java를 크게 앞서는 것이다. 정규 비교는 JVM 34건과 공식 네이티브 15건을 모두 통과했다. 56개 모듈 반복 평가 시간은 두 차례 측정에서 16.9~19.4% 줄었지만 여전히 JVM의 3.74~3.78배다. 대규모 입력은 네 작업에서 시간 기준에 미달했다.
+4. 다음 최적화는 56개 모듈 생성의 멤버 강제 평가·값 복제, YAML 변환의 Map 갱신 비용, 정규 비교에서 이전보다 느려진 작업 순으로 진행한다. 같은 입력의 원본 바이트와 작업별 시간·최대 RSS를 함께 확인한다.
+5. 남은 호환성 과제는 M1 하위 VM 진단, M2 순환·토큰·클래스 수명 주기와 Protobuf의 Java 실패 원인 구분, M0 단독 실행 조건 및 플랫폼별 배포 검증이다. 로컬 정규 검증과 배포 판정을 구분하며 현재 `release_ready: false`다.
+
+## 이전 기록 — Pkl `0.33.2` 기준 갱신 및 검증 (2026-12-19)
+
+1. 업스트림 태그와 Pantry 소스, Java 및 네이티브 기준 실행 파일, 표준 라이브러리 25개, Cargo 및 npm 버전을 고정했다.
+2. 제네레이터 바인딩, 타입 검사와 캐시, YAML 최솟값, 렌더링, URI 인코딩, JAR 접근 정책, netrc, 표준 라이브러리와 도움말을 검토하고 회귀 검증을 추가했다.
+3. [0.33.2 검증 보고서](reports/m7/pkl-0.33.2.md)에 전체 결과를 기록했다. 변경된 원본 예제 12개와 M3~M6의 실행 가능한 비교는 통과했다. M2는 필수 4,704건 중 4,406건 통과, 42건 불일치, 256건 기준 결과 오류로 전체 완료 기준에 미달한다.
+4. 정규 M7 성능 기준을 로컬에서 충족했다. 추가 대규모 입력에서는 56개 모듈 생성 작업의 세 실행 방식과 YAML 변환 CLI의 실행 시간이 목표를 넘었다.
+5. 다음 순서는 M1의 과거 기대값과 실제 불일치 구분, M2 매핑과 타입·진단 차이 및 Protobuf 기준 결과 검토, 대규모 생성·변환 최적화와 재측정, 남은 배포 플랫폼 검증이다. 현재 `release_ready: false`다.
+
+## 이전 기록 — `v0.33.1` 대규모 성능·메모리 최적화, 최종 `projectpackage:` 루트 클램핑 수정 및 로컬 검증 완료 (`2026-12-02`, 고정 `rustc 1.98.1`, `release_ready: false` [호스티드 CI 7타깃 대기])
 
 기존 `v0.32.*`/`v0.33.0` 검증 기록(`target/ga-0.32.*`, `target/ga-0.33.0/`, 동결 `tests/fixtures/m2-*` 및 `reports/m0`–`m7`)과 `v0.33.1` 이전 봉인 기록(`target/ga-0.33.1/sealed`, `sealed-v2`, `sealed-v3`, `scale-v3`, `compat-v3`)을 원형 그대로 보존한 상태에서, 코어 VM·메모리 레이아웃·네이티브·JS/Wasm 전면 최적화(Wave 1–6), 100% 합성·익명화 스케일 벤치마크 스위트(`--suite scale`), 도구 Python 3.9–3.14 호환성 및 `tools/oracle.py` 폴백 정비, 그리고 최종 로컬 `projectpackage:` 루트 클램핑 호환성 수정(`crates/pkl-runtime/src/packages/resolver.rs`, `sources_snapshot_sha256=efb27301d2a4170b`)을 완료했다. 유휴 호스트 기준 단일 봉인 번들(**`target/ga-0.33.1/sealed-v3`**, `49dbb14fc4696278`)은 **`m7_manifest.py --local-checkpoint` Exit `0`**(NI `15/15`, Temurin 21 `34/34`, M0 GraalVM `18/18`, 3-브라우저 JS `10/10`, Fuzz `215/215`, Soak `18/18`)을 달성했고, 최종 스냅샷(`efb27301d2a4170b`)에서는 `compat-v4`(M2 `package-project-eval` `71/71`, M3 `recorded-build` `118/118`, M4 `projects-packages-cache` `27/27`)와 `sealed-v4`(무결성·Fuzz `215/215`·Soak `18/18`·3-브라우저 JS `10/10`·스모크 `3/3`·공식 NI `15/15` 전원 통과; `release-audit-local.json`은 동시 호스트 보안/인덱싱 스캔의 `open()` 지연으로 `fresh-evaluator` 4모드만 비통과해 정직하게 **Exit `1`** 기록)를 확보했다. 미검증 교차 OS·호스티드 CI 7타깃(`darwin-x64`, `linux-{x64,arm64}-{gnu,musl}`, `win32-x64-msvc`, `hosted-ci`)은 `v0.33.1` 태그 푸시 시 [.github/workflows/release.yml](.github/workflows/release.yml)에서 빌드·증명된다.
 

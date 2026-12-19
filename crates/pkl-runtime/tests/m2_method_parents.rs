@@ -130,22 +130,32 @@ fn inherited_and_local_methods_keep_their_return_type_owner_and_captures() {
 #[test]
 fn missing_defaults_remain_lazy_and_first_errors_precede_amendment_members() {
     for ty in ["Int", "Any", "String", "C | Int", "A", "Abstract"] {
-        let prefix = "class C {}\nabstract class Abstract {}\ntypealias A = unknown\n";
+        let prefix = "module test\nclass C {}\nabstract class Abstract {}\ntypealias A = unknown\n";
         let unused = format!("{prefix}function make(): {ty} = new {{}}\nresult = 7");
         assert_eq!(evaluate(&unused), Ok(Value::Int(7.into())), "{ty}");
         let used = format!(
             "{prefix}function make(): {ty} = new {{ x = throw(\"body\") }}\nresult = make()"
         );
         let error = evaluate(&used).unwrap_err();
-        assert_eq!(error.message, "Cannot tell which parent to amend.", "{ty}");
-        let span = error.span.unwrap();
-        assert_eq!(&used[span.start..span.end], "new", "{ty}");
-        assert_eq!(
-            error.hint.as_ref().and_then(|text| text.as_str()),
-            Some(
-                "Please specify a parent explicitly, for example `new Person { ... }` instead of `new { ... }`."
-            )
-        );
+        let (message, location) = match ty {
+            "Any" => ("Cannot instantiate abstract class `Any`.".to_string(), ty),
+            "Abstract" => (
+                "Cannot instantiate abstract class `test#Abstract`.".to_string(),
+                ty,
+            ),
+            "Int" | "String" => (
+                format!("Cannot instantiate, or amend an instance of, external class `{ty}`."),
+                ty,
+            ),
+            _ => (format!("Cannot instantiate type `{ty}`."), "new"),
+        };
+        assert_eq!(error.message, message.as_str(), "{ty}");
+        let span = error
+            .frames
+            .first()
+            .map_or_else(|| error.span.unwrap(), |frame| frame.span);
+        assert_eq!(&used[span.start..span.end], location, "{ty}");
+        assert_eq!(error.hint.is_some(), location == ty, "{ty}");
     }
     for body in [
         "if (throw(\"earlier\")) new {} else new {}",

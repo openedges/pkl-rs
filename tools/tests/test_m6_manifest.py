@@ -392,7 +392,7 @@ class M6ManifestTests(unittest.TestCase):
             verdict_ok = m6_manifest.verify_differential_coverage(ROOT, rep_dir, mappings, strict=True)
             self.assertTrue(verdict_ok["passed"], verdict_ok["failures"])
             self.assertEqual(verdict_ok["requirements_passed"], verdict_ok["requirement_count"])
-            self.assertEqual(verdict_ok["compatibility_pass_count"], 80)
+            self.assertEqual(verdict_ok["compatibility_pass_count"], 81)
             self.assertEqual(verdict_ok["capability_blocked_count"], 6)
 
             pending_mappings = copy.deepcopy(mappings)

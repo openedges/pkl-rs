@@ -1,9 +1,9 @@
-//! Regression tests for Apple Pkl 0.33.1 language, renderer, reference, and version parity.
+//! Regression tests for Apple Pkl 0.33.2 language, renderer, reference, and version parity.
 //!
-//! Covers all Apple Pkl 0.33.1 upstream fixes verified against the pinned 0.33.1 oracle:
+//! Retains Apple Pkl 0.33.1 regressions alongside current release checks:
 //! - `#1990`: YAML block scalar indentation indicator after leading newlines (`|2-` / `|2`, UTF-8 & UTF-16)
 //! - `#1993`: Subscript access on unparameterized (`raw`) `List`/`Listing`/`Map`/`Mapping` references
-//! - `0.33.1` release/platform/minPklVersion metadata & all 25 stdlib `minPklVersion = "0.33.1"` headers
+//! - `0.33.2` release/platform/minPklVersion metadata & all 25 stdlib `minPklVersion = "0.33.2"` headers
 //!
 //! (See `crates/pkl-cli/tests/cli_parity.rs` for `#1981` multi-project `pkl project package`
 //! and `#1992` local package dependency glob import analysis.)
@@ -14,7 +14,6 @@ mod module_keys;
 use pkl_runtime::evaluation::frontend::{
     ModuleEvalOptions, ModuleSourceInput, evaluate_module_output_with_host,
 };
-use pkl_runtime::modules::ModuleRequestKind;
 
 fn eval_output(source: &str) -> Result<String, String> {
     let input = ModuleSourceInput {
@@ -23,21 +22,32 @@ fn eval_output(source: &str) -> Result<String, String> {
         inferred_name: "pkl_0_33_1_test",
     };
     let options = ModuleEvalOptions::default();
-    let result = evaluate_module_output_with_host(input, &options, |request| match &request.kind {
-        ModuleRequestKind::SelectKey { .. }
-        | ModuleRequestKind::QueryCachePolicy { .. }
-        | ModuleRequestKind::QueryFragmentPaths { .. }
-        | ModuleRequestKind::ResolveImportUri { .. } => module_keys::complete(request),
-        ModuleRequestKind::CheckImport { .. } => {
-            module_keys::defaults(request).expect("default import policy")
-        }
-        other => panic!("unexpected module request: {other:?}"),
-    });
+    let result = evaluate_module_output_with_host(input, &options, module_keys::complete);
     if result.exit_code == 0 {
         Ok(String::from_utf8(result.stdout).expect("utf8 stdout"))
     } else {
         Err(String::from_utf8(result.stderr).expect("utf8 stderr"))
     }
+}
+
+// Raw output from the pinned 0.33.2 CLI. The M6 case also executes this
+// source against the live oracle across all product backends.
+#[test]
+fn patch_0_33_2_portable_regressions() {
+    let source = include_str!("../../../tests/fixtures/m6/pkl/patch_0_33_2.pkl");
+    assert_eq!(
+        eval_output(source).unwrap(),
+        r#"minimum = List(-9223372036854775808, -9223372036854775808, -9223372036854775808)
+emptyArgument = "''"
+overflow = true
+fields = List("a", "b")
+preserved = List("a", "b", "")
+emptyMap = "{}"
+failedAmendment = "Type constraint `length <= 3` violated. Value: \"long\""
+failedDefault = "Type constraint `length <= 3` violated. Value: \"long\""
+typeTest = false
+"#
+    );
 }
 
 #[test]
@@ -166,7 +176,7 @@ bad = Ref<{ty}>(null)["notAnInt"]
 
 #[test]
 fn pkl_0_33_1_release_platform_and_min_version_metadata() {
-    let source = r#"@ModuleInfo { minPklVersion = "0.33.1" }
+    let source = r#"@ModuleInfo { minPklVersion = "0.33.2" }
 module check0331
 
 import "pkl:release"
@@ -178,24 +188,24 @@ commitId = release.current.commitId
 docUrl = release.current.documentation.homepage
 langVer = platform.current.language.version
 "#;
-    let out = eval_output(source).expect("0.33.1 metadata evaluation should succeed");
-    assert!(out.contains("relVer = \"0.33.1\"\n"), "{out}");
-    assert!(out.contains("relPatch = 1\n"), "{out}");
-    assert!(out.contains("commitId = \"98b6f96\"\n"), "{out}");
+    let out = eval_output(source).expect("0.33.2 metadata evaluation should succeed");
+    assert!(out.contains("relVer = \"0.33.2\"\n"), "{out}");
+    assert!(out.contains("relPatch = 2\n"), "{out}");
+    assert!(out.contains("commitId = \"450a411\"\n"), "{out}");
     assert!(
-        out.contains("docUrl = \"https://pkl-lang.org/main/0.33.1/\"\n"),
+        out.contains("docUrl = \"https://pkl-lang.org/main/0.33/\"\n"),
         "{out}"
     );
-    assert!(out.contains("langVer = \"0.33.1\"\n"), "{out}");
+    assert!(out.contains("langVer = \"0.33.2\"\n"), "{out}");
 
-    let too_new = r#"@ModuleInfo { minPklVersion = "0.33.2" }
+    let too_new = r#"@ModuleInfo { minPklVersion = "0.33.3" }
 module checkFuture
 x = 1
 "#;
-    let err = eval_output(too_new).expect_err("minPklVersion 0.33.2 must fail on 0.33.1");
+    let err = eval_output(too_new).expect_err("minPklVersion 0.33.3 must fail on 0.33.2");
     assert!(
         err.contains(
-            "Module `checkFuture` requires Pkl version 0.33.2 or higher, but your Pkl version is 0.33.1."
+            "Module `checkFuture` requires Pkl version 0.33.3 or higher, but your Pkl version is 0.33.2."
         ),
         "unexpected error: {err}"
     );

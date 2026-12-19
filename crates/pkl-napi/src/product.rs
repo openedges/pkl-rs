@@ -4062,7 +4062,7 @@ pub struct AnalyzedGraphData {
     resolved_imports: Vec<(PklString, PklString)>,
 }
 
-/// Static import declarations for all 25 Pkl 0.33.1 standard library modules
+/// Static import declarations for all 25 Pkl 0.33.2 standard library modules
 /// (`crates/pkl-runtime/src/stdlib/*.pkl`), kept in lockstep with
 /// `crates/pkl-wasm/src/product/host_core.rs::stdlib_analysis_source`.
 fn stdlib_analysis_source(uri: &str) -> Option<&'static str> {

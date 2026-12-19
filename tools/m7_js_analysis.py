@@ -15,7 +15,7 @@ Two modes:
        - `@openedges/pkl-wasm` on real headless browsers (`chromium`, `firefox`, `webkit`, plus optional
          `chromium-no-gpu`) with per-process RSS breakdown (`browser_main`, `renderer`, `gpu`,
          `utility_network`, `other`), in-page Wasm linear memory, and JS heap
-       - Live pinned Java 0.32.0 (`Temurin 21.0.13.1+2-LTS`) reference baselines
+       - Live pinned Java (`Temurin 21.0.13.1+2-LTS`) reference baselines
      Outputs sealed `report.json` AND a human-readable `analysis.md` report for evidence-based
      review of JS/Wasm performance and memory targets (never mutating strict M7 contracts).
 """
@@ -173,7 +173,7 @@ try {
     };
 
     await runCheck("version-and-capabilities", async () => {
-      assertEq(api.PKL_VERSION, "0.33.1", "PKL_VERSION");
+      assertEq(api.PKL_VERSION, "0.33.2", "PKL_VERSION");
       const caps = api.capabilities();
       assertEq(caps.runtime, "wasm-browser", "capabilities.runtime");
       assertEq(caps.vfs, true, "capabilities.vfs");
@@ -407,7 +407,7 @@ def run_js_analysis(
     )
     node_baseline_rss = int(node_base_cap["peak_rss_bytes"])
 
-    # 2. Live pinned Java 0.32.0 reference baselines via tested m7_benchmark helpers
+    # 2. Live pinned Java reference baselines via tested m7_benchmark helpers
     classes_dir, _ = m7_benchmark.compile_benchmark_java(oracle_meta, output_dir / "java-build", root)
 
     java_refs: dict[str, dict[str, Any]] = {}
@@ -703,11 +703,11 @@ def run_js_analysis(
     lines = [
         f"# JS / Wasm Performance & Memory Analysis ({platform.system()} {platform.machine()}, profile `{profile}`)",
         "",
-        f"- **Oracle**: Eclipse Adoptium Temurin `{oracle_meta['jdk']['properties']['java.runtime.version']}` (Pkl `0.33.1`)",
+        f"- **Oracle**: Eclipse Adoptium Temurin `{oracle_meta['jdk']['properties']['java.runtime.version']}` (Pkl `0.33.2`)",
         f"- **Empty Node.js baseline `os.wait4` RSS**: `{fmt_mib(node_baseline_rss)}`",
         f"- **`pkl_wasm_bg.wasm` binary size**: `{len(wasm_raw):,} B` (`{len(wasm_raw) / (1024 * 1024):.2f} MiB` raw, `{wasm_gzip_bytes / (1024 * 1024):.2f} MiB` gzip-9; budget `<= {contract['browser_wasm_targets']['wasm_binary_gzip_max_bytes'] / (1024 * 1024):.2f} MiB`)",
         "",
-        "## Execution Time & Memory Decomposition vs Live Pinned Java 0.33.1",
+        "## Execution Time & Memory Decomposition vs Live Pinned Java 0.33.2",
         "",
         "| Target | Workload | Init / First | Warm Median | Java Median | Time Ratio | Total Peak RSS (Ratio) | Wasm Linear Mem (Ratio) | JS Heap | Verdict | Browser Role RSS (`main / rend / gpu / util`) |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | --- |",
@@ -1019,7 +1019,7 @@ def run_scale_js_analysis(
     lines = [
         f"# Scale JS / Wasm Fresh-Evaluator Analysis (`suite=scale`, {platform.system()} {platform.machine()}, profile `{profile}`)",
         "",
-        f"- **Oracle**: Eclipse Adoptium Temurin `{oracle_meta['jdk']['properties']['java.runtime.version']}` & Official Apple Pkl `0.33.1` native-image",
+        f"- **Oracle**: Eclipse Adoptium Temurin `{oracle_meta['jdk']['properties']['java.runtime.version']}` & Official Apple Pkl `0.33.2` native-image",
         f"- **Empty Node.js baseline `os.wait4` RSS**: `{fmt_mib(node_baseline_rss)}`",
         f"- **`pkl_wasm_bg.wasm` binary size**: `{len(wasm_raw):,} B` (`{len(wasm_raw) / (1024 * 1024):.2f} MiB` raw, `{wasm_gzip_bytes / (1024 * 1024):.2f} MiB` gzip-9)",
         "",

@@ -1,4 +1,4 @@
-//! Pinned Java TypeNode predicate controls, separate from language API results.
+//! Pinned Java VmType predicate controls, separate from language API results.
 use super::TypeCheck;
 use crate::{source::Span, value::PklString};
 
@@ -58,11 +58,11 @@ fn literal_and_general_union_equivalence_matches_actual_java_predicate() {
     }
     for expected in [
         include_bytes!(
-            "../../../../tests/fixtures/m2-literal-union-predicate/repeats/0/stdout.bin"
+            "../../../../tests/fixtures/m2-0.33.2-oracle-deltas/m2-literal-union-predicate/repeats/0/stdout.bin"
         )
         .as_slice(),
         include_bytes!(
-            "../../../../tests/fixtures/m2-literal-union-predicate/repeats/1/stdout.bin"
+            "../../../../tests/fixtures/m2-0.33.2-oracle-deltas/m2-literal-union-predicate/repeats/1/stdout.bin"
         )
         .as_slice(),
     ] {

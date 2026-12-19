@@ -24,7 +24,7 @@ pub(super) struct TypeRecipe {
     /// Selected only after forcing the actual canonical ref-module receiver.
     pub reference: Option<Result<TypeCheck, RuntimeError>>,
     /// A compiled argument error is evaluated only after its actual base class
-    /// admits that argument. In particular, Class<T> never evaluates this node.
+    /// admits that argument.
     pub failure: Option<RuntimeError>,
 }
 
@@ -50,7 +50,7 @@ pub(super) enum DeclarationValue {
     },
 }
 
-pub(super) type CustomThisSite = (usize, usize, Option<Span>);
+pub(super) type CustomThisSite = (usize, usize);
 
 #[derive(Clone)]
 pub(super) struct Need {
@@ -302,15 +302,11 @@ impl TypeCheck {
 
 impl Vm {
     fn custom_this_site(&self) -> Option<CustomThisSite> {
-        self.frames.iter().rev().find_map(|frame| {
-            frame.type_run.as_ref().map(|run| {
-                (
-                    frame.block,
-                    frame.pc.saturating_sub(1),
-                    run.outermost_alias_span(),
-                )
-            })
-        })
+        self.frames
+            .iter()
+            .rev()
+            .find(|frame| frame.type_run.is_some())
+            .map(|frame| (frame.block, frame.pc.saturating_sub(1)))
     }
 
     pub(super) fn declaring_module(
@@ -1875,17 +1871,24 @@ impl Vm {
                 )));
             }
             Instruction::ResolvedInferredParent {
-                ty, origin, cache, ..
+                ty,
+                return_type,
+                origin,
+                cache,
+                ..
             } => {
                 let frame = self.frames.last_mut().expect("inferred parent frame");
                 let ty = ty.substituted(&frame.environment)?;
-                let cache = cache && !ty.contains_method_parameter();
-                frame.generic_default =
-                    Some(Box::new(generics::GenericDefaultRun::inferred_parent(
-                        ty,
-                        origin.map(|o| *o),
-                        cache.then_some((frame.block, frame.pc - 1)),
-                    )));
+                let cache = (cache && !ty.contains_method_parameter())
+                    .then_some((frame.block, frame.pc - 1));
+                let origin = origin.map(|o| *o);
+                let run = match return_type {
+                    Some(source) => {
+                        generics::GenericDefaultRun::constructor(ty, *source, origin, cache)
+                    }
+                    None => generics::GenericDefaultRun::inferred_parent(ty, origin, cache),
+                };
+                frame.generic_default = Some(Box::new(run));
             }
             Instruction::ResolveClassType { name, local } => {
                 let frame = self.frames.last().expect("active frame");

@@ -79,7 +79,7 @@ supplementary = shell.escapeWithSingleQuotes("\u{1f600}")
             &["empty", "quotes", "controls", "surrogates", "supplementary"],
             power,
         );
-        check_units(run(&mut s, 0, false).unwrap(), &[]);
+        check_units(run(&mut s, 0, false).unwrap(), &[39, 39]);
         check_units(
             run(&mut s, 1, false).unwrap(),
             &"'a'\\'\\''b'\\'".encode_utf16().collect::<Vec<_>>(),

@@ -46,7 +46,9 @@ fn utf8(folder: &Path, name: &str) -> String {
 }
 fn bytes(folder: &Path, name: &str, actual: &[u8], label: &str, failures: &mut Vec<String>) {
     let raw = read(folder, name);
-    let expected = if name.ends_with(".code-units.bin") {
+    let expected = if historical_0_32_0::is_live_0_33_2_path(folder) {
+        raw
+    } else if name.ends_with(".code-units.bin") {
         historical_0_32_0::project_utf16be_bytes(&raw)
     } else if name.ends_with(".bin") {
         historical_0_32_0::project_utf8(&raw)
@@ -273,7 +275,7 @@ fn java_shell_matches_value_diagnostic_and_ordered_logger_events() {
         assert_eq!(module, "main");
         assert_eq!(expression, "output.text");
         for (mode, power) in [("on", true), ("off", false)] {
-            let folder = input.join(mode);
+            let folder = historical_0_32_0::mode_dir(&input, mode);
             let label = format!("{case}/{mode}");
             let (result, events) = evaluate(&source, &uri, &expression, power);
             let (status, stdout, stderr) = match result {

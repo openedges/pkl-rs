@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Raw-byte and generated-file Java 0.32.0 differential runner for M3.
+"""Raw-byte and generated-file Java differential runner for M3.
 
 Reuses tools/oracle.py (pinned Eclipse Adoptium Temurin 21.0.13.1+2-LTS and
-pkl-tools-0.32.0.jar) and tools/compat.py (raw stdout/stderr/exit and generated
+pkl-tools JAR) and tools/compat.py (raw stdout/stderr/exit and generated
 file path-set + raw-byte capture) across 3 lean M3 lanes:
   1. formats-renderers: -f/--format, renderer suites, converters, stdlib reflection, Reference
   2. output-files:      -m/--multiple-file-output-path (stdout + path set + raw bytes)
@@ -555,7 +555,7 @@ def main() -> int:
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--output", type=Path, help="fresh evidence directory for live differential run")
     action.add_argument("--verify-report", type=Path, help="verify integrity only (preserves recorded failures)")
-    action.add_argument("--verify-strict", type=Path, help="verify integrity AND require 100% pass + exact JDK lock")
+    action.add_argument("--verify-strict", type=Path, help="verify integrity and require every case to pass on the pinned JDK")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--lane", action="append", choices=ALL_LANES, help="select specific lane(s); default runs all 3")
     parser.add_argument("--workers", type=int, default=1)

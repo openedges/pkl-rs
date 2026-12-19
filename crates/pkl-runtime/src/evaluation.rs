@@ -65,7 +65,7 @@ pub fn scalar_expression_text_with_options(
     .expect("one expression supplied")
 }
 
-/// Bounded development sequence boundary. Setup errors abort the sequence; call
+/// Bounded development sequence boundary. Compilation errors abort the sequence; call
 /// errors leave the same VM and module available to subsequent property paths.
 /// The module is retained across a GC after every call, and the VM is closed at
 /// the end. This is not the complete public evaluator or module-cache API.
@@ -173,10 +173,25 @@ pub fn scalar_expressions_source_with_options(
     vm.set_power_assertions(options.power_assertions);
     vm.start(entry, vec![])
         .map_err(|error| runtime_error_text(source, uri, name, expression, error, None))?;
-    let module_value = poll(&mut vm)
-        .map_err(|error| runtime_error_text(source, uri, name, expression, error, None))?;
+    let module = poll(&mut vm);
     let mut results = Vec::with_capacity(expressions.len());
     for expression in expressions {
+        let module_value = match &module {
+            Ok(value) => value,
+            Err(error) => {
+                // Like SourceSession, retain the failed module, including its original frames.
+                let result = vm
+                    .start_failed(error.clone())
+                    .and_then(|()| poll(&mut vm))
+                    .and_then(session::SourceSession::result_string)
+                    .map_err(|error| {
+                        runtime_error_text(source, uri, name, expression, error, None)
+                    });
+                results.push(result);
+                vm.collect(&[]);
+                continue;
+            }
+        };
         if expression.original() == "output.text" {
             // Same real output operation as the session API, without ToString
             // or a synthetic REPL frame (EvaluatorImpl.evaluateExpressionString).
@@ -189,11 +204,12 @@ pub fn scalar_expressions_source_with_options(
                 .and_then(session::SourceSession::result_string)
                 .map_err(|error| runtime_error_text(source, uri, name, "", error, None));
             results.push(result);
-            vm.collect(std::slice::from_ref(&module_value));
+            vm.collect(std::slice::from_ref(module_value));
             continue;
         }
         let mut expression_end = 0;
         let mut evaluate = || -> Result<Value, RuntimeError> {
+            vm.validate_synthetic_locals(module_value.as_object()?)?;
             let mut value = module_value.clone();
             // The bounded adapter accepts property paths, not arbitrary REPL expressions.
             for member in expression.entire().split(".") {
@@ -251,7 +267,7 @@ pub fn scalar_expressions_source_with_options(
                 }
             });
         results.push(result);
-        vm.collect(std::slice::from_ref(&module_value));
+        vm.collect(std::slice::from_ref(module_value));
     }
     vm.close();
     Ok(results)

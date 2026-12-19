@@ -56,9 +56,10 @@ def verify_capture(files:dict[str,bytes])->dict:
              'authored input bytes differ')
         expected.add(prefix+'inputs/'+name)
     for name,identity in report['source_before'].items():
-        need(sha(get('sources/'+name))==identity
-             and identity==sha((ROOT/name).read_bytes()),
-             'pinned source copy differs')
+        # The pinned report binds the historical checkout and both 0.32.0 locks.
+        need(sha(get('sources/'+name))==identity, 'pinned source copy differs')
+        if name.startswith('tools/'):
+            need(identity==sha((ROOT/name).read_bytes()), 'current producer source differs')
         expected.add(prefix+'sources/'+name)
     lock=json.loads(get('sources/oracle.lock.json'))
     need(sha(get('sources/oracle.lock.json'))==report['oracle_lock_sha256']

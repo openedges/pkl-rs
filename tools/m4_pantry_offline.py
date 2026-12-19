@@ -3,9 +3,9 @@
 
 Extracts and cryptographically verifies the 7 remote Pantry dependencies already
 retained inside `reports/m0/pantry-evidence.tar.gz` (all 3 `pkl-k8s/k8s@*` packages
-needed by the 29 Pantry packages plus the 4 `.github/` lockfile packages), enabling
+needed by the Pantry packages plus the 4 `.github/` lockfile packages), enabling
 100% offline warm-cache AND cold-cache localhost HTTPS mirror execution against
-pinned Java 0.32.0 and Rust without live internet access.
+the pinned Java oracle and Rust without live internet access.
 """
 from __future__ import annotations
 
@@ -281,7 +281,7 @@ def seed_generated_package_into_cache(metadata_path: Path, cache_dir: Path) -> d
 
 
 def enumerate_pantry_dev_cases(root: Path = ROOT) -> dict:
-    """Enumerate all 125 tracked Pantry dev-tree cases + 1 tar-shell suite from corpus.json."""
+    """Enumerate all 129 tracked Pantry dev-tree cases + 1 tar-shell suite from corpus.json."""
     corpus = json.loads((root / CORPUS_PATH).read_bytes())
     pantry_cases = [c for c in corpus["cases"] if c["source"]["repository"] == "pkl-pantry"]
     by_suite = {
@@ -293,7 +293,7 @@ def enumerate_pantry_dev_cases(root: Path = ROOT) -> dict:
     shell_suites = [s for s in corpus["suites"] if s["kind"] == "shell-integration-suite"]
     if (
         len(by_suite["package-api-tests"]) != 30
-        or len(by_suite["project-test"]) != 45
+        or len(by_suite["project-test"]) != 46
         or len(by_suite["module-names"]) != 1
         or len(by_suite["example"]) != 52
         or len(shell_suites) != 1
@@ -391,9 +391,9 @@ if __name__ == "__main__":
                 "verified_remote_packages": len(remotes),
                 "pantry_dev_cases": len(dev["all_cases"]),
                 "pantry_shell_suites": len(dev["shell_suites"]),
-                "pantry_packaged_packages": pkg["package_count"],
-                "pantry_packaged_modules": pkg["module_count"],
-                "pantry_packaged_multi_file": len(pkg["multi_file_uris"]),
+                "archived_m0_pantry_packaged_packages": pkg["package_count"],
+                "archived_m0_pantry_packaged_modules": pkg["module_count"],
+                "archived_m0_pantry_packaged_multi_file": len(pkg["multi_file_uris"]),
                 "pantry_configured_generators": len(pkg["configured_generators"]),
                 "pantry_cold_cache_mirror_targets": len(pkg["cold_cache_mirror_targets"]),
             },

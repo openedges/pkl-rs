@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "suite": "scale",
-  "baseline": "0.33.1",
+  "baseline": "0.33.2",
   "description": "Anonymized, 100% synthetic scale benchmark suite exercising multi-module DAG generation, reactive open-module schema DSL fresh-evaluator edits, YAML translation Map.put folds, multi-file pkl test suites, and large-module CST formatting.",
   "target_ratios": {
     "execution_time_max": 1.0,
@@ -133,7 +133,7 @@
       "kind": "formatter_stdin",
       "input_file": "benchmarks/scale_fixtures/format_large_scale.pkl",
       "expected_exit": 11,
-      "description": "Synthetic ~3.6K-LOC (~120 KB) unformatted Pkl 0.33.1 module formatted via `pkl format -`"
+      "description": "Synthetic ~3.6K-LOC (~120 KB) unformatted Pkl 0.33.2 module formatted via `pkl format -`"
     }
   ],
   "js_workloads": [

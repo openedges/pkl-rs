@@ -50,16 +50,13 @@ fn check_text(
         .flat_map(u16::to_be_bytes)
         .collect::<Vec<_>>();
     check_bytes(
-        &historical_0_32_0::project_utf8(&bytes(folder, &format!("{stem}.bin"))),
+        &historical_0_32_0::read_utf8_at(folder, stem),
         actual.as_bytes(),
         &format!("{case}/{mode}/{stem} UTF-8"),
         mismatches,
     );
     check_bytes(
-        &historical_0_32_0::project_utf16be_bytes(&bytes(
-            folder,
-            &format!("{stem}.code-units.bin"),
-        )),
+        &historical_0_32_0::read_utf16be_bytes_at(folder, stem),
         &actual_units,
         &format!("{case}/{mode}/{stem} UTF-16"),
         mismatches,
@@ -83,7 +80,7 @@ fn java_authored_semver_matches_full_expression_results() {
         assert_eq!(module, "main");
         assert_eq!(expression, "output.text");
         for (mode, power_assertions) in [("on", true), ("off", false)] {
-            let oracle = input.join(mode);
+            let oracle = historical_0_32_0::mode_dir(&input, mode);
             let actual = scalar_expression_with_options(
                 &source,
                 &uri,

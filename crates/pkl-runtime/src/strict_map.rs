@@ -380,7 +380,7 @@ enum Node {
     Bitmap {
         array: bool,
         bitmap: u32,
-        children: Box<[Branch]>,
+        children: Vec<Branch>,
     },
     Collision {
         hash: i32,
@@ -499,7 +499,7 @@ impl Node {
             *self = Self::Bitmap {
                 array: false,
                 bitmap: 0,
-                children: Box::new([]),
+                children: Vec::new(),
             };
         }
         if let Self::Collision {
@@ -519,7 +519,7 @@ impl Node {
             *self = Self::Bitmap {
                 array: false,
                 bitmap: 1u32 << slot,
-                children: Box::new([Branch::Node(Arc::new(old))]),
+                children: vec![Branch::Node(Arc::new(old))],
             };
         }
         let Self::Bitmap {
@@ -587,11 +587,7 @@ impl Node {
             } else {
                 Branch::Leaf(index)
             };
-            let mut next = Vec::with_capacity(children.len() + 1);
-            next.extend_from_slice(&children[..pos]);
-            next.push(branch);
-            next.extend_from_slice(&children[pos..]);
-            *children = next.into_boxed_slice();
+            children.insert(pos, branch);
             *bitmap |= bit;
         }
         Ok(true)
@@ -689,10 +685,7 @@ impl Node {
                 }
                 if remove_slot {
                     let old_count = children.len();
-                    let mut next = Vec::with_capacity(old_count - 1);
-                    next.extend_from_slice(&children[..pos]);
-                    next.extend_from_slice(&children[pos + 1..]);
-                    *children = next.into_boxed_slice();
+                    children.remove(pos);
                     *bitmap &= !bit;
                     if *array {
                         if old_count <= 8 {

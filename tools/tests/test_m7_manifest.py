@@ -21,7 +21,7 @@ class M7ManifestTests(unittest.TestCase):
     def test_build_manifest_freshness_and_coverage_gate_null(self):
         manifest = m7_manifest.build_manifest()
         self.assertEqual(manifest["schema_version"], 1)
-        self.assertEqual(manifest["baseline"]["version"], "0.33.1")
+        self.assertEqual(manifest["baseline"]["version"], "0.33.2")
         self.assertIsNone(manifest["coverage_gate"])
         counts = manifest["counts"]
         self.assertEqual(counts["prior_milestone_manifests"], 6)
@@ -500,7 +500,7 @@ class M7ManifestTests(unittest.TestCase):
             poc_report = {
                 "schema_version": 1,
                 "suite": "scale",
-                "baseline": "0.33.1",
+                "baseline": "0.33.2",
                 "baseline_mode": "native-image",
                 "profile": "quick",
                 "strict_eligible": False,

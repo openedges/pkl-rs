@@ -831,7 +831,7 @@ fn map_package_uri_error(failure: crate::packages::PackageUriError) -> ModuleHos
 }
 
 /// Strictly validates and normalizes a `projectpackage:` local dependency subpath,
-/// clamping `..` at the virtual package root `/` (matching upstream Apple Pkl 0.33.1
+/// clamping `..` at the virtual package root `/` (matching upstream Apple Pkl 0.33.2
 /// `LocalDependency.resolveAssetUri` in `Dependency.java:55-60`) while rejecting
 /// NUL bytes, backslashes, Windows drive prefixes, and non-normal OS path components.
 pub fn validate_local_subpath(raw_asset_path: &str) -> Result<PathBuf, ModuleHostError> {

@@ -20,7 +20,7 @@ pub struct PatternMeta {
     pub deterministic: bool,
     pub min_length: usize,
     pub max_length: Option<usize>,
-    pub java_max: i32,
+    pub java_max: Option<i32>,
 }
 
 /// A pattern is an alternation of branches.
@@ -66,19 +66,15 @@ fn compute_pattern_meta(branches: &[Vec<Node>]) -> PatternMeta {
             }
         }
     }
-    let mut jmax: Option<i32> = None;
-    for branch in branches {
-        let mut total: i32 = 0;
-        for node in branch {
-            total = total.wrapping_add(node_java_max(node));
-        }
-        jmax = Some(jmax.map_or(total, |m| m.max(total)));
-    }
+    let java_max = branches.iter().try_fold(i32::MIN, |max, branch| {
+        let length = branch.iter().try_fold(0, java_max_after)?;
+        Some(max.max(length))
+    });
     PatternMeta {
         deterministic,
         min_length,
         max_length: max_len,
-        java_max: jmax.unwrap_or(0),
+        java_max,
     }
 }
 
@@ -141,28 +137,45 @@ fn node_max_length(n: &Node) -> Option<usize> {
     }
 }
 
-fn node_java_max(n: &Node) -> i32 {
-    match n {
+/// OpenJDK Pattern.TreeInfo tracks a signed bound and a separate maxValid
+/// flag. Greedy character loops add MAX_REPS even for unbounded quantifiers.
+/// Curly and GroupCurly instead invalidate a bound that wraps below its prefix.
+fn java_max_after(prefix: i32, node: &Node) -> Option<i32> {
+    let length = match node {
         Node::Literal(_) | Node::Dot | Node::CharClass(_) => 1,
         Node::LinebreakMatcher => 2,
+        Node::Backreference(_) | Node::NamedBackreference(_) => return None,
         Node::Group { inner, .. } | Node::FlagGroup { inner, .. } | Node::AtomicGroup { inner } => {
-            inner.meta.java_max
+            inner.meta.java_max?
         }
-        Node::Quantified { inner, max, .. } => {
-            if *max == 0 {
-                return 0;
+        Node::Quantified {
+            inner, max, kind, ..
+        } => {
+            if *kind != QuantKind::Possessive
+                && *max > 1
+                && let Node::Group { inner, .. } | Node::FlagGroup { inner, .. } = inner.as_ref()
+                && !inner.meta.deterministic
+            {
+                return None;
             }
-            let inner_max = node_java_max(inner);
-            if *max == 1 {
-                inner_max.max(0)
-            } else if *max == u32::MAX {
-                inner_max.wrapping_mul(JAVA_MAX_REPS)
+            let width = java_max_after(0, inner)?;
+            if *max == u32::MAX
+                && *kind == QuantKind::Greedy
+                && matches!(
+                    inner.as_ref(),
+                    Node::Literal(_) | Node::Dot | Node::CharClass(_)
+                )
+            {
+                JAVA_MAX_REPS
             } else {
-                inner_max.wrapping_mul(*max as i32)
+                let reps = (*max).min(JAVA_MAX_REPS as u32) as i32;
+                let total = prefix.wrapping_add(width.wrapping_mul(reps));
+                return (total >= prefix).then_some(total);
             }
         }
         _ => 0,
-    }
+    };
+    Some(prefix.wrapping_add(length))
 }
 
 #[derive(Clone, Debug)]

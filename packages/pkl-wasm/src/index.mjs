@@ -298,7 +298,7 @@ function isControlFlowPklError(err) {
 }
 
 /**
- * Product Pkl 0.33.1 WebAssembly evaluator with module caching across calls,
+ * Product Pkl 0.33.2 WebAssembly evaluator with module caching across calls,
  * cooperative async Host suspension, 64-bit timeouts, and explicit lifecycle cleanup.
  */
 export class Evaluator {
@@ -961,7 +961,7 @@ export class Evaluator {
 
   /**
    * Evaluates a `pkl:test` module (`facts` and `examples`), returning structured `TestResults`
-   * plus Pkl 0.33.1 `rendered` output (`spec` | `minimal` | `junit`).
+   * plus Pkl 0.33.2 `rendered` output (`spec` | `minimal` | `junit`).
    *
    * @param {any} source
    * @param {{ overwrite?: boolean, reporter?: "spec" | "minimal" | "junit", timeoutMs?: number | bigint, signal?: AbortSignal }} [options]
@@ -1506,7 +1506,7 @@ function finalizeTestResults(raw, rendered) {
 }
 
 /**
- * Creates an async Pkl 0.33.1 WebAssembly `Evaluator`.
+ * Creates an async Pkl 0.33.2 WebAssembly `Evaluator`.
  * @param {any} [options]
  * @returns {Promise<Evaluator>}
  */
@@ -1532,7 +1532,7 @@ export async function createEvaluator(options = {}) {
 }
 
 /**
- * Stateful interactive Pkl 0.33.1 WebAssembly REPL session.
+ * Stateful interactive Pkl 0.33.2 WebAssembly REPL session.
  */
 export class ReplSession {
   /**
@@ -1785,7 +1785,7 @@ export class ReplSession {
 }
 
 /**
- * Creates a stateful Pkl 0.33.1 WebAssembly `ReplSession`.
+ * Creates a stateful Pkl 0.33.2 WebAssembly `ReplSession`.
  * @param {any} [options]
  * @returns {Promise<ReplSession>}
  */

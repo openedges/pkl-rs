@@ -68,11 +68,13 @@ fn inline_and_lambda_type_uses_publish_independent_read_nodes() {
 }
 
 #[test]
-fn let_root_shares_its_read_node_across_distinct_type_uses() {
+fn let_root_retries_its_read_per_type_use() {
     let (mut vm, module) = module(
         "local threshold=0\ntypealias A=Int(let(n=this)n<threshold)\nfirst:A=-1\nsecond:A=-2\ntest=-3 is A\ncast=-4 as A",
     );
-    const_failure(member(&mut vm, module, "first"), "property", "threshold");
+    for name in ["first", "second", "test", "cast"] {
+        const_failure(member(&mut vm, module, name), "property", "threshold");
+    }
     for (name, value) in [
         ("second", Value::Int((-2).into())),
         ("test", Value::Bool(true)),
@@ -160,18 +162,16 @@ fn inherited_annotation_uses_the_declaring_property_node() {
 }
 
 #[test]
-fn shared_constraint_code_does_not_elide_a_distinct_lazy_cast_node() {
+fn lazy_cast_nodes_each_resolve_their_own_let_constraint() {
     let (mut vm, module) = module(
         "local threshold=0\ntypealias A=Int(let(n=this)n<threshold)\nvalues:Listing<A> =new Listing{-1}\ncast=values as Listing<A>\none=values[0]\ntwo=cast[0]",
     );
-    // TypeNode.isEquivalentTo checks identity before constrained types return
-    // false. VmListingOrMapping therefore keeps both authored cast nodes even
-    // though their let constraint call target is shared.
     let first = member(&mut vm, module, "values").unwrap();
     let second = member(&mut vm, module, "cast").unwrap();
     assert_ne!(first, second);
     const_failure(member(&mut vm, module, "one"), "property", "threshold");
     assert_eq!(member(&mut vm, module, "one"), Ok(Value::Int((-1).into())));
+    const_failure(member(&mut vm, module, "two"), "property", "threshold");
     assert_eq!(member(&mut vm, module, "two"), Ok(Value::Int((-1).into())));
 }
 

@@ -276,10 +276,10 @@ fn compare_programs(
                     let columns = query.split('\t').collect::<Vec<_>>();
                     assert_eq!(columns.len(), 3);
                     let id = format!("{program}/{profile}/round-{round}/{}", columns[0]);
-                    let directory = historical_0_32_0::oracle_0_33_0_path(&format!(
-                        "{family}/observations/{id}"
-                    ))
-                    .unwrap_or_else(|| root.join("observations").join(&id));
+                    let path = format!("{family}/observations/{id}");
+                    let directory = historical_0_32_0::oracle_0_33_2_path(&path)
+                        .or_else(|| historical_0_32_0::oracle_0_33_0_path(&path))
+                        .unwrap_or_else(|| root.join("observations").join(&id));
                     if let Some(reason) = &unusable {
                         aborted.push((
                             id,

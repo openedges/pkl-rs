@@ -1591,11 +1591,15 @@ impl Vm {
             .transpose()?
             .or(self.heap.get(id)?.is_module.then_some(id))
         {
-            // Class identity belongs to the descriptor; declarations and their
-            // child-first property order belong to its instance prototype.
+            // Visit inherited declarations first, using the effective member for overrides.
+            let mut chain = Vec::new();
             let mut owner = Some(prototype);
             while let Some(id) = owner {
                 let object = self.heap.get(id)?;
+                chain.push(object);
+                owner = object.parent;
+            }
+            for object in chain.into_iter().rev() {
                 for member in &object.members {
                     if !member.local
                         && !member.method
@@ -1611,7 +1615,6 @@ impl Vm {
                         result.push(descriptor.clone());
                     }
                 }
-                owner = object.parent;
             }
         } else {
             result.extend(

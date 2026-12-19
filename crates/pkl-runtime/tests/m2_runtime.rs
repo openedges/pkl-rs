@@ -857,6 +857,7 @@ fn constraints_execute_in_order_with_custom_receivers_aliases_and_recoverable_un
 #[test]
 fn constraint_receivers_preserve_lambda_outer_and_declaration_owner() {
     for source in [
+        "typealias Identity<T> = T\nclass C{limit=4;value:Identity<Int(this>limit)> = 5}\nresult=(new C{}).value",
         "value: Int((ignored) -> ((q) -> this == 5 && outer == 5).apply(0)) = 5\nresult = value",
         "marker=42\nvalue: Int((new Dynamic {marker=7; answer=outer.marker==42 && this.marker==7}).answer)=5\nresult=value",
         "value: Int((ignored) -> (new Dynamic {marker=7; answer=outer==5 && this.marker==7}).answer)=5\nresult=value",
@@ -873,7 +874,6 @@ fn constraint_receivers_preserve_lambda_outer_and_declaration_owner() {
     ] {
         assert_eq!(evaluate(source), Ok(Value::Int(6.into())), "{source}");
     }
-    assert_eq!(evaluate("typealias Identity<T> = T\nclass C{limit=4;value:Identity<Int(this>limit)> = 5}\nresult=(new C{}).value").unwrap_err().kind, ErrorKind::MissingMember);
     assert_eq!(
         evaluate(
             "typealias Identity<T> = T\nfunction f(limit:Int,value:Identity<Int(this>limit)>)=value\nresult=f(4,5)"

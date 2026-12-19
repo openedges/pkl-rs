@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""5-lane offline raw-byte Java 0.32.0 differential runner for Milestone M6 (Wasm & N-API).
+"""5-lane offline raw-byte Java differential runner for Milestone M6 (Wasm & N-API).
 
 Lanes:
   1. wasm-browser          : Real Chromium via pinned Playwright 1.64.1 loading clean-installed
@@ -18,7 +18,7 @@ Lanes:
                              security, non-blocking event-loop async + cancel/timeout/close,
                              lossless BigInt/Uint8Array/UTF-16, conversion telemetry)
   4. cross-target-parity   : 4-way / 5-endpoint raw-byte check on shared portable corpus:
-                             Java 0.32.0 == Native Rust `pkl` == Node N-API == Wasm Node == Wasm Browser
+                             Java == Native Rust `pkl` == Node N-API == Wasm Node == Wasm Browser
                              (reporting per-target match counts separately without masking gaps)
   5. packaging-and-install : Reproducible build, pack, clean isolated temp install & live execution
                              for native `pkl`/`pkldoc` + standalone downstream Rust crate linking
@@ -90,7 +90,7 @@ VALID_EXEC_MODES = {
     "packaging_matrix",
 }
 VALID_ORACLE_MODES = {"probe", "cli"}
-NATIVE_VERSION_RE = re.compile(rb"^(pkl-rs|pkldoc-rs) 0\.33\.1 \(([^,]+), native\)\n$")
+NATIVE_VERSION_RE = re.compile(rb"^(pkl-rs|pkldoc-rs) 0\.33\.2 \(([^,]+), native\)\n$")
 
 
 def digest(data: bytes) -> str:
@@ -199,7 +199,7 @@ def java_prefix_for_state(prefix: list[str], state_dir: Path) -> list[str]:
 
 
 def compile_oracle_probe_java(oracle_meta: dict, work_dir: Path, root: Path = ROOT) -> Path:
-    """Compile tests/fixtures/m6/oracle/M6OracleProbe.java against pinned pkl-tools-0.32.0.jar."""
+    """Compile tests/fixtures/m6/oracle/M6OracleProbe.java against pinned pkl-tools JAR."""
     classes = work_dir / "m6_probe_classes"
     classes.mkdir(parents=True, exist_ok=True)
     java_home = Path(oracle_meta["jdk"]["properties"]["java.home"])
@@ -950,7 +950,7 @@ def execute(
     def _run_all(servers: m4_differential.M4FixtureServers | None) -> None:
         nonlocal browser_provenance
 
-        # Pre-prepare sandboxes and run pinned Java 0.32.0 oracle for every selected case
+        # Pre-prepare sandboxes and run pinned Java oracle for every selected case
         # plus collect JS batch plans for wasm-browser / wasm-node / napi-node!
         prepared: dict[str, dict] = {}
         wasm_browser_plan_cases: list[dict] = []
@@ -1711,7 +1711,7 @@ def main() -> int:
     parser.add_argument("--lane", action="append", choices=ALL_LANES, help="select specific lane(s); default runs all 5")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
     parser.add_argument("--oracle-only", "--java-only", dest="oracle_only", action="store_true",
-                        help="record pinned Java 0.32.0 oracle baseline only (never passes strict gate)")
+                        help="record pinned Java oracle baseline only (never passes strict gate)")
     parser.add_argument("--record-only", action="store_true", help="exit 0 after integrity verification even with mismatches")
     parser.add_argument("--cargo-target-dir", type=Path, help="Cargo target directory for recorded builds")
     args = parser.parse_args()

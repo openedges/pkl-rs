@@ -893,7 +893,7 @@ def build_manifest(root: Path = ROOT, census: dict | None = None) -> dict:
         "scope": (
             "Complete M3 standard-library, external-builtin, renderer, parser, binary, and "
             "output.files accounting. Source mappings and case registrations do not claim "
-            "compatibility passes; live census and Java 0.32.0 differential reports are separate."
+            "compatibility passes. Live census and Java differential reports are separate."
         ),
         "sources": {
             INVENTORY_PATH.as_posix(): digest((root / INVENTORY_PATH).read_bytes()),

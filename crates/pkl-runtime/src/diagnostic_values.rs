@@ -240,7 +240,7 @@ impl RenderRun {
             }
         }
     }
-    /// Runtime rendering services Java HashSet key hashing at this exact visit.
+    /// Prepare keys only when the upstream member cursor hashes them.
     /// Read-only diagnostic snapshots leave this request to the caller.
     pub(crate) fn take_key_to_prepare(&mut self) -> Option<Value> {
         if self.stopped {
@@ -605,13 +605,15 @@ impl Renderer<'_> {
             self.append("{");
             crate::vm::collections::render_members(self.heap, id)?
         };
+        // Dynamic uses an EconomicSet and needs no hash for its first key.
+        // Mapping enumerates a hashed key set even for a singleton.
         self.tasks.push(RenderTask::Members {
             id,
             members,
             index: 0,
             depth,
             strict,
-            hash_ready: false,
+            hash_ready: kind == CollectionKind::Dynamic,
             seen: Vec::new(),
             emitted: 0,
             key_hash: None,

@@ -238,6 +238,8 @@ fn netrc_tokenize(content: &[u16]) -> Result<Vec<Vec<u16>>, &'static str> {
         }
 
         if c == b'#' as u16 && at_line_start {
+            // Only a blank line terminates macdef, not a comment.
+            at_line_start = false;
             while i < len && content[i] != 0x0a {
                 i += 1;
             }
@@ -579,6 +581,18 @@ fn resolve_path(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn macro_comments_do_not_start_another_machine() {
+        let input =
+            "macdef init\r\n  # comment\r\nmachine ignored login x\r\n\r\nmachine kept login y\n";
+        let entries = parse_netrc(&input.into()).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(
+            String::from_utf16(entries[0].machine.as_ref().unwrap()).unwrap(),
+            "kept"
+        );
+    }
+
     fn check(base: &str, path: &str, windows: bool, expected: &str) {
         assert_eq!(
             resolve_path(&base.into(), &path.into(), windows).unwrap(),

@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Expected value of type `"?"|"?"`, but got `"different"`.
+
+3 | aliasUnion: Alias | "\u{dc00}" = "different"
+                ^^^^^^^^^^^^^^^^^^
+at main#aliasUnion (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage42/target/m2/stage42-lossless-literal-union-origin-oracle-01/workspace/main.pkl)
+
+3 | aliasUnion: Alias | "\u{dc00}" = "different"
+                                     ^^^^^^^^^^^
+at main#aliasUnion (file:///Users/cody.ij.hwang/Projects/pkl-rs.stage42/target/m2/stage42-lossless-literal-union-origin-oracle-01/workspace/main.pkl)
+
+1 | aliasUnion
+    ^^^^^^^^^^
+at  (repl:text)

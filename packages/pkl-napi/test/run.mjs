@@ -60,8 +60,8 @@ async function test(name, fn) {
 }
 
 await test("dual ESM/CJS identity and capabilities", async () => {
-  assert.equal(PKL_VERSION, "0.33.1");
-  assert.equal(cjsPkg.PKL_VERSION, "0.33.1");
+  assert.equal(PKL_VERSION, "0.33.2");
+  assert.equal(cjsPkg.PKL_VERSION, "0.33.2");
   assert.equal(esmPkg.PklError, cjsPkg.PklError);
   assert.equal(esmPkg.ModuleSource, cjsPkg.ModuleSource);
   assert.equal(esmPkg.PklObject, cjsPkg.PklObject);
@@ -1286,8 +1286,8 @@ await test("Round 3 regressions: API unification, non-closing timeout/cancel, BO
   );
 });
 
-await test("v0.33.1 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glob import* parity, PType this", async () => {
-  // 1. P1: analyzeImportGraph supports all 25 Pkl 0.33.1 stdlib modules and updated edges.
+await test("v0.33.2 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glob import* parity, PType this", async () => {
+  // 1. P1: analyzeImportGraph supports all 25 Pkl 0.33.2 stdlib modules and updated edges.
   const netGraph = await analyzeImportGraph(["pkl:net"]);
   assert.deepEqual(netGraph.imports["pkl:net"], []);
   const syntaxGraph = await analyzeImportGraph(["pkl:syntax"]);
@@ -1299,7 +1299,7 @@ await test("v0.33.1 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
   const protoGraph = await analyzeImportGraph(["pkl:protobuf"]);
   assert.ok(protoGraph.imports["pkl:protobuf"].includes("pkl:json"));
 
-  // 2. P1: 0.33.1 `this` self type schema emission and TypeScript PType union parity.
+  // 2. P1: 0.33.2 `this` self type schema emission and TypeScript PType union parity.
   const ev = await createEvaluator();
   try {
     const schema = await ev.evaluateSchema(
@@ -1351,7 +1351,7 @@ await test("v0.33.1 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     assert.deepEqual(shallowGraph.imports[aUri], ["pkl:net"]);
     assert.deepEqual(shallowGraph.imports[bUri], ["pkl:syntax"]);
 
-    // Apple Pkl 0.33.1 GlobResolver parity: `sub/**/*.pkl` requires >= 1 subdirectory (`[cUri]`),
+    // Apple Pkl 0.33.2 GlobResolver parity: `sub/**/*.pkl` requires >= 1 subdirectory (`[cUri]`),
     // while `sub/**.pkl` matches both direct and nested descendants (`[aUri, bUri, cUri]`).
     const recUri = ModuleSource.path(join(dir, "sandbox", "recursive.pkl")).uri;
     const recGraph = await analyzeImportGraph([recUri], {
@@ -1396,7 +1396,7 @@ await test("v0.33.1 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
     const embGraph = await analyzeImportGraph([gsEmbeddedUri], { rootDir: globstarDir });
     assert.deepEqual(embGraph.imports[gsEmbeddedUri], [gsFooBarUri]);
 
-    // Apple Pkl 0.33.1 GlobResolver.java:468 parity: cross-`/` braces reject cleanly.
+    // Apple Pkl 0.33.2 GlobResolver.java:468 parity: cross-`/` braces reject cleanly.
     const slashBraceUri = ModuleSource.path(join(dir, "sandbox", "slash_braces.pkl")).uri;
     await assert.rejects(
       () => analyzeImportGraph([slashBraceUri], { rootDir: join(dir, "sandbox") }),
@@ -1493,7 +1493,7 @@ await test("v0.33.1 regressions: stdlib analyzeImportGraph (pkl:net/syntax), glo
   }
 });
 
-await test("v0.33.1 perf & correctness: N-API zero-copy columnar cache, warm eval-text, owned bytes, batch facts, shared timer wheel", async () => {
+await test("v0.33.2 perf & correctness: N-API zero-copy columnar cache, warm eval-text, owned bytes, batch facts, shared timer wheel", async () => {
   const ev = await createEvaluator({ powerAssertions: true });
   try {
     const modA = ModuleSource.text(

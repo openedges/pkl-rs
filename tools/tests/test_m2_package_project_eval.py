@@ -21,7 +21,7 @@ class PackageProjectRegistryTests(unittest.TestCase):
         self.assertEqual(reg['schema_version'], 1)
         self.assertEqual(reg['adapter'], ppe.ADAPTER)
         self.assertEqual(reg['profile'], ppe.PROFILE)
-        self.assertEqual(reg['baseline'], '0.33.1')
+        self.assertEqual(reg['baseline'], '0.33.2')
         self.assertEqual(len(reg['cases']), 71)
         self.assertEqual(reg['cases'], expected['cases'])
         for case in reg['cases']:

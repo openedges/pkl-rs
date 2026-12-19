@@ -1,0 +1,7 @@
+import "pkl:ref"
+class D extends ref.AbstractDomain { function renderReference(r): String = r.getData().toString() }
+local d = new D {}
+typealias Text = String(length > 9)
+class H { p: Text }
+local r = ref.Reference<D, H>(d, null).p
+result = "\(r.getPath()[0].property):\(r is ref.Reference<D, String>)"

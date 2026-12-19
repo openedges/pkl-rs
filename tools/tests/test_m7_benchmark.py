@@ -265,7 +265,7 @@ def _make_full_synthetic_report(
 
     ni_oracle_doc = (
         {
-            "version": "0.33.1",
+            "version": "0.33.2",
             "target": ni_target,
             "exact_native_image_lock_match": True,
             "pkl": {"sha256": ni_dist["pkl"]["sha256"], "bytes": ni_dist["pkl"]["bytes"]},
@@ -277,7 +277,7 @@ def _make_full_synthetic_report(
 
     report = {
         "schema_version": 1,
-        "baseline": "0.33.1",
+        "baseline": "0.33.2",
         "baseline_mode": baseline_mode,
         "profile": "full",
         "strict_eligible": baseline_mode == "both",
@@ -289,7 +289,7 @@ def _make_full_synthetic_report(
         "sampling": sampling,
         "js_sampling": js_sampling,
         "contract_sha256": m7_benchmark.file_digest(root / m7_benchmark.WORKLOADS_PATH),
-        "oracle": {"version": "0.33.1", "exact_jdk_lock_match": True} if use_jvm else None,
+        "oracle": {"version": "0.33.2", "exact_jdk_lock_match": True} if use_jvm else None,
         "native_image_oracle": ni_oracle_doc,
         "m0_graalvm_reference": {"path": contract["m0_graalvm_reference"], "sha256": m0_sha},
         "machine_start": {"system": "Darwin", "machine": "arm64"},
@@ -334,7 +334,7 @@ def _make_full_synthetic_report(
 class M7BenchmarkTests(unittest.TestCase):
     def test_contract_valid_and_rejects_relaxed_thresholds(self):
         contract = m7_benchmark.load_contract()
-        self.assertEqual(contract["baseline"], "0.33.1")
+        self.assertEqual(contract["baseline"], "0.33.2")
         self.assertEqual(len(contract["core_workloads"]), 6)
         self.assertGreaterEqual(len(contract["product_workloads"]), 15)
         all_ids, _, native_ids = m7_benchmark.expected_workload_sets(contract)
@@ -1000,7 +1000,7 @@ class M7BenchmarkTests(unittest.TestCase):
 
             ni_oracle_doc = (
                 {
-                    "version": "0.33.1",
+                    "version": "0.33.2",
                     "target": ni_target,
                     "exact_native_image_lock_match": True,
                     "pkl": {"sha256": ni_dist["pkl"]["sha256"], "bytes": ni_dist["pkl"]["bytes"]},
@@ -1012,7 +1012,7 @@ class M7BenchmarkTests(unittest.TestCase):
             rep = {
                 "schema_version": 1,
                 "suite": "scale",
-                "baseline": "0.33.1",
+                "baseline": "0.33.2",
                 "baseline_mode": baseline_mode,
                 "profile": profile,
                 "strict_eligible": bool(sampling["strict_eligible"]) and baseline_mode == "both",
@@ -1024,7 +1024,7 @@ class M7BenchmarkTests(unittest.TestCase):
                 "sampling": sampling,
                 "js_sampling": js_sampling,
                 "contract_sha256": m7_benchmark.file_digest(m7_benchmark.ROOT / m7_benchmark.SCALE_WORKLOADS_PATH),
-                "oracle": {"version": "0.33.1", "exact_jdk_lock_match": True} if use_jvm else None,
+                "oracle": {"version": "0.33.2", "exact_jdk_lock_match": True} if use_jvm else None,
                 "native_image_oracle": ni_oracle_doc,
                 "build": {
                     "source_binding": "recorded-build",
@@ -1138,7 +1138,7 @@ class M7BenchmarkTests(unittest.TestCase):
                     elif case == "spoofed-ni-version":
                         rep["native_image_oracle"]["version"] = "0.0.0"
                         m7_benchmark.write_json(td / "report.json", rep)
-                        with self.assertRaisesRegex(ValueError, "version != 0.33.1"):
+                        with self.assertRaisesRegex(ValueError, "version != 0.33.2"):
                             m7_benchmark.verify_scale_report(td, strict=False)
                     elif case == "bad-ni-sha":
                         rep["native_image_oracle"]["pkl"]["sha256"] = "f" * 64

@@ -5,7 +5,7 @@
 GitHub Actions (`.github/workflows/ci.yml` and `.github/workflows/release.yml`)
 is intentionally restricted to minimal low-cost checks, packaging smoke, and
 tagged cross-platform release distribution. All full workspace tests, active
-and historical Python unit tests, standalone package tests, M0-M6 Java 0.32.0
+and historical Python unit tests, standalone package tests, M0-M6 Java 0.33.2
 differential suites, Playwright cross-browser matrices, M7 seeded fuzzing,
 18-pair memory reclamation soak, and 34-workload benchmarks run here in a local
 or dedicated verification host with fresh timestamped output directories and
@@ -143,14 +143,14 @@ SUITE_SPECS: tuple[SuiteSpec, ...] = (
     ),
     SuiteSpec(
         "m3",
-        "M3 1,781-item mechanical coverage probe and 3-lane raw-byte differential strict gate",
+        "M3 1,921-item mechanical coverage probe and 3-lane raw-byte differential strict gate",
         True,
         False,
         False,
     ),
     SuiteSpec(
         "m4",
-        "M4 offline Host I/O, external readers, projects/packages (lanes 1-3 or --full-corpus all 5 Pantry 29-package lanes)",
+        "M4 offline Host I/O, external readers, projects/packages (lanes 1-3 or --full-corpus all 5 Pantry 30-package lanes)",
         True,
         False,
         False,
@@ -844,7 +844,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-root", type=Path, default=None, help="Fresh output directory for evidence")
     parser.add_argument("--dry-run", action="store_true", help="Print planned commands without running them")
     parser.add_argument("--continue-on-error", action="store_true", help="Continue remaining steps/suites on failure")
-    parser.add_argument("--full-corpus", action="store_true", help="Enable full M0/M2 (4,575) / M4 Pantry (all 5 lanes) corpus scopes")
+    parser.add_argument("--full-corpus", action="store_true", help="Enable full M0/M2 (4,720) / M4 Pantry (all 5 lanes) corpus scopes")
     parser.add_argument("--baseline", choices=["native-image", "both", "jvm"], default=None, help="M7 benchmark baseline (default: native-image, or both for full-strict)")
     parser.add_argument("--bench-profile", choices=["full", "quick"], default="full", help="M7 benchmark profile")
     parser.add_argument("--strict-bench", action="store_true", help="Also run `m7_benchmark.py --verify-strict`")

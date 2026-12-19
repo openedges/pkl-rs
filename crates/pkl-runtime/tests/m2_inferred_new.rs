@@ -1,4 +1,4 @@
-//! Exact Java 0.32.0 UTF-16 result/error text and kind observations.
+//! Historical UTF-16 observations with pinned Java 0.33.2 corrections.
 //! Sealed inferred-new-values72 and inferred-new-amends7, capture-01/repeat-0.
 //! Raw protocol/platform comparisons remain separate from these VM regressions.
 #[path = "support/historical_0_32_0.rs"]
@@ -716,20 +716,16 @@ Abstract classes cannot be instantiated.
 Instead, instantiate a concrete subclass.
 "########,
         ),
+        // Direct unknown defaults to Dynamic. An alias of unknown still fails.
+        ("unknown-type", "new unknown {}", "value", "new Dynamic {}"),
         (
-            r########"unknown-type"########,
-            r########"new unknown {}"########,
-            r########"error"########,
-            r########"–– Pkl Error ––
-Cannot instantiate type `unknown`.
-
-1 | new unknown {}
-    ^^^^^^^^^^^^^^
-at  (repl:text)
-"########,
+            "unknown-members",
+            "new unknown { a = 1 }",
+            "value",
+            "new Dynamic { a = 1 }",
         ),
     ];
-    assert_eq!(rows.len(), 72);
+    assert_eq!(rows.len(), 73);
     matrix(
         r########"file:///stage65/inferred-new-values.pkl"########,
         include_str!("../../../tests/fixtures/m2-inferred-new-values/module.pkl"),

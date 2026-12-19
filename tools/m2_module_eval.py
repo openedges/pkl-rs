@@ -2,12 +2,16 @@
 import argparse
 from pathlib import Path
 import json
+import re
 import sys
 
 import compat
 import oracle
 
 ADAPTER = 'language-module-eval'
+# Java may log before reporting an evaluation error. Keep the entire stream for comparison.
+PKL_ERROR = re.compile(rb'(?:pkl: (?:WARN|TRACE): [^\r\n]+ \([^\r\n]+, line [0-9]+\)\n)*'
+                       + '–– Pkl Error ––\n'.encode())
 CAPTURE_TIMEOUT_SECONDS = 60
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = Path('compatibility/m2-module-eval.json')
@@ -85,7 +89,7 @@ def status(java, rust, expected, actual, expected_exit=None):
     if java['timed_out'] or java['exit_code'] not in (0, 1):
         return 'oracle-error'
     # CLI internal failures are observations, never ordinary compatible errors.
-    if java['exit_code'] == 1 and not expected['stderr'].startswith('–– Pkl Error ––\n'.encode()):
+    if java['exit_code'] == 1 and not PKL_ERROR.match(expected['stderr']):
         return 'oracle-error'
     if expected_exit is not None and java['exit_code'] not in expected_exit:
         # Raw agreement with a setup-dependent Java failure cannot close an

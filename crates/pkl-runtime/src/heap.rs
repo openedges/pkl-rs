@@ -1070,10 +1070,6 @@ pub struct CollectionIterator {
     pub source: ObjectId,
     pub members: Vec<CollectionMember>,
     pub position: usize,
-    pub force_members: Vec<CollectionMember>,
-    pub force_position: usize,
-    pub awaiting_value: bool,
-    pub members_refreshed: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -3285,7 +3281,7 @@ fn trace_object_cold_edges(
     }
     if let Some(iterator) = &cold.iterator {
         push_id(identity, out, iterator.source);
-        for member in iterator.members.iter().chain(&iterator.force_members) {
+        for member in &iterator.members {
             push_value(identity, bytes_lists, out, &member.key);
         }
     }

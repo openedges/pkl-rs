@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""5-lane offline raw-byte Java 0.32.0 differential runner for Milestone M5.
+"""5-lane offline raw-byte Java differential runner for Milestone M5.
 
 Lanes:
   1. rust-api-and-cli : Public Rust Evaluator API (`pkl_m5_api_probe` vs `M5ApiOracleProbe.java`)
@@ -21,10 +21,10 @@ Lanes:
                         raw-byte file + exact `os.readlink()` symlink tree diff (SinglePackageTest,
                         DocGeneratorTest run-1 & incremental run-2, older-version non-overwrite,
                         idempotent re-run, `--no-symlinks`, staged `stdlib/doc-package-info.pkl`,
-                        non-test-mode 0.32.0, `--migrate`, `--help`/`--version`, errors)
+                        non-test mode, `--migrate`, `--help`/`--version`, errors)
 
 Reuses `tools/oracle.py` (pinned Eclipse Adoptium Temurin 21.0.13.1+2-LTS and
-`pkl-tools-0.32.0.jar`), `tools/compat.py`, and `tools/m4_differential.py::M4FixtureServers`.
+`pkl-tools JAR`), `tools/compat.py`, and `tools/m4_differential.py::M4FixtureServers`.
 Never normalizes stdout/stderr, trims whitespace, fakes Java versions in Rust, or
 counts Java-only recordings as passes.
 """
@@ -73,7 +73,7 @@ DEFAULT_PKLDOC_BIN = "pkldoc"
 DEFAULT_API_PROBE_PACKAGE = "pkl-lang"
 DEFAULT_API_PROBE_EXAMPLE = "pkl_m5_api_probe"
 
-NATIVE_VERSION_RE = re.compile(rb"^(Pkl|pkldoc) 0\.33\.1 \(([^,]+), Java [^\)]+\)\n$")
+NATIVE_VERSION_RE = re.compile(rb"^(Pkl|pkldoc) 0\.33\.2 \(([^,]+), Java [^\)]+\)\n$")
 PKLDOC_WROTE_FILE_RE = re.compile(rb"^Wrote file file:[^\r\n]+$")
 PKLDOC_LOADING_PKG_RE = re.compile(rb"^Loading package data for file:[^\r\n]+$")
 PKLDOC_MIGRATED_RE = re.compile(rb"^Migrated ([0-9]+) packages \(([^\r\n]+)\)$")
@@ -206,7 +206,7 @@ def expand_placeholders(text: str, mapping: dict[str, str]) -> str:
 
 
 def compile_api_probe_java(oracle_meta: dict, work_dir: Path) -> Path:
-    """Compile tools/java/M5ApiOracleProbe.java once against pinned pkl-tools-0.32.0.jar."""
+    """Compile tools/java/M5ApiOracleProbe.java once against pinned pkl-tools JAR."""
     classes = work_dir / "api_probe_classes"
     classes.mkdir(parents=True, exist_ok=True)
     java_home = Path(oracle_meta["jdk"]["properties"]["java.home"])
@@ -312,8 +312,8 @@ def apply_case_setup(
 def check_native_version_contract(expected: dict, actual: dict) -> list[str]:
     """Verify honest native-flavor --version contract without faking Java version or Apple brand.
 
-    Java outputs `Pkl 0.32.0 (<os>, Java <ver>)\\n` or `pkldoc 0.32.0 (<os>, Java <ver>)\\n`;
-    Rust MUST output `pkl-rs 0.32.0 (<os>, native)\\n` or `pkldoc-rs 0.32.0 (<os>, native)\\n`
+    Java outputs `Pkl <version> (<os>, Java <ver>)\\n` or `pkldoc <version> (<os>, Java <ver>)\\n`;
+    Rust MUST output `pkl-rs <version> (<os>, native)\\n` or `pkldoc-rs <version> (<os>, native)\\n`
     with exit code 0 and empty stderr.
     """
     diffs: list[str] = []
@@ -325,7 +325,7 @@ def check_native_version_contract(expected: dict, actual: dict) -> list[str]:
         return diffs
     tool_name, os_part = m.group(1), m.group(2)
     rust_tool_name = b"pkl-rs" if tool_name == b"Pkl" else b"pkldoc-rs"
-    expected_native_stdout = rust_tool_name + b" 0.33.1 (" + os_part + b", native)\n"
+    expected_native_stdout = rust_tool_name + b" 0.33.2 (" + os_part + b", native)\n"
     if actual["exit_code"] != 0:
         diffs.append("exit_code")
     if actual["stderr"] != b"":
@@ -1314,7 +1314,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--lane", action="append", choices=ALL_LANES, help="select specific lane(s); default runs all 5")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
-    parser.add_argument("--java-only", action="store_true", help="record pinned Java 0.32.0 oracle baseline only (never counts as pass)")
+    parser.add_argument("--java-only", action="store_true", help="record pinned Java oracle baseline only (never counts as pass)")
     parser.add_argument("--record-only", action="store_true", help="exit 0 after integrity verification even with mismatches")
     parser.add_argument("--candidate-pkl", type=Path, help="caller-supplied `pkl` binary (unbound)")
     parser.add_argument("--candidate-pkldoc", type=Path, help="caller-supplied `pkldoc` binary (unbound)")

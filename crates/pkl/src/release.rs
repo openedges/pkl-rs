@@ -1,12 +1,12 @@
-//! Pkl 0.33.1 release metadata mirroring `org.pkl.core.Release` with honest native runtime info.
+//! Pkl 0.33.2 release metadata mirroring `org.pkl.core.Release` with honest native runtime info.
 
 use std::sync::OnceLock;
 
 /// Compatibility baseline version string.
-pub const PKL_VERSION: &str = "0.33.1";
+pub const PKL_VERSION: &str = "0.33.2";
 pub const PKL_MAJOR: u32 = 0;
 pub const PKL_MINOR: u32 = 33;
-pub const PKL_PATCH: u32 = 1;
+pub const PKL_PATCH: u32 = 2;
 
 /// Metadata describing the current Pkl release and host platform.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -22,15 +22,16 @@ pub struct Release {
 static CURRENT_RELEASE: OnceLock<Release> = OnceLock::new();
 
 impl Release {
-    /// Returns release metadata for this native Pkl 0.32.0 runtime.
+    /// Returns release metadata for this native Pkl 0.33.2 runtime.
     pub fn current() -> &'static Self {
         CURRENT_RELEASE.get_or_init(Self::detect)
     }
 
     fn detect() -> Self {
-        let os_name = detect_os_name();
-        let os_version = detect_os_version();
-        let arch = detect_arch();
+        let platform = pkl_host_native::detect_native_platform_metadata();
+        let os_name = platform.os_name.to_java_utf8();
+        let os_version = platform.os_version.to_java_utf8();
+        let arch = platform.cpu_architecture.to_java_utf8();
         let os_part = if os_version.is_empty() {
             os_name.clone()
         } else {
@@ -80,12 +81,12 @@ impl Release {
         &self.flavor
     }
 
-    /// Full version banner, e.g. `pkl-rs 0.32.0 (macOS 27.2, native)`.
+    /// Full version banner, e.g. `pkl-rs 0.33.2 (macOS 27.2, native)`.
     pub fn version_info(&self) -> &str {
         &self.version_info
     }
 
-    /// Tool-specific version banner, e.g. `pkldoc-rs 0.32.0 (macOS 27.2, native)`.
+    /// Tool-specific version banner, e.g. `pkldoc-rs 0.33.2 (macOS 27.2, native)`.
     pub fn tool_version_info(&self, tool_name: &str) -> String {
         let os_part = if self.os_version.is_empty() {
             self.os_name.clone()
@@ -96,80 +97,10 @@ impl Release {
     }
 
     pub fn documentation_homepage(&self) -> String {
-        format!("https://pkl-lang.org/main/{}/", self.version)
+        format!("https://pkl-lang.org/main/{PKL_MAJOR}.{PKL_MINOR}/")
     }
 
     pub fn stdlib_homepage(&self) -> String {
         format!("https://pkl-lang.org/package-docs/pkl/{}/", self.version)
-    }
-}
-
-fn detect_os_name() -> String {
-    match std::env::consts::OS {
-        "macos" => "macOS".to_string(),
-        "linux" => "Linux".to_string(),
-        "windows" => "Windows".to_string(),
-        "freebsd" => "FreeBSD".to_string(),
-        other => other.to_string(),
-    }
-}
-
-fn detect_arch() -> String {
-    match std::env::consts::ARCH {
-        "x86_64" => "amd64".to_string(),
-        "aarch64" => "aarch64".to_string(),
-        other => other.to_string(),
-    }
-}
-
-fn detect_os_version() -> String {
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(plist) =
-            std::fs::read_to_string("/System/Library/CoreServices/SystemVersion.plist")
-            && let Some(ver) = extract_plist_string(&plist, "ProductVersion")
-        {
-            return ver;
-        }
-        if let Ok(out) = std::process::Command::new("sw_vers")
-            .arg("-productVersion")
-            .output()
-            && out.status.success()
-        {
-            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            if !s.is_empty() {
-                return s;
-            }
-        }
-        String::new()
-    }
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(rel) = std::fs::read_to_string("/proc/sys/kernel/osrelease") {
-            let s = rel.trim().to_string();
-            if !s.is_empty() {
-                return s;
-            }
-        }
-        String::new()
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        String::new()
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn extract_plist_string(plist: &str, key: &str) -> Option<String> {
-    let needle = format!("<key>{key}</key>");
-    let start = plist.find(&needle)? + needle.len();
-    let rest = &plist[start..];
-    let s_open = rest.find("<string>")? + "<string>".len();
-    let s_close = rest[s_open..].find("</string>")?;
-    let val = rest[s_open..s_open + s_close].trim();
-    if val.is_empty() {
-        None
-    } else {
-        Some(val.to_string())
     }
 }

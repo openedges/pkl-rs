@@ -1,5 +1,7 @@
 //! Explicit-URI Java expression-string captures for YAML parser controls.
 //! Compare Java UTF-8 replacement bytes and the original UTF-16 code units.
+#[path = "support/historical_0_32_0.rs"]
+mod historical_0_32_0;
 use pkl_runtime::evaluation::{EvaluationOptions, scalar_expression_text_with_options};
 use pkl_runtime::value::PklString;
 use std::fs;
@@ -111,7 +113,7 @@ fn java_yaml_supplemental_ordinary_matches_full_expression_results() {
         assert_eq!(module, "main");
         assert_eq!(expression, "output.text");
         for (mode, power_assertions) in [("on", true), ("off", false)] {
-            let oracle = input.join(mode);
+            let oracle = historical_0_32_0::mode_dir(&input, mode);
             // Both modes are Java internal errors, not ordinary references or passes.
             if case == "reader-boundary-1025" {
                 assert_eq!(bytes(&oracle, "result.status.bin"), b"oracle-error\n");

@@ -682,6 +682,21 @@ pub(super) fn is_single_level_leaf_collection(heap: &Heap, object: &Object) -> b
 
 pub(super) const MAX_MATERIALIZED_REPEAT_LIST: usize = 2_000_000;
 
+/// A dense, unamended Listing already stores elements in index order. Keep
+/// the usual lazy force and cache checks, bypassing only declaration search.
+pub(super) fn indexed_listing_name(object: &Object, key: &Value) -> Option<PklString> {
+    let Value::Int(index) = key else { return None };
+    if object.collection_kind != CollectionKind::Listing || object.parent.is_some() {
+        return None;
+    }
+    let index = usize::try_from(index.get()).ok()?;
+    let member = object.collection_members.get(index)?;
+    (index < object.length
+        && member.kind == CollectionMemberKind::Element
+        && matches!(&member.key, Value::Int(i) if i.get() == index as i64))
+    .then(|| member.name.clone())
+}
+
 /// Read declaration order without forcing member values. Overrides retain their
 /// inherited position; properties and entries have distinct key namespaces.
 pub fn ordered_members(
@@ -1349,6 +1364,7 @@ pub(crate) fn render_members(
                 skip: member.hidden()
                     || member.external()
                     || member.definition()
+                    || (member.import() && !member.glob())
                     || (!member.entry && member.name == "default"),
             });
         }
@@ -1423,6 +1439,7 @@ pub(crate) fn render_members(
                 skip: member.hidden()
                     || member.external()
                     || member.definition()
+                    || (member.import() && !member.glob())
                     || (!typed && !member.entry && member.name == "default"),
             });
         }
@@ -3594,6 +3611,9 @@ impl Vm {
         } else {
             receiver
         };
+        if !is_super && let Some(name) = indexed_listing_name(self.heap.get(owner)?, &key) {
+            return self.force_key_probe(receiver, owner, name, true, key);
+        }
         if self.heap.get(owner)?.members.len() > 4 && self.prepare_keys(vec![key.clone()])? {
             if !is_super {
                 self.stack.push(Value::Object(receiver));
@@ -3713,10 +3733,10 @@ impl Vm {
                 .rev()
                 .find(|m| {
                     m.kind != CollectionMemberKind::Property
+                        && same_key(&self.heap, &key, &m.key)
                         && candidates
                             .iter()
                             .any(|candidate| equality::identical_key(&self.heap, candidate, &m.key))
-                        && same_key(&self.heap, &key, &m.key)
                 })
         };
         if member.is_none() && self.prepare_keys(vec![key.clone()])? {
@@ -3773,10 +3793,6 @@ impl Vm {
                 source,
                 members: Vec::new(),
                 position: 0,
-                force_members: Vec::new(),
-                force_position: 0,
-                awaiting_value: false,
-                members_refreshed: true,
             })
         } else {
             let source = match value.as_object() {
@@ -3882,12 +3898,8 @@ impl Vm {
             // iteration rather than pre-forcing via forceAndIterateMemberValues.
             Some(CollectionIterator {
                 source,
-                force_members: Vec::new(),
                 members,
                 position: 0,
-                force_position: 0,
-                awaiting_value: false,
-                members_refreshed: true,
             })
         };
         let id = self.heap.allocate(Object {
@@ -3965,87 +3977,47 @@ impl Vm {
             self.next_map_entry(id, end)?;
             return Ok(());
         }
-        let awaiting = self
-            .heap
-            .get(id)?
-            .iterator()
-            .is_some_and(|iterator| iterator.awaiting_value);
-        if awaiting {
-            self.pop()?;
+        loop {
+            let iter = self.heap.get(id)?.iterator().expect("active iterator");
+            let Some(member) = iter.members.get(iter.position).cloned() else {
+                return self.jump(end);
+            };
+            // The cursor visits an inherited object key once, even when an
+            // amendment uses a structurally equal key with a different identity.
+            let duplicate = if matches!(member.key, Value::Object(_)) && iter.position != 0 {
+                let previous = iter.members[..iter.position]
+                    .iter()
+                    .filter(|m| matches!(m.key, Value::Object(_)))
+                    .map(|m| m.key.clone())
+                    .collect();
+                if self.search_key(&member.key, previous)? {
+                    return Ok(());
+                }
+                let iter = self.heap.get(id)?.iterator().expect("active iterator");
+                iter.members[..iter.position]
+                    .iter()
+                    .any(|old| same_member(&self.heap, &member, old))
+            } else {
+                false
+            };
             self.heap
                 .get_mut(id)?
                 .cold_mut()
                 .iterator
                 .as_mut()
                 .expect("active iterator")
-                .awaiting_value = false;
-        }
-        let forcing = self
-            .heap
-            .get_mut(id)?
-            .cold_mut()
-            .iterator
-            .as_mut()
-            .and_then(|iterator| {
-                let member = iterator.force_members.get(iterator.force_position)?.clone();
-                iterator.force_position += 1;
-                iterator.awaiting_value = true;
-                Some((iterator.source, member))
-            });
-        if let Some((source, member)) = forcing {
-            let caller = self.frames.len() - 1;
-            self.frames[caller].pc -= 1;
-            self.force_collection_member(source, member)?;
-            return Ok(());
-        }
-        let (source, needs_refresh) = {
-            let iter = self.heap.get(id)?.iterator().expect("active iterator");
-            (iter.source, !iter.members_refreshed)
-        };
-        if needs_refresh {
-            if !self.heap.key_equalities.is_empty() {
-                let effective = ordered_members(&self.heap, source)?;
-                let iter = self
-                    .heap
-                    .get_mut(id)?
-                    .cold_mut()
-                    .iterator
-                    .as_mut()
-                    .expect("active iterator");
-                iter.members = effective;
-                iter.members_refreshed = true;
-            } else {
-                self.heap
-                    .get_mut(id)?
-                    .cold_mut()
-                    .iterator
-                    .as_mut()
-                    .expect("active iterator")
-                    .members_refreshed = true;
+                .position += 1;
+            if duplicate {
+                continue;
             }
-        }
-        let next = self
-            .heap
-            .get_mut(id)?
-            .cold_mut()
-            .iterator
-            .as_mut()
-            .and_then(|iterator| {
-                let member = iterator.members.get(iterator.position)?.clone();
-                iterator.position += 1;
-                Some((iterator.source, member))
-            });
-        if let Some((source, member)) = next {
             self.stack.push(member.key.clone());
             let caller = self.frames.len() - 1;
             self.force_collection_member(source, member)?;
             if self.frames.len() > caller + 1 {
                 self.frames[caller].callsite_hidden = false;
             }
-        } else {
-            self.jump(end)?;
+            return Ok(());
         }
-        Ok(())
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
@@ -4838,6 +4810,9 @@ impl Compiler<'_> {
                 return Err(err);
             }
         };
+        // A constant entry has no Java MemberNode. Its cast failure replaces
+        // the alias frame at the same call target with the value section.
+        self.program.metadata[block].constant_member = is_constant;
         self.program.metadata[block].member_span = Some(span);
         self.program.metadata[block].value_span = Some(if is_constant {
             self.constant_member_value_span(

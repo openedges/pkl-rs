@@ -23,9 +23,8 @@ fn shared_abstract_collection_metadata_traversals_and_release_are_stack_safe() {
                 }
                 .shared();
             }
-            // Abstract Collection type-node identity is deliberately distinct
-            // from exported structural metadata equality.
-            assert!(!left.equivalent(&right));
+            // Final collection casts compare structural types across distinct sites.
+            assert!(left.equivalent(&right));
             assert!(!left.noop());
             assert!(!left.contains_parameter());
             assert!(!left.has_deferred_reference_validation());

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""5-lane offline raw-byte Java 0.32.0 differential runner for Milestone M4.
+"""5-lane offline raw-byte Java 0.33.2 differential runner for Milestone M4.
 
 Lanes:
   1. host-io-http-security   : HTTP/HTTPS/CA/redirects/headers/rewrites/proxy/noProxy/security/rootDir/modulepath/analyze/timeout
   2. external-readers        : MessagePack 0x26-0x32 external module & resource readers, PklProject path/cwd/override, lifecycle/orphans
   3. projects-packages-cache : PklProject/settings precedence, project resolve, project package, download-package, corrupt cache
-  4. pantry-dev              : All 29 Pantry packages in development tree form (29 package-api-tests, 44 project-test, 1 module-names, 51 examples, 1 pkl.tar shell suite)
-  5. pantry-packaged         : All 29 generated Pantry packages in distributed ZIP form (206 package:// modules, 4 -m retries, 2 configured generators, 5 cold-cache HTTPS mirror targets)
+  4. pantry-dev              : All 30 Pantry packages in development tree form (30 package-api-tests, 46 project-test, 1 module-names, 52 examples, 1 pkl.tar shell suite)
+  5. pantry-packaged         : All 30 generated Pantry packages in distributed ZIP form (207 package:// modules, 4 -m retries, 2 configured generators, 5 cold-cache HTTPS mirror targets)
 
 Reuses tools/oracle.py (pinned Eclipse Adoptium Temurin 21.0.13.1+2-LTS and
-pkl-tools-0.32.0.jar) and tools/compat.py. 100% offline on 127.0.0.1/localhost
+pkl-tools-0.33.2.jar) and tools/compat.py. 100% offline on 127.0.0.1/localhost
 with ephemeral ports, zero internet access, and zero Gradle dependency.
 Never normalizes stdout/stderr, trims whitespace, or counts Java-only recordings as passes.
 """
@@ -597,7 +597,7 @@ def verify_java_cross_interop(
     scratch: Path,
     timeout: float,
 ) -> tuple[bool, dict]:
-    """Verify pinned Java 0.32.0 loads & evaluates Rust-built package ZIP+JSON identically to Java-built."""
+    """Verify pinned Java loads & evaluates Rust-built package ZIP+JSON identically to Java-built."""
     details: dict = {"modules": {}}
     all_ok = True
     for side, files in (("java_pkg", java_files), ("rust_pkg", rust_files)):
@@ -1171,7 +1171,7 @@ def run_pantry_lanes(
             "rust": None if r_stored is None else {"command": r_cmd, "result": r_stored},
         }
 
-    # --- Build the 29 Pantry packages (required for both pantry-dev and pantry-packaged) ---
+    # --- Build the 30 Pantry packages (required for both pantry-dev and pantry-packaged) ---
     # Serve the 2 pinned `raw.githubusercontent.com` blobs needed by `pkl.experimental.structuredRead`
     # locally over HTTPS (`--http-rewrite` + `--ca-certificates`) so Pantry dev & packaged lanes
     # execute 100% offline with zero external network access.
@@ -1217,7 +1217,7 @@ def run_pantry_lanes(
                 dynamic_cases.append(cdef)
                 results.append(row)
 
-            # 44 project-test + 1 module-names
+            # 46 project-test + 1 module-names
             test_cases = dev_census["by_suite"]["project-test"] + dev_census["by_suite"]["module-names"]
             def _run_pantry_test(c: dict) -> tuple[dict, dict]:
                 cdef = {
@@ -1241,7 +1241,7 @@ def run_pantry_lanes(
                 dynamic_cases.append(cdef)
                 results.append(row)
 
-            # 51 example candidates (expected_exit [0, 1] matching corpus.json; raw bytes must still match!)
+            # 52 example candidates (expected_exit [0, 1] matching corpus.json; raw bytes must still match!)
             ex_cases = dev_census["by_suite"]["example"]
             def _run_pantry_example(c: dict) -> tuple[dict, dict]:
                 cdef = {
@@ -1351,7 +1351,7 @@ def run_pantry_lanes(
                 "rust": None if r_stored is None else {"command": r_cmd, "result": r_stored},
             })
         elif run_packaged:
-            # Generate the 29 Pantry packages via Java into generated_dir so pantry-packaged can run standalone
+            # Generate the 30 Pantry packages via Java into generated_dir so pantry-packaged can run standalone
             def _build_java_pkg(item: tuple[int, dict]) -> None:
                 idx, c = item
                 out_dir = generated_dir / f"pkg_{idx}"
@@ -1384,7 +1384,7 @@ def run_pantry_lanes(
 
         all_modules = sorted({m for pkg in generated_meta.values() for m in pkg["modules"]})
 
-        # 206 packaged module evals (--no-project, warm cache)
+        # 207 packaged module evals (--no-project, warm cache)
         def _run_packaged_mod(uri: str) -> tuple[dict, dict]:
             cdef = {
                 "id": f"m4:pantry-packaged:module:{uri}",
@@ -1999,7 +1999,7 @@ def main() -> int:
     parser.add_argument("--lane", action="append", choices=ALL_LANES, help="select specific lane(s); default runs all 5")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
-    parser.add_argument("--java-only", action="store_true", help="record pinned Java 0.32.0 oracle baseline only (never counts as pass)")
+    parser.add_argument("--java-only", action="store_true", help="record pinned Java oracle baseline only (never counts as pass)")
     parser.add_argument("--record-only", action="store_true", help="exit 0 after integrity verification even with mismatches")
     parser.add_argument("--candidate", type=Path, help="caller-supplied Rust CLI candidate binary (unbound)")
     parser.add_argument("--candidate-bin", type=str, default=None, help="Cargo bin name to build as recorded-build candidate")

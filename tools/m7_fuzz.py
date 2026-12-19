@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""M7 Seeded Differential Fuzzer & Generative Corpus against pinned Java Pkl 0.32.0.
+"""M7 Seeded Differential Fuzzer & Generative Corpus against pinned Java Pkl.
 
 Generates a deterministic, seeded corpus (SplitMix64 PRNG) spanning 7 language & tool categories:
   1. expressions-numerics       : arithmetic, bitwise, comparisons, short-circuit logic, ??, !!, ?.,
@@ -15,7 +15,7 @@ Generates a deterministic, seeded corpus (SplitMix64 PRNG) spanning 7 language &
                                   generic typealiases, lambdas/closures, is/as checks
   6. multi-format-rendering     : pcf, json, yaml, xml, properties, plist, and pkl-binary
                                   (raw byte-for-byte parity + Rust decode round-trip check)
-  7. formatter-fuzz             : `pkl format -` raw byte parity vs Java 0.32.0 + 2nd-pass idempotency
+  7. formatter-fuzz             : `pkl format -` raw byte parity vs Java + 2nd-pass idempotency
 
 Honesty & integrity invariants:
   - Compares raw stdout, stderr, and exit_code byte-for-byte with zero trimming/normalization.
@@ -1192,7 +1192,7 @@ def _eval_one_pair(
     pkl_bin: Path,
     timeout: float,
 ) -> tuple[dict, dict, dict | None]:
-    """Run Java 0.32.0 and Rust `pkl` against identical staged file/stdin and return raw captures."""
+    """Run Java and Rust `pkl` against identical staged file/stdin and return raw captures."""
     work_dir.mkdir(parents=True, exist_ok=True)
     java_state = work_dir / "java_state"
     rust_state = work_dir / "rust_state"
@@ -1453,7 +1453,7 @@ def execute(
         "schema_version": 1,
         "source": {"git_head": git_head} if git_head else {},
         "suite": "m7-seeded-differential-fuzz",
-        "baseline": "0.33.1",
+        "baseline": "0.33.2",
         "prng_algorithm": "splitmix64",
         "seed": f"0x{seed:016x}",
         "requested_count": count,
@@ -1638,7 +1638,7 @@ def main() -> int:
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--output", type=Path, help="fresh evidence directory for live fuzz sweep")
     action.add_argument("--verify-report", type=Path, help="verify integrity & recompute verdicts (preserves mismatches)")
-    action.add_argument("--verify-strict", type=Path, help="verify integrity AND enforce 100% raw-byte pass M7 gate")
+    action.add_argument("--verify-strict", type=Path, help="verify integrity and require every raw-byte comparison to pass")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--seed", type=parse_seed, default=DEFAULT_SEED)
     parser.add_argument("--count", type=int, default=DEFAULT_COUNT)

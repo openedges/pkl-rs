@@ -1,4 +1,4 @@
-//! Configurable Wasm-pure SecurityManager policy matching Pkl 0.32.0 `SecurityManagers.java`.
+//! Configurable Wasm-pure SecurityManager policy matching Pkl 0.33.2 `SecurityManagers.java`.
 //!
 //! All regex allowlist matching (`Pattern.matcher(uri).lookingAt()`), trust-level
 //! enforcement, `jar:file:` inner-URI unwrapping, UNC/authority rejection, and lexical
@@ -454,10 +454,34 @@ impl SecurityPolicy {
         } else {
             &self.allowed_modules
         };
-        if patterns.iter().any(|pattern| pattern.looking_at(uri)) {
-            return Ok(());
+        let allowed =
+            |candidate: &PklString| patterns.iter().any(|pattern| pattern.looking_at(candidate));
+        if !allowed(uri) {
+            return Err(allowlist_denied_message(uri, is_resource));
         }
-        Err(allowlist_denied_message(uri, is_resource))
+        // Check the underlying archive against the same allowlist. Keep the
+        // authored URI for diagnostics, including on a malformed jar URI.
+        let mut candidate = uri;
+        let mut nested;
+        while candidate
+            .encode_utf16()
+            .take(4)
+            .map_while(|unit| u8::try_from(unit).ok())
+            .map(|byte| byte.to_ascii_lowercase())
+            .eq(*b"jar:")
+        {
+            let archive = decoded_scheme_specific_part(candidate).and_then(|part| {
+                let text = crate::source::SourceText::from(part);
+                text.entire()
+                    .split_once("!/")
+                    .map(|(archive, _)| archive.to_pkl_string())
+            });
+            nested = archive
+                .filter(&allowed)
+                .ok_or_else(|| allowlist_denied_message(uri, is_resource))?;
+            candidate = &nested;
+        }
+        Ok(())
     }
 
     /// Checks lexical `rootDir` containment for `file:` and `jar:file:` URIs without FS I/O.
@@ -814,7 +838,7 @@ fn normalize_uri_str(uri_str: &str, has_hierarchical_uris: bool) -> String {
     };
     let scheme = &uri_str[..colon];
     if scheme.eq_ignore_ascii_case("jar") {
-        let Some(bang) = uri_str.find('!') else {
+        let Some(bang) = uri_str.find("!/") else {
             return uri_str.to_owned();
         };
         if bang <= colon + 1 {
@@ -951,7 +975,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_policy_matches_pkl_0_32_0() {
+    fn archive_and_entry_must_both_match_the_allowlist() {
+        let uri = PklString::from("jar:file:///workspace/lib!v2.jar!/entry.pkl");
+        let jar_only = ["jar:file:".to_string()];
+        let policy = SecurityPolicy::new(Some(&jar_only), Some(&jar_only), None).unwrap();
+        for resource in [false, true] {
+            assert_eq!(
+                policy.check_allowlist_only(&uri, resource),
+                Err(allowlist_denied_message(&uri, resource))
+            );
+        }
+        let both = [
+            "jar:file:".to_string(),
+            "file:///workspace/lib!v2[.]jar$".to_string(),
+        ];
+        let policy = SecurityPolicy::new(Some(&both), Some(&both), None).unwrap();
+        assert!(policy.check_read_resource(&uri).is_ok());
+        assert!(policy.check_resolve_module(&uri).is_ok());
+    }
+
+    #[test]
+    fn default_policy_matches_pkl_0_33_2() {
         let policy = SecurityPolicy::default_standard();
         assert!(
             policy
@@ -976,7 +1020,7 @@ mod tests {
         assert!(
             policy
                 .check_resolve_module(&"jar:nested:/a.jar!/b.jar!/a.pkl".into())
-                .is_ok()
+                .is_err()
         );
         assert!(
             policy

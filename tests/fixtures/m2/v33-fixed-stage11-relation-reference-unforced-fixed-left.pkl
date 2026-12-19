@@ -1,0 +1,5 @@
+import "pkl:ref"
+class D extends ref.AbstractDomain { function renderReference(r): String = "ok" }
+local d = new D {}
+class A { fixed p: String = "value" }
+result = ref.Reference<D, A>(d, null).p is ref.Reference<D, String>

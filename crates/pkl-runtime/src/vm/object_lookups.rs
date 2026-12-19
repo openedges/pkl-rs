@@ -329,6 +329,11 @@ impl Vm {
             }
             return Ok(());
         }
+        if let Some(name) = collections::indexed_listing_name(self.heap.get(receiver)?, &key) {
+            let frame = self.frames.last_mut().unwrap();
+            frame.pc = self.program.blocks[frame.block].len() - 1;
+            return self.force_key_probe(receiver, receiver, name, true, key);
+        }
         if self.heap.get(receiver)?.members.len() > 4 && self.prepare_keys(vec![key.clone()])? {
             return Ok(());
         }
@@ -345,10 +350,10 @@ impl Vm {
                 .rev()
                 .find(|member| {
                     member.kind != CollectionMemberKind::Property
+                        && equality::same_key(&self.heap, &key, &member.key)
                         && candidates.iter().any(|candidate| {
                             equality::identical_key(&self.heap, candidate, &member.key)
                         })
-                        && equality::same_key(&self.heap, &key, &member.key)
                 })
         } else {
             None

@@ -2,8 +2,8 @@
   "adapter": "historical-collections-module-eval",
   "artifact_policy": "Common module_eval_probe binding, with explicit recorded-build or honest caller-supplied provenance. Reused Stage90 artifact source authority is recorded separately; no fresh compilation is inferred.",
   "baseline": {
-    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b",
-    "version": "0.33.1"
+    "revision": "450a4112bc7b862c2b39535b5ba77e2852c48bbc",
+    "version": "0.33.2"
   },
   "cases": [
     {

@@ -1,4 +1,4 @@
-export const PKL_VERSION: "0.33.1";
+export const PKL_VERSION: "0.33.2";
 
 export interface PklCapabilities {
   vfs: boolean;

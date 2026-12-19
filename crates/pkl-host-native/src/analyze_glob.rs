@@ -1,6 +1,6 @@
 //! Shared static import-graph glob resolver for [`NativeHost`].
 //!
-//! Mirrors Apple Pkl 0.33.1 `GlobResolver.java` and `VmImportAnalyzer.java` for
+//! Mirrors Apple Pkl 0.33.2 `GlobResolver.java` and `VmImportAnalyzer.java` for
 //! `import*(...)` patterns across `file:`, `package:`, `projectpackage:`,
 //! external readers, and custom globbable readers. Wildcards are parsed only
 //! from `glob_info.authored` (never from percent-decoded ancestor directory

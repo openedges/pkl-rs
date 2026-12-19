@@ -81,19 +81,13 @@ fn recursive_type_variable_checks_use_the_current_argument() {
 }
 
 #[test]
-fn generic_let_root_shares_resolution_across_argument_types() {
+fn generic_let_root_retries_resolution_per_use_site() {
     let (mut vm, module) = module(
         "local threshold=0\ntypealias A<T> =T(let(n=this)n<threshold)\nfirst:A<Int> =-1\nsecond:A<Int> =-2\nother:A<Float> =-3.0",
     );
-    const_failure(member(&mut vm, module, "first"), "property", "threshold");
-    assert_eq!(
-        member(&mut vm, module, "second"),
-        Ok(Value::Int((-2).into()))
-    );
-    assert_eq!(
-        member(&mut vm, module, "other"),
-        Ok(Value::Float((-3.0).into()))
-    );
+    for name in ["first", "second", "other"] {
+        const_failure(member(&mut vm, module, name), "property", "threshold");
+    }
     assert_eq!(
         member(&mut vm, module, "first"),
         Ok(Value::Int((-1).into()))

@@ -5,92 +5,6 @@ use super::types::*;
 use super::unicode::CodePointExt;
 use super::{CompileError as PatternSyntaxError, input::Input};
 
-/// Compute the maximum match length of a Pattern, or None if the engine cannot
-/// prove a finite upper bound. Mirrors `TreeInfo.maxValid` / `maxLength`
-/// propagation in OpenJDK `Pattern.java`. Used by lookbehind compile-time
-/// validation: Java rejects lookbehind bodies for which this is None (the
-/// "Look-behind group does not have an obvious maximum length" error).
-fn pattern_max_length(pattern: &Pattern) -> Option<usize> {
-    enum Work<'a> {
-        Pattern(&'a Pattern),
-        Branch(&'a [Node]),
-        Node(&'a Node),
-        Max(usize),
-        Sum(usize),
-        Repetition(u32),
-    }
-    let mut pending = vec![Work::Pattern(pattern)];
-    let mut values: Vec<usize> = Vec::new();
-    while let Some(work) = pending.pop() {
-        match work {
-            Work::Pattern(pattern) => {
-                pending.push(Work::Max(pattern.branches.len()));
-                pending.extend(pattern.branches.iter().rev().map(|b| Work::Branch(b)));
-            }
-            Work::Branch(branch) => {
-                pending.push(Work::Sum(branch.len()));
-                pending.extend(branch.iter().rev().map(Work::Node));
-            }
-            Work::Max(count) => {
-                let start = values.len() - count;
-                let max = values[start..].iter().copied().max().unwrap_or(0);
-                values.truncate(start);
-                values.push(max);
-            }
-            Work::Sum(count) => {
-                let start = values.len() - count;
-                let sum = values[start..]
-                    .iter()
-                    .try_fold(0usize, |a, &b| a.checked_add(b))?;
-                values.truncate(start);
-                values.push(sum);
-            }
-            Work::Repetition(max) => {
-                let inner = values.pop().expect("quantified node length");
-                // An unbounded quantifier (`*`, `+`, `{n,}`) has no finite maximum length
-                // whenever its body can consume >= 1 char (matching `TreeInfo.maxValid`).
-                let value = if max == u32::MAX {
-                    if inner > 0 {
-                        return None;
-                    }
-                    0
-                } else {
-                    inner.checked_mul(max as usize)?
-                };
-                values.push(value);
-            }
-            Work::Node(node) => match node {
-                Node::Literal(_) | Node::Dot | Node::CharClass(_) => values.push(1),
-                Node::LinebreakMatcher => values.push(2),
-                // Mirror JDK 21 `Pattern.NfcCharProperty`: does not override `study()`,
-                // leaving `maxLength` unchanged (+0) so `(?c)(?<=[\u{00e9}]+)x` compiles.
-                Node::NfcCharClass(_)
-                | Node::Anchor(_)
-                | Node::SetFlags(_)
-                | Node::Lookahead { .. }
-                | Node::Lookbehind { .. }
-                | Node::GraphemeBoundary => values.push(0),
-                Node::Group { inner, .. }
-                | Node::FlagGroup { inner, .. }
-                | Node::AtomicGroup { inner } => pending.push(Work::Pattern(inner)),
-                Node::Quantified { inner, max, .. } => {
-                    pending.push(Work::Repetition(*max));
-                    pending.push(Work::Node(inner));
-                }
-                Node::Backreference(_) | Node::NamedBackreference(_) | Node::GraphemeCluster => {
-                    return None;
-                }
-                node => unreachable!("parser length walk received engine-internal node {node:?}"),
-            },
-        }
-    }
-    values.pop()
-}
-
-fn is_lookbehind_bounded(p: &Pattern) -> bool {
-    pattern_max_length(p).is_some()
-}
-
 enum GroupKind {
     Capture {
         index: Option<usize>,
@@ -416,7 +330,7 @@ impl Parser {
                 supplementary,
                 positive,
             } => {
-                if !is_lookbehind_bounded(&inner) {
+                if inner.meta.java_max.is_none() {
                     return Err(self.error(
                         "Look-behind group does not have an obvious maximum length".to_string(),
                     ));

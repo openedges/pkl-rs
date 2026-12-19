@@ -36,6 +36,9 @@ fn compare(group: &str, expressions: &[&str], expected_logs: usize) {
     let uri = fs::read_to_string(root.join("uri.txt")).unwrap();
     for repeat in 0..2 {
         let raw = root.join(format!("repeats/{repeat}/calls"));
+        let current = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/m2-0.33.2-oracle-deltas/m2-lossless-diagnostics")
+            .join(group);
         let expressions = expressions
             .iter()
             .map(|s| (*s).to_owned())
@@ -90,7 +93,13 @@ fn compare(group: &str, expressions: &[&str], expected_logs: usize) {
                             assert_eq!(event.disposition, Some("language-error"));
                             ("stderr", event.error.unwrap())
                         };
-                        compare_text(&actual, &raw, &format!("outer-{index}.{channel}"));
+                        let stem = format!("outer-{index}.{channel}");
+                        let expected = if current.join(format!("{stem}.bin")).is_file() {
+                            &current
+                        } else {
+                            &raw
+                        };
+                        compare_text(&actual, expected, &stem);
                         terminal = true;
                         break;
                     }
@@ -132,7 +141,7 @@ fn original_literal_types_nullable_and_literal_union_retain_expected_units() {
 }
 
 #[test]
-fn grouped_and_alias_unions_preserve_authored_labels_and_canonical_children() {
+fn grouped_and_alias_literal_unions_match_java_diagnostics() {
     compare("literal-origin", &["grouped", "aliasUnion"], 0);
 }
 

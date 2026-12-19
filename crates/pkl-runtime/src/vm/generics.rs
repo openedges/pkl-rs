@@ -508,16 +508,9 @@ impl GenericDefaultRun {
         origin: Option<RuntimeFrame>,
         environment: Environment,
     ) -> Self {
-        Self {
-            tasks: vec![
-                DefaultTask::Constructor(ty.clone(), source, None),
-                DefaultTask::Visit(ty),
-            ],
-            value: None,
-            origin,
-            environment: Some(Box::new(environment)),
-            resolved_ty: None,
-        }
+        let mut run = Self::constructor(ty, source, origin, None);
+        run.environment = Some(Box::new(environment));
+        run
     }
     pub(super) fn new(target: ObjectId, ty: TypeCheck, origin: Option<RuntimeFrame>) -> Self {
         Self {
@@ -663,6 +656,11 @@ impl Vm {
                 // TypeAliasTypeNode delegates getVmClass, while composite
                 // nodes (including ConstrainedTypeNode) do not expose a class.
                 let effective = run.resolved_ty.as_ref().unwrap_or(&ty);
+                if matches!(effective.resolved(), TypeCheck::Unknown) {
+                    let parent = self.empty_object(CollectionKind::Dynamic);
+                    self.stack.push(Value::Object(parent));
+                    return Ok(());
+                }
                 let base = effective.unaliased();
                 let class = if let Some(class) = classes::BuiltinClass::from_type(base) {
                     Some(self.canonical_builtin_class(class))
@@ -671,53 +669,42 @@ impl Vm {
                 } else {
                     None
                 };
-                if let Some(class) = class {
-                    let declaration = self.heap.class_definition(class)?;
-                    if declaration.abstract_ {
-                        let mut error = RuntimeError::new(
-                            ErrorKind::Type,
-                            PklString::from("Cannot instantiate abstract class `")
-                                .concat(&self.heap.class_display_name(class)?)
-                                .concat(&"`.".into()),
-                        );
-                        error.hint = Some("Abstract classes cannot be instantiated.\nInstead, instantiate a concrete subclass.".into());
-                        if let Some(origin) = &run.origin
-                            && run.environment.is_some()
-                        {
-                            error.frames.push(RuntimeFrame {
-                                anonymous: true,
-                                source: origin.source.clone(),
-                                span: source.span,
-                                member: PklString::default(),
-                            });
-                            return Err(error);
-                        }
-                        return Err(error.at(source.span));
-                    }
-                    if self.class_external(class)? {
-                        let mut error = collections::external_amendment_error(
-                            &self.heap.class_display_name(class)?,
-                        );
-                        if let Some(origin) = &run.origin
-                            && run.environment.is_some()
-                        {
-                            error.frames.push(RuntimeFrame {
-                                anonymous: true,
-                                source: origin.source.clone(),
-                                span: source.span,
-                                member: PklString::default(),
-                            });
-                            return Err(error);
-                        }
-                        return Err(error.at(source.span));
-                    }
+                let cannot_instantiate = || {
+                    RuntimeError::new(
+                        ErrorKind::Type,
+                        PklString::from("Cannot instantiate type `")
+                            .concat(source.text.original())
+                            .concat(&"`.".into()),
+                    )
+                };
+                let class = class.ok_or_else(cannot_instantiate)?;
+                let declaration = self.heap.class_definition(class)?;
+                let mut error = if declaration.abstract_ {
+                    let mut error = RuntimeError::new(
+                        ErrorKind::Type,
+                        PklString::from("Cannot instantiate abstract class `")
+                            .concat(&self.heap.class_display_name(class)?)
+                            .concat(&"`.".into()),
+                    );
+                    error.hint = Some("Abstract classes cannot be instantiated.\nInstead, instantiate a concrete subclass.".into());
+                    error
+                } else if self.class_external(class)? {
+                    collections::external_amendment_error(&self.heap.class_display_name(class)?)
+                } else {
+                    return Err(cannot_instantiate());
+                };
+                if let Some(origin) = &run.origin
+                    && run.environment.is_some()
+                {
+                    error.frames.push(RuntimeFrame {
+                        anonymous: true,
+                        source: origin.source.clone(),
+                        span: source.span,
+                        member: PklString::default(),
+                    });
+                    return Err(error);
                 }
-                return Err(RuntimeError::new(
-                    ErrorKind::Type,
-                    PklString::from("Cannot instantiate type `")
-                        .concat(source.text.original())
-                        .concat(&"`.".into()),
-                ));
+                return Err(error.at(source.span));
             }
             DefaultTask::Nullable => {
                 run.value = Some(self.heap.allocate_null(run.value.take()));

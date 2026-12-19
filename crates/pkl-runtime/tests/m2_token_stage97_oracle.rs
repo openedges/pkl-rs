@@ -1,4 +1,4 @@
-//! Token keyword queries from pinned Pkl 0.32.0 Java (with live 0.33.0 deltas).
+//! Token keyword queries from pinned Pkl 0.32.0 Java (with 0.33.0 and 0.33.2 deltas).
 //! Compare full status, UTF8/UTF16 results and ordered Logger fields; Java
 //! exception/class/cause metadata is retained in fixtures, not compared here.
 #[path = "support/historical_0_32_0.rs"]
@@ -139,6 +139,7 @@ fn run(program: &str, count: usize, power_assertions: bool) {
             let actual_status = match event.kind {
                 "value" => "success\n",
                 "error" if event.disposition == Some("language-error") => "error\n",
+                "error" if event.disposition == Some("oracle-error") => "oracle-error\n",
                 _ => "unsupported-or-api-error\n",
             };
             let stdout = event.value.as_deref().unwrap_or(&[]);

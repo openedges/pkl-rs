@@ -1,10 +1,10 @@
 {
   "baseline": {
     "checkout": "external/pkl",
-    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b",
-    "source_url_template": "https://github.com/apple/pkl/blob/98b6f96b697292a9aadfb7632e1892efa838a12b/{path}#L{line}",
+    "revision": "450a4112bc7b862c2b39535b5ba77e2852c48bbc",
+    "source_url_template": "https://github.com/apple/pkl/blob/450a4112bc7b862c2b39535b5ba77e2852c48bbc/{path}#L{line}",
     "url": "https://github.com/apple/pkl.git",
-    "version": "0.33.1"
+    "version": "0.33.2"
   },
   "cases": [
     {
@@ -3542,7 +3542,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/platform.rs",
-          "sha256": "9749e34def3c2505a1ac625f5b501521b6fd2a553d941b10575f89db88df51a3",
+          "sha256": "8a96653f111a12bf26b2e903b84e628cb90511a42f9ce1c3bb26171155c3c54c",
           "symbol": "benchmark"
         }
       ]
@@ -3555,7 +3555,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/stdlib_modules.rs",
-          "sha256": "1d38047c1ce5a79f143437be1c6d4af05c3b4cdd6f565dda1d86007dd1c40584",
+          "sha256": "976cde052c6804ef08b8bbf9995697d223c0a2279383b8625bebc26d3258b5b5",
           "symbol": "stdlib_source"
         }
       ]
@@ -3568,7 +3568,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/stdlib_modules.rs",
-          "sha256": "1d38047c1ce5a79f143437be1c6d4af05c3b4cdd6f565dda1d86007dd1c40584",
+          "sha256": "976cde052c6804ef08b8bbf9995697d223c0a2279383b8625bebc26d3258b5b5",
           "symbol": "stdlib_source"
         }
       ]
@@ -3581,7 +3581,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/stdlib_modules.rs",
-          "sha256": "1d38047c1ce5a79f143437be1c6d4af05c3b4cdd6f565dda1d86007dd1c40584",
+          "sha256": "976cde052c6804ef08b8bbf9995697d223c0a2279383b8625bebc26d3258b5b5",
           "symbol": "stdlib_source"
         }
       ]
@@ -3594,7 +3594,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/settings_paths.rs",
-          "sha256": "6925595763c9c8b0fd5a5591ec74d1a6b7724a66666ed027177017c933a482c7",
+          "sha256": "5ead86f67d0c2c4457abc8d88acf8127b094ea218b6747ff39093c23c729f7f4",
           "symbol": "resolve_path"
         }
       ]
@@ -3608,7 +3608,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/stdlib_modules.rs",
-          "sha256": "1d38047c1ce5a79f143437be1c6d4af05c3b4cdd6f565dda1d86007dd1c40584",
+          "sha256": "976cde052c6804ef08b8bbf9995697d223c0a2279383b8625bebc26d3258b5b5",
           "symbol": "stdlib_source"
         }
       ]
@@ -3648,7 +3648,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/rendering.rs",
-          "sha256": "41e383b4f3f44926b6e4f17c71eefe8e09acf7d8fe96ba85ff1fe967efa8962d",
+          "sha256": "a99e400ed36b7989b346682e0dd25b08d72c478902e63cdd281b6f76b6505d27",
           "symbol": "PcfRenderer"
         }
       ]
@@ -3735,7 +3735,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/platform.rs",
-          "sha256": "9749e34def3c2505a1ac625f5b501521b6fd2a553d941b10575f89db88df51a3",
+          "sha256": "8a96653f111a12bf26b2e903b84e628cb90511a42f9ce1c3bb26171155c3c54c",
           "symbol": "platform"
         }
       ]
@@ -3796,7 +3796,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/release.rs",
-          "sha256": "ada1cc3a50b80fff1c77ecc24347de35d467deff07f11c30babb6bea939052ae",
+          "sha256": "98de2810dd657716be268ca998ea38737b1a0bd0c20ce1f25eb100c0a796bf81",
           "symbol": "release"
         }
       ]
@@ -3809,7 +3809,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/stdlib_modules.rs",
-          "sha256": "1d38047c1ce5a79f143437be1c6d4af05c3b4cdd6f565dda1d86007dd1c40584",
+          "sha256": "976cde052c6804ef08b8bbf9995697d223c0a2279383b8625bebc26d3258b5b5",
           "symbol": "stdlib_source"
         }
       ]
@@ -3822,7 +3822,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/stdlib_modules.rs",
-          "sha256": "1d38047c1ce5a79f143437be1c6d4af05c3b4cdd6f565dda1d86007dd1c40584",
+          "sha256": "976cde052c6804ef08b8bbf9995697d223c0a2279383b8625bebc26d3258b5b5",
           "symbol": "stdlib_source"
         }
       ]
@@ -3835,7 +3835,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/stdlib_modules.rs",
-          "sha256": "1d38047c1ce5a79f143437be1c6d4af05c3b4cdd6f565dda1d86007dd1c40584",
+          "sha256": "976cde052c6804ef08b8bbf9995697d223c0a2279383b8625bebc26d3258b5b5",
           "symbol": "stdlib_source"
         }
       ]
@@ -3860,7 +3860,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/stdlib_modules.rs",
-          "sha256": "1d38047c1ce5a79f143437be1c6d4af05c3b4cdd6f565dda1d86007dd1c40584",
+          "sha256": "976cde052c6804ef08b8bbf9995697d223c0a2279383b8625bebc26d3258b5b5",
           "symbol": "stdlib_source"
         }
       ]
@@ -3979,11 +3979,11 @@
     ]
   },
   "schema_version": 1,
-  "scope": "Complete M3 standard-library, external-builtin, renderer, parser, binary, and output.files accounting. Source mappings and case registrations do not claim compatibility passes; live census and Java 0.32.0 differential reports are separate.",
+  "scope": "Complete M3 standard-library, external-builtin, renderer, parser, binary, and output.files accounting. Source mappings and case registrations do not claim compatibility passes. Live census and Java differential reports are separate.",
   "sources": {
-    "compatibility/inventory.json": "faf77b487f902c2e380994e008c949a0b5122981e6f2fe3bbbd7630f3d3e6e86",
-    "compatibility/m3-mappings.json": "475fec90972f931052a5604f2be04cae5b2c2ae9fb4a7ec6e42cddeb6338c609",
+    "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
+    "compatibility/m3-mappings.json": "de786921fab8cc201c160ad7036400201b03980a1aac0de90d216f774b2462ae",
     "crates/pkl-runtime/src/stdlib/modules.txt": "e06ea9502e1cf935dd34c23c497449bcff5ecfb58553028716fb76b789e54d5a",
-    "tests/fixtures/m3/cases.json": "a415886f04b89e46fe86079ac9c623fad8ea32563aa9f33d9fe25a84e70505d5"
+    "tests/fixtures/m3/cases.json": "aa111314b11035e1d73119017be870c9e35a87fdf33c1e98b428535c5ea32c07"
   }
 }

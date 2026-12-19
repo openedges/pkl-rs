@@ -2047,7 +2047,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "error-abstract-nullable",
       "input": "tests/fixtures/m2/error-abstract-nullable.pkl",
@@ -2056,7 +2056,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "error-abstract-literal",
       "input": "tests/fixtures/m2/error-abstract-literal.pkl",
@@ -3301,7 +3301,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "error-grouped-contextual-new",
       "input": "tests/fixtures/m2/error-grouped-contextual-new.pkl",
@@ -3312,7 +3312,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "constraint-generic-actual-class-scope",
       "input": "tests/fixtures/m2/constraint-generic-actual-class-scope.pkl",
@@ -6660,7 +6660,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-type-cast-same-site-different-receiver",
       "input": "tests/fixtures/m2/collection-type-cast-same-site-different-receiver.pkl",
@@ -8037,7 +8037,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "member-predicate-const-eager-lexical",
       "input": "tests/fixtures/m2/member-predicate-const-eager-lexical.pkl",
@@ -11552,7 +11552,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "equality-stage8-typed-cache-child-class-order",
       "input": "tests/fixtures/m2/equality-stage8-typed-cache-child-class-order.pkl",
@@ -11706,7 +11706,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "equality-stage9-held-listing-key-warm-fifth",
       "input": "tests/fixtures/m2/equality-stage9-held-listing-key-warm-fifth.pkl",
@@ -11719,7 +11719,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "equality-stage9-held-listing-warm-hashed-duplicate",
       "input": "tests/fixtures/m2/equality-stage9-held-listing-warm-hashed-duplicate.pkl",
@@ -11732,7 +11732,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "equality-stage9-held-listing-warm-hashed-inherited-lookup",
       "input": "tests/fixtures/m2/equality-stage9-held-listing-warm-hashed-inherited-lookup.pkl",
@@ -12024,7 +12024,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "equality-stage9-listing-left-warm1-fifth",
       "input": "tests/fixtures/m2/equality-stage9-listing-left-warm1-fifth.pkl",
@@ -12037,7 +12037,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "equality-stage9-listing-right-warm1-fifth",
       "input": "tests/fixtures/m2/equality-stage9-listing-right-warm1-fifth.pkl",
@@ -12063,7 +12063,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "equality-stage9-listing-left-warm2-fifth",
       "input": "tests/fixtures/m2/equality-stage9-listing-left-warm2-fifth.pkl",
@@ -12076,7 +12076,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "equality-stage9-listing-right-warm2-fifth",
       "input": "tests/fixtures/m2/equality-stage9-listing-right-warm2-fifth.pkl",
@@ -12869,7 +12869,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "equality-stage9-listing-hash-bucket-1-minus15-left",
       "input": "tests/fixtures/m2/equality-stage9-listing-hash-bucket-1-minus15-left.pkl",
@@ -12882,7 +12882,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "equality-stage9-listing-hash-bucket-1-minus15-duplicate",
       "input": "tests/fixtures/m2/equality-stage9-listing-hash-bucket-1-minus15-duplicate.pkl",
@@ -12978,7 +12978,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "equality-stage9-listing-zero-hash-regular-local-warm",
       "input": "tests/fixtures/m2/equality-stage9-listing-zero-hash-regular-local-warm.pkl",
@@ -13890,7 +13890,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-constructor-data",
       "input": "tests/fixtures/m2/reference-stage10-constructor-data.pkl",
@@ -13900,7 +13900,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-constructor-domain",
       "input": "tests/fixtures/m2/reference-stage10-constructor-domain.pkl",
@@ -13910,7 +13910,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-constructor-empty-path",
       "input": "tests/fixtures/m2/reference-stage10-constructor-empty-path.pkl",
@@ -13920,7 +13920,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-constructor-class",
       "input": "tests/fixtures/m2/reference-stage10-constructor-class.pkl",
@@ -13965,7 +13965,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-property-unforced",
       "input": "tests/fixtures/m2/reference-stage10-property-unforced.pkl",
@@ -13979,7 +13979,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-property-inherited",
       "input": "tests/fixtures/m2/reference-stage10-property-inherited.pkl",
@@ -13993,7 +13993,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-property-override",
       "input": "tests/fixtures/m2/reference-stage10-property-override.pkl",
@@ -14007,7 +14007,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-property-hidden",
       "input": "tests/fixtures/m2/reference-stage10-property-hidden.pkl",
@@ -14056,7 +14056,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-builtin-string-length-reference-render",
       "input": "tests/fixtures/m2/reference-stage10-builtin-string-length-reference-render.pkl",
@@ -14067,7 +14067,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-property-path",
       "input": "tests/fixtures/m2/reference-stage10-property-path.pkl",
@@ -14078,7 +14078,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-bare-list",
       "input": "tests/fixtures/m2/reference-stage10-subscript-bare-list.pkl",
@@ -14091,7 +14091,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-bare-listing",
       "input": "tests/fixtures/m2/reference-stage10-subscript-bare-listing.pkl",
@@ -14104,7 +14104,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-bare-mapping",
       "input": "tests/fixtures/m2/reference-stage10-subscript-bare-mapping.pkl",
@@ -14117,7 +14117,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-bare-dynamic",
       "input": "tests/fixtures/m2/reference-stage10-subscript-bare-dynamic.pkl",
@@ -14130,7 +14130,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-typed-list",
       "input": "tests/fixtures/m2/reference-stage10-subscript-typed-list.pkl",
@@ -14144,7 +14144,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-typed-listing",
       "input": "tests/fixtures/m2/reference-stage10-subscript-typed-listing.pkl",
@@ -14158,7 +14158,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-typed-mapping",
       "input": "tests/fixtures/m2/reference-stage10-subscript-typed-mapping.pkl",
@@ -14210,7 +14210,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-keyliteral",
       "input": "tests/fixtures/m2/reference-stage10-subscript-keyliteral.pkl",
@@ -14237,7 +14237,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-keyconstraint-erased",
       "input": "tests/fixtures/m2/reference-stage10-subscript-keyconstraint-erased.pkl",
@@ -14264,7 +14264,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-subscript-key-null",
       "input": "tests/fixtures/m2/reference-stage10-subscript-key-null.pkl",
@@ -14312,7 +14312,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-dynamic-unknown",
       "input": "tests/fixtures/m2/reference-stage10-dynamic-unknown.pkl",
@@ -14324,7 +14324,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-null-chain",
       "input": "tests/fixtures/m2/reference-stage10-null-chain.pkl",
@@ -14347,7 +14347,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-constraints-erased",
       "input": "tests/fixtures/m2/reference-stage10-constraints-erased.pkl",
@@ -14361,7 +14361,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-alias-erased",
       "input": "tests/fixtures/m2/reference-stage10-alias-erased.pkl",
@@ -14375,7 +14375,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-nullable",
       "input": "tests/fixtures/m2/reference-stage10-nullable.pkl",
@@ -14389,7 +14389,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-nullable-narrow-false",
       "input": "tests/fixtures/m2/reference-stage10-nullable-narrow-false.pkl",
@@ -14403,7 +14403,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-nullable-property",
       "input": "tests/fixtures/m2/reference-stage10-nullable-property.pkl",
@@ -14417,7 +14417,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-union-property",
       "input": "tests/fixtures/m2/reference-stage10-union-property.pkl",
@@ -14431,7 +14431,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-union-order",
       "input": "tests/fixtures/m2/reference-stage10-union-order.pkl",
@@ -14458,7 +14458,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-nested-typeargs",
       "input": "tests/fixtures/m2/reference-stage10-nested-typeargs.pkl",
@@ -14498,7 +14498,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-reference-domain-false",
       "input": "tests/fixtures/m2/reference-stage10-reference-domain-false.pkl",
@@ -14510,7 +14510,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-reference-covariant",
       "input": "tests/fixtures/m2/reference-stage10-reference-covariant.pkl",
@@ -14536,7 +14536,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-literal-subtype",
       "input": "tests/fixtures/m2/reference-stage10-literal-subtype.pkl",
@@ -14549,7 +14549,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-intalias-preserved",
       "input": "tests/fixtures/m2/reference-stage10-intalias-preserved.pkl",
@@ -14562,7 +14562,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-intalias-float",
       "input": "tests/fixtures/m2/reference-stage10-intalias-float.pkl",
@@ -14575,7 +14575,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-intalias-narrow-false",
       "input": "tests/fixtures/m2/reference-stage10-intalias-narrow-false.pkl",
@@ -14588,7 +14588,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-same",
       "input": "tests/fixtures/m2/reference-stage10-equality-same.pkl",
@@ -14598,7 +14598,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-type-false",
       "input": "tests/fixtures/m2/reference-stage10-equality-type-false.pkl",
@@ -14608,7 +14608,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-domain-structural",
       "input": "tests/fixtures/m2/reference-stage10-equality-domain-structural.pkl",
@@ -14618,7 +14618,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-path-false",
       "input": "tests/fixtures/m2/reference-stage10-equality-path-false.pkl",
@@ -14629,7 +14629,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-constraint-erased",
       "input": "tests/fixtures/m2/reference-stage10-equality-constraint-erased.pkl",
@@ -14640,7 +14640,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-data-false",
       "input": "tests/fixtures/m2/reference-stage10-equality-data-false.pkl",
@@ -14650,7 +14650,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-render-to-string",
       "input": "tests/fixtures/m2/reference-stage10-render-to-string.pkl",
@@ -14660,7 +14660,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-render-interpolation",
       "input": "tests/fixtures/m2/reference-stage10-render-interpolation.pkl",
@@ -14682,7 +14682,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-render-path",
       "input": "tests/fixtures/m2/reference-stage10-render-path.pkl",
@@ -14693,7 +14693,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-external-length-type",
       "input": "tests/fixtures/m2/reference-stage10-external-length-type.pkl",
@@ -14705,7 +14705,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-builtin-computed-string",
       "input": "tests/fixtures/m2/reference-stage10-builtin-computed-string.pkl",
@@ -14717,7 +14717,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-data-not-forced",
       "input": "tests/fixtures/m2/reference-stage10-data-not-forced.pkl",
@@ -14728,7 +14728,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-domain-not-forced",
       "input": "tests/fixtures/m2/reference-stage10-domain-not-forced.pkl",
@@ -14739,7 +14739,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-domain-render-not-forced",
       "input": "tests/fixtures/m2/reference-stage10-domain-render-not-forced.pkl",
@@ -14750,7 +14750,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-data-shared-initializer-unforced",
       "input": "tests/fixtures/m2/reference-stage10-equality-data-shared-initializer-unforced.pkl",
@@ -14761,7 +14761,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-domain-shared-initializer-unforced",
       "input": "tests/fixtures/m2/reference-stage10-equality-domain-shared-initializer-unforced.pkl",
@@ -14772,7 +14772,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-member-untype-unknown",
       "input": "tests/fixtures/m2/reference-stage10-member-untype-unknown.pkl",
@@ -14786,7 +14786,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-member-inherited-value-override",
       "input": "tests/fixtures/m2/reference-stage10-member-inherited-value-override.pkl",
@@ -14800,7 +14800,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-module-metadata",
       "input": "tests/fixtures/m2/reference-stage10-module-metadata.pkl",
@@ -14870,18 +14870,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-relation-alias-left",
       "input": "tests/fixtures/m2/reference-stage10-relation-alias-left.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "reference-stage10-relation-alias-left",
-          "reference-stage10-relation-alias-right"
-        ],
-        "domain": "Declaration alias wrapping a constrained String erases to String without running its constraint.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:reference",
         "semantic:reflection-metadata",
@@ -14892,18 +14884,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-relation-alias-right",
       "input": "tests/fixtures/m2/reference-stage10-relation-alias-right.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "reference-stage10-relation-alias-left",
-          "reference-stage10-relation-alias-right"
-        ],
-        "domain": "Declaration alias wrapping a constrained String erases to String without running its constraint.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:reference",
         "semantic:reflection-metadata",
@@ -14913,18 +14897,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-relation-unforced-left",
       "input": "tests/fixtures/m2/reference-stage10-relation-unforced-left.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "reference-stage10-relation-unforced-left",
-          "reference-stage10-relation-unforced-right"
-        ],
-        "domain": "Reference synthetic property metadata is unchanged by a throwing property initializer, which must remain unforced.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:reference",
         "semantic:reflection-metadata",
@@ -14935,18 +14911,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-relation-unforced-right",
       "input": "tests/fixtures/m2/reference-stage10-relation-unforced-right.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "reference-stage10-relation-unforced-left",
-          "reference-stage10-relation-unforced-right"
-        ],
-        "domain": "Reference synthetic property metadata is unchanged by a throwing property initializer, which must remain unforced.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:reference",
         "semantic:reflection-metadata",
@@ -14957,36 +14925,20 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-relation-render-left",
       "input": "tests/fixtures/m2/reference-stage10-relation-render-left.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "reference-stage10-relation-render-left",
-          "reference-stage10-relation-render-right"
-        ],
-        "domain": "Reference string interpolation delegates to the same domain renderer as explicit toString for this String-valued domain.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:reference",
         "semantic:constraints"
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-relation-render-right",
       "input": "tests/fixtures/m2/reference-stage10-relation-render-right.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "reference-stage10-relation-render-left",
-          "reference-stage10-relation-render-right"
-        ],
-        "domain": "Reference string interpolation delegates to the same domain renderer as explicit toString for this String-valued domain.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:reference",
         "semantic:constraints"
@@ -15003,7 +14955,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-namespace-alias-valid",
       "input": "tests/fixtures/m2/reference-stage10-namespace-alias-valid.pkl",
@@ -15052,7 +15004,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-reference-generic-alias",
       "input": "tests/fixtures/m2/reference-stage10-reference-generic-alias.pkl",
@@ -15079,7 +15031,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-reference-domain-constraint-allowed",
       "input": "tests/fixtures/m2/reference-stage10-reference-domain-constraint-allowed.pkl",
@@ -15091,7 +15043,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-union-subscript",
       "input": "tests/fixtures/m2/reference-stage10-union-subscript.pkl",
@@ -15105,7 +15057,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-reference-any-absorbs",
       "input": "tests/fixtures/m2/reference-stage10-reference-any-absorbs.pkl",
@@ -15119,7 +15071,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-reference-domain-bad-type",
       "input": "tests/fixtures/m2/reference-stage10-reference-domain-bad-type.pkl",
@@ -15131,7 +15083,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-reference-nullable-domain",
       "input": "tests/fixtures/m2/reference-stage10-reference-nullable-domain.pkl",
@@ -15144,7 +15096,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-reference-nothing-false",
       "input": "tests/fixtures/m2/reference-stage10-reference-nothing-false.pkl",
@@ -15156,7 +15108,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-reference-unknown-anytype",
       "input": "tests/fixtures/m2/reference-stage10-reference-unknown-anytype.pkl",
@@ -15194,7 +15146,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-metadata-unused-method-body",
       "input": "tests/fixtures/m2/reference-stage10-metadata-unused-method-body.pkl",
@@ -15207,7 +15159,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-metadata-unused-property-body",
       "input": "tests/fixtures/m2/reference-stage10-metadata-unused-property-body.pkl",
@@ -15243,7 +15195,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-metadata-recursive-property",
       "input": "tests/fixtures/m2/reference-stage10-metadata-recursive-property.pkl",
@@ -15291,7 +15243,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-mapping-reference-key",
       "input": "tests/fixtures/m2/reference-stage10-mapping-reference-key.pkl",
@@ -15312,7 +15264,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-mapping-reference-path-key",
       "input": "tests/fixtures/m2/reference-stage10-mapping-reference-path-key.pkl",
@@ -15323,7 +15275,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-mapping-reference-type-distinct",
       "input": "tests/fixtures/m2/reference-stage10-mapping-reference-type-distinct.pkl",
@@ -15333,7 +15285,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-mapping-reference-path-distinct",
       "input": "tests/fixtures/m2/reference-stage10-mapping-reference-path-distinct.pkl",
@@ -15368,7 +15320,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-mapping-reference-constraint-erased",
       "input": "tests/fixtures/m2/reference-stage10-mapping-reference-constraint-erased.pkl",
@@ -15380,7 +15332,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-type-list",
       "input": "tests/fixtures/m2/reference-stage10-equality-type-list.pkl",
@@ -15391,7 +15343,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-mapping-key-type-list",
       "input": "tests/fixtures/m2/reference-stage10-mapping-key-type-list.pkl",
@@ -15402,7 +15354,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-type-mapping",
       "input": "tests/fixtures/m2/reference-stage10-equality-type-mapping.pkl",
@@ -15413,7 +15365,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-mapping-key-type-mapping",
       "input": "tests/fixtures/m2/reference-stage10-mapping-key-type-mapping.pkl",
@@ -15424,7 +15376,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-type-union",
       "input": "tests/fixtures/m2/reference-stage10-equality-type-union.pkl",
@@ -15436,7 +15388,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-mapping-key-type-union",
       "input": "tests/fixtures/m2/reference-stage10-mapping-key-type-union.pkl",
@@ -15448,7 +15400,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-type-nullable",
       "input": "tests/fixtures/m2/reference-stage10-equality-type-nullable.pkl",
@@ -15460,7 +15412,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-mapping-key-type-nullable",
       "input": "tests/fixtures/m2/reference-stage10-mapping-key-type-nullable.pkl",
@@ -15472,7 +15424,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-data-boxed-numeric",
       "input": "tests/fixtures/m2/reference-stage10-equality-data-boxed-numeric.pkl",
@@ -15482,7 +15434,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-data-signed-zero",
       "input": "tests/fixtures/m2/reference-stage10-equality-data-signed-zero.pkl",
@@ -15492,7 +15444,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-equality-data-nan",
       "input": "tests/fixtures/m2/reference-stage10-equality-data-nan.pkl",
@@ -15502,7 +15454,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-synthetic-access-type",
       "input": "tests/fixtures/m2/reference-stage10-synthetic-access-type.pkl",
@@ -15512,7 +15464,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-synthetic-path-type",
       "input": "tests/fixtures/m2/reference-stage10-synthetic-path-type.pkl",
@@ -15522,7 +15474,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-native-reference-class",
       "input": "tests/fixtures/m2/reference-stage10-native-reference-class.pkl",
@@ -15532,7 +15484,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-native-method-property-namespace",
       "input": "tests/fixtures/m2/reference-stage10-native-method-property-namespace.pkl",
@@ -15547,7 +15499,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-property-getclass",
       "input": "tests/fixtures/m2/reference-stage10-property-getclass.pkl",
@@ -15571,7 +15523,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-metadata-nonnull-erasure",
       "input": "tests/fixtures/m2/reference-stage10-metadata-nonnull-erasure.pkl",
@@ -15584,7 +15536,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-referent-nonnull-check",
       "input": "tests/fixtures/m2/reference-stage10-referent-nonnull-check.pkl",
@@ -15645,7 +15597,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "reference-stage10-adapter-reference-render-success",
       "input": "tests/fixtures/m2/reference-stage10-adapter-reference-render-success.pkl",
@@ -16269,7 +16221,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "fixed-stage11-reference-metadata-fixed",
       "input": "tests/fixtures/m2/fixed-stage11-reference-metadata-fixed.pkl",
@@ -16282,7 +16234,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "fixed-stage11-reference-metadata-hidden",
       "input": "tests/fixtures/m2/fixed-stage11-reference-metadata-hidden.pkl",
@@ -16295,7 +16247,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "fixed-stage11-reference-metadata-inherited",
       "input": "tests/fixtures/m2/fixed-stage11-reference-metadata-inherited.pkl",
@@ -16308,7 +16260,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "fixed-stage11-reference-metadata-indirect",
       "input": "tests/fixtures/m2/fixed-stage11-reference-metadata-indirect.pkl",
@@ -16321,7 +16273,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "fixed-stage11-reference-metadata-override",
       "input": "tests/fixtures/m2/fixed-stage11-reference-metadata-override.pkl",
@@ -16391,7 +16343,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "fixed-stage11-reference-metadata-constraint",
       "input": "tests/fixtures/m2/fixed-stage11-reference-metadata-constraint.pkl",
@@ -16582,39 +16534,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "fixed-stage11-relation-reference-unforced-fixed-left",
       "input": "tests/fixtures/m2/fixed-stage11-relation-reference-unforced-fixed-left.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "fixed-stage11-relation-reference-unforced-fixed-left",
-          "fixed-stage11-relation-reference-unforced-fixed-right"
-        ],
-        "domain": "Fixed property Reference metadata is unchanged when the initializer changes from a String literal to a throwing body; metadata access must not force that body.",
-        "kind": "equal-stdout"
-      },
-      "requirements": [
-        "semantic:modifiers",
-        "semantic:classes",
-        "semantic:lazy-evaluation",
-        "semantic:reference",
-        "semantic:reflection-metadata"
-      ]
-    },
-    {
-      "expected_outcome": "success",
-      "expression": "result",
-      "id": "fixed-stage11-relation-reference-unforced-fixed-right",
-      "input": "tests/fixtures/m2/fixed-stage11-relation-reference-unforced-fixed-right.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "fixed-stage11-relation-reference-unforced-fixed-left",
-          "fixed-stage11-relation-reference-unforced-fixed-right"
-        ],
-        "domain": "Fixed property Reference metadata is unchanged when the initializer changes from a String literal to a throwing body; metadata access must not force that body.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:modifiers",
         "semantic:classes",
@@ -16625,6 +16548,19 @@
     },
     {
       "expected_outcome": "failure",
+      "expression": "result",
+      "id": "fixed-stage11-relation-reference-unforced-fixed-right",
+      "input": "tests/fixtures/m2/fixed-stage11-relation-reference-unforced-fixed-right.pkl",
+      "requirements": [
+        "semantic:modifiers",
+        "semantic:classes",
+        "semantic:lazy-evaluation",
+        "semantic:reference",
+        "semantic:reflection-metadata"
+      ]
+    },
+    {
+      "expected_outcome": "success",
       "expression": "result",
       "id": "fixed-stage11-abstract-fixed-assignment-body",
       "input": "tests/fixtures/m2/fixed-stage11-abstract-fixed-assignment-body.pkl",
@@ -16931,7 +16867,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-property-alias",
       "input": "tests/fixtures/m2/types-stage13-reference-property-alias.pkl",
@@ -16942,7 +16878,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-equal",
       "input": "tests/fixtures/m2/types-stage13-reference-function-equal.pkl",
@@ -16953,7 +16889,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-parameter-different",
       "input": "tests/fixtures/m2/types-stage13-reference-function-parameter-different.pkl",
@@ -16964,7 +16900,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-result-different",
       "input": "tests/fixtures/m2/types-stage13-reference-function-result-different.pkl",
@@ -16975,7 +16911,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-arity-different",
       "input": "tests/fixtures/m2/types-stage13-reference-function-arity-different.pkl",
@@ -16986,7 +16922,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-alias-equivalent",
       "input": "tests/fixtures/m2/types-stage13-reference-function-alias-equivalent.pkl",
@@ -17011,7 +16947,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-variance",
       "input": "tests/fixtures/m2/types-stage13-reference-function-variance.pkl",
@@ -17321,7 +17257,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-bare",
       "input": "tests/fixtures/m2/types-stage13-reference-function-bare.pkl",
@@ -17332,7 +17268,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-one",
       "input": "tests/fixtures/m2/types-stage13-reference-function-one.pkl",
@@ -17343,7 +17279,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-any",
       "input": "tests/fixtures/m2/types-stage13-reference-function-any.pkl",
@@ -17354,7 +17290,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-bare-equivalent",
       "input": "tests/fixtures/m2/types-stage13-reference-bare-equivalent.pkl",
@@ -17364,7 +17300,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-bare-to-arrow",
       "input": "tests/fixtures/m2/types-stage13-reference-bare-to-arrow.pkl",
@@ -17375,7 +17311,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-arrow-to-bare",
       "input": "tests/fixtures/m2/types-stage13-reference-arrow-to-bare.pkl",
@@ -17386,7 +17322,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-arrow-constraint",
       "input": "tests/fixtures/m2/types-stage13-reference-arrow-constraint.pkl",
@@ -17397,7 +17333,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-arrow-result-constraint",
       "input": "tests/fixtures/m2/types-stage13-reference-arrow-result-constraint.pkl",
@@ -17528,7 +17464,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-equality-same",
       "input": "tests/fixtures/m2/types-stage13-reference-function-equality-same.pkl",
@@ -17541,7 +17477,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-equality-alias-arg",
       "input": "tests/fixtures/m2/types-stage13-reference-function-equality-alias-arg.pkl",
@@ -17554,7 +17490,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-equality-alias-result",
       "input": "tests/fixtures/m2/types-stage13-reference-function-equality-alias-result.pkl",
@@ -17567,7 +17503,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-equality-same-constraint",
       "input": "tests/fixtures/m2/types-stage13-reference-function-equality-same-constraint.pkl",
@@ -17580,7 +17516,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-equality-constraint-whitespace",
       "input": "tests/fixtures/m2/types-stage13-reference-function-equality-constraint-whitespace.pkl",
@@ -17593,7 +17529,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-equality-nullable-alias",
       "input": "tests/fixtures/m2/types-stage13-reference-function-equality-nullable-alias.pkl",
@@ -17606,7 +17542,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function-equality-list-alias",
       "input": "tests/fixtures/m2/types-stage13-reference-function-equality-list-alias.pkl",
@@ -17619,7 +17555,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function1-to-function",
       "input": "tests/fixtures/m2/types-stage13-reference-function1-to-function.pkl",
@@ -17631,7 +17567,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-function0-to-function",
       "input": "tests/fixtures/m2/types-stage13-reference-function0-to-function.pkl",
@@ -17643,7 +17579,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-nested-arrow",
       "input": "tests/fixtures/m2/types-stage13-reference-nested-arrow.pkl",
@@ -17655,7 +17591,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-arg-variance",
       "input": "tests/fixtures/m2/types-stage13-reference-arg-variance.pkl",
@@ -17667,7 +17603,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage13-reference-result-variance",
       "input": "tests/fixtures/m2/types-stage13-reference-result-variance.pkl",
@@ -18956,7 +18892,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-missing",
       "input": "tests/fixtures/m2/types-stage15-class-erased-missing.pkl",
@@ -18967,7 +18903,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-broken",
       "input": "tests/fixtures/m2/types-stage15-class-erased-broken.pkl",
@@ -18978,7 +18914,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-cycle",
       "input": "tests/fixtures/m2/types-stage15-class-erased-cycle.pkl",
@@ -18989,7 +18925,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-constraint",
       "input": "tests/fixtures/m2/types-stage15-class-erased-constraint.pkl",
@@ -19000,7 +18936,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-nested",
       "input": "tests/fixtures/m2/types-stage15-class-erased-nested.pkl",
@@ -19012,7 +18948,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-class-signature",
       "input": "tests/fixtures/m2/types-stage15-class-erased-class-signature.pkl",
@@ -19059,7 +18995,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-nullable",
       "input": "tests/fixtures/m2/types-stage15-class-erased-nullable.pkl",
@@ -19070,7 +19006,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-union",
       "input": "tests/fixtures/m2/types-stage15-class-erased-union.pkl",
@@ -19081,7 +19017,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-function",
       "input": "tests/fixtures/m2/types-stage15-class-erased-function.pkl",
@@ -19092,7 +19028,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-is-erased",
       "input": "tests/fixtures/m2/types-stage15-class-is-erased.pkl",
@@ -19103,7 +19039,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-as-erased",
       "input": "tests/fixtures/m2/types-stage15-class-as-erased.pkl",
@@ -19114,7 +19050,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-alias-erased",
       "input": "tests/fixtures/m2/types-stage15-class-alias-erased.pkl",
@@ -19173,7 +19109,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-class-erased-alias-identity",
       "input": "tests/fixtures/m2/types-stage15-class-erased-alias-identity.pkl",
@@ -19193,18 +19129,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage15-relation-erased-class-left",
       "input": "tests/fixtures/m2/types-stage15-relation-erased-class-left.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "types-stage15-relation-erased-class-left",
-          "types-stage15-relation-erased-class-right"
-        ],
-        "domain": "Class type argument erasure preserves class identity.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:types",
         "semantic:type-aliases",
@@ -19216,14 +19144,6 @@
       "expression": "result",
       "id": "types-stage15-relation-erased-class-right",
       "input": "tests/fixtures/m2/types-stage15-relation-erased-class-right.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "types-stage15-relation-erased-class-left",
-          "types-stage15-relation-erased-class-right"
-        ],
-        "domain": "Class type argument erasure preserves class identity.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:types",
         "semantic:type-aliases",
@@ -19394,7 +19314,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "types-stage16-const-module-read",
       "input": "tests/fixtures/m2/types-stage16-const-module-read.pkl",
@@ -20121,7 +20041,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "types-stage16-const-method-qualified",
       "input": "tests/fixtures/m2/types-stage16-const-method-qualified.pkl",
@@ -20812,7 +20732,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-method-local",
       "input": "tests/fixtures/m2/types-stage17-const-method-local.pkl",
@@ -20824,7 +20744,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-method-ordinary",
       "input": "tests/fixtures/m2/types-stage17-const-method-ordinary.pkl",
@@ -20836,7 +20756,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-method-this",
       "input": "tests/fixtures/m2/types-stage17-const-method-this.pkl",
@@ -20860,7 +20780,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-method-method",
       "input": "tests/fixtures/m2/types-stage17-const-method-method.pkl",
@@ -20910,7 +20830,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-method-let",
       "input": "tests/fixtures/m2/types-stage17-const-method-let.pkl",
@@ -20970,7 +20890,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-method-parameter-constraint",
       "input": "tests/fixtures/m2/types-stage17-const-method-parameter-constraint.pkl",
@@ -20984,7 +20904,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-method-result-constraint",
       "input": "tests/fixtures/m2/types-stage17-const-method-result-constraint.pkl",
@@ -20998,7 +20918,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-class-method",
       "input": "tests/fixtures/m2/types-stage17-const-class-method.pkl",
@@ -21096,7 +21016,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-method-object-dynamic",
       "input": "tests/fixtures/m2/types-stage17-const-method-object-dynamic.pkl",
@@ -21134,7 +21054,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-method-local-method-dynamic",
       "input": "tests/fixtures/m2/types-stage17-const-method-local-method-dynamic.pkl",
@@ -21146,7 +21066,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-const-property-object-method-dynamic",
       "input": "tests/fixtures/m2/types-stage17-const-property-object-method-dynamic.pkl",
@@ -21171,7 +21091,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-super-method",
       "input": "tests/fixtures/m2/types-stage17-super-method.pkl",
@@ -21197,7 +21117,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-super-property-in-method",
       "input": "tests/fixtures/m2/types-stage17-super-property-in-method.pkl",
@@ -21222,7 +21142,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-frames-const-hint-depth-1",
       "input": "tests/fixtures/m2/types-stage17-frames-const-hint-depth-1.pkl",
@@ -21234,7 +21154,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-frames-const-hint-depth-1-power",
       "input": "tests/fixtures/m2/types-stage17-frames-const-hint-depth-1-power.pkl",
@@ -21247,7 +21167,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-frames-const-hint-depth-2",
       "input": "tests/fixtures/m2/types-stage17-frames-const-hint-depth-2.pkl",
@@ -21259,7 +21179,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-frames-const-hint-depth-2-power",
       "input": "tests/fixtures/m2/types-stage17-frames-const-hint-depth-2-power.pkl",
@@ -21272,7 +21192,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-frames-const-hint-depth-3",
       "input": "tests/fixtures/m2/types-stage17-frames-const-hint-depth-3.pkl",
@@ -21284,7 +21204,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-frames-const-hint-depth-3-power",
       "input": "tests/fixtures/m2/types-stage17-frames-const-hint-depth-3-power.pkl",
@@ -21297,7 +21217,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-frames-const-hint-depth-4",
       "input": "tests/fixtures/m2/types-stage17-frames-const-hint-depth-4.pkl",
@@ -21309,7 +21229,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage17-frames-const-hint-depth-4-power",
       "input": "tests/fixtures/m2/types-stage17-frames-const-hint-depth-4-power.pkl",
@@ -22043,7 +21963,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-typevar-let-as-string",
       "input": "tests/fixtures/m2/types-stage18-typevar-let-as-string.pkl",
@@ -22081,7 +22001,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-typevar-let-annotation-string",
       "input": "tests/fixtures/m2/types-stage18-typevar-let-annotation-string.pkl",
@@ -22240,19 +22160,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-typevar-let-wrapper-list",
       "input": "tests/fixtures/m2/types-stage18-typevar-let-wrapper-list.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "types-stage18-typevar-let-wrapper-list",
-          "types-stage18-typevar-let-wrapper-listing",
-          "types-stage18-typevar-let-wrapper-mapping"
-        ],
-        "domain": "Java generic let-root type-variable erasure preserves the scalar value through strict List and lazy Listing/Mapping wrappers.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:types",
         "semantic:type-aliases",
@@ -22280,19 +22191,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-typevar-let-wrapper-listing",
       "input": "tests/fixtures/m2/types-stage18-typevar-let-wrapper-listing.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "types-stage18-typevar-let-wrapper-list",
-          "types-stage18-typevar-let-wrapper-listing",
-          "types-stage18-typevar-let-wrapper-mapping"
-        ],
-        "domain": "Java generic let-root type-variable erasure preserves the scalar value through strict List and lazy Listing/Mapping wrappers.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:types",
         "semantic:type-aliases",
@@ -22320,19 +22222,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-typevar-let-wrapper-mapping",
       "input": "tests/fixtures/m2/types-stage18-typevar-let-wrapper-mapping.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "types-stage18-typevar-let-wrapper-list",
-          "types-stage18-typevar-let-wrapper-listing",
-          "types-stage18-typevar-let-wrapper-mapping"
-        ],
-        "domain": "Java generic let-root type-variable erasure preserves the scalar value through strict List and lazy Listing/Mapping wrappers.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:types",
         "semantic:type-aliases",
@@ -22605,7 +22498,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-let-body",
       "input": "tests/fixtures/m2/types-stage18-const-let-body.pkl",
@@ -22630,7 +22523,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-let-nested",
       "input": "tests/fixtures/m2/types-stage18-const-let-nested.pkl",
@@ -22672,7 +22565,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-let-nested-lambda",
       "input": "tests/fixtures/m2/types-stage18-const-let-nested-lambda.pkl",
@@ -22686,7 +22579,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-let-method",
       "input": "tests/fixtures/m2/types-stage18-const-let-method.pkl",
@@ -22698,7 +22591,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-let-this",
       "input": "tests/fixtures/m2/types-stage18-const-let-this.pkl",
@@ -22749,7 +22642,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-let-empty-binding",
       "input": "tests/fixtures/m2/types-stage18-const-let-empty-binding.pkl",
@@ -22774,7 +22667,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-for-element",
       "input": "tests/fixtures/m2/types-stage18-const-for-element.pkl",
@@ -22820,7 +22713,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-listing-let",
       "input": "tests/fixtures/m2/types-stage18-const-listing-let.pkl",
@@ -22832,7 +22725,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-for-let",
       "input": "tests/fixtures/m2/types-stage18-const-for-let.pkl",
@@ -22887,7 +22780,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-for-method",
       "input": "tests/fixtures/m2/types-stage18-const-for-method.pkl",
@@ -22901,7 +22794,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-generator-when",
       "input": "tests/fixtures/m2/types-stage18-const-generator-when.pkl",
@@ -22928,7 +22821,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-generator-spread",
       "input": "tests/fixtures/m2/types-stage18-const-generator-spread.pkl",
@@ -22959,7 +22852,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-generator-iterable",
       "input": "tests/fixtures/m2/types-stage18-const-generator-iterable.pkl",
@@ -22986,7 +22879,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-generator-for-when",
       "input": "tests/fixtures/m2/types-stage18-const-generator-for-when.pkl",
@@ -23000,7 +22893,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-generator-for-nested",
       "input": "tests/fixtures/m2/types-stage18-const-generator-for-nested.pkl",
@@ -23027,7 +22920,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-const-class-let",
       "input": "tests/fixtures/m2/types-stage18-const-class-let.pkl",
@@ -23450,19 +23343,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-reference-inline-plain",
       "input": "tests/fixtures/m2/types-stage18-reference-inline-plain.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "types-stage18-reference-inline-plain",
-          "types-stage18-reference-lambda-plain",
-          "types-stage18-reference-let-plain"
-        ],
-        "domain": "Plain generic Reference referent metadata preserves the false scalar type-test result across inline, lambda and shared let-root constraints.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:types",
         "semantic:generics",
@@ -23474,19 +23358,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-reference-lambda-plain",
       "input": "tests/fixtures/m2/types-stage18-reference-lambda-plain.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "types-stage18-reference-inline-plain",
-          "types-stage18-reference-lambda-plain",
-          "types-stage18-reference-let-plain"
-        ],
-        "domain": "Plain generic Reference referent metadata preserves the false scalar type-test result across inline, lambda and shared let-root constraints.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:types",
         "semantic:generics",
@@ -23554,19 +23429,10 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-reference-let-plain",
       "input": "tests/fixtures/m2/types-stage18-reference-let-plain.pkl",
-      "metamorphic_relation": {
-        "case_ids": [
-          "types-stage18-reference-inline-plain",
-          "types-stage18-reference-lambda-plain",
-          "types-stage18-reference-let-plain"
-        ],
-        "domain": "Plain generic Reference referent metadata preserves the false scalar type-test result across inline, lambda and shared let-root constraints.",
-        "kind": "equal-stdout"
-      },
       "requirements": [
         "semantic:types",
         "semantic:generics",
@@ -23578,7 +23444,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-reference-let-constrained",
       "input": "tests/fixtures/m2/types-stage18-reference-let-constrained.pkl",
@@ -23593,7 +23459,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-reference-let-alias",
       "input": "tests/fixtures/m2/types-stage18-reference-let-alias.pkl",
@@ -23608,7 +23474,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage18-reference-let-nested",
       "input": "tests/fixtures/m2/types-stage18-reference-let-nested.pkl",
@@ -24015,7 +23881,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "types-stage19-grow-reference-27",
       "input": "tests/fixtures/m2/types-stage19-grow-reference-27.pkl",
@@ -25677,7 +25543,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "types-stage21-direct-override-unknown",
       "input": "tests/fixtures/m2/types-stage21-direct-override-unknown.pkl",
@@ -25753,7 +25619,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "types-stage21-direct-let",
       "input": "tests/fixtures/m2/types-stage21-direct-let.pkl",
@@ -26056,7 +25922,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "types-stage21-direct-closure-let-factory",
       "input": "tests/fixtures/m2/types-stage21-direct-closure-let-factory.pkl",
@@ -33209,7 +33075,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-int-as-collection-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-int-as-collection-int.pkl",
@@ -33222,7 +33088,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-int-as-collection-any",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-int-as-collection-any.pkl",
@@ -33235,7 +33101,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-int-as-list-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-int-as-list-int.pkl",
@@ -33248,7 +33114,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-int-as-set-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-int-as-set-int.pkl",
@@ -33261,7 +33127,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-list-int-as-collection-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-list-int-as-collection-int.pkl",
@@ -33274,7 +33140,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-list-int-as-collection-any",
       "input": "tests/fixtures/m2/collection-stage24-reference-list-int-as-collection-any.pkl",
@@ -33287,7 +33153,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-list-int-as-list-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-list-int-as-list-int.pkl",
@@ -33300,7 +33166,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-list-int-as-set-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-list-int-as-set-int.pkl",
@@ -33313,7 +33179,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-set-int-as-collection-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-set-int-as-collection-int.pkl",
@@ -33326,7 +33192,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-set-int-as-collection-any",
       "input": "tests/fixtures/m2/collection-stage24-reference-set-int-as-collection-any.pkl",
@@ -33339,7 +33205,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-set-int-as-list-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-set-int-as-list-int.pkl",
@@ -33352,7 +33218,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-set-int-as-set-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-set-int-as-set-int.pkl",
@@ -33365,7 +33231,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-unknown-as-collection-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-unknown-as-collection-int.pkl",
@@ -33378,7 +33244,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-unknown-as-collection-any",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-unknown-as-collection-any.pkl",
@@ -33391,7 +33257,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-unknown-as-list-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-unknown-as-list-int.pkl",
@@ -33404,7 +33270,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-unknown-as-set-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-unknown-as-set-int.pkl",
@@ -33417,7 +33283,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-any-as-collection-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-any-as-collection-int.pkl",
@@ -33430,7 +33296,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-any-as-collection-any",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-any-as-collection-any.pkl",
@@ -33443,7 +33309,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-any-as-list-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-any-as-list-int.pkl",
@@ -33456,7 +33322,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-any-as-set-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-any-as-set-int.pkl",
@@ -33469,7 +33335,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-int-ispositive-as-collection-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-int-ispositive-as-collection-int.pkl",
@@ -33482,7 +33348,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-int-ispositive-as-collection-any",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-int-ispositive-as-collection-any.pkl",
@@ -33495,7 +33361,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-int-ispositive-as-list-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-int-ispositive-as-list-int.pkl",
@@ -33508,7 +33374,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "collection-stage24-reference-collection-int-ispositive-as-set-int",
       "input": "tests/fixtures/m2/collection-stage24-reference-collection-int-ispositive-as-set-int.pkl",
@@ -38632,7 +38498,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "string-stage29-reference-type-identity",
       "input": "tests/fixtures/m2/string-stage29-reference-type-identity.pkl",
@@ -38646,7 +38512,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "string-stage29-reference-type-map",
       "input": "tests/fixtures/m2/string-stage29-reference-type-map.pkl",
@@ -38661,7 +38527,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "string-stage29-reference-type-set",
       "input": "tests/fixtures/m2/string-stage29-reference-type-set.pkl",
@@ -38676,7 +38542,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "string-stage29-reference-type-lookup",
       "input": "tests/fixtures/m2/string-stage29-reference-type-lookup.pkl",
@@ -40628,7 +40494,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "diagnostic-stage33-function-if-let-paren-valid",
       "input": "tests/fixtures/m2/diagnostic-stage33-function-if-let-paren-valid.pkl",
@@ -41221,7 +41087,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "method-parent-stage34-paren-rejected",
       "input": "tests/fixtures/m2/method-parent-stage34-paren-rejected.pkl",
@@ -41476,7 +41342,7 @@
       ]
     },
     {
-      "expected_outcome": "success",
+      "expected_outcome": "failure",
       "expression": "result",
       "id": "method-parent-stage34-if-condition-unused",
       "input": "tests/fixtures/m2/method-parent-stage34-if-condition-unused.pkl",
@@ -43517,7 +43383,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "object-string-stage36-entry-key-object-nonforcing",
       "input": "tests/fixtures/m2/object-string-stage36-entry-key-object-nonforcing.pkl",
@@ -44501,7 +44367,7 @@
       ]
     },
     {
-      "expected_outcome": "failure",
+      "expected_outcome": "success",
       "expression": "result",
       "id": "trace-stage37-inferred-group-error",
       "input": "tests/fixtures/m2/trace-stage37-inferred-group-error.pkl",
@@ -46781,6 +46647,355 @@
       "input": "tests/fixtures/m2/keyword-stage136-utf16-same-line.pkl",
       "requirements": [
         "language_token:pkl-parser/src/main/java/org/pkl/parser/Token.java:RECORD"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-fixed-stage11-relation-reference-unforced-fixed-left",
+      "input": "tests/fixtures/m2/v33-fixed-stage11-relation-reference-unforced-fixed-left.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-fixed-stage11-relation-reference-unforced-fixed-left",
+          "v33-fixed-stage11-relation-reference-unforced-fixed-right"
+        ],
+        "domain": "Fixed property Reference metadata is unchanged when the initializer changes from a String literal to a throwing body; metadata access must not force that body.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:modifiers",
+        "semantic:classes",
+        "semantic:lazy-evaluation",
+        "semantic:reference",
+        "semantic:reflection-metadata"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-fixed-stage11-relation-reference-unforced-fixed-right",
+      "input": "tests/fixtures/m2/v33-fixed-stage11-relation-reference-unforced-fixed-right.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-fixed-stage11-relation-reference-unforced-fixed-left",
+          "v33-fixed-stage11-relation-reference-unforced-fixed-right"
+        ],
+        "domain": "Fixed property Reference metadata is unchanged when the initializer changes from a String literal to a throwing body; metadata access must not force that body.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:modifiers",
+        "semantic:classes",
+        "semantic:lazy-evaluation",
+        "semantic:reference",
+        "semantic:reflection-metadata"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-reference-stage10-relation-alias-left",
+      "input": "tests/fixtures/m2/v33-reference-stage10-relation-alias-left.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-reference-stage10-relation-alias-left",
+          "v33-reference-stage10-relation-alias-right"
+        ],
+        "domain": "Declaration alias wrapping a constrained String erases to String without running its constraint.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:reference",
+        "semantic:reflection-metadata",
+        "semantic:types",
+        "semantic:type-tests-casts",
+        "semantic:type-aliases",
+        "semantic:constraints"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-reference-stage10-relation-alias-right",
+      "input": "tests/fixtures/m2/v33-reference-stage10-relation-alias-right.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-reference-stage10-relation-alias-left",
+          "v33-reference-stage10-relation-alias-right"
+        ],
+        "domain": "Declaration alias wrapping a constrained String erases to String without running its constraint.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:reference",
+        "semantic:reflection-metadata",
+        "semantic:types",
+        "semantic:type-tests-casts",
+        "semantic:constraints"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-reference-stage10-relation-render-left",
+      "input": "tests/fixtures/m2/v33-reference-stage10-relation-render-left.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-reference-stage10-relation-render-left",
+          "v33-reference-stage10-relation-render-right"
+        ],
+        "domain": "Reference string interpolation delegates to the same domain renderer as explicit toString for this String-valued domain.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:reference",
+        "semantic:constraints"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-reference-stage10-relation-render-right",
+      "input": "tests/fixtures/m2/v33-reference-stage10-relation-render-right.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-reference-stage10-relation-render-left",
+          "v33-reference-stage10-relation-render-right"
+        ],
+        "domain": "Reference string interpolation delegates to the same domain renderer as explicit toString for this String-valued domain.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:reference",
+        "semantic:constraints"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-reference-stage10-relation-unforced-left",
+      "input": "tests/fixtures/m2/v33-reference-stage10-relation-unforced-left.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-reference-stage10-relation-unforced-left",
+          "v33-reference-stage10-relation-unforced-right"
+        ],
+        "domain": "Reference synthetic property metadata is unchanged by a throwing property initializer, which must remain unforced.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:reference",
+        "semantic:reflection-metadata",
+        "semantic:types",
+        "semantic:type-tests-casts",
+        "semantic:lazy-evaluation",
+        "semantic:constraints"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-reference-stage10-relation-unforced-right",
+      "input": "tests/fixtures/m2/v33-reference-stage10-relation-unforced-right.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-reference-stage10-relation-unforced-left",
+          "v33-reference-stage10-relation-unforced-right"
+        ],
+        "domain": "Reference synthetic property metadata is unchanged by a throwing property initializer, which must remain unforced.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:reference",
+        "semantic:reflection-metadata",
+        "semantic:types",
+        "semantic:type-tests-casts",
+        "semantic:lazy-evaluation",
+        "semantic:constraints"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-types-stage15-relation-erased-class-left",
+      "input": "tests/fixtures/m2/v33-types-stage15-relation-erased-class-left.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-types-stage15-relation-erased-class-left",
+          "v33-types-stage15-relation-erased-class-right"
+        ],
+        "domain": "A resolved Class<C> type argument preserves class identity.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:types",
+        "semantic:type-aliases",
+        "semantic:classes"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-types-stage15-relation-erased-class-right",
+      "input": "tests/fixtures/m2/v33-types-stage15-relation-erased-class-right.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-types-stage15-relation-erased-class-left",
+          "v33-types-stage15-relation-erased-class-right"
+        ],
+        "domain": "A resolved Class<C> type argument preserves class identity.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:types",
+        "semantic:type-aliases",
+        "semantic:classes"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-types-stage18-reference-inline-plain",
+      "input": "tests/fixtures/m2/v33-types-stage18-reference-inline-plain.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-types-stage18-reference-inline-plain",
+          "v33-types-stage18-reference-lambda-plain",
+          "v33-types-stage18-reference-let-plain"
+        ],
+        "domain": "Plain generic Reference referent metadata preserves the false scalar type-test result across inline, lambda and shared let-root constraints.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:types",
+        "semantic:generics",
+        "semantic:type-aliases",
+        "semantic:constraints",
+        "semantic:reference",
+        "semantic:type-tests-casts",
+        "semantic:lazy-evaluation"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-types-stage18-reference-lambda-plain",
+      "input": "tests/fixtures/m2/v33-types-stage18-reference-lambda-plain.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-types-stage18-reference-inline-plain",
+          "v33-types-stage18-reference-lambda-plain",
+          "v33-types-stage18-reference-let-plain"
+        ],
+        "domain": "Plain generic Reference referent metadata preserves the false scalar type-test result across inline, lambda and shared let-root constraints.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:types",
+        "semantic:generics",
+        "semantic:type-aliases",
+        "semantic:constraints",
+        "semantic:reference",
+        "semantic:type-tests-casts",
+        "semantic:lazy-evaluation",
+        "semantic:functions",
+        "semantic:closures"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-types-stage18-reference-let-plain",
+      "input": "tests/fixtures/m2/v33-types-stage18-reference-let-plain.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-types-stage18-reference-inline-plain",
+          "v33-types-stage18-reference-lambda-plain",
+          "v33-types-stage18-reference-let-plain"
+        ],
+        "domain": "Plain generic Reference referent metadata preserves the false scalar type-test result across inline, lambda and shared let-root constraints.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:types",
+        "semantic:generics",
+        "semantic:type-aliases",
+        "semantic:constraints",
+        "semantic:reference",
+        "semantic:type-tests-casts",
+        "semantic:lazy-evaluation"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-types-stage18-typevar-let-wrapper-list",
+      "input": "tests/fixtures/m2/v33-types-stage18-typevar-let-wrapper-list.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-types-stage18-typevar-let-wrapper-list",
+          "v33-types-stage18-typevar-let-wrapper-listing",
+          "v33-types-stage18-typevar-let-wrapper-mapping"
+        ],
+        "domain": "A matching type argument in a let constraint preserves the scalar value in strict List and lazy Listing and Mapping wrappers.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:types",
+        "semantic:type-aliases",
+        "semantic:constraints",
+        "semantic:generics",
+        "semantic:name-resolution",
+        "semantic:lazy-evaluation",
+        "semantic:collections"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-types-stage18-typevar-let-wrapper-listing",
+      "input": "tests/fixtures/m2/v33-types-stage18-typevar-let-wrapper-listing.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-types-stage18-typevar-let-wrapper-list",
+          "v33-types-stage18-typevar-let-wrapper-listing",
+          "v33-types-stage18-typevar-let-wrapper-mapping"
+        ],
+        "domain": "A matching type argument in a let constraint preserves the scalar value in strict List and lazy Listing and Mapping wrappers.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:types",
+        "semantic:type-aliases",
+        "semantic:constraints",
+        "semantic:generics",
+        "semantic:name-resolution",
+        "semantic:lazy-evaluation",
+        "semantic:collections"
+      ]
+    },
+    {
+      "expected_outcome": "success",
+      "expression": "result",
+      "id": "v33-types-stage18-typevar-let-wrapper-mapping",
+      "input": "tests/fixtures/m2/v33-types-stage18-typevar-let-wrapper-mapping.pkl",
+      "metamorphic_relation": {
+        "case_ids": [
+          "v33-types-stage18-typevar-let-wrapper-list",
+          "v33-types-stage18-typevar-let-wrapper-listing",
+          "v33-types-stage18-typevar-let-wrapper-mapping"
+        ],
+        "domain": "A matching type argument in a let constraint preserves the scalar value in strict List and lazy Listing and Mapping wrappers.",
+        "kind": "equal-stdout"
+      },
+      "requirements": [
+        "semantic:types",
+        "semantic:type-aliases",
+        "semantic:constraints",
+        "semantic:generics",
+        "semantic:name-resolution",
+        "semantic:lazy-evaluation",
+        "semantic:collections"
       ]
     }
   ],

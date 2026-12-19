@@ -80,7 +80,7 @@ fn version_flags_emit_honest_native_banner() {
         assert!(out.stderr.is_empty(), "stderr not empty for {flag}");
         let stdout = String::from_utf8(out.stdout).expect("utf8");
         assert!(
-            stdout.starts_with("pkl-rs 0.33.1 (") && stdout.ends_with(", native)\n"),
+            stdout.starts_with("pkl-rs 0.33.2 (") && stdout.ends_with(", native)\n"),
             "unexpected version banner for {flag}: {stdout:?}"
         );
     }
@@ -117,7 +117,7 @@ fn root_and_subcommand_help_and_unknown_subcommand() {
             "missing Usage header for {args:?}: {stdout:?}"
         );
         assert!(
-            stdout.ends_with("https://pkl-lang.org/main/0.33.1/pkl-cli/index.html#usage\n"),
+            stdout.ends_with("https://pkl-lang.org/main/0.33/pkl-cli/index.html#usage\n"),
             "missing epilog for {args:?}"
         );
     }
@@ -250,7 +250,7 @@ fn eval_color_power_assertions_trace_separator_and_stdlib() {
     ]);
     assert_eq!(doc.status.code(), Some(0));
     let doc_out = String::from_utf8(doc.stdout).unwrap();
-    assert!(doc_out.contains("name = \"pkl\"\nversion = \"0.33.1\"\n"));
+    assert!(doc_out.contains("name = \"pkl\"\nversion = \"0.33.2\"\n"));
 }
 
 #[test]

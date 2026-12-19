@@ -460,8 +460,14 @@ result = obj.toString()
 #[test]
 fn internal_declaration_bits_preserve_modifier_arithmetic() {
     // Pinned modifier arithmetic carries repeated CONST into IMPORT, CLASS,
-    // then TYPE_ALIAS. Only the latter two hide a declaration from rendering.
-    for (count, expected) in [(2, "new #C { x = 1 }"), (4, "new #C {}"), (8, "new #C {}")] {
+    // then TYPE_ALIAS. Pkl 0.33.2 omits all three from rendering.
+    for (count, expected) in [
+        (1, "new #C { x = 1 }"),
+        (2, "new #C {}"),
+        (3, "new #C {}"),
+        (4, "new #C {}"),
+        (8, "new #C {}"),
+    ] {
         let source = format!(
             "class C {{ {}x = 1 }}\nresult = new C {{}}.toString()",
             "const ".repeat(count)

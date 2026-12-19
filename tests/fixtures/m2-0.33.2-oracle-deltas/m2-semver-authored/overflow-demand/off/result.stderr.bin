@@ -1,0 +1,10 @@
+–– Pkl Error ––
+unexpected lexical rejection
+
+3 | result = if (semver.isValid(text)) semver.Version(text).major else throw("unexpected lexical rejection")
+                                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at main#result (file:///stage138-semver/overflow-demand/main.pkl)
+
+4 | output { text = result.toString() }
+                    ^^^^^^
+at main#output.text (file:///stage138-semver/overflow-demand/main.pkl)

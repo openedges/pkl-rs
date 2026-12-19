@@ -64,10 +64,6 @@ enum Mismatch {
         inner: Box<Mismatch>,
         frame: RuntimeFrame,
     },
-    AliasFrame {
-        inner: Box<Mismatch>,
-        frame: RuntimeFrame,
-    },
     Simple {
         span: Span,
         ty: TypeCheck,
@@ -102,9 +98,7 @@ impl Mismatch {
             Self::SourceSection { inner, section } => inner
                 .diagnostic(heap, module, indent)?
                 .with_source(section.clone()),
-            Self::InsertedFrame { inner, .. } | Self::AliasFrame { inner, .. } => {
-                inner.diagnostic(heap, module, indent)?
-            }
+            Self::InsertedFrame { inner, .. } => inner.diagnostic(heap, module, indent)?,
             Self::AliasSource { inner, source } => {
                 let diagnostic = inner.diagnostic(heap, module, indent)?;
                 let section = crate::type_source::TypeSourceSection::new(
@@ -180,8 +174,7 @@ impl Mismatch {
         match self {
             Self::SourceSection { inner, .. }
             | Self::AliasSource { inner, .. }
-            | Self::InsertedFrame { inner, .. }
-            | Self::AliasFrame { inner, .. } => inner.span(),
+            | Self::InsertedFrame { inner, .. } => inner.span(),
             Self::Simple { span, .. }
             | Self::Constraint { span, .. }
             | Self::Union { span, .. } => *span,
@@ -190,9 +183,7 @@ impl Mismatch {
     fn section(&self) -> Option<&crate::type_source::TypeSourceSection> {
         match self {
             Self::SourceSection { inner, section } => inner.section().or(Some(section)),
-            Self::AliasSource { inner, .. }
-            | Self::InsertedFrame { inner, .. }
-            | Self::AliasFrame { inner, .. } => inner.section(),
+            Self::AliasSource { inner, .. } | Self::InsertedFrame { inner, .. } => inner.section(),
             _ => None,
         }
     }
@@ -211,8 +202,7 @@ impl Mismatch {
                     inner = child;
                 }
                 Self::SourceSection { inner: child, .. }
-                | Self::InsertedFrame { inner: child, .. }
-                | Self::AliasFrame { inner: child, .. } => inner = child,
+                | Self::InsertedFrame { inner: child, .. } => inner = child,
                 _ => break,
             }
         }
@@ -234,7 +224,6 @@ impl Mismatch {
         match self {
             Self::SourceSection { inner, .. }
             | Self::InsertedFrame { inner, .. }
-            | Self::AliasFrame { inner, .. }
             | Self::AliasSource { inner, .. } => inner.roots(roots),
             Self::Simple { value, .. } => roots.push(value.clone()),
             Self::Constraint {
@@ -308,7 +297,7 @@ struct PairState {
 enum Task {
     SourceSection(crate::type_source::TypeSourceSection),
     AliasSource(Arc<crate::value::RuntimeSource>),
-    AliasUsageFrame(RuntimeFrame),
+    AliasUse(Span),
     PairResult(PairState),
     ReferenceDomainResult {
         value: Value,
@@ -323,7 +312,6 @@ enum Task {
     CollectionKeyResult(CollectionState),
     CollectionValueReady(CollectionState),
     CollectionValueResult(CollectionState),
-    RestoreEnvironment(Box<Environment>),
     RestoreMethodTypeArg {
         previous_env: Box<Environment>,
         previous_member: PklString,
@@ -361,15 +349,6 @@ enum Task {
 }
 
 const MAX_UNION_TYPECHECK_BRANCHES: usize = 65_536;
-
-impl TypeRun {
-    pub(super) fn outermost_alias_span(&self) -> Option<Span> {
-        self.tasks.iter().find_map(|task| match task {
-            Task::AliasUsageFrame(frame) => Some(frame.span),
-            _ => None,
-        })
-    }
-}
 
 pub(super) struct TypeRun {
     pub(super) node: Option<TypeNodeId>,
@@ -466,7 +445,6 @@ impl TypeRun {
                     }
                 }
                 Task::ReferenceDomainResult { value, .. } => roots.push(value.clone()),
-                Task::RestoreEnvironment(environment) => environment_roots(environment, roots),
                 Task::RestoreMethodTypeArg { previous_env, .. } => {
                     environment_roots(previous_env, roots)
                 }
@@ -508,6 +486,13 @@ impl TypeRun {
         had_tracker
     }
 }
+impl crate::heap::CollectionCast {
+    // A single type site can capture different receivers and method arguments.
+    fn accepts(&self, ty: &TypeCheck) -> bool {
+        !needs_custom_this(ty) && self.ty.equivalent(ty)
+    }
+}
+
 // Function parameter/result and Reference referent types are metadata; they do
 // not evaluate constraints in this frame. The remaining wrappers can do so.
 pub(super) fn needs_custom_this(ty: &TypeCheck) -> bool {
@@ -1064,7 +1049,7 @@ fn try_fast_type_with_heap_depth(
         } if !types.is_empty() => {
             match value {
                 Value::String(actual) => Some(types.iter().any(
-                    |alt| matches!(alt.resolved(), TypeCheck::StringLiteral(s) if s == actual),
+                    |alt| matches!(alt.unaliased(), TypeCheck::StringLiteral(s) if s == actual),
                 )),
                 _ => Some(false),
             }
@@ -1124,21 +1109,21 @@ impl Vm {
                     });
             }
         }
-        for frame in &mut self.frames {
-            if let Some(run) = &mut frame.type_run
-                && let Some(trace) = &mut run.tracker
-            {
-                trace
-                    .entry(span)
-                    .and_modify(|observation| {
-                        observation.executions += 1;
-                        observation.value = value.clone();
-                    })
-                    .or_insert_with(|| Observation {
-                        value: value.clone(),
-                        executions: 1,
-                    });
-            }
+        // A nested type test has its own assertion recorder.
+        if let Some(trace) = self
+            .frames
+            .iter_mut()
+            .rev()
+            .find_map(|frame| frame.type_run.as_mut())
+            .and_then(|run| run.tracker.as_mut())
+        {
+            trace
+                .entry(span)
+                .and_modify(|observation| observation.executions += 1)
+                .or_insert(Observation {
+                    value,
+                    executions: 1,
+                });
         }
     }
     fn active_tracker(&self) -> bool {
@@ -1223,17 +1208,12 @@ impl Vm {
             parent.0,
             ExecutionSite::TypeChild(arguments.len() - 1),
         )?));
-        let current_has_method_type_args = self
-            .frames
-            .last()
-            .is_some_and(|frame| !frame.environment.method_type_arguments.is_empty());
         if val_ty.noop()
-            || self.heap.get(id)?.collection_cast().is_some_and(|cast| {
-                cast.ty.equivalent(val_ty)
-                    && (!needs_custom_this(val_ty) || cast.node == child)
-                    && !current_has_method_type_args
-                    && cast.environment.method_type_arguments.is_empty()
-            })
+            || self
+                .heap
+                .get(id)?
+                .collection_cast()
+                .is_some_and(|cast| cast.accepts(val_ty))
         {
             return Ok(Some(Value::Object(id)));
         }
@@ -1546,53 +1526,27 @@ impl Vm {
                 .type_arguments
                 .insert((constraint.block, name.clone()), argument.shared());
         }
-        // Local-writing constraints execute in a fresh Java root frame. Inline
-        // constraints use the checking frame's slot, including during replay.
-        if self
-            .program
-            .metadata
-            .get(constraint.block)
-            .is_some_and(|metadata| metadata.constraint_root.is_some())
-        {
+        // Shared bytecode still has a distinct local-resolution cache at each type site.
+        let node = run
+            .node
+            .ok_or_else(|| invalid("missing constraint type node"))?;
+        let owner = self
+            .heap
+            .executable_child(node.0, ExecutionSite::Constraint(constraint.block))?;
+        let metadata = &self.program.metadata[constraint.block];
+        let member = if metadata.constraint_root.is_some() {
             let value = self.constraint_value(&environment)?;
             environment.custom_this = Some(self.heap.allocate_custom_this(Some(value)));
-        }
-        let owner = if self
-            .program
-            .metadata
-            .get(constraint.block)
-            .is_some_and(|metadata| metadata.constraint_root.is_some())
-        {
-            self.executable_root(constraint.block)
-        } else {
-            let node = run
-                .node
-                .ok_or_else(|| invalid("missing constraint type node"))?;
-            self.heap
-                .executable_child(node.0, ExecutionSite::Constraint(constraint.block))?
-        };
-        if self
-            .program
-            .metadata
-            .get(constraint.block)
-            .is_some_and(|metadata| metadata.constraint_root.is_some())
-        {
+            let member = metadata.member.clone();
             self.copy_captured_locals(&mut environment, owner)?;
-        }
+            member
+        } else {
+            run.member.clone()
+        };
         environment.executable_owner = Some(owner);
-        let member = self
-            .program
-            .metadata
-            .get(constraint.block)
-            .filter(|metadata| metadata.constraint_root.is_some())
-            .map_or_else(|| run.member.clone(), |metadata| metadata.member.clone());
         run.constraint_active = true;
         run.constraint_section = constraint.section.clone();
-        run.constraint_source = self
-            .program
-            .metadata
-            .get(constraint.block)
-            .and_then(|metadata| metadata.source.clone());
+        run.constraint_source = self.program.metadata[constraint.block].source.clone();
         self.frames.last_mut().expect("type frame").type_run = Some(run);
         self.frames.last_mut().expect("type frame").callsite_hidden = true;
         if self.frames.len() >= 16_384 {
@@ -1749,7 +1703,6 @@ impl Vm {
         error.span = Some(diagnostic.span());
         error.frames = run.frames;
         let mut alias_source = None;
-        let mut outermost_alias_frame: Option<RuntimeFrame> = None;
         let mut inner_mismatch = &mismatch;
         let mut inserted_frames = Vec::new();
         loop {
@@ -1761,12 +1714,6 @@ impl Vm {
                 Mismatch::SourceSection { inner, .. } => inner_mismatch = inner,
                 Mismatch::InsertedFrame { inner, frame } => {
                     inserted_frames.push(frame.clone());
-                    inner_mismatch = inner;
-                }
-                Mismatch::AliasFrame { inner, frame } => {
-                    if outermost_alias_frame.is_none() {
-                        outermost_alias_frame = Some(frame.clone());
-                    }
                     inner_mismatch = inner;
                 }
                 _ => break,
@@ -1812,33 +1759,6 @@ impl Vm {
                 });
             }
             caller.callsite_hidden = true;
-        }
-        if let Some(alias_frame) = outermost_alias_frame {
-            let is_constant_property_check = {
-                let caller = self.frames.last().expect("type frame");
-                caller.force.is_some()
-                    && self.program.metadata.get(caller.block).is_some_and(|meta| {
-                        meta.constant_member
-                            && (meta.property_typecheck == Some(caller.pc.saturating_sub(1))
-                                || matches!(run.destination, TypeDestination::Return))
-                    })
-            };
-            if !is_constant_property_check {
-                if error.frames.is_empty() {
-                    error.frames.push(RuntimeFrame {
-                        anonymous: false,
-                        source: self
-                            .program
-                            .metadata
-                            .get(self.frames.last().expect("type frame").block)
-                            .and_then(|m| m.source.clone()),
-                        span: diagnostic.span(),
-                        member: run.member.clone(),
-                    });
-                }
-                error.insert_frame(1, alias_frame);
-                self.frames.last_mut().expect("type frame").callsite_hidden = true;
-            }
         }
         for frame in inserted_frames {
             if error.frames.is_empty() {
@@ -1992,6 +1912,24 @@ impl Vm {
                     section,
                 }));
             }
+            Task::AliasUse(span) => {
+                let outcome = run
+                    .outcome
+                    .take()
+                    .ok_or_else(|| invalid("alias use outcome"))?;
+                run.outcome = Some(outcome.map_err(|inner| {
+                    let frame = RuntimeFrame {
+                        anonymous: false,
+                        source: run.source.clone(),
+                        span,
+                        member: run.member.clone(),
+                    };
+                    Mismatch::InsertedFrame {
+                        inner: Box::new(inner),
+                        frame,
+                    }
+                }));
+            }
             Task::AliasSource(source) => {
                 let outcome = run
                     .outcome
@@ -2001,16 +1939,6 @@ impl Vm {
                     inner: Box::new(inner),
                     source,
                 }));
-            }
-            Task::AliasUsageFrame(frame) => {
-                if matches!(&run.outcome, Some(Err(_)))
-                    && let Some(Err(mismatch)) = run.outcome.take()
-                {
-                    run.outcome = Some(Err(Mismatch::AliasFrame {
-                        inner: Box::new(mismatch),
-                        frame,
-                    }));
-                }
             }
             Task::PairResult(mut state) => {
                 let outcome = run
@@ -2181,7 +2109,6 @@ impl Vm {
                     restore_collection(&mut run, &state);
                 }
             }
-            Task::RestoreEnvironment(environment) => run.environment = *environment,
             Task::RestoreMethodTypeArg {
                 previous_env,
                 previous_member,
@@ -2406,13 +2333,28 @@ impl Vm {
                 default_origin,
                 ..
             } => {
-                let usage_frame = RuntimeFrame {
-                    anonymous: false,
-                    source: run.source.clone(),
-                    span,
-                    member: run.member.clone(),
-                };
-                run.tasks.push(Task::AliasUsageFrame(usage_frame));
+                // Collection element checks can also introduce an alias use site.
+                // A constant property is checked without an executable property body.
+                if run.tasks.iter().all(|task| {
+                    matches!(
+                        task,
+                        Task::SourceSection(_)
+                            | Task::RestoreTypeNode(_)
+                            | Task::CollectionValueResult(_)
+                            | Task::CollectionKeyResult(_)
+                    )
+                }) && !matches!(run.destination, TypeDestination::Return)
+                {
+                    let caller = self.frames.last().expect("type frame");
+                    let constant_property =
+                        self.program.metadata.get(caller.block).is_some_and(|meta| {
+                            meta.constant_body
+                                && meta.property_typecheck == Some(caller.pc.saturating_sub(1))
+                        });
+                    if !caller.return_to_type && !constant_property {
+                        run.tasks.push(Task::AliasUse(span));
+                    }
+                }
                 let inner_span = if let Some(origin) = default_origin {
                     if let Some(source) = origin.source {
                         run.tasks.push(Task::AliasSource(source));
@@ -2423,13 +2365,9 @@ impl Vm {
                 };
                 self.push_type_child(run, *expanded, inner_span, 0)?;
             }
+            // Alias-body constraints select their declaration module in launch_constraint.
+            // A supplied type argument retains the caller's lexical scope.
             TypeCheck::Alias(inner) | TypeCheck::GenericAlias(inner) => {
-                let environment = module_environment(&run.environment)?;
-                run.tasks
-                    .push(Task::RestoreEnvironment(Box::new(std::mem::replace(
-                        &mut run.environment,
-                        environment,
-                    ))));
                 self.push_type_child(run, *inner, span, 0)?;
             }
             TypeCheck::Nullable(inner) if !run.value.is_null() => {
@@ -3003,13 +2941,20 @@ impl Vm {
             self.frames.last_mut().expect("type frame").type_run = Some(run);
             return Ok(());
         }
+        // Eager Listing/Mapping tests examine the member itself. Applying a
+        // lazy wrapper cast first would throw instead of returning false.
+        let raw_member = state.eager
+            && matches!(
+                state.kind,
+                CollectionKind::Listing | CollectionKind::Mapping
+            );
         let mut run = run;
         run.eager = state.eager || state.kind == crate::heap::CollectionKind::Set;
         run.tasks.push(Task::CollectionValueReady(state));
         self.frames.last_mut().expect("type frame").type_run = Some(run);
         let depth = self.frames.len();
         let stack_depth = self.stack.len();
-        self.force_key(
+        self.force_key_mode(
             receiver,
             item.owner,
             item.member.name,
@@ -3017,6 +2962,7 @@ impl Vm {
             true,
             false,
             true,
+            raw_member,
         )?;
         if self.frames.len() > depth {
             self.frames[depth - 1].callsite_hidden = true;
@@ -3124,14 +3070,11 @@ impl Vm {
                 ExecutionSite::TypeChild(state.arguments.len() - 1),
             )?));
             if ty.noop()
-                || self.heap.get(id)?.collection_cast().is_some_and(|cast| {
-                    // ConstrainedTypeNode is equivalent only to itself. Shared
-                    // bytecode (especially let roots) is not type-node identity.
-                    cast.ty.equivalent(&ty)
-                        && (!needs_custom_this(&ty) || cast.node == node)
-                        && run.environment.method_type_arguments.is_empty()
-                        && cast.environment.method_type_arguments.is_empty()
-                })
+                || self
+                    .heap
+                    .get(id)?
+                    .collection_cast()
+                    .is_some_and(|cast| cast.accepts(&ty))
             {
                 Value::Object(id)
             } else {

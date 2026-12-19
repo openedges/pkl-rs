@@ -264,6 +264,21 @@ fn root_dir_blocks_escape_nonexistent_symlink_jar_and_unc() {
     assert_ne!(code, 0);
     assert!(stderr.contains("root directory (`--root-dir`)"), "{stderr}");
 
+    #[cfg(unix)]
+    {
+        let link = real_root.join("link!archive.jar");
+        std::os::unix::fs::symlink(&outside_jar, &link).unwrap();
+        let uri = format!("jar:{}!/mod.pkl", path_to_file_uri(&link).to_java_utf8());
+        let (code, stdout, stderr) = eval_text(
+            &make_host(),
+            &main_uri,
+            &format!("import \"{uri}\" as j\noutput {{ text = j.v }}\n"),
+        );
+        assert_eq!(code, 1);
+        assert!(stdout.is_empty());
+        assert!(stderr.contains(&format!("Refusing to load module `{uri}` because it is not within the root directory (`--root-dir`).")), "{stderr}");
+    }
+
     // UNC/authority file://127.0.0.1/... rejected immediately without network I/O (Pkl 0.33.0 #629)
     let start = Instant::now();
     let (code, _, stderr) = eval_text(

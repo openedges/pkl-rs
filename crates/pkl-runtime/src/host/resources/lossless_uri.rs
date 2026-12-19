@@ -341,8 +341,8 @@ impl ResourceUri {
             let source = SourceText::from(base_text.clone());
             let view = source.entire();
             let bang = view
-                .find("!")
-                .ok_or_else(|| unsupported("Invalid jar module URI (missing `!`)."))?;
+                .find("!/")
+                .ok_or_else(|| unsupported("Invalid jar module URI (missing `!/`)."))?;
             let inner = view.range(bang + 1..).to_pkl_string();
             let path = self.resolve_module(Some(&inner))?;
             return Self::parse(&view.range(..bang + 1).to_pkl_string().concat(&path.text))
@@ -421,8 +421,8 @@ impl ResourceUri {
             let source = SourceText::from(base_text.clone());
             let view = source.entire();
             let bang = view
-                .find("!")
-                .ok_or_else(|| unsupported("Invalid jar module URI (missing `!`)."))?;
+                .find("!/")
+                .ok_or_else(|| unsupported("Invalid jar module URI (missing `!/`)."))?;
             let inner = view.range(bang + 1..).to_pkl_string();
             let resolved_inner = self.resolve_module(Some(&inner))?;
             return Self::parse(

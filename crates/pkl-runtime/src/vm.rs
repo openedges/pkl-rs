@@ -434,6 +434,7 @@ pub enum Instruction {
     },
     ResolvedInferredParent {
         ty: Box<TypeCheck>,
+        return_type: Option<Box<TypeArgumentSource>>,
         origin: Option<Box<RuntimeFrame>>,
         cache: bool,
         /// `AbstractInferParentFromMethodNode.isFinalType`: `ObjectMethodNode`
@@ -855,13 +856,10 @@ impl TypeCheck {
                 (Self::StringLiteral(a), Self::StringLiteral(b)) => a == b,
                 (Self::Class { id: a, .. }, Self::Class { id: b, .. }) => a == b,
                 (Self::Collection(a), Self::Collection(b)) => a == b,
-                (Self::Pair { arguments: a }, Self::Pair { arguments: b }) => {
+                (Self::Pair { arguments: a }, Self::Pair { arguments: b })
+                | (Self::CollectionBase { arguments: a }, Self::CollectionBase { arguments: b }) => {
                     pending.extend(a.iter().zip(b).map(|((a, _), (b, _))| (a, b)));
                     a.len() == b.len()
-                }
-                (Self::CollectionBase { arguments: a }, Self::CollectionBase { arguments: b }) => {
-                    // CollectionTypeNode is equivalent only to the same node.
-                    a.is_empty() && b.is_empty()
                 }
                 (
                     Self::ParameterizedCollection {
@@ -876,41 +874,12 @@ impl TypeCheck {
                     pending.extend(aa.iter().zip(ba).map(|((a, _), (b, _))| (a, b)));
                     a == b && aa.len() == ba.len()
                 }
-                (
-                    Self::Union {
-                        types: a,
-                        string_literals: al,
-                        ..
-                    },
-                    Self::Union {
-                        types: b,
-                        string_literals: bl,
-                        ..
-                    },
-                ) => match (al, bl) {
-                    (true, true) => {
-                        // Java's optimized literal union compares its set of
-                        // strings. Order, duplicates and defaults do not affect
-                        // whether a lazy collection can reuse this type check.
-                        let literals = |types: &[Self]| {
-                            types
-                                .iter()
-                                .map(|ty| match ty.resolved() {
-                                    Self::StringLiteral(value) => value.clone(),
-                                    _ => unreachable!("literal union metadata"),
-                                })
-                                .collect::<BTreeSet<_>>()
-                        };
-                        literals(a) == literals(b)
-                    }
-                    (false, false) => {
-                        // General unions compare ordered child checks; their
-                        // default alternatives do not change check equivalence.
-                        pending.extend(a.iter().zip(b));
-                        a.len() == b.len()
-                    }
-                    _ => false,
-                },
+                (Self::Union { types: a, .. }, Self::Union { types: b, .. }) => {
+                    // VmType.UnionType compares ordered alternatives, including
+                    // duplicates. Defaults and the literal fast path do not affect identity.
+                    pending.extend(a.iter().zip(b));
+                    a.len() == b.len()
+                }
                 (Self::Constrained { .. }, Self::Constrained { .. }) => {
                     // Matches upstream `TypeNode$ConstrainedTypeNode.doIsEquivalentTo`:
                     // constrained types are never considered equivalent because constraints
@@ -5547,16 +5516,18 @@ impl Vm {
         let mut cast_targets = Vec::with_capacity(self.frames.len());
         let mut logical_targets = Vec::with_capacity(self.frames.len());
         for frame in logical_frames {
-            let target = if frame.return_to_type
-                && self
-                    .program
-                    .metadata
-                    .get(frame.block)
-                    .is_some_and(|m| m.inline_constraint)
-            {
-                logical_targets.last().copied().unwrap_or(frame.block)
+            let metadata = self.program.metadata.get(frame.block);
+            let root = metadata
+                .filter(|m| m.constraint_root.is_some())
+                .and(frame.environment.executable_owner)
+                .and_then(|id| id.root().heap_id());
+            let target = if frame.return_to_type && metadata.is_some_and(|m| m.inline_constraint) {
+                logical_targets
+                    .last()
+                    .copied()
+                    .unwrap_or((frame.block, None))
             } else {
-                frame.block
+                (frame.block, root)
             };
             let cast_target = if frame.return_to_type
                 && self
@@ -7041,13 +7012,19 @@ impl Vm {
             }
             current = parent;
         }
-        collection_casts.reverse();
+        // Adjacent casts at the same site use the receiver's binding, not its parent's.
         collection_casts.dedup_by(|later, earlier| {
             later.node.is_some()
                 && later.node == earlier.node
                 && later.environment.method_type_arguments.is_empty()
                 && earlier.environment.method_type_arguments.is_empty()
         });
+        // executeTypeCasts walks from receiver to owner. getCachedValue instead
+        // unwinds from the cached ancestor back toward the receiver. The force
+        // frame consumes this as a stack so each cast costs a single pop.
+        if cached.is_none() {
+            collection_casts.reverse();
+        }
         if cached.is_some()
             && !collection_casts.is_empty()
             && let Some(frame) = self.frames.last_mut()
@@ -7738,7 +7715,7 @@ impl Vm {
                     }
                 }
             }
-            for cast in collection_casts {
+            for cast in collection_casts.iter().rev() {
                 if !cast.environment.type_arguments.is_empty()
                     || !cast.environment.method_type_arguments.is_empty()
                     || fast_eval_type_in_poll(
@@ -9861,11 +9838,13 @@ impl Vm {
             },
             Instruction::ResolvedInferredParent {
                 ty,
+                return_type,
                 origin,
                 cache,
                 object_method,
             } => Instruction::ResolvedInferredParent {
                 ty: ty.clone(),
+                return_type: return_type.clone(),
                 origin: origin.clone(),
                 cache: *cache,
                 object_method: *object_method,
@@ -10492,17 +10471,9 @@ impl Vm {
         if let Some(prototype) = prototype
             && prototype != scope.owner
         {
-            let depth = self.frames.len();
-            self.force(prototype, prototype, name, false, true, false)?;
-            if self.frames.len() > depth {
-                self.frames
-                    .last_mut()
-                    .expect("prototype read")
-                    .force
-                    .as_mut()
-                    .expect("property force")
-                    .skip_typecheck = true;
-            }
+            // A default read for an amendment defers checks to the receiver.
+            // Never publish that unchecked value on the class prototype.
+            self.force(prototype, prototype, name, false, false, false)?;
         } else if prototype.is_some() {
             let mut owner = prototype;
             let mut annotation = None;
@@ -12384,15 +12355,15 @@ impl Vm {
                 "",
             )
         };
-        // Apple Pkl 0.33.0 (#1849): VmClass.checkAbstractMethods() reports the error on the
-        // enclosing module frame (memberName = null -> module name), not `module#ClassName`.
-        let class_member = PklString::from("");
+        let class_member = PklString::from("#").concat(&class_def.name);
         let top_meta = self
             .frames
             .last()
             .and_then(|frame| self.program.metadata.get(frame.block));
+        // A demand-loaded class has its own frame. Deferred validation after
+        // module initialization reports the enclosing module instead.
         let top_matches_class = top_meta.is_some_and(|meta| {
-            meta.member == class_member
+            (meta.member.is_empty() || meta.member == class_member)
                 && meta.source.as_ref().map(|s| &s.uri) == source.as_ref().map(|s| &s.uri)
         });
         let mut error = RuntimeError::new(ErrorKind::Type, message);
@@ -12403,7 +12374,7 @@ impl Vm {
                 anonymous: false,
                 source,
                 span: header_span,
-                member: class_member,
+                member: "".into(),
             });
         }
         Err(error)
@@ -13067,10 +13038,9 @@ impl Vm {
         }
         while let Some(force) = &mut self.frames.last_mut().expect("active frame").force
             && !force.skip_typecheck
-            && !force.collection_casts.is_empty()
+            && let Some(cast) = force.collection_casts.pop()
         {
             let fast_ok = {
-                let cast = &force.collection_casts[0];
                 cast.environment.type_arguments.is_empty()
                     && cast.environment.method_type_arguments.is_empty()
                     && fast_eval_type_in_poll(
@@ -13088,13 +13058,11 @@ impl Vm {
                     ) == Some(true)
             };
             if fast_ok {
-                force.collection_casts.remove(0);
                 continue;
             }
             let stolen = force.stolen_cache_value;
             let receiver = force.receiver;
             let probe = force.entry_probe.clone();
-            let cast = force.collection_casts.remove(0);
             let frames = vec![RuntimeFrame {
                 anonymous: false,
                 source: cast.source,
@@ -14591,7 +14559,7 @@ fn fast_eval_type_in_poll_slow(
         } if !types.is_empty() => {
             match val {
                 Value::String(actual) => Some(types.iter().any(
-                    |alt| matches!(alt.resolved(), TypeCheck::StringLiteral(s) if s == actual),
+                    |alt| matches!(alt.unaliased(), TypeCheck::StringLiteral(s) if s == actual),
                 )),
                 _ => Some(false),
             }
@@ -20854,22 +20822,19 @@ fn type_name_value_with_heap(ty: &TypeCheck, module: &PklString, heap: Option<&H
                 string_literals: true,
                 ..
             } => {
-                let mut seen = std::collections::BTreeSet::new();
-                for ty in types {
-                    let TypeCheck::StringLiteral(value) = ty.resolved() else {
+                for (index, ty) in types.iter().enumerate() {
+                    let TypeCheck::StringLiteral(value) = ty.unaliased() else {
                         unreachable!("literal union metadata")
                     };
-                    if seen.insert(value.clone()) {
-                        if seen.len() > 1 {
-                            result.push('|');
-                            written_bytes = written_bytes.saturating_add(1);
-                        }
-                        let q = value.quoted();
-                        written_bytes = written_bytes.saturating_add(q.len_bytes());
-                        result.push_value(&q);
-                        if written_bytes >= MAX_TYPE_NAME_DISPLAY_BYTES {
-                            break;
-                        }
+                    if index > 0 {
+                        result.push('|');
+                        written_bytes = written_bytes.saturating_add(1);
+                    }
+                    let q = value.quoted();
+                    written_bytes = written_bytes.saturating_add(q.len_bytes());
+                    result.push_value(&q);
+                    if written_bytes >= MAX_TYPE_NAME_DISPLAY_BYTES {
+                        break;
                     }
                 }
                 continue;
@@ -21162,8 +21127,7 @@ impl<'a> Compiler<'a> {
                 }
                 output.push_at(Instruction::CheckTypeAliasInitialized, ty.span);
             }
-            // Class resolution and arity precede argument resolution. Unlike
-            // aliases, canonical Class<T> erases the argument entirely.
+            // Class resolution and arity precede argument resolution.
             if let TypeKind::Named {
                 path, arguments, ..
             } = &ty.kind
@@ -21289,14 +21253,8 @@ impl<'a> Compiler<'a> {
                     )
                     .map_err(|error| Box::new((error, ty.span)))?;
                 }
-                // The builtin Class erases its argument without resolving it.
-                // A declaration or type parameter named Class retains its own policy.
-                let erases_arguments =
-                    !parameter && declaration.is_none() && path.len() == 1 && path[0] == "Class";
-                if !erases_arguments {
-                    for argument in arguments {
-                        self.type_resolution_plan(argument, parameters, output, use_site)?;
-                    }
+                for argument in arguments {
+                    self.type_resolution_plan(argument, parameters, output, use_site)?;
                 }
                 if alias {
                     output.push_at(Instruction::CheckTypeAliasInitialized, ty.span);
@@ -21385,12 +21343,8 @@ impl<'a> Compiler<'a> {
                         output.push(Instruction::Pop);
                     }
                 }
-                let erases_arguments =
-                    !parameter && declaration.is_none() && path.len() == 1 && path[0] == "Class";
-                if !erases_arguments {
-                    for argument in arguments {
-                        self.emit_resolved_type_declarations(argument, parameters, output);
-                    }
+                for argument in arguments {
+                    self.emit_resolved_type_declarations(argument, parameters, output);
                 }
                 if alias {
                     output.push_at(Instruction::CheckTypeAliasInitialized, ty.span);
@@ -21931,21 +21885,22 @@ impl<'a> Compiler<'a> {
                     constraints: compiled,
                 }
             }
-            TypeKind::Union { types, default } => TypeCheck::Union {
-                string_literals: types
-                    .iter()
-                    .all(|ty| !ty.parenthesized && matches!(ty.kind, TypeKind::String(_))),
-                spans: types.iter().map(|ty| self.type_source_span(ty)).collect(),
-                // Alternatives retain their use-site labels even when checking an
-                // alias expands to a different source section. Type parameters
-                // alone inherit the actual argument's source section.
-                labels: types.iter().map(|ty| self.type_label_span(ty)).collect(),
-                types: types
+            TypeKind::Union { types, default } => {
+                let alternatives = types
                     .iter()
                     .map(|ty| self.compile_type_at(ty, limit, aliases, parameters))
-                    .collect::<Result<_, _>>()?,
-                default: *default,
-            },
+                    .collect::<Result<Vec<_>, _>>()?;
+                TypeCheck::Union {
+                    string_literals: alternatives
+                        .iter()
+                        .all(|ty| matches!(ty.unaliased(), TypeCheck::StringLiteral(_))),
+                    spans: types.iter().map(|ty| self.type_source_span(ty)).collect(),
+                    // Keep the use-site labels even for expanded aliases.
+                    labels: types.iter().map(|ty| self.type_label_span(ty)).collect(),
+                    types: alternatives,
+                    default: *default,
+                }
+            }
             TypeKind::Named {
                 path, arguments, ..
             } if path.len() == 2 => {

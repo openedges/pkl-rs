@@ -1020,6 +1020,36 @@ impl Vm {
             phase: crate::modules::ResolutionPhase::Query,
         })
     }
+
+    /// VmUtils.buildSyntheticModuleText emits unquoted local names. Validate
+    /// only exceptional spellings, without constructing a module on the hot path.
+    pub(crate) fn validate_synthetic_locals(&self, receiver: ObjectId) -> Result<(), RuntimeError> {
+        for member in &self.heap.get(receiver)?.members {
+            if !member.local
+                || member.method
+                || member
+                    .name
+                    .as_str()
+                    .is_some_and(crate::parser::is_regular_identifier)
+            {
+                continue;
+            }
+            let declaration = PklString::from("local ")
+                .concat(&member.name)
+                .concat(&" = Undefined()".into());
+            let text = SourceText::from(declaration);
+            if let Err(error) = crate::parser::parse_module(text.entire()) {
+                return Err(RuntimeError::foreign(
+                    crate::java_exception::provenance::ForeignOperation::SyntheticModuleParse(
+                        error.message.clone(),
+                    ),
+                    error.message,
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn compile_public_query(&mut self) -> Result<(), RuntimeError> {
         let run = self
             .frames
@@ -1060,6 +1090,7 @@ impl Vm {
             self.state = State::Running;
             return Ok(());
         }
+        self.validate_synthetic_locals(receiver)?;
         let (source, primary_template, primary_class_id) = {
             let decl = &self.program.units[unit.0 as usize];
             let source = decl

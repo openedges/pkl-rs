@@ -1,0 +1,16 @@
+optimized-reordered	false
+optimized-duplicates	false
+optimized-duplicates-reverse	false
+optimized-no-vs-default	true
+optimized-different-defaults	true
+optimized-vs-general	true
+general-vs-optimized	true
+general-reordered	false
+general-duplicates	false
+general-no-vs-default	true
+general-different-defaults	true
+optimized-different-set	false
+general-different-child	false
+optimized-unpaired-reordered	false
+unpaired-optimized-vs-general	true
+unpaired-general-vs-optimized	true

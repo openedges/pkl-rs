@@ -22,6 +22,15 @@ import render_homebrew_formula
 
 
 class LocalVerifyAndWorkflowContractTests(unittest.TestCase):
+    def test_strict_verification_help(self) -> None:
+        for tool in ("m3_differential", "m4_differential", "m5_differential", "m6_differential", "m7_fuzz"):
+            with self.subTest(tool=tool):
+                help_text = subprocess.check_output(
+                    [sys.executable, ROOT / "tools" / f"{tool}.py", "--help"], timeout=30
+                )
+                self.assertIn(b"--verify-strict", help_text)
+                self.assertNotIn(b"option_strings", help_text)
+
     def test_ci_workflow_is_minimal_ubuntu_only_without_expensive_suites(self) -> None:
         ci_text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         # Must never schedule costly macOS (10x) or Windows (2x) runners on push/PR.

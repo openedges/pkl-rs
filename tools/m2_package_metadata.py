@@ -163,7 +163,7 @@ def acquire(args):
     java = checked(args.java)
     source = checked(ROOT / "tools/java/PackageMetadataProbe.java")
     lock = json.loads((ROOT / "oracle.lock.json").read_bytes())
-    if lock["version"] != "0.33.1" or lock["source"]["revision"] != "98b6f96b697292a9aadfb7632e1892efa838a12b":
+    if lock["version"] != "0.33.2" or lock["source"]["revision"] != "450a4112bc7b862c2b39535b5ba77e2852c48bbc":
         raise ValueError("wrong oracle source pin")
     jar = checked(ROOT / ".cache/oracle" / lock["artifact"]["filename"])
     oracle.verify_sources(ROOT, lock)

@@ -318,6 +318,17 @@ class ModuleExecutionTests(unittest.TestCase):
         bug = dict(expected, stderr=b'An unexpected error has occurred.\nfull raw bug\n')
         self.assertEqual(module.status(dict(exit_code=1, timed_out=False), dict(exit_code=1, timed_out=False), bug, bug), 'oracle-error')
 
+    def test_logged_language_errors_compare_the_complete_stream(self):
+        error = dict(stdout=b'', stderr='–– Pkl Error ––\nundefined\n'.encode(),
+                     exit_code=1, files={}, timed_out=False)
+        for level in (b'WARN', b'TRACE'):
+            log = b'pkl: ' + level + b': items = ? (file:///test.pkl, line 12)\n'
+            logged = dict(error, stderr=log + error['stderr'])
+            self.assertEqual(module.status(error, error, logged, logged), 'pass')
+            self.assertEqual(module.status(error, error, logged, error), 'mismatch')
+            invalid = dict(error, stderr=log + b'internal failure\n' + error['stderr'])
+            self.assertEqual(module.status(error, error, invalid, invalid), 'oracle-error')
+
     def test_success_output_is_lossless_bytes_and_failed_partial_output_never_matches(self):
         self.binary.write_text(f'#!{sys.executable} -B\nimport sys\nsys.stdout.buffer.write(bytes([0,255,65,13,10]))\n')
         row = module.acquire_case(self.root, self.workspace, self.case, self.metadata,

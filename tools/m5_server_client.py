@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Pure Python stdlib MessagePack client for M5 Lane 3 (`pkl server`, 0x20-0x32).
 
-Drives both pinned Java 0.32.0 (`org.pkl.cli.Main server`) and Rust (`pkl server`)
+Drives both pinned Java (`org.pkl.cli.Main server`) and Rust (`pkl server`)
 through deterministic scripted protocol sessions over stdin/stdout pipes.
 
 Opaque server-minted IDs (`CreateEvaluatorResponse.evaluatorId` and server-initiated
@@ -27,7 +27,7 @@ import threading
 import time
 from typing import Any, BinaryIO
 
-# All 19 Pkl 0.32.0 message codes from org.pkl.core.messaging.Message
+# All 19 Pkl message codes from org.pkl.core.messaging.Message
 CREATE_EVALUATOR_REQUEST = 0x20
 CREATE_EVALUATOR_RESPONSE = 0x21
 CLOSE_EVALUATOR = 0x22

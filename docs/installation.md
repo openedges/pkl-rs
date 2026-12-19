@@ -1,5 +1,7 @@
 # Installation Guide
 
+This checkout targets Pkl 0.33.2. Build from source to try it locally. Versioned download and registry examples use the previous 0.33.1 release.
+
 This guide covers installing `pkl-rs` as standalone CLI tools (`pkl`, `pkldoc`), a Rust library (`crates/pkl`), a Node.js native addon (`@openedges/pkl-napi`), or a WebAssembly package (`@openedges/pkl-wasm`), as well as building from source.
 
 ---

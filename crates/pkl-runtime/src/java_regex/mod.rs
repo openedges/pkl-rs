@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 mod canon_eq;
+pub(crate) use canon_eq::nfc_points;
 mod character_lookup;
 mod character_names;
 /// Character metadata captured from the pinned JDK 21 Unicode 15 provider.

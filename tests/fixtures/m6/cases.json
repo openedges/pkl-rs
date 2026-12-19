@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "baseline": "0.33.1",
+  "baseline": "0.33.2",
   "scope": "Milestone M6 Wasm & N-API 5-lane offline differential, cross-target parity, capability honesty, and packaging fixture catalog",
   "cases": [
     {
@@ -2778,6 +2778,51 @@
         "action": "eval_text",
         "source_kind": "text",
         "source_file": "{root}/tests/fixtures/m6/pkl/core_all_types.pkl",
+        "target_options": {
+          "outputFormat": "pcf"
+        }
+      }
+    },
+    {
+      "id": "m6:parity:patch-0.33.2",
+      "lane": "cross-target-parity",
+      "target": "cross-target",
+      "exec_mode": "cross_target_parity",
+      "oracle_mode": "cli",
+      "oracle_command": [
+        "eval",
+        "--no-project",
+        "--color=never",
+        "-f",
+        "pcf",
+        "-"
+      ],
+      "native_command": [
+        "eval",
+        "--no-project",
+        "--color=never",
+        "-f",
+        "pcf",
+        "-"
+      ],
+      "oracle_stdin_file": "tests/fixtures/m6/pkl/patch_0_33_2.pkl",
+      "expected_exit": [
+        0
+      ],
+      "capability_boundary": false,
+      "expected_capability": null,
+      "requires_http_server": false,
+      "collect_files": "none",
+      "inputs": [
+        {
+          "path": "tests/fixtures/m6/pkl/patch_0_33_2.pkl",
+          "sha256": "4fde3648e0011de5127a649bdffa3c11aa8e7e28150f59cd6a3e8220960ffa6a"
+        }
+      ],
+      "target_spec": {
+        "action": "eval_text",
+        "source_kind": "text",
+        "source_file": "{root}/tests/fixtures/m6/pkl/patch_0_33_2.pkl",
         "target_options": {
           "outputFormat": "pcf"
         }

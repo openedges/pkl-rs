@@ -44,7 +44,7 @@ def observe(mode, directory):
         if mode == "delayed":
             checks["delayed-result-and-cache"] = value("evaluation", b"payload-1") and value("repeat", b"payload-1")
         elif mode == "timeout":
-            checks["evaluation-timed-out"] = observed.get("evaluation") == "org.pkl.core.PklException" and (directory / "evaluation.error.bin").read_bytes() == b"Evaluation timed out after 2 second(s)."
+            checks["evaluation-timed-out"] = observed.get("evaluation") == "org.pkl.core.PklException" and (directory / "evaluation.error.bin").read_bytes() == b"Evaluation timed out after 2 seconds."
             checks["timeout-permanently-closed"] = observed.get("after-timeout") == "java.util.concurrent.RejectedExecutionException" and bool((directory / "after-timeout.error.bin").read_bytes())
         elif mode == "close":
             checks["close-completed"] = value("close", b"closed")

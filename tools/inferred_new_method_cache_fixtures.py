@@ -117,7 +117,8 @@ def verify_capture(files: dict[str, bytes], label: str) -> dict:
     for name, identity in report['source_before'].items():
         need(sha(get('sources/' + name)) == identity,
              'pinned source copy differs')
-        if label != HISTORY:
+        # The pinned report binds the historical checkout and both 0.32.0 locks.
+        if label != HISTORY and name.startswith('tools/'):
             need(identity == sha((ROOT / name).read_bytes()), 'current producer source differs')
     need(get('run.py') == get('sources/tools/inferred_new_module_receiver_oracle.py')
          and get('CollectionConversionsOracle.java') ==

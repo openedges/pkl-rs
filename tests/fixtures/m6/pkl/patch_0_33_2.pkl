@@ -1,0 +1,19 @@
+import "pkl:semver"
+import "pkl:shell"
+import "pkl:test"
+import "pkl:yaml"
+
+class Defaults {
+  names: Listing<String(length <= 3)> = new { "long" }
+}
+
+local parser = new yaml.Parser { mode = "compat" }
+minimum = List("-9223372036854775808", "-0x8000000000000000", "!!int -153722867280912930:8").map((s) -> parser.parse(s))
+emptyArgument = shell.escapeWithSingleQuotes("")
+overflow = semver.parseOrNull("0.9223372036854775808.0") == null
+fields = "a.b.".split(".")
+preserved = "a.b.".splitLimit(".", 3)
+emptyMap = new JsonRenderer {}.renderValue(Map("x", null))
+failedAmendment = test.catchOrNull(() -> new Defaults { names = new {} }.names[0])
+failedDefault = test.catchOrNull(() -> new Defaults {}.names[0])
+typeTest = new Defaults {}.names is Listing<String(length <= 3)>

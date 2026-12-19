@@ -175,20 +175,15 @@ fn same_site_reentry_publishes_local_resolution_without_completing_parent_value(
 }
 
 #[test]
-fn different_inline_and_lambda_sites_keep_resolution_independent_but_let_root_shares() {
+fn inline_lambda_and_let_sites_keep_resolution_independent() {
     let (mut session, module, [same, other, lambda_left, lambda_right, let_left, let_right]) =
         host_setup();
-    for (left, right, uri, shared) in [
-        (same, other, "mem:gate", false),
-        (lambda_left, lambda_right, "mem:lambda", false),
-        (let_left, let_right, "mem:let", true),
+    for (left, right, uri) in [
+        (same, other, "mem:gate"),
+        (lambda_left, lambda_right, "mem:lambda"),
+        (let_left, let_right, "mem:let"),
     ] {
-        for (entry, must_fail) in [
-            (left, true),
-            (left, false),
-            (right, !shared),
-            (right, false),
-        ] {
+        for (entry, must_fail) in [(left, true), (left, false), (right, true), (right, false)] {
             session
                 .start(entry, vec![module.clone(), Value::Int(2.into())], 1, None)
                 .unwrap();

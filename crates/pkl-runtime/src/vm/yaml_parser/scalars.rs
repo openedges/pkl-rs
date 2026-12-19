@@ -4,10 +4,16 @@ use crate::vm::primitives::string_parse;
 fn foreign(class: &str, message: PklString) -> RuntimeError {
     parse_error(PklString::from(class).concat(&": ".into()).concat(&message))
 }
-fn int_error(units: &[u16], offset: usize, index: usize) -> RuntimeError {
-    let message = PklString::from(format!("Error at index {} in: \"", index - offset))
-        .concat(&PklString::from_utf16(units[offset..].to_vec()))
-        .concat(&"\"".into());
+fn int_error(digits: &[u16], negative: bool, radix: i64) -> RuntimeError {
+    let sign = if negative { "-" } else { "" };
+    let suffix = if radix == 10 {
+        String::new()
+    } else {
+        format!(" under radix {radix}")
+    };
+    let message = PklString::from(format!("For input string: \"{sign}"))
+        .concat(&PklString::from_utf16(digits.to_vec()))
+        .concat(&format!("\"{suffix}").into());
     foreign("java.lang.NumberFormatException", message)
 }
 fn digit(u: u16, radix: i64) -> Option<i64> {
@@ -39,12 +45,16 @@ fn float_error(units: &[u16]) -> RuntimeError {
     foreign("java.lang.NumberFormatException", message)
 }
 fn integer(value: &Text, mode: Mode) -> Result<Value, RuntimeError> {
-    let units = value
-        .units()
-        .iter()
-        .copied()
-        .filter(|u| *u != 0x5f)
-        .collect::<Vec<_>>();
+    let filtered;
+    let mut units = value.units();
+    if units.contains(&0x5f) {
+        filtered = units
+            .iter()
+            .copied()
+            .filter(|u| *u != 0x5f)
+            .collect::<Vec<_>>();
+        units = &filtered;
+    }
     let Some(first) = units.first() else {
         return Err(foreign(
             "java.lang.StringIndexOutOfBoundsException",
@@ -55,11 +65,14 @@ fn integer(value: &Text, mode: Mode) -> Result<Value, RuntimeError> {
     let mut offset = usize::from(negative || *first == 0x2b);
     if units.contains(&0x3a) {
         let mut value = 0i64;
-        let mut pieces = units[offset..].split(|u| *u == 0x3a).collect::<Vec<_>>();
-        while pieces.last().is_some_and(|p| p.is_empty()) {
-            pieces.pop();
+        let mut digits = &units[offset..];
+        while let Some(rest) = digits.strip_suffix(&[0x3a]) {
+            digits = rest;
         }
-        for part in pieces {
+        if digits.is_empty() {
+            return Ok(Value::Int(0.into()));
+        }
+        for part in digits.split(|u| *u == 0x3a) {
             let part_text = PklString::from_utf16(part.to_vec());
             let segment = string_parse::integer(&part_text).ok_or_else(|| {
                 foreign(
@@ -69,6 +82,11 @@ fn integer(value: &Text, mode: Mode) -> Result<Value, RuntimeError> {
                         .concat(&"\"".into()),
                 )
             })?;
+            let segment = if negative {
+                segment.wrapping_neg()
+            } else {
+                segment
+            };
             value = value
                 .checked_mul(60)
                 .and_then(|n| n.checked_add(segment))
@@ -83,14 +101,7 @@ fn integer(value: &Text, mode: Mode) -> Result<Value, RuntimeError> {
                     )
                 })?;
         }
-        return Ok(Value::Int(
-            (if negative {
-                value.wrapping_neg()
-            } else {
-                value
-            })
-            .into(),
-        ));
+        return Ok(Value::Int(value.into()));
     }
     if offset >= units.len() {
         return Err(foreign(
@@ -120,40 +131,30 @@ fn integer(value: &Text, mode: Mode) -> Result<Value, RuntimeError> {
             _ => (),
         }
     }
-    if offset == units.len() {
-        return Err(foreign("java.lang.NumberFormatException", "".into()));
+    // Long.parseLong receives the sign with the digits, after the radix prefix.
+    // Accumulate negatively so i64::MIN never needs a positive intermediate.
+    let digits = &units[offset..];
+    let invalid = || int_error(digits, negative, radix);
+    let (negative, digits) = match digits {
+        [0x2d, tail @ ..] if !negative => (true, tail),
+        [0x2b, tail @ ..] if !negative => (false, tail),
+        _ => (negative, digits),
+    };
+    if digits.is_empty() {
+        return Err(invalid());
     }
-    // The substring parser itself accepts a sign (including after a radix
-    // prefix); its negative accumulator admits MIN only for that inner sign.
-    let parse_offset = offset;
-    let inner_negative = units[offset] == 0x2d;
-    if inner_negative || units[offset] == 0x2b {
-        offset += 1;
-        if offset == units.len() {
-            return Err(int_error(&units, parse_offset, parse_offset));
-        }
-    }
-    let limit = if inner_negative { i64::MIN } else { -i64::MAX };
     let mut result = 0i64;
-    for (index, &unit) in units.iter().enumerate().skip(offset) {
-        let Some(n) = digit(unit, radix) else {
-            return Err(int_error(&units, parse_offset, index));
-        };
+    for &unit in digits {
+        let n = digit(unit, radix).ok_or_else(invalid)?;
         result = result
             .checked_mul(radix)
             .and_then(|v| v.checked_sub(n))
-            .filter(|v| *v >= limit)
-            .ok_or_else(|| int_error(&units, parse_offset, index))?;
+            .ok_or_else(invalid)?;
     }
-    let result = if inner_negative { result } else { -result };
-    Ok(Value::Int(
-        (if negative {
-            result.wrapping_neg()
-        } else {
-            result
-        })
-        .into(),
-    ))
+    if !negative {
+        result = result.checked_neg().ok_or_else(invalid)?;
+    }
+    Ok(Value::Int(result.into()))
 }
 fn floating(value: &Text) -> Result<Value, RuntimeError> {
     let cleaned = PklString::from_utf16(
@@ -274,8 +275,7 @@ mod tests {
         assert_eq!(
             error.hint,
             Some(
-                "java.lang.NumberFormatException: Error at index 18 in: \"9223372036854775808\""
-                    .into()
+                "java.lang.NumberFormatException: For input string: \"9223372036854775808\"".into()
             )
         );
     }

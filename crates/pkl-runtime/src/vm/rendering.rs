@@ -367,8 +367,14 @@ impl RenderRun {
     fn json_newline(&mut self, depth: usize) {
         if !self.indent.is_empty() {
             self.output.push_str("\n");
-            for _ in 0..depth {
-                self.output.push_value(&self.indent);
+            if let Some(indent) = self.indent.as_str() {
+                for _ in 0..depth {
+                    self.output.push_str(indent);
+                }
+            } else {
+                for _ in 0..depth {
+                    self.output.push_value(&self.indent);
+                }
             }
         }
     }
@@ -2038,13 +2044,7 @@ impl Vm {
                         receiver: m.receiver,
                         depth: m.depth,
                         document_root: m.document_root,
-                        emitted: m.emitted
-                            || (matches!(
-                                run.format,
-                                Format::Json | Format::Jsonnet | Format::Yaml | Format::Plist
-                            ) && m.strict
-                                && !m.array
-                                && !m.members.is_empty()),
+                        emitted: m.emitted,
                         strict: m.strict,
                         array: m.array,
                         stream: m.stream,
@@ -3362,7 +3362,7 @@ impl Vm {
         }
     }
 
-    fn parent_is_empty_builtin(
+    pub(super) fn parent_is_empty_builtin(
         &self,
         parent: Option<ObjectId>,
         kind: CollectionKind,
@@ -3774,7 +3774,6 @@ impl Vm {
             || obj.is_module
             || obj.collection_cast().is_some()
             || obj.class_definition.is_some()
-            || obj.instance_class.is_none()
             || collections::is_typed_class(&self.heap, id).ok() != Some(true)
             || self.is_render_directive(id).ok() != Some(false)
             || self.is_pcf_render_directive(id).ok() != Some(false)
@@ -3813,8 +3812,8 @@ impl Vm {
         }
         // Walk parent-to-child so a subclass `hidden` property hides only its own
         // declaration and descendants without erasing a superclass's visible property.
-        let mut ancestor_hidden: Vec<PklString> = Vec::new();
-        let mut visible: Vec<(PklString, ObjectId, Member)> = Vec::new();
+        let mut ancestor_hidden: Vec<&PklString> = Vec::new();
+        let mut visible: Vec<(ObjectId, &Member)> = Vec::new();
         for &anc_id in chain[..prefix_len].iter().rev() {
             let Some(anc) = self.heap.get_fast(anc_id) else {
                 return Ok(false);
@@ -3824,22 +3823,21 @@ impl Vm {
                     continue;
                 }
                 if m.hidden() {
-                    if !ancestor_hidden.contains(&m.name) {
-                        ancestor_hidden.push(m.name.clone());
+                    if !ancestor_hidden.contains(&&m.name) {
+                        ancestor_hidden.push(&m.name);
                     }
                     continue;
                 }
                 if m.external() || m.abstract_member() || m.definition() || m.import() {
                     continue;
                 }
-                if ancestor_hidden.contains(&m.name) {
+                if ancestor_hidden.contains(&&m.name) {
                     continue;
                 }
-                if let Some(entry) = visible.iter_mut().find(|(name, _, _)| *name == m.name) {
-                    entry.1 = anc_id;
-                    entry.2 = m.clone();
+                if let Some(entry) = visible.iter_mut().find(|(_, prev)| prev.name == m.name) {
+                    *entry = (anc_id, m);
                 } else {
-                    visible.push((m.name.clone(), anc_id, m.clone()));
+                    visible.push((anc_id, m));
                 }
             }
         }
@@ -3849,15 +3847,15 @@ impl Vm {
             let Some(recv_obj) = self.heap.get_fast(id) else {
                 return Ok(false);
             };
-            for (name, owner_id, member) in visible {
-                if let Some(cached) = fast_lookup_member_cached(recv_obj, &name, false) {
+            for (owner_id, member) in visible {
+                if let Some(cached) = fast_lookup_member_cached(recv_obj, &member.name, false) {
                     if let Value::Object(child_id) = cached
                         && *child_id != id
                     {
                         nested_children.push(*child_id);
                     }
                 } else {
-                    to_force.push((owner_id, member));
+                    to_force.push((owner_id, member.clone()));
                 }
             }
         }
@@ -4682,7 +4680,6 @@ impl Vm {
         if obj.collection_kind != CollectionKind::Dynamic
             || obj.collection_cast().is_some()
             || obj.class_definition.is_some()
-            || obj.instance_class.is_none()
             || collections::is_typed_class(&self.heap, id).ok() != Some(true)
             || self.is_render_directive(id).ok() != Some(false)
             || self.is_pcf_render_directive(id).ok() != Some(false)

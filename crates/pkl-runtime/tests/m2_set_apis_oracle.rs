@@ -1,6 +1,8 @@
 //! Set API queries from pinned Pkl 0.32.0 Java.
 //! Compare full status, UTF8/UTF16 results and ordered Logger fields; Java
 //! exception/class/cause metadata is retained in fixtures, not compared here.
+#[path = "support/foreign_error.rs"]
+mod foreign_error;
 #[path = "support/historical_0_32_0.rs"]
 mod historical_0_32_0;
 #[path = "support/module_keys.rs"]
@@ -257,93 +259,9 @@ fn java_set_flatten_entry_children() {
     run("set-flatten-entry-children", 9, false);
 }
 
-// Required unresolved upstream protocol; an ignored test never satisfies full M2.
 #[test]
 fn java_foreign_entry_internal_protocol_remains_required() {
-    let cases = [
-        (
-            "set-flatmap",
-            "021-q0021",
-            "(Set(Map(1,2)).flatten()).toString()",
-        ),
-        (
-            "set-flatten-map-entry",
-            "007-q0007",
-            "(Set(Map(1, 2)).flatten().first.toString()).toString()",
-        ),
-        (
-            "set-flatten-entry-children",
-            "006-q0006",
-            "(let (s = Set(Map(List(1), List(2))).flatten()) s.toList().first == s.first).toString()",
-        ),
-    ];
-    for (program, id, expression) in cases {
-        let input = root().join(program);
-        let source = fs::read_to_string(input.join("module.pkl")).unwrap();
-        let uri = fs::read_to_string(input.join("uri.txt")).unwrap();
-        let expected = input.join("repeat-0").join(id);
-        let mut probe = SourceProbe::new_module_evaluator("compact", true, false, false).unwrap();
-        probe.set_platform_metadata(Some(PlatformMetadata {
-            os_name: "macOS".into(),
-            os_version: "27.0".into(),
-            cpu_architecture: "aarch64".into(),
-            java_version: "21.0.12.1".into(),
-        }));
-        probe
-            .evaluate_module_source(&uri, Some(&source), expression, 0, None)
-            .unwrap();
-        let mut terminal = None;
-        for _ in 0..200_000 {
-            probe.collect();
-            let event = probe.poll(0, 1).unwrap();
-            probe.collect();
-            if event.kind == "yield" {
-                continue;
-            }
-            if event.kind == "module-request" {
-                let token = event.token.as_deref().unwrap();
-                assert!(module_keys::complete_probe(&mut probe, token, 0).unwrap());
-                continue;
-            }
-            terminal = Some(event);
-            break;
-        }
-        let event = terminal.expect("terminal event");
-        let actual_status = match event.kind {
-            "value" => "success\n",
-            "error" if event.disposition == Some("oracle-error") => "oracle-error\n",
-            "error" if event.disposition == Some("language-error") => "error\n",
-            _ => "unsupported-or-api-error\n",
-        };
-        let stdout = event.value.as_deref().unwrap_or(&[]);
-        let stderr = event.error.as_deref().unwrap_or(&[]);
-        let expected_status = fs::read(expected.join("result.status.bin")).unwrap();
-        assert_eq!(
-            expected_status,
-            actual_status.as_bytes(),
-            "{id} status mismatch"
-        );
-        assert!(
-            field(&expected, "result.stdout", stdout),
-            "{id} stdout mismatch"
-        );
-        let expected_stderr =
-            historical_0_32_0::project_utf8(&fs::read(expected.join("result.stderr.bin")).unwrap());
-        let actual_stderr_bytes = pkl_runtime::value::PklString::from_utf16(stderr.to_vec())
-            .to_java_utf8()
-            .into_bytes();
-        if expected_stderr != actual_stderr_bytes {
-            eprintln!(
-                "EXPECTED STDERR FOR {id}:\n{}",
-                String::from_utf8_lossy(&expected_stderr)
-            );
-            eprintln!(
-                "ACTUAL STDERR FOR {id}:\n{}",
-                String::from_utf8_lossy(&actual_stderr_bytes)
-            );
-        }
-        assert_eq!(expected_stderr, actual_stderr_bytes, "{id} stderr mismatch");
-        probe.close();
-        assert_eq!(probe.collect().slots, 0);
-    }
+    foreign_error::check("set-flatmap", "021-q0021");
+    foreign_error::check("set-flatten-map-entry", "007-q0007");
+    foreign_error::check("set-flatten-entry-children", "006-q0006");
 }

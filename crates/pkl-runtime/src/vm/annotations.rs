@@ -323,7 +323,7 @@ impl Vm {
                 "The Java ModuleInfo version parser fails internally for this Unicode version.",
             ));
         };
-        if parts.as_slice() > [0, 33, 1].as_slice() {
+        if parts.as_slice() > [0, 33, 2].as_slice() {
             let module = self
                 .stack
                 .last()
@@ -337,7 +337,7 @@ impl Vm {
             let mut error = RuntimeError::new(
                 ErrorKind::Type,
                 format!(
-                    "Module `{}` requires Pkl version {}.{}.{} or higher, but your Pkl version is 0.33.1.",
+                    "Module `{}` requires Pkl version {}.{}.{} or higher, but your Pkl version is 0.33.2.",
                     self.program.units[unit.0 as usize].name, parts[0], parts[1], parts[2]
                 ),
             );

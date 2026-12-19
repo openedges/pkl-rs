@@ -11,7 +11,7 @@ Rejects unexpected special files and root symlinks.
 Also deterministically seeds a `package-2/localhost(3a)0/` offline cache from the
 pinned upstream packages under `external/pkl/pkl-commons-test/src/main/files/packages/`
 (zero network calls, zero Gradle dependency) so `DocGeneratorTest` run-1 and run-2
-execute identically against both pinned Java 0.32.0 `org.pkl.doc.Main` and Rust `pkldoc`.
+execute identically against both pinned Java `org.pkl.doc.Main` and Rust `pkldoc`.
 """
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 import * as wasmBindings from './wasm/pkl_wasm.js';
 import { PklError, toPklError } from './errors.mjs';
 
-export const PKL_VERSION = '0.33.1';
+export const PKL_VERSION = '0.33.2';
 
 const isNode =
   typeof process !== 'undefined' &&

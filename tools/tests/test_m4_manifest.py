@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import m4_differential
@@ -43,13 +45,30 @@ class M4ManifestTests(unittest.TestCase):
             self.assertTrue(req["implementation_links"], f"missing implementation_links for {rid}")
         self.assertEqual(counts["m4_static_cases"], 86)
         self.assertEqual(counts["pantry_verified_offline_remote_packages"], 7)
-        self.assertEqual(counts["pantry_dev_cases"], 129)
-        self.assertEqual(counts["pantry_packaged_cases"], 217)
-        self.assertEqual(counts["m4_total_5lane_cases"], 432)
+        self.assertEqual(counts["pantry_dev_cases"], 130)
+        self.assertEqual(counts["pantry_packaged_cases"], 218)
+        self.assertEqual(counts["m4_total_5lane_cases"], 434)
         self.assertIsNone(manifest["coverage_gate"])
 
         committed = (ROOT / m4_manifest.OUTPUT_PATH).read_bytes()
         self.assertEqual(committed, m4_manifest.encoded(manifest))
+
+    def test_packaged_coverage_detects_replaced_module_at_same_count(self) -> None:
+        lane = "pantry-packaged"
+        case = "m4:pantry-packaged:module:package://example.org/test@1.0.0#/A.pkl"
+        mappings = {"requirements": {"packages": {
+            "dynamic_lane": lane, "expected_dynamic_count": 1,
+            "module_case_ids_sha256": hashlib.sha256(case.encode()).hexdigest(),
+        }}}
+        row = {"id": case, "lane": lane, "status": "pass"}
+        report = dict(mode="differential", lanes=m4_differential.ALL_LANES, results=[row],
+                      selected_count=1, status_counts={"pass": 1}, lane_status_counts={lane: {"pass": 1}})
+        with patch.object(m4_differential, "verify_report", return_value=report):
+            self.assertTrue(m4_manifest.verify_differential_coverage(ROOT, ROOT, mappings)["passed"])
+            row["id"] = case.replace("A.pkl", "B.pkl")
+            verdict = m4_manifest.verify_differential_coverage(ROOT, ROOT, mappings)
+            self.assertFalse(verdict["passed"])
+            self.assertEqual(verdict["requirements_passed"], 0)
 
     def test_validate_mappings_rejects_unmapped_static_case(self) -> None:
         mappings = m4_manifest.load_json(ROOT / m4_manifest.MAPPINGS_PATH)

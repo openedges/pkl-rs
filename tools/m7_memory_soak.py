@@ -1011,7 +1011,7 @@ def execute(
         "schema_version": 1,
         "source": {"git_head": git_head} if git_head else {},
         "suite": "m7-memory-reclamation-soak",
-        "baseline": "0.33.1",
+        "baseline": "0.33.2",
         "profile": profile,
         "host": {
             "platform": platform.platform(),

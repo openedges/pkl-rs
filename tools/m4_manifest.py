@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
 """Mechanical M4 Host I/O, External Readers, Projects, Packages & Pantry manifest and gate.
 
-Reads all M4-relevant categories directly from compatibility/inventory.json
-(resource 27, protocol_tag 19, protocol_field 119, cli_command 17, cli_option 86,
-and 104 functional M4 stdlib items), compatibility/corpus.json (125 Pantry dev cases
-+ 1 shell suite + 69 M2-linked package/project/classpath snippets),
-reports/m0/pantry-evidence.tar.gz (7 offline remote deps + 206 packaged modules),
-tests/fixtures/m4/cases.json (86 static cases across Lanes 1-3), and
-compatibility/m4-mappings.json with zero silent omissions.
+Covers the pinned inventory, corpus, Java-generated Pantry module IDs, offline
+remote dependencies from reports/m0/pantry-evidence.tar.gz, static cases in
+tests/fixtures/m4/cases.json and compatibility/m4-mappings.json.
 
 Freshness checks (`--check`) NEVER claim runtime compatibility passes (`coverage_gate: null`).
 Runtime coverage requires `--verify-coverage <diff-dir>` against a strictly passing
@@ -268,6 +264,13 @@ def verify_differential_coverage(
             lane_rows = results_by_lane.get(dlane, [])
             exp_n = row.get("expected_dynamic_count")
             bad = [r["id"] for r in lane_rows if r["status"] not in accepted_statuses]
+            before = len(failures)
+            # The packaged lane enumerates module URIs in sorted order
+            # from the pinned Java-generated archives. Counts alone miss swaps.
+            if dlane == "pantry-packaged":
+                ids = "\n".join(r["id"] for r in lane_rows if r["id"].startswith("m4:pantry-packaged:module:"))
+                if hashlib.sha256(ids.encode()).hexdigest() != row["module_case_ids_sha256"]:
+                    failures.append("Pantry module IDs differ from the pinned Java package inventory")
             if exp_n is not None and len(lane_rows) != exp_n:
                 failures.append(f"requirement {rid} expected {exp_n} dynamic cases in {dlane}, got {len(lane_rows)}")
             if bad:
@@ -276,7 +279,7 @@ def verify_differential_coverage(
                 "lane": dlane,
                 "executed": len(lane_rows),
                 "accepted": len(lane_rows) - len(bad),
-                "passed": (exp_n is None or len(lane_rows) == exp_n) and not bad,
+                "passed": len(failures) == before,
             }
         else:
             missing = [cid for cid in row["case_ids"] if cid not in results_by_id]
@@ -334,15 +337,9 @@ def build_manifest(root: Path = ROOT) -> dict:
     # Verify offline Pantry archive & corpus alignment
     remote_pkgs = pantry_offline.load_archive_remote_packages(root)
     pantry_dev = pantry_offline.enumerate_pantry_dev_cases(root)
-    pantry_pkg = pantry_offline.enumerate_m0_packaged_module_census(root)
 
     pantry_dev_total = len(pantry_dev["all_cases"]) + len(pantry_dev["shell_suites"])
-    pantry_pkg_total = (
-        pantry_pkg["module_count"]
-        + len(pantry_pkg["multi_file_uris"])
-        + len(pantry_pkg["configured_generators"])
-        + len(pantry_pkg["cold_cache_mirror_targets"])
-    )
+    pantry_pkg_total = mappings["requirements"]["m4:pantry:packaged-distribution"]["expected_dynamic_count"]
 
     static_by_lane = dict(sorted(Counter(c["lane"] for c in static_cases.values()).items()))
 

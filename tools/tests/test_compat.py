@@ -96,6 +96,22 @@ class ComparisonTests(unittest.TestCase):
 
 
 class IntegrityTests(unittest.TestCase):
+    def test_snapshot_detects_nested_fixture_edits_with_restored_mtime(self):
+        with tempfile.TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            path = workspace / "tests" / "fixtures" / "example.pkl"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"x = 1")
+            before = path.stat()
+            original = compat.snapshot(workspace)
+            path.write_bytes(b"x = 2")
+            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            changed = compat.snapshot(workspace)
+            key = "tests/fixtures/example.pkl"
+            self.assertNotEqual(original[key], changed[key])
+            self.assertEqual(changed[key]["sha256"], compat.digest(b"x = 2"))
+
+
     def test_workspace_validation_rejects_repo_reference_overlap_and_symlink(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as temp:

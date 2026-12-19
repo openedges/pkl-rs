@@ -5,6 +5,32 @@ use crate::syntax::{DeclarationRecipe, DeclarationSource, Type, TypeKind, TypePa
 use crate::value::RuntimeSource;
 use std::sync::OnceLock;
 
+/// Java URI.toASCIIString normalizes non-ASCII text to NFC and escapes
+/// only its UTF-8 bytes. Existing escapes and URI delimiters stay intact.
+fn ascii_module_uri(uri: PklString) -> PklString {
+    if uri.as_str().is_some_and(str::is_ascii) {
+        return uri;
+    }
+    let units = uri.encode_utf16().collect::<Vec<_>>();
+    let mut result = String::with_capacity(units.len());
+    const HEX: &[u8] = b"0123456789ABCDEF";
+    for point in crate::java_regex::nfc_points(&units) {
+        let Some(ch) = char::from_u32(point) else {
+            return uri;
+        };
+        if ch.is_ascii() {
+            result.push(ch);
+        } else {
+            for &byte in ch.encode_utf8(&mut [0; 4]).as_bytes() {
+                result.push('%');
+                result.push(HEX[(byte >> 4) as usize] as char);
+                result.push(HEX[(byte & 15) as usize] as char);
+            }
+        }
+    }
+    result.into()
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Declaration {
     pub owner: ObjectId,
@@ -1161,7 +1187,7 @@ impl Vm {
                 }));
             }
             "name" => run.values.push(Value::String(unit_name)),
-            "uri" => run.values.push(Value::String(unit_uri)),
+            "uri" => run.values.push(Value::String(ascii_module_uri(unit_uri))),
             "docComment" => run.values.push(
                 syntax
                     .declaration
@@ -1669,6 +1695,14 @@ impl Vm {
     }
 }
 
+#[test]
+fn reflected_uri_escapes_utf8_after_nfc_without_double_encoding() {
+    assert_eq!(
+        ascii_module_uri("file:///Cafe\u{301}/😀/%C3%A9.pkl?x=1#ä".into()),
+        "file:///Caf%C3%A9/%F0%9F%98%80/%C3%A9.pkl?x=1#%C3%A4"
+    );
+}
+
 #[cfg(test)]
 mod source_provenance_tests {
     use super::*;
@@ -1880,7 +1914,7 @@ output {
         };
         assert_eq!(
             String::from_utf8(bytes.to_vec()).unwrap(),
-            "https://github.com/apple/pkl/blob/0.33.1/stdlib/base.pkl#L995|https://github.com/apple/pkl/blob/0.33.1/stdlib/base.pkl#L1600|custom://transformed"
+            "https://github.com/apple/pkl/blob/0.33.2/stdlib/base.pkl#L995|https://github.com/apple/pkl/blob/0.33.2/stdlib/base.pkl#L1600|custom://transformed"
         );
         assert_eq!(host_transformed_uris, vec!["file:///reflect-loc-test.pkl"]);
         session.close();

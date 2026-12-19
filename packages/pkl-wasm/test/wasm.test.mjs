@@ -122,7 +122,7 @@ function buildStoredZip(files) {
 }
 
 test('metadata, capabilities, and idempotent init', async () => {
-  assert.equal(PKL_VERSION, '0.33.1');
+  assert.equal(PKL_VERSION, '0.33.2');
   const caps = capabilities();
   assert.equal(caps.vfs, true);
   assert.equal(caps.asyncModuleLoader, true);
@@ -609,7 +609,7 @@ facts {
     ev.close();
   }
 
-  // Stateful REPL (matches Pkl 0.33.1 ReplServer: definitions are silent unless evalDefinitions: true)
+  // Stateful REPL (matches Pkl 0.33.2 ReplServer: definitions are silent unless evalDefinitions: true)
   const repl = await createRepl({ vfs, workingDir: '/tests' });
   try {
     const r1 = await repl.eval('a = 20');
@@ -1305,7 +1305,7 @@ test('Round 3 regressions: API unification, non-closing timeout/cancel, BOM, sec
   );
 });
 
-test('v0.33.1 regressions: Wasm stack/decode depth safety (no poisoning), deep format, PType this, concurrent init', async () => {
+test('v0.33.2 regressions: Wasm stack/decode depth safety (no poisoning), deep format, PType this, concurrent init', async () => {
   // 1. P0: Deep pkl-binary payload (depth 650) rejects cleanly as PklError(decode) without
   // overflowing the Wasm shadow stack or poisoning subsequent calls.
   const depth = 650;
@@ -1389,7 +1389,7 @@ test('v0.33.1 regressions: Wasm stack/decode depth safety (no poisoning), deep f
     }
     assert.equal(format('after=1+2\n'), 'after = 1 + 2\n');
 
-    // 3. P1: Pkl 0.33.1 `this` self type schema emission and TypeScript PType union parity.
+    // 3. P1: Pkl 0.33.2 `this` self type schema emission and TypeScript PType union parity.
     const schema = await ev.evaluateSchema(
       ModuleSource.text('class SelfBox { function self(): this = this }\n', 'file:///self_box.pkl'),
     );
@@ -1429,7 +1429,7 @@ test('v0.33.1 regressions: Wasm stack/decode depth safety (no poisoning), deep f
   }
 });
 
-test('v0.33.1 audit & perf regressions: Wasm analyzeImportGraph capability honesty, custom glob readers, brace rejection, warm fast paths, batch facts', async () => {
+test('v0.33.2 audit & perf regressions: Wasm analyzeImportGraph capability honesty, custom glob readers, brace rejection, warm fast paths, batch facts', async () => {
   // 1. #46 P2 #1: projectpackage: and modulepath:/jar: globs report exact capability-unavailable errors
   const capVfs = new VirtualFileSystem({
     '/app/proj_glob.pkl': 'import* "projectpackage://example.com/a@1.0.0#/mods/*.pkl"\n',
@@ -1839,7 +1839,7 @@ import assert from 'node:assert/strict';
 import * as pklWasm from '@openedges/pkl-wasm';
 import { PKL_VERSION, capabilities, createEvaluator, format, ModuleSource, VirtualFileSystem } from '@openedges/pkl-wasm';
 import { roundtripInteger } from '@openedges/pkl-wasm/testing';
-assert.equal(PKL_VERSION, '0.33.1');
+assert.equal(PKL_VERSION, '0.33.2');
 assert.equal('roundtripInteger' in pklWasm, false);
 assert.equal(roundtripInteger(42n), 42n);
 assert.equal(capabilities().runtime, 'wasm-node');

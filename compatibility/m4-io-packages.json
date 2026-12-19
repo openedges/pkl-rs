@@ -1,10 +1,10 @@
 {
   "baseline": {
     "checkout": "external/pkl",
-    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b",
-    "source_url_template": "https://github.com/apple/pkl/blob/98b6f96b697292a9aadfb7632e1892efa838a12b/{path}#L{line}",
+    "revision": "450a4112bc7b862c2b39535b5ba77e2852c48bbc",
+    "source_url_template": "https://github.com/apple/pkl/blob/450a4112bc7b862c2b39535b5ba77e2852c48bbc/{path}#L{line}",
     "url": "https://github.com/apple/pkl.git",
-    "version": "0.33.1"
+    "version": "0.33.2"
   },
   "counts": {
     "bundled_ca_roots_exact_match": true,
@@ -46,9 +46,9 @@
       "host-io-http-security": 48,
       "projects-packages-cache": 27
     },
-    "m4_total_5lane_cases": 432,
-    "pantry_dev_cases": 129,
-    "pantry_packaged_cases": 217,
+    "m4_total_5lane_cases": 434,
+    "pantry_dev_cases": 130,
+    "pantry_packaged_cases": 218,
     "pantry_unfixed_external_inputs": 2,
     "pantry_verified_offline_remote_packages": 7
   },
@@ -443,12 +443,12 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
+          "sha256": "3c152b96b5f4a979da58b3be11deaf3b152431727a22c0c4500294343f064e6f",
           "symbol": "ParsedHttpUri"
         },
         {
           "path": "crates/pkl-runtime/src/host/resources.rs",
-          "sha256": "0fc3040cf67948011c9ae601833d254d7c17f3b72b4d3e6039874de988aa04b4",
+          "sha256": "4631e761c01ea2d9e27091b8f6c8755b267593059fc8c01ffd62969d5c108ac7",
           "symbol": "try_configured_scalar_read_with_policy"
         },
         {
@@ -477,17 +477,17 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
+          "sha256": "3c152b96b5f4a979da58b3be11deaf3b152431727a22c0c4500294343f064e6f",
           "symbol": "RewriteRule"
         },
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
+          "sha256": "3c152b96b5f4a979da58b3be11deaf3b152431727a22c0c4500294343f064e6f",
           "symbol": "HeaderRule"
         },
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
+          "sha256": "3c152b96b5f4a979da58b3be11deaf3b152431727a22c0c4500294343f064e6f",
           "symbol": "HeaderGlobMatcher"
         }
       ],
@@ -507,12 +507,12 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
+          "sha256": "3c152b96b5f4a979da58b3be11deaf3b152431727a22c0c4500294343f064e6f",
           "symbol": "ProxyConfig"
         },
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
+          "sha256": "3c152b96b5f4a979da58b3be11deaf3b152431727a22c0c4500294343f064e6f",
           "symbol": "NoProxyRule"
         },
         {
@@ -541,7 +541,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/http.rs",
-          "sha256": "16b487c2b78cd7bb4ee4f70cf638dd4259dd17d8102a6ef1db7bd38dc1832798",
+          "sha256": "3c152b96b5f4a979da58b3be11deaf3b152431727a22c0c4500294343f064e6f",
           "symbol": "RewritingHttpClient"
         },
         {
@@ -626,7 +626,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/host/security.rs",
-          "sha256": "235bf2cb30b5279296884c3a580c15024c8f22be34b6323512e2daccbe76be14",
+          "sha256": "e3853c7df45fd0562f6c74614015c460d2bec4577afa7e81599812346816a062",
           "symbol": "SecurityPolicy"
         },
         {
@@ -665,7 +665,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/packages/resolver.rs",
-          "sha256": "19c489ef522b03faa55e0e67a4bd409f6aa5d1cb75c957bc672d3403b7a63cd7",
+          "sha256": "567a1a766e12ce0754e99b662769f22d2caaeb692c54679e0d621762ca2804bf",
           "symbol": "PackageResolver"
         },
         {
@@ -693,9 +693,9 @@
     },
     "m4:pantry:development-tree": {
       "case_ids": [],
-      "description": "All 30 Pantry packages in development tree form: 30 package-api-tests, 45 project-test, 1 module-names, 52 example candidates, and 1 pkl.tar shell suite (129 offline executions)",
+      "description": "All 30 Pantry packages in development tree form: 30 package-api-tests, 46 project-test, 1 module-names, 52 example candidates, and 1 pkl.tar shell suite (130 offline executions)",
       "dynamic_lane": "pantry-dev",
-      "expected_dynamic_count": 129,
+      "expected_dynamic_count": 130,
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/packages/packager.rs",
@@ -714,7 +714,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/cli.rs",
-          "sha256": "53e567b020d6c70ea65e64df186ac7c447c8c6ac1596871dada66464e98c55e3",
+          "sha256": "c5bc1ad822aa9cca9acdf700ea2590ea79dd3f8e419eb1c8fdf6ac5d104cbe6e",
           "symbol": "run_cli"
         },
         {
@@ -727,13 +727,13 @@
     },
     "m4:pantry:packaged-distribution": {
       "case_ids": [],
-      "description": "All 29 generated Pantry packages in distributed ZIP form: 206 package:// modules (--no-project), 4 -m multi-file retries, 2 configured generators, and 5 cold-cache offline HTTPS mirror targets (217 offline executions)",
+      "description": "All 30 generated Pantry packages in distributed ZIP form: 207 package:// modules (--no-project), 4 -m multi-file retries, 2 configured generators, and 5 cold-cache offline HTTPS mirror targets (218 offline executions)",
       "dynamic_lane": "pantry-packaged",
-      "expected_dynamic_count": 217,
+      "expected_dynamic_count": 218,
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/packages/resolver.rs",
-          "sha256": "19c489ef522b03faa55e0e67a4bd409f6aa5d1cb75c957bc672d3403b7a63cd7",
+          "sha256": "567a1a766e12ce0754e99b662769f22d2caaeb692c54679e0d621762ca2804bf",
           "symbol": "PackageResolver"
         },
         {
@@ -861,7 +861,7 @@
         },
         {
           "path": "crates/pkl-host-native/src/cli.rs",
-          "sha256": "53e567b020d6c70ea65e64df186ac7c447c8c6ac1596871dada66464e98c55e3",
+          "sha256": "c5bc1ad822aa9cca9acdf700ea2590ea79dd3f8e419eb1c8fdf6ac5d104cbe6e",
           "symbol": "ParsedCliOptions"
         }
       ],
@@ -871,13 +871,13 @@
   "schema_version": 1,
   "scope": "Complete M4 Host I/O, URI, modulepath, HTTP/HTTPS/CA/redirect/proxy/headers/rewrites, security/rootDir, external readers (0x26-0x32), PklProject/settings/resolve/package/cache, and offline Pantry dev+packaged inventory & case manifest. Freshness checks never claim runtime compatibility passes (`coverage_gate: null`).",
   "sources": {
-    "compatibility/corpus.json": "e51369adedbece062f71decee55def915bb2014297fb07ad8d0ae35e13423a08",
-    "compatibility/inventory.json": "faf77b487f902c2e380994e008c949a0b5122981e6f2fe3bbbd7630f3d3e6e86",
-    "compatibility/m4-mappings.json": "15dfb4d847c64c2918ba5116f4cf8c556bb4ef944420a2397a44f593fcc8713d",
+    "compatibility/corpus.json": "a3f0b398debb0e4d0355bae98b724db81e5710108febcee6e7f39b1cbe68f916",
+    "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
+    "compatibility/m4-mappings.json": "3ac9092fd55e26e87b736207cfbf57422b158fe2f8442d4fdaffbc06007d30ee",
     "crates/pkl-host-native/assets/PklCARoots.pem": "19c1f34f73dc4fcb8bfd98bef696d93c0e01c1e8f7c1e6bb242661cde9470b1b",
     "reports/m0/pantry-evidence.tar.gz": "7794a0721c935696291fd62bf6936ebe40f9bccf47c26111fd0226a577d2549d",
-    "tests/fixtures/m4/cases.json": "59677bb43d203c75f7fcee9e915c42e2b8bed640cd1d7eadf7e3ced45e91fe5f",
+    "tests/fixtures/m4/cases.json": "b1cd4940a03b2454efd40c6c08bacee6ae932ec305afacfd9a91f1f96213a6ba",
     "tests/fixtures/m4/readers/m4_ext_reader.py": "4014892c06a898537cd31e8826dfd8a058acd84fd27189681c855620ce4b8837",
-    "tools/java/M4HttpFixtureServer.java": "ad5b8636b65c261763b559451f7243405cf50319985925fdab38aa342e241248"
+    "tools/java/M4HttpFixtureServer.java": "b4d9307e5a3bf6b2326df0dacfe058e37999d40a2f40ca4b99cb60fb658b5f21"
   }
 }

@@ -1,432 +1,432 @@
 {
   "adapter": "package-project-eval",
-  "baseline": "0.33.1",
+  "baseline": "0.33.2",
   "cases": [
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/api/analyze1.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/api/analyze1.pkl",
       "input_sha256": "47c6f6721230195214d0427f78a700d4e74662d29d0cad3d658c63d6e107ba45",
-      "upstream_case_sha256": "bd4f6ab6c817197143677358c72189711359edeb6aa6b082639f3d12c3099e57"
+      "upstream_case_sha256": "4ad509d5702faf2e24d68d0e490b82b87cc27d16d36b543722043d9945105484"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/importGlob.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/basic/importGlob.pkl",
       "input_sha256": "b7b8477b99902bcb2005931fb0834f51d0baadc815c87a5397aa1c4bd23ac59f",
-      "upstream_case_sha256": "2959c5973d307e73861285e66c4492a4f0c9ce262bc5be713b74d55682978a0a"
+      "upstream_case_sha256": "87414cbadb47d1139b9480ac8e44779ed9672ecbf6db7f4d5a41f70a39c7f578"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/basic/readGlob.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/basic/readGlob.pkl",
       "input_sha256": "faa7067c94229d4b29e6050c534d7bef3bf18a0644675758399772b20e5cb501",
-      "upstream_case_sha256": "e9bd6995f60394195be51eafac2f35d6b7a90af24d25da05eab299e235ab4357"
+      "upstream_case_sha256": "418dcc43fa9db19dcbd20205b847c421239d9bb5085634ba13de47bd4a94c61f"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport1.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport1.error.pkl",
       "input_sha256": "a73fe5716edef14cff52d2fcaea0617268e0ff83c6425812899b8d67ee601ede",
-      "upstream_case_sha256": "1fdb4351266c05630a76ea327d9dad8f5bfb3828fea836c7bfd3ed6dc798e785"
+      "upstream_case_sha256": "5ba1289d27fbea2299ba9f571c89183fcb16c39b868e8b7eccc807aec7ac210c"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport10.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport10.error.pkl",
       "input_sha256": "8ce019389b49d533649f7d55f5117b5d0b10bc2a410d7443197dc2a1d68e7f33",
-      "upstream_case_sha256": "2c3cd10a9211e3463ea6b883c45a31298141b8cbd5fe72d765cfd507d8beedf4"
+      "upstream_case_sha256": "e5aece682950ebce567b350d90a245b4953e9028c769e3f39e9a5c063a64424b"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport11.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport11.error.pkl",
       "input_sha256": "d16649ad71480ad3a94457827d1ee79b0f54b131bb60c3d2638f8f9bb177207d",
-      "upstream_case_sha256": "176c465c977d8eb74f3369e88d444cef1d0b0d78b6aff40fb5ce81586b75c769"
+      "upstream_case_sha256": "6c047a229564ea33ac1c344cdc7b5a776acb5c3a09fa914728522ad1786f173c"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport12.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport12.error.pkl",
       "input_sha256": "b3bd4fde765e539bdc0f6b092f3f73010a9ffe2867d8d2f54089c7ddaddc8ce0",
-      "upstream_case_sha256": "3bf160512310d8653074ad98af253af1c23eaa865dfefbf70765815a8459a5aa"
+      "upstream_case_sha256": "4866c3357581e1688bd715c006ab38d45f0a7646c3dd3ba1fcaca924109596d0"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport2.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport2.error.pkl",
       "input_sha256": "4f2cbfa705a8cf6ce6309798d58a6a6daf3ccb5143f44072991691d1f93e8671",
-      "upstream_case_sha256": "1bdfa742f3ab7a616a3297ecd876e9c1d9cece1379384c4670b2c702f69c9908"
+      "upstream_case_sha256": "fea3f6ee0f256fed9bb02af4427c2c9a5d5ebc9795ecbd2ec1a861ad9511b9b1"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport3.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport3.error.pkl",
       "input_sha256": "75c1228f7729485d620367719f476a6019bd67b8376429f81fe272e10f158e5f",
-      "upstream_case_sha256": "6d5e221d3b6826ce315c1b3f0e516628cb54b3fd142e6efcc7be7b6059a68797"
+      "upstream_case_sha256": "bfd4b878a9c95d73e59aba20a6f482bc04fbe8c917be8235167292eb0b69d55d"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport4.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport4.error.pkl",
       "input_sha256": "2aca2b048d0fa5813a405364b1d53e1ad10ede62600a382ed864a99a67452460",
-      "upstream_case_sha256": "4c45c94f823a9016c3347c645b11e4e1eb46541441f5b72976d0e32690a7c5f4"
+      "upstream_case_sha256": "455db324da58cf91a3a5118f44ad1736d663d906430a31ed53b43d0b74483f6b"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport6.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport6.error.pkl",
       "input_sha256": "83e829aeb784716a15927588171730cdae3b84213be92ca15a522f4a140a3a15",
-      "upstream_case_sha256": "cb043c3e0932da33fcb1c6b17636b39bf4972efc4c812c12e9b9e9ee172311c8"
+      "upstream_case_sha256": "b8ee9e9b692a0eab6ea2fe399909d1e3f8630ce614f9faa66528621bc1dc6497"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport7.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport7.error.pkl",
       "input_sha256": "74a3cafb8958ebdd6fe0073c97854328c2cc8581a56fce8f2fb98108299f1f6a",
-      "upstream_case_sha256": "8b5f99b12163e9bb2bdd4680a66486ed116cb53966034496a25f1dd282faa265"
+      "upstream_case_sha256": "62a797eb5a54be43cbc52954dc4983542c5475cb19639a5959cb56742ff1bfc6"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport8.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport8.error.pkl",
       "input_sha256": "e0df4366cfe2fe249ef9723fc494ba2cf77d19a4e22c233f2795c6849aa127f0",
-      "upstream_case_sha256": "71331bd0ec2245856e0ebc4b8d4f4ca3d77a6a5f7dc4ad23fabda475e60192fa"
+      "upstream_case_sha256": "f764184c2fd7e5603495020d1079d68e4dc19487f119545b138ee27f59b5a411"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport9.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badImport9.error.pkl",
       "input_sha256": "880082bcacf22cb83b9455fcb495f704027409b11cfbed6518478055a063155b",
-      "upstream_case_sha256": "6074309c759a272123214551bc453a79527ebd01c191fe93345b9a434e7d7fd8"
+      "upstream_case_sha256": "27ace683bdf0e88202cac7c30bb21ef751c4537124bbf3dc9bb96cfca73594cb"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead1.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead1.error.pkl",
       "input_sha256": "11dd40d614a13f0b5c51f42143951b2270627794e4f2c94801d62ba5512162fe",
-      "upstream_case_sha256": "6784fa9b3e9555d7f7170a9292ce3637888705aca427a3427eaed4b3bc7a7e0c"
+      "upstream_case_sha256": "6e2cb19ad58ed21c1d9adb7828530795f2f7fae5059420c662aac7ec18e4222f"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead2.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead2.error.pkl",
       "input_sha256": "326f1a71b9f411343bcca6157df0cf081fe8b3474f2746289b7ee90d9928d695",
-      "upstream_case_sha256": "7e34b8cfca1e9a1aaae8fc83eebdea092875180cc25de4e54be490c2b46356af"
+      "upstream_case_sha256": "6f80772bf89b0116dd6a42008eef09e4b76ca41d5f97aece76438d8b6b8d9946"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead3.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead3.error.pkl",
       "input_sha256": "7272acf5c0f80144226f4ae0240db8b905b6fccbf3ca8c1a46bcfdf2f543e90a",
-      "upstream_case_sha256": "660dbe3ef705187b2f595f3dc78687742d9f83f0fac208630aac87adb1c1d337"
+      "upstream_case_sha256": "c7149c8992c41458ef74818aa4a3f99d583ffad27699dfdbda788587e0803857"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead4.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead4.error.pkl",
       "input_sha256": "340ff320ac88083a43c88eb74ca6f334799810cd1468459181bec424fb923a86",
-      "upstream_case_sha256": "2cdf9a83f5c87ff28b6bab90647c58bdc73c86b73fd5a71ad45587d79f885d58"
+      "upstream_case_sha256": "8430f5c3e78c217bf4d1429d0f334f5a5e506b92e3574d36b8badb8f6c391df7"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead8.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead8.error.pkl",
       "input_sha256": "35d0db79e4bf5679b7d9a1b962eb6c121271159632f09f96cbdfc3f4f71348b7",
-      "upstream_case_sha256": "0e19d2df3c1154d6373457fb9a89be592c24a818f45f01a81615ff893e7b9585"
+      "upstream_case_sha256": "977ccd53f67ab91a77d2bf4074a891dcf5d008667f680b1956b3892b42e518f5"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead9.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/badRead9.error.pkl",
       "input_sha256": "731b83be7842c87c17be59177cd608aba732152388fa9e72f0c8b4936818b552",
-      "upstream_case_sha256": "0b4e5879bda17b055d3a5c0757e7ec1f8ec2142b853600920eda00e1effa1750"
+      "upstream_case_sha256": "8dcd0eacf2272c68704f255a15a25ca3d97d19ac3654ea3c9d5c4ce07f8eedeb"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/packages1.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/packages1.pkl",
       "input_sha256": "3447fa8ce5c25f803a34b284412b8e0a09261fdf6d85a4afae529840c17bf340",
-      "upstream_case_sha256": "d10bd84e4cc0a6b9d8429244e7b299f07d8cab97eea9658dfc1bfc25556efd17"
+      "upstream_case_sha256": "44fe3d38a1c3282cfab2f253ad9dca20a5eb1bbfa3ff1e15981fab5ca851ff51"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/packages2.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/packages2.pkl",
       "input_sha256": "a28bb62dee90a47c70945b42487981644257f8d29dffe8f37c28b16721a53d1d",
-      "upstream_case_sha256": "39c3793df1f67a6ee52d60399f1d4b22416fe0c4fd4a62dbab48d8625266afa7"
+      "upstream_case_sha256": "a541dd9114965268e110b9fbae5b833430df118ec04d03a5057959ef9849324f"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/packages/redirects.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/packages/redirects.pkl",
       "input_sha256": "7779328c06ed515e83ee9cb4e06b31a3996b830549ed06f1cb2a38d875144046",
-      "upstream_case_sha256": "f400edbee5ed033e442502595c427df983a1b8e85541b00de29ec336a0f37712"
+      "upstream_case_sha256": "854e3da491eeb0bc66cd6c36ab8d1eb0e420e89975b12df63b3628609d2a8ac5"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/analyzeLocalPackageGlob/analyze.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/analyzeLocalPackageGlob/analyze.pkl",
       "input_sha256": "14a78032d910777d0b2478d8da01e9b3de4de457133b2a796ead6f2cac4efcf0",
-      "upstream_case_sha256": "ba47d389a58c15022815f1773367d00e2f587e62d59e8cd2e43cbbc95d40b993"
+      "upstream_case_sha256": "2b14c62f6525c34a505118f477db6d882ea66b7dbb01b491834e99987cdaa689"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/analyzeLocalPackageGlob/glob.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/analyzeLocalPackageGlob/glob.pkl",
       "input_sha256": "fce238d281806d563e2aa9947f664b55392d56f13a773ed91e328b4910b2ef4e",
-      "upstream_case_sha256": "c2ad10a95d5116b98964feb54e020470afc4cd5cc66c4107d2a6119bd4b43a9a"
+      "upstream_case_sha256": "1c6b20c6924478cbb5014f072eda141790e568e50c0a768cde372ecb34626da0"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/analyzeLocalPackageGlob/single.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/analyzeLocalPackageGlob/single.pkl",
       "input_sha256": "4bda08a91b134067e6f66b2b988788692ab8d022efb5cd1a11dd53e4de9b1dae",
-      "upstream_case_sha256": "8f471085eb770153a63cbc92f66023168383eb96377e459f0986671c33a11f29"
+      "upstream_case_sha256": "44e08a7f2815834adc185ff954a6765c8fb4496bceee18b129f5450704c363d5"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badLocalProject/dog.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badLocalProject/dog.pkl",
       "input_sha256": "6eea7c557762c0a87e9598735922871b10e9114d1aa8c8de30b639fc8bc6d6f4",
-      "upstream_case_sha256": "3e3de83116442b0649f391ac19925e906ed01b94fd9acb068bd94b30db12dbfa"
+      "upstream_case_sha256": "701f1bf96b0a8551d9b44806064edcca39b6f17ec4e9456cd4c543926948e86d"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject1/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject1/bug.pkl",
       "input_sha256": "718786b4d05680d207a116c30b24c029bfd5f2f29df5308faad46f88b4474eae",
-      "upstream_case_sha256": "a045b218334713c938c9a02c043ddf505e843e77d5cc474f4dbe6e8afb1ae597"
+      "upstream_case_sha256": "58f28f3a7212c438557f3b33a24bae79557cf51e08f05b7419f8b00f62d88d12"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject2/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject2/bug.pkl",
       "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "upstream_case_sha256": "69b7299f51e8fa8042c5436dc06fd0750fec8c24a7039b0a2f4378cb1b6b16f3"
+      "upstream_case_sha256": "413e353cc602fb374878eb803de365a3b111793ae2929a9bcf0ee045a3e245a4"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject3/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject3/bug.pkl",
       "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "upstream_case_sha256": "bca7065f5df2a5660cb5352b0c3e51942497fcf2efe0943921f3eacba748fcca"
+      "upstream_case_sha256": "a530418b0af91ce39ac4aca92db250005d6a23d77dbf0ee2ef0f5f83bb8f006e"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject4/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject4/bug.pkl",
       "input_sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
-      "upstream_case_sha256": "5be49a2083c44bd368c2c55e502e8c8ffc2bedaceae8fbacd8453a49ed827238"
+      "upstream_case_sha256": "a52eaf4aeec5fcbc2dff5faefa0cf9f84ed8f18d8ecb03a619c29f081476fa8c"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject5/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badPklProject5/bug.pkl",
       "input_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "upstream_case_sha256": "925f4a0999bee225aee61a81e114f56f9ea83741c4969574e0f0db6090e7fe63"
+      "upstream_case_sha256": "830c6bb9f6e03c00b78b07e4d350d47f08ac3c29739cb67a1cd3471ecea6d239"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps1/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps1/bug.pkl",
       "input_sha256": "815d5df67ce323fb42b07b65965c4e410bb59ce27c8661d7c0206b899107b643",
-      "upstream_case_sha256": "96a150b8bf4ee85eb0047d536dcffd64556ae26a156529ad7d0e92c401776d7e"
+      "upstream_case_sha256": "367e8e5f0bd69fd2c1cfe7c3f7d140cc34021feab5375df9dece964b6a0cae44"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps2/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps2/bug.pkl",
       "input_sha256": "815d5df67ce323fb42b07b65965c4e410bb59ce27c8661d7c0206b899107b643",
-      "upstream_case_sha256": "cf9e736548f6c5b542b1e2a728a55cd0fa8559ac923ba1f1818e5e61c07ee388"
+      "upstream_case_sha256": "37f4310548559eabf8e77fc4f26523a1500c84b204db961d836018a0829be023"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps3/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps3/bug.pkl",
       "input_sha256": "c7ccb2562ea8dbe9f8ef95430ab9f9f979274e2395cbc99d538ef5195a57f9b7",
-      "upstream_case_sha256": "eb638266af98ee54dbb485bcfeae32cf73c26041c746f228f3a34da63327e44c"
+      "upstream_case_sha256": "06c8b14bb617a6e4fd96244c4cf6c803dcd80afd5a0f3935c3e12f82320a4a20"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps4/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps4/bug.pkl",
       "input_sha256": "a29ef3e4bb17d86ad40c511458d000cf1e3419913db0de1aeafd22dc8ca20bd1",
-      "upstream_case_sha256": "0c22784ef3cecc34f84d7cda9f1579d4fae7ae939b3409ab99a6c8dad2c314ce"
+      "upstream_case_sha256": "b3b3e7bebb8b3c23a9a8d76fbb077909949944dcc43451e97893dad29b027a35"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps5/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps5/bug.pkl",
       "input_sha256": "3f34db6429ab1e0aa0517382761f2adc7d422bafc93eb465c20f261f9f62d5c8",
-      "upstream_case_sha256": "046452bde77d1c5a1b966b56aafddc0d8c33defddb645493dee97d4a696b00e9"
+      "upstream_case_sha256": "34c33e0d4b91aaf1bf585ee2e360fd0d5c10af4507488849ce3ab21dae905da0"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps6/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps6/bug.pkl",
       "input_sha256": "a84cacce06828cae613c953cc1338d24b963e993d4c110c0f11c8737dde5ac83",
-      "upstream_case_sha256": "66af7bee04d64493f13533d7b8532f928f6506e41a1d09baa59f3981dad512a6"
+      "upstream_case_sha256": "39dc1d735803c78695a33af5bb8c965270d5b82e24421d9c0295382e5257405f"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps7/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/badProjectDeps7/bug.pkl",
       "input_sha256": "162f47f3069b870e05f91973791fa6fb85242f838c374bd763c0016e2cfbf648",
-      "upstream_case_sha256": "b0e25c11e5fc9486a597cf3098cf6fc236831b0d092647dbdf81758727c076ea"
+      "upstream_case_sha256": "a2ce3bfd88aec3b7f9dc6793612d8fb6fff89154cadbfe7ef578c84474befa99"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/compactTraceMode/compactTraceMode.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/compactTraceMode/compactTraceMode.pkl",
       "input_sha256": "3537d84d30627ab8a299678384beeefc35813cd7b8cddb34c112993115b1d233",
-      "upstream_case_sha256": "742a522ea47934e79a219075a575de2cf1ea8a3cef53593d200b3b9adbca31a2"
+      "upstream_case_sha256": "388474a68dc77c5edec5ea8287c513d8d4ae045805556848ef57eb8e5a14a08d"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings/basic.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings/basic.pkl",
       "input_sha256": "13df090fb26f02f911d842b57348af7f9f9e7e5304ca1c2fac39b0f3bd70e847",
-      "upstream_case_sha256": "285d14c4b3ae6dde784ec8d553644070289f030bbe9793bf36aced5e191fd3d3"
+      "upstream_case_sha256": "0f144621a6e888ebdda0aa192a8d69c6974ce81ffeae2f435d596c4ff179d49a"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings/nullTraceMode.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings/nullTraceMode.pkl",
       "input_sha256": "ca31f0f892e84744cb37c553d2be486c4a6803f301c5841251c6841d5c005e33",
-      "upstream_case_sha256": "2d805d7eb7a3a66ab694391fc6f336638a8c3965b215aeaf87eebff359a633d1"
+      "upstream_case_sha256": "24aa826bd428ebc526b2034036282d2ee912bbd38ecb0d71931bcdd060d5bed4"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings2/badRead.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings2/badRead.pkl",
       "input_sha256": "26ff901e92914e370cb78c6bbd6206150924a570a54ad10bf9d1670f228976ea",
-      "upstream_case_sha256": "9327974645105d31d5dca1fe6fc00f9ece474d7968884d70b8cd88fb163818b6"
+      "upstream_case_sha256": "7cfe18478dfbd32515c7f98ca9d58ae6d4ca11436212c22a62657b7fbf7620a3"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings2/goodRead.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/evaluatorSettings2/goodRead.pkl",
       "input_sha256": "019725cbef9b2f38e0c8c2bf6abb28534e189639e9b591dbb1423d1072cbb85b",
-      "upstream_case_sha256": "36ae90649fe8a0f3f4ea48fb97f917cce9ee387ee5242b3e44b2c2d561abe5f2"
+      "upstream_case_sha256": "5f99231d0f57ab04f40d782beb5876560d15fdfa86a6ed46d3a47b89be2b2e49"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/missingProjectDeps/bug.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/missingProjectDeps/bug.pkl",
       "input_sha256": "037f3017c8e95e5cb59eac0f1fb1d005d0e5e08e8bdde5662491535dc2eaba96",
-      "upstream_case_sha256": "c7a17e74e239434c35c01e64bf14009800cec2a5da835b310a695cbbdd856a12"
+      "upstream_case_sha256": "871711283933e4c3db689fd4932eb758a480d82d386dde65aa3e396bb467e68e"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/notAProject/@child/theChild.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/notAProject/@child/theChild.pkl",
       "input_sha256": "718786b4d05680d207a116c30b24c029bfd5f2f29df5308faad46f88b4474eae",
-      "upstream_case_sha256": "8471a91301048556295bd119d6b49bd113e9c7e972e10f8d24fddc772119c543"
+      "upstream_case_sha256": "bbec016770a5ade17f4aedf89237a5cd962e1d6d1a7be4eff10592d6fe099219"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/notAProject/badImport.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/notAProject/badImport.error.pkl",
       "input_sha256": "6650068befcd0925831343449f7d44e85a94e38487213670d34f2b891633dade",
-      "upstream_case_sha256": "36def933e4c6b2ce1d492c9ba6b352e06885d0853f46489021a8448bbee0e0d0"
+      "upstream_case_sha256": "4fce9c72d6e40b7ee3db7a359554454f860b2d56047848d0770b8be10758975c"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/notAProject/goodImport.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/notAProject/goodImport.pkl",
       "input_sha256": "03c0a0f14a91bcf5100789bed217543e5d26eebd37dd8d1e99159eb32502103a",
-      "upstream_case_sha256": "157ccd13f429a163872db8d8e5756b41409fba311064a26a9ad25bd71c6b5dba"
+      "upstream_case_sha256": "e52d9da7b01a4b922c588d2cdbf4354338a79d1b3fe6a4aa4aae2eb6cc4176c8"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/packageWithSpaces/module with spaces.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/packageWithSpaces/module with spaces.pkl",
       "input_sha256": "febdef644f16ce9d2385c8e1d15319d48d5f44c7a1bf83af20e48a37e02be3ac",
-      "upstream_case_sha256": "87aca8ca14c55f911a05401a854a16f044dfffe476146c42897fb0b25ef197cd"
+      "upstream_case_sha256": "9f2e75916aa0219d68dcf6580b68b42e73f41b0f9cd929ebea486a70b85d340a"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/prettyTraceMode/prettyTraceMode.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/prettyTraceMode/prettyTraceMode.pkl",
       "input_sha256": "3db56179f4a195dc76f71118b3d38946f469e22c31d987754092a068e91e5f79",
-      "upstream_case_sha256": "06db60dbeeba56e6550a0e2e4cad2e27f1e5212ebeee6e071ddfa0cc79d23dce"
+      "upstream_case_sha256": "8342212291acace0d8d24265fc2bf8135b89b3aa0f7b0d302c5fee7ea7a4ca6b"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badImport1.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badImport1.error.pkl",
       "input_sha256": "ced6be68b1b19ce5f4a8bc6b4c667b822e5b605918149a1ede8383c899699504",
-      "upstream_case_sha256": "9dcf353fd9b45018e5faff6449a03e8c0663eedf875ad461bd4a73b732975741"
+      "upstream_case_sha256": "9b934b44939be1313c2d540870c14fd80e86e3913960fd0f5ef8c91357cf66dd"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badImport2.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badImport2.error.pkl",
       "input_sha256": "bf2ba038e543e527eda68995f4479ed4017fd7666849a4f39cc14c296af7e7d2",
-      "upstream_case_sha256": "462cc0d0677e81b8ad941958263fe7ae3ba2a15504f074e50b1579674c920a22"
+      "upstream_case_sha256": "d32a0b545ce174fafd2c9b3a3c46746dd3527a776efb7624eaef3fdf8388163f"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badImport3.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badImport3.error.pkl",
       "input_sha256": "2228d28fb714c4e0a1c09415307ac526d1b25bf86b2e807376874ddbd9cc845e",
-      "upstream_case_sha256": "8f427a0ccd0263b4966919af1553489a3af538d58c5f5455d5479c7c84bf97f5"
+      "upstream_case_sha256": "0cabfae9baad86f2244f426db97261efb0c78cdda6decf19a5fb3a34b43ac4dc"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badRead1.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/badRead1.error.pkl",
       "input_sha256": "d9230a24ce74628a4971741636b2ee1d154d3fdedd45bf65d91fd8cb9279a9d9",
-      "upstream_case_sha256": "0839dee1686a7c4d40a28ab4cb79ff39c4c088015476467b0a2da4bc40b86ab6"
+      "upstream_case_sha256": "df54dc68f60d4eb003b090bfbe716bc76d28df1c6438d1d68f505c0811ce0efe"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/basic.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/basic.pkl",
       "input_sha256": "92f975c36cbd1cacbd4ad25376acd41bee8b5d35de13b1012fe0c29b834e3f23",
-      "upstream_case_sha256": "2902d667683d815b956ddb5fa426d437adc2e055e0ca3530fc4a12ebe2f00986"
+      "upstream_case_sha256": "67b2e3a365a05292c106168b1ad171e89a077e974fb046c1803ed8f2e889f6ac"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/directPackageImport.error.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/directPackageImport.error.pkl",
       "input_sha256": "1d7b972d31c47415d5703c46f725f33d12238d64695174db3bb77a13d2ff1cd3",
-      "upstream_case_sha256": "d9ad4bcd151589c5f13a45682060f0204148abc23291491d4de0d25a5ab747ed"
+      "upstream_case_sha256": "019f4562f06fb756dba7a461ce2ad35bd1b88ce420d870f048ca7ca64da5852a"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/globbing.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/globbing.pkl",
       "input_sha256": "99b17ac6fa8056cf5ed10234734068414cd641e65470d43c3f495f270ab05444",
-      "upstream_case_sha256": "dfa39edd3f5874357288bb23f5176fe38fb2160aacae0e4291ed07b761fe62e2"
+      "upstream_case_sha256": "bd182bed59df42e3e4738d6e12aadec29079b8761de471b44bf539fac08cb1c1"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProject.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProject.pkl",
       "input_sha256": "9f87d70ad3dfddea64483e8bffebf5369812ea8f5268fd90e4c8301b33d13ba7",
-      "upstream_case_sha256": "42c6e5c3540e4463c9b38d9e3a80e5f1331811690430a1bce97db2d0af6b16de"
+      "upstream_case_sha256": "7a1c81663a31558f1e2da0490d1f49925401e07520df23bf9c14c6cd13212695"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProject2.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProject2.pkl",
       "input_sha256": "339118cef042350e1bf716d7df32e506d9e14da3a767aed1e4c0f6bd2a78572c",
-      "upstream_case_sha256": "4ea05fc1b99dda3d23d3392664ce6cc75b895ddae4bd4a410adee13009f1da27"
+      "upstream_case_sha256": "46fbb268524cac7b86cce3d5a6cfa5baece910a4b1fece13079e29bbea2f618b"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProjectRead.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProjectRead.pkl",
       "input_sha256": "a1c8f54a2a6248fa53500124359f85da0779b65a16461ca9ddefdc67ddbaf795",
-      "upstream_case_sha256": "f0643cc93f9d68414e2cf54481f5040eb88b1166393fa5d8c966a409003186c6"
+      "upstream_case_sha256": "1a74b4c08be17cfdb868da474b6f09b0ab9e3d935bed4a31985650bb4d880062"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProjectRead2.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project1/localProjectRead2.pkl",
       "input_sha256": "c73d76a0813a4c41bcc45f6f3e22fb25b0ca2902bfd92f4f77edf388b9fc295e",
-      "upstream_case_sha256": "d9070ed1c71857d376955bc81cf57de64294b3df8c9b0b411f1ee7ad3b018373"
+      "upstream_case_sha256": "8b4dc36e172ef4b2d7507cfa42ae781fcfdf69408a064fe49e30c5a221ce25a4"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project2/penguin.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project2/penguin.pkl",
       "input_sha256": "041345a5ad6001d0a78790c107c373cf99bcebf7391f95d818724b6ee9bb1908",
-      "upstream_case_sha256": "d8f94efbd176ee8bc3af30e90aa80648228607fda402b1ffda8450c8d580b4b3"
+      "upstream_case_sha256": "5a9ec741ade6769604c439670e9031a63eecced9deee1f342003e9b5c39e7e9e"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project3/basic.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project3/basic.pkl",
       "input_sha256": "7e614a3daf44a0717403a5632530d1136d383a74026e6342ea0cce5360532619",
-      "upstream_case_sha256": "367df2666613d83d0cebf82449c386dd8a84c559a1666e11df7044dc4e426465"
+      "upstream_case_sha256": "8d2ad3062123759adff4231411f7899648ff0b68f128109a1a7fae74948ca7a5"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project4/main.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project4/main.pkl",
       "input_sha256": "1e0a338d45e375de074036de226a37d780f195984c331f00a247df2a748920a4",
-      "upstream_case_sha256": "ba0f53e66362e54d75ef1b8ba90a9403351015ea1f0cbd2dfaf57349c61b8bdb"
+      "upstream_case_sha256": "1b7135ca54959a07a25f5c437caa77ab90fc96eb93ad0c76d9ffdc2c88bb1d54"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project5/main.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project5/main.pkl",
       "input_sha256": "a3b10b56aea43110d64fcf32810b9f9ef08ff7c533f772f07f313f72f71e2cef",
-      "upstream_case_sha256": "10b061699222c8c2d692efbf46cc80b00a18560a5325fada0a6d444ec02e7086"
+      "upstream_case_sha256": "d51d465e46dabe172e1467b91e0886f092ef0c90a8c022e04adda14248d16a24"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children.pkl",
       "input_sha256": "f0a162f5a7aa89626cad48d27cfb3af835a7fb333a9163ef9329cd02f706ce0a",
-      "upstream_case_sha256": "49d6071b00f6fc06694f4a9de53edf1381a04017128ac62eae9913133ab3effd"
+      "upstream_case_sha256": "33f8494d1dfb79d1def61e692409f0a54775bd7c7fd747eadb515e7a35d97081"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children/a.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children/a.pkl",
       "input_sha256": "368c8ca93e1105e439fd6eb88181582ff854556d1c59ecbf4148120b2933e3e1",
-      "upstream_case_sha256": "ed2b34ccb0fed4dcf862d240592c1020c59b1afa56621cc7d6bfbc675e108e20"
+      "upstream_case_sha256": "0f9ad16b8ef738be1a93b97f7f921c37090ec230deb03d3a28c71a6a2b141c17"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children/b.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children/b.pkl",
       "input_sha256": "e94e0c3a224375cecc0254315fb3cb6dd8646c92fc0cb13277335ed9530dc153",
-      "upstream_case_sha256": "0fcaad9d9589f83ae37828b2986818357195c2c7bffd6153a2d858c590ec847f"
+      "upstream_case_sha256": "3b7f39fee9364cb183f8618af9180b38356b0ef80f16f7d1e412a3431a666c3f"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children/c.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project6/children/c.pkl",
       "input_sha256": "61932df0726e800bb18b734934bd8d3fa2d860c665faf35391196f095621e4d7",
-      "upstream_case_sha256": "22f4ace94b104ad16ec9a4747148b95a999b4fc9ed235435c2503823ffe9bce0"
+      "upstream_case_sha256": "80fe94ff05948ec897aac9b7518c6cedc146543e74738c90bfd4a3188946214e"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project7/globWildcards.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project7/globWildcards.pkl",
       "input_sha256": "d303d96f817648613e4af97cf538505a92a88d79f0f2308be97d06d2c3a7f01f",
-      "upstream_case_sha256": "53ce2e1438224dd3ea3824b12f25375e326d910681a21efe11a6042d5bdecab7"
+      "upstream_case_sha256": "92b7b720555dc1e4d9f94a0adae4de832a677f2d540f967e9eeabbebd8e126a3"
     },
     {
       "id": "pkl:language-snippet:pkl-core/src/test/files/LanguageSnippetTests/input/projects/project7/spacesInImport.pkl",
       "input": "pkl-core/src/test/files/LanguageSnippetTests/input/projects/project7/spacesInImport.pkl",
       "input_sha256": "6a227f74f9991e3c54707727f94ba4b07e31831bcabda48e19758e0e4bdba118",
-      "upstream_case_sha256": "2a104e92871d4fd0bda620cfbefc1682bdb467c054361f300f7c0e91824e9268"
+      "upstream_case_sha256": "34bffc67cd87ecf4a83b1ea04cd4543d5e14a1b59c58bdee2221d8853d06ef96"
     }
   ],
   "profile": "pkl-0.32-package-project-eval-v1",

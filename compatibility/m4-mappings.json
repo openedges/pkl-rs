@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline": {
-    "version": "0.33.1",
-    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b"
+    "version": "0.33.2",
+    "revision": "450a4112bc7b862c2b39535b5ba77e2852c48bbc"
   },
   "scope": "Reviewed M4 Host I/O, URI, modulepath, HTTP/HTTPS/CA/redirect/proxy/headers/rewrites, security/rootDir, external readers (0x26-0x32), PklProject/settings/resolve/package/cache, and offline Pantry dev+packaged provenance mappings. Non-M4/M5/JVM-only items are explicitly separated and never counted as passes.",
   "deferred_categories": {
@@ -364,9 +364,9 @@
     },
     "m4:pantry:development-tree": {
       "lane": "pantry-dev",
-      "description": "All 30 Pantry packages in development tree form: 30 package-api-tests, 45 project-test, 1 module-names, 52 example candidates, and 1 pkl.tar shell suite (129 offline executions)",
+      "description": "All 30 Pantry packages in development tree form: 30 package-api-tests, 46 project-test, 1 module-names, 52 example candidates, and 1 pkl.tar shell suite (130 offline executions)",
       "dynamic_lane": "pantry-dev",
-      "expected_dynamic_count": 129,
+      "expected_dynamic_count": 130,
       "case_ids": [],
       "implementation_links": [
         { "path": "crates/pkl-runtime/src/packages/packager.rs", "symbol": "ProjectPackager" },
@@ -378,9 +378,10 @@
     },
     "m4:pantry:packaged-distribution": {
       "lane": "pantry-packaged",
-      "description": "All 29 generated Pantry packages in distributed ZIP form: 206 package:// modules (--no-project), 4 -m multi-file retries, 2 configured generators, and 5 cold-cache offline HTTPS mirror targets (217 offline executions)",
+      "description": "All 30 generated Pantry packages in distributed ZIP form: 207 package:// modules (--no-project), 4 -m multi-file retries, 2 configured generators, and 5 cold-cache offline HTTPS mirror targets (218 offline executions)",
       "dynamic_lane": "pantry-packaged",
-      "expected_dynamic_count": 217,
+      "expected_dynamic_count": 218,
+      "module_case_ids_sha256": "a567428443f5a96de566d77c5d6de88da86f923a11fb6d2e7da20ff6bd683fa3",
       "case_ids": [],
       "implementation_links": [
         { "path": "crates/pkl-runtime/src/packages/resolver.rs", "symbol": "PackageResolver" },

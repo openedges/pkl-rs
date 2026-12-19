@@ -158,3 +158,28 @@ fn group_flags_quantifiers_and_first_error_order_are_preserved() {
         assert!(matches("a", "a"));
     });
 }
+
+#[test]
+fn java_lookbehind_bounds_distinguish_character_loops_from_invalid_groups() {
+    for pattern in [
+        r"a{3}(?<=a+)b",
+        r"a{3}(?<=a{1,})b",
+        r"a{3}(?<=a+?)b",
+        r"a{3}(?<=a++)b",
+        r"(?<!a+)b",
+        r"(?<=a*)b",
+    ] {
+        let input = if pattern.starts_with('a') {
+            "aaab"
+        } else {
+            "b"
+        };
+        assert!(matches(pattern, input), "{pattern}");
+    }
+    for pattern in [r"(?<=(?:ab)+)c", r"(?<=(?:a|b)+)c", r"(?<=\R+)c"] {
+        assert_eq!(
+            compile(pattern).unwrap_err().message,
+            "Look-behind group does not have an obvious maximum length"
+        );
+    }
+}

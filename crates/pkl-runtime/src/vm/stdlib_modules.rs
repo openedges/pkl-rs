@@ -1300,7 +1300,7 @@ userLocation = reflect.Class(User).location.displayUri
         assert!(
             uri.as_str()
                 .unwrap()
-                .starts_with("https://github.com/apple/pkl/blob/0.33.1/stdlib/base.pkl#L")
+                .starts_with("https://github.com/apple/pkl/blob/0.33.2/stdlib/base.pkl#L")
         );
         // UnknownType has only the inherited external nullable property. Two
         // distinct instances compare/hash without requesting a nullable cache.
@@ -1372,7 +1372,7 @@ userLocation = reflect.Class(User).location.displayUri
             assert_eq!(class.id, annotations::builtin_id("ModuleInfo").unwrap());
             assert_eq!(
                 vm.member_state(annotation, "minPklVersion").unwrap(),
-                LazyState::Completed(Value::String("0.33.1".into()))
+                LazyState::Completed(Value::String("0.33.2".into()))
             );
             if name == "base" {
                 let LazyState::Completed(Value::Object(output)) =

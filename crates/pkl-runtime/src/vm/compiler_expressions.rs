@@ -20,7 +20,7 @@ fn literal_value(expression: &Expr) -> Option<Value> {
 // and clone. Revisit this layout with compiler memory measurements.
 #[allow(clippy::large_enum_variant)]
 enum InferredParent {
-    DeclaredType(TypeCheck, RuntimeFrame, bool, bool),
+    DeclaredType(TypeCheck, RuntimeFrame, Option<TypeArgumentSource>, bool),
     LetBinding(TypeCheck, TypeArgumentSource, RuntimeFrame),
     MethodArgument(usize),
     Fail(RuntimeError, Span),
@@ -250,6 +250,20 @@ impl Compiler<'_> {
         true
     }
 
+    fn argument_source(&self, ty: &crate::syntax::Type) -> TypeArgumentSource {
+        let span = ty.span;
+        let text = self
+            .resolved
+            .module
+            .source
+            .entire()
+            .range(span.start..span.end);
+        TypeArgumentSource {
+            span,
+            text: text.to_pkl_string().into(),
+        }
+    }
+
     fn register_property_parents(
         &mut self,
         member: &crate::syntax::Member,
@@ -269,7 +283,7 @@ impl Compiler<'_> {
                     span: self.type_source_span(ty),
                     member: self.member.concat(&".default".into()),
                 },
-                false,
+                None,
                 false,
             )
         } else if !member.local {
@@ -610,10 +624,17 @@ impl Compiler<'_> {
                             let empty = members.is_empty();
                             let is_method_arg = matches!(parent, InferredParent::MethodArgument(_));
                             let defined = match parent {
-                                InferredParent::DeclaredType(ty, origin, cache, object_method) => {
-                                    let cache = cache && !ty.contains_method_parameter();
+                                InferredParent::DeclaredType(
+                                    ty,
+                                    origin,
+                                    return_type,
+                                    object_method,
+                                ) => {
+                                    let cache =
+                                        return_type.is_some() && !ty.contains_method_parameter();
                                     output.push_at(
                                         Instruction::ResolvedInferredParent {
+                                            return_type: return_type.map(Box::new),
                                             ty: Box::new(ty),
                                             origin: Some(Box::new(origin)),
                                             cache,
@@ -1042,7 +1063,7 @@ impl Compiler<'_> {
                     self.member = previous;
                 } else {
                     let mut instructions = Code::default();
-                    if *method {
+                    if *method && expr_has_inferred_new(body) {
                         let check = return_type
                             .as_ref()
                             .map(|ty| self.compile_type(ty))
@@ -1059,7 +1080,7 @@ impl Compiler<'_> {
                                     span: *header_span,
                                     member: self.member.concat(&".default".into()),
                                 },
-                                true,
+                                return_type.as_ref().map(|ty| self.argument_source(ty)),
                                 !self.super_method_allowed,
                             )
                         };
@@ -1078,19 +1099,8 @@ impl Compiler<'_> {
                         };
                         if *method {
                             param_types.push(ty.clone());
-                            param_sources.push(parameter.ty.as_ref().map(|ty| {
-                                TypeArgumentSource {
-                                    span: ty.span,
-                                    text: crate::source::SourceText::from(
-                                        self.resolved
-                                            .module
-                                            .source
-                                            .entire()
-                                            .range(ty.span.start..ty.span.end)
-                                            .to_pkl_string(),
-                                    ),
-                                }
-                            }));
+                            param_sources
+                                .push(parameter.ty.as_ref().map(|ty| self.argument_source(ty)));
                         }
                         instructions.push_at(
                             Instruction::BindLocal {
@@ -1722,50 +1732,43 @@ impl Compiler<'_> {
                 parameters,
             } => {
                 let parent_start = output.len();
-                let check = match self.compile_type(ty) {
-                    Ok(check) => check,
+                let check = self.compile_type(ty);
+                self.initialize_type_resolution(ty, output);
+                let check = match check {
+                    Ok(check) => {
+                        let check = if self.constructor_parameters_bound {
+                            check
+                        } else {
+                            let mut environment = Environment::default();
+                            for parameter in self.active_type_parameters.values() {
+                                if let TypeCheck::Parameter { block, name } = parameter {
+                                    environment
+                                        .type_arguments
+                                        .insert((*block, name.clone()), TypeCheck::Unknown);
+                                }
+                            }
+                            check.substituted(&environment)?
+                        };
+                        // GetParentForTypeNode selects the default for every authored
+                        // type shape. Resolution/default work remains in the VM so a
+                        // deferred alias or module can suspend without recursive evaluation.
+                        output.push_at(
+                            Instruction::GenericConstructorParent {
+                                cache: !check.contains_parameter()
+                                    && !check.contains_method_parameter(),
+                                ty: Box::new(check.clone()),
+                                source: Box::new(self.argument_source(ty)),
+                            },
+                            expression.span,
+                        );
+                        Some(check)
+                    }
                     Err(error) => {
-                        self.initialize_type_resolution(ty, output);
                         let span = error.span.unwrap_or(ty.span);
                         output.push_at(Instruction::Fail(Box::new(error)), span);
-                        return Ok(());
+                        None
                     }
                 };
-                self.initialize_type_resolution(ty, output);
-                let check = if self.constructor_parameters_bound {
-                    check
-                } else {
-                    let mut environment = Environment::default();
-                    for parameter in self.active_type_parameters.values() {
-                        if let TypeCheck::Parameter { block, name } = parameter {
-                            environment
-                                .type_arguments
-                                .insert((*block, name.clone()), TypeCheck::Unknown);
-                        }
-                    }
-                    check.substituted(&environment)?
-                };
-                // GetParentForTypeNode selects the default for every authored
-                // type shape. Resolution/default work remains in the VM so a
-                // deferred alias or module can suspend without recursive evaluation.
-                output.push_at(
-                    Instruction::GenericConstructorParent {
-                        cache: !check.contains_parameter() && !check.contains_method_parameter(),
-                        ty: Box::new(check.clone()),
-                        source: Box::new(TypeArgumentSource {
-                            span: ty.span,
-                            text: crate::source::SourceText::from(
-                                self.resolved
-                                    .module
-                                    .source
-                                    .entire()
-                                    .range(ty.span.start..ty.span.end)
-                                    .to_pkl_string(),
-                            ),
-                        }),
-                    },
-                    expression.span,
-                );
                 let empty = members.is_empty();
                 output.amendment_parent_scopes.push(AmendmentParentScope {
                     body: parent_start..output.len(),
@@ -1780,6 +1783,7 @@ impl Compiler<'_> {
                         },
                     },
                 });
+                let Some(check) = check else { return Ok(()) };
                 // Java adds a result cast only for an explicit declared type
                 // with arguments, not for arbitrary composite type syntax.
                 if matches!(&ty.kind, crate::syntax::TypeKind::Named { arguments, .. } if !arguments.is_empty())

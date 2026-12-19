@@ -41,6 +41,11 @@ fn module_key_resolution_is_generic_and_preserves_already_parsed_escapes() {
             "../child.pkl",
             "jar:file:///archive.jar!/child.pkl",
         ),
+        (
+            "jar:file:///lib!v2.jar!/dir/holder.pkl",
+            "../child.pkl",
+            "jar:file:///lib!v2.jar!/child.pkl",
+        ),
         ("pkl:base", "child.pkl", "child.pkl"),
     ] {
         assert_eq!(

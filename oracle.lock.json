@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "version": "0.33.1",
+  "version": "0.33.2",
   "source": {
     "path": "external/pkl",
     "url": "https://github.com/apple/pkl.git",
-    "revision": "98b6f96b697292a9aadfb7632e1892efa838a12b",
+    "revision": "450a4112bc7b862c2b39535b5ba77e2852c48bbc",
     "metadata_sha256": {
-      "gradle.properties": "8d75e6dd574c8a6b6875601c1ad6270ad33ee4f22b05abc732dd0b5978d6ee52",
-      "gradle/libs.versions.toml": "b6c97a785cdd3b9bbda1a4f39abbd645c45832feb4f54fc1e1b32a772d9ef397",
+      "gradle.properties": "c58e3a7d4abf969086f4a27962c68236c3ca338c2ca36f12ac08d520ff731fc9",
+      "gradle/libs.versions.toml": "3c8c944c87aa7aa44011185e780404ba597e528c2110f48e8f7b4446d653e01a",
       "build-logic/src/main/kotlin/BuildInfo.kt": "b12d633e667a276a17e11d5090b910240e5761fc2098d49c4ddd7e157023d4dc",
       "pkl-tools/pkl-tools.gradle.kts": "199e12e462fdedc8b8b7d1e6628e77c9e5eacae16d7ae41e59ce09c0275d2124",
       "LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
@@ -16,11 +16,11 @@
     }
   },
   "artifact": {
-    "coordinate": "org.pkl-lang:pkl-tools:0.33.1",
-    "filename": "pkl-tools-0.33.1.jar",
-    "url": "https://repo.maven.apache.org/maven2/org/pkl-lang/pkl-tools/0.33.1/pkl-tools-0.33.1.jar",
-    "sha256": "00b5f2c6dfcf4f685aa2339c0b29b79e4df738eb7ef5f874996dc55f9da96f7d",
-    "commit_id": "98b6f96",
+    "coordinate": "org.pkl-lang:pkl-tools:0.33.2",
+    "filename": "pkl-tools-0.33.2.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/pkl-lang/pkl-tools/0.33.2/pkl-tools-0.33.2.jar",
+    "sha256": "dc821a7c7fbc1be62a31f92267f6a89674ee9e02a818d3b85dc5f46052f33991",
+    "commit_id": "450a411",
     "build": "Official upstream shaded JVM publication; not rebuilt locally",
     "license": "Apache-2.0, with bundled dependencies covered by upstream THIRD-PARTY-NOTICES.txt"
   },
@@ -86,25 +86,25 @@
     "truffle_runtime_name": "GraalVM CE"
   },
   "native_image": {
-    "policy": "Official Apple Pkl 0.33.1 prebuilt native-image CLI executables (pkl and pkldoc); exact release URL, byte size, and SHA-256 pin per platform; primary <= 1.00x execution time and peak RSS baseline for all CLI, server, and pkldoc workloads. No local native-image rebuild.",
+    "policy": "Official Apple Pkl 0.33.2 prebuilt native-image CLI executables (pkl and pkldoc); exact release URL, byte size, and SHA-256 pin per platform; primary <= 1.00x execution time and peak RSS baseline for all CLI, server, and pkldoc workloads. No local native-image rebuild.",
     "license": "Apache-2.0, with bundled GraalVM/JDK components covered by upstream THIRD-PARTY-NOTICES.txt",
     "distributions": {
       "Darwin-arm64": {
-        "cache_subdir": "native-image-0.33.1",
+        "cache_subdir": "native-image-0.33.2",
         "pkl": {
           "filename": "pkl-macos-aarch64",
-          "url": "https://github.com/apple/pkl/releases/download/0.33.1/pkl-macos-aarch64",
-          "bytes": 88477504,
-          "sha256": "6f93ddf6524a5771bd4b6ebde11010c6dfee8e3a8906ffebaa8f52f8a0ba16b7",
-          "version_prefix": "Pkl 0.33.1 (",
+          "url": "https://github.com/apple/pkl/releases/download/0.33.2/pkl-macos-aarch64",
+          "bytes": 88494016,
+          "sha256": "7f9856933d5008707f784f799c9cb06cd2b7c9f154b53354b1b8a43a28dcf636",
+          "version_prefix": "Pkl 0.33.2 (",
           "version_suffix": ", native)\n"
         },
         "pkldoc": {
           "filename": "pkldoc-macos-aarch64",
-          "url": "https://github.com/apple/pkl/releases/download/0.33.1/pkldoc-macos-aarch64",
-          "bytes": 86094552,
-          "sha256": "9b755c4f58ddeb6853741c58f5cdc088f509d664bb89e5519389d0dcf0398f9d",
-          "version_prefix": "pkldoc 0.33.1 (",
+          "url": "https://github.com/apple/pkl/releases/download/0.33.2/pkldoc-macos-aarch64",
+          "bytes": 86094568,
+          "sha256": "cc875b2f0fc868f47285f8059ebbc611466885050e481bae5b53b53e95081f1a",
+          "version_prefix": "pkldoc 0.33.2 (",
           "version_suffix": ", native)\n"
         }
       }

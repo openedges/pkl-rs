@@ -1,4 +1,4 @@
-//! WebAssembly bindings for Apple Pkl 0.33.1; all evaluation and lifecycle state lives in pkl-runtime.
+//! WebAssembly bindings for Apple Pkl 0.33.2; all evaluation and lifecycle state lives in pkl-runtime.
 use js_sys::{JsString, Uint8Array};
 use pkl_runtime::{
     probe,

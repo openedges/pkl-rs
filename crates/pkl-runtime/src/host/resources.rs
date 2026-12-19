@@ -201,8 +201,16 @@ pub(crate) fn configured_read(
         scheme,
         "prop" | "env" | "file" | "modulepath" | "package" | "projectpackage" | "https"
     ) {
+        // Without a registered reader Java treats the scheme as non-hierarchical.
+        let resource = if scheme == "http" {
+            uri.text
+        } else {
+            let resolved =
+                ResourceUri::from_authored(&request.uri)?.resolve(request.module_uri.as_ref())?;
+            crate::host::security::normalize_security_uri(&resolved.text, false)
+        };
         return Err(RuntimeError::host_language(PklString::from("Refusing to read resource `")
-            .concat(&uri.text).concat(&"` because it does not match any entry in the resource allowlist (`--allowed-resources`).".into())));
+            .concat(&resource).concat(&"` because it does not match any entry in the resource allowlist (`--allowed-resources`).".into())));
     }
     // ResourceManager.read checks the resource allowlist first. FileResource
     // then validates the decoded scheme-specific part before resolveSecurePath
@@ -444,7 +452,7 @@ pub(crate) fn infer_module_name(
         return Ok(basename(
             &text
                 .entire()
-                .rsplit_once("!")
+                .split_once("!/")
                 .map_or(text.entire(), |(_, path)| path)
                 .to_pkl_string(),
         ));

@@ -6,6 +6,16 @@ This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ## [Unreleased]
 
+### Pkl 0.33.2
+
+- Target [Apple Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2) across Rust, CLI, N-API and Wasm. Refresh the embedded standard library and Java and native reference pins.
+- **Breaking change** — `pkl.reflect#Module.uri` percent-encodes non-ASCII characters. Existing escapes are preserved.
+- Apply the allowlist to both a JAR entry and its archive. Verify archive containment under `rootDir` on the native host. Keep netrc macro comments inside the macro.
+- Correct typed default caching, collection constraint evaluation, constraint diagnostics, minimum signed YAML integers and rendering of maps with only omitted values.
+- Preserve empty shell arguments, return `null` on semantic version overflow and link CLI help to the minor-version documentation.
+- Add [regression coverage and local verification](reports/m7/pkl-0.33.2.md) for the patch including generic calls in generators, nested generator bindings and trailing split fields.
+- Fix structural collection keys, inherited member order, alias and abstract method diagnostics, and variable-length regex lookbehind. Reduce allocation during Map conversion and typed rendering. See the [follow-up comparisons](reports/m7/0.33.2-follow-up.md).
+
 ## [0.33.1] — 2026-12-02
 
 Compatibility baseline upgrade targeting **Apple Pkl `0.33.1`** across all workspace crates (`0.33.1`), `pkl`/`pkldoc` binaries, `@openedges/pkl-wasm`, and `@openedges/pkl-napi`.

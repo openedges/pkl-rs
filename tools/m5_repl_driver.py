@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Deterministic pipe + POSIX PTY transcript driver for M5 Lane 2 (`pkl repl`).
 
-Runs pinned Java 0.32.0 (`org.pkl.cli.Main repl`) and Rust (`pkl repl`) under
+Runs pinned Java (`org.pkl.cli.Main repl`) and Rust (`pkl repl`) under
 identical pipe or real POSIX PTY conditions (`pty.openpty()`, `TIOCSCTTY`,
 80x24 `TIOCSWINSZ`, `TERM=dumb`, separate `stderr=PIPE`) and captures exact raw
 bytes with zero normalization or whitespace trimming.

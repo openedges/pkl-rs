@@ -2569,7 +2569,7 @@ impl<'a> Resolver<'a> {
     fn receiver_const(&self, receiver: &Expr) -> bool {
         let receiver = receiver.unparenthesized();
         match receiver.kind {
-            ExprKind::Module => self.const_level != ConstLevel::None,
+            ExprKind::Module => self.const_level != ConstLevel::None && self.in_type_alias == 0,
             ExprKind::This if self.is_custom_this_scope() => false,
             ExprKind::This | ExprKind::Super => {
                 self.const_level == ConstLevel::All && self.const_scope_count() == 0

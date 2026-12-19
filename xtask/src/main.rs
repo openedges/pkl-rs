@@ -378,7 +378,7 @@ mod tests {
                 fs::create_dir_all(&checkout).unwrap();
                 git(&checkout, &["init", "--quiet"]).unwrap();
                 if name == "pkl" {
-                    fs::write(checkout.join("gradle.properties"), "version=0.33.1\n").unwrap();
+                    fs::write(checkout.join("gradle.properties"), "version=0.33.2\n").unwrap();
                 } else {
                     fs::create_dir(checkout.join("gradle")).unwrap();
                     fs::write(
@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn lock_rejects_missing_duplicate_unknown_and_invalid_fields() {
-        assert_eq!(parse_lock(LOCK).unwrap()["baseline.pkl"], "0.33.1");
+        assert_eq!(parse_lock(LOCK).unwrap()["baseline.pkl"], "0.33.2");
         for (contents, expected) in [
             (LOCK.replace("schema=1\n", ""), "missing key schema"),
             (format!("{LOCK}\nschema=1\n"), "duplicate key schema"),
@@ -456,7 +456,7 @@ mod tests {
             (LOCK.replace("schema=1", "schema=2"), "schema: expected"),
             (LOCK.replace("schema=1", "schema"), "expected key=value"),
             (
-                LOCK.replace("pkl.version=0.33.1", "pkl.version=0.31.0"),
+                LOCK.replace("pkl.version=0.33.2", "pkl.version=0.31.0"),
                 "pkl.version: expected",
             ),
             (
@@ -471,7 +471,7 @@ mod tests {
                 "pkl path: expected",
             ),
             (
-                LOCK.replace("98b6f96b697292a9aadfb7632e1892efa838a12b", "98b6f96"),
+                LOCK.replace("450a4112bc7b862c2b39535b5ba77e2852c48bbc", "450a411"),
                 "full lowercase Git SHA-1",
             ),
         ] {
@@ -482,21 +482,21 @@ mod tests {
 
     #[test]
     fn pantry_compatible_version_validates_semver_and_ordering() {
-        assert!(verify_pantry_compatible_version("0.33.0", "0.33.1").is_ok());
-        assert!(verify_pantry_compatible_version("0.33.1", "0.33.1").is_ok());
+        assert!(verify_pantry_compatible_version("0.33.0", "0.33.2").is_ok());
+        assert!(verify_pantry_compatible_version("0.33.2", "0.33.2").is_ok());
 
         for (pantry, baseline, expected) in [
-            ("0.33.2", "0.33.1", "expected 0.33.x with patch <= 1"),
-            ("1.33.0", "0.33.1", "expected 0.33.x with patch <= 1"),
-            ("0.31.0", "0.33.1", "expected 0.33.x with patch <= 1"),
-            ("0.33.0-rc.1", "0.33.1", "expected major.minor.patch"),
-            ("0.33", "0.33.1", "expected major.minor.patch"),
-            ("0.33.0.1", "0.33.1", "expected major.minor.patch"),
-            ("+0.+33.+0", "0.33.1", "expected major.minor.patch"),
-            ("00.033.00", "0.33.1", "expected major.minor.patch"),
-            ("0.033.0", "0.33.1", "expected major.minor.patch"),
-            ("0.33.+0", "0.33.1", "expected major.minor.patch"),
-            ("0.33.0", "0.33.1-rc.1", "expected major.minor.patch"),
+            ("0.33.3", "0.33.2", "expected 0.33.x with patch <= 2"),
+            ("1.33.0", "0.33.2", "expected 0.33.x with patch <= 2"),
+            ("0.31.0", "0.33.2", "expected 0.33.x with patch <= 2"),
+            ("0.33.0-rc.1", "0.33.2", "expected major.minor.patch"),
+            ("0.33", "0.33.2", "expected major.minor.patch"),
+            ("0.33.0.1", "0.33.2", "expected major.minor.patch"),
+            ("+0.+33.+0", "0.33.2", "expected major.minor.patch"),
+            ("00.033.00", "0.33.2", "expected major.minor.patch"),
+            ("0.033.0", "0.33.2", "expected major.minor.patch"),
+            ("0.33.+0", "0.33.2", "expected major.minor.patch"),
+            ("0.33.0", "0.33.2-rc.1", "expected major.minor.patch"),
         ] {
             let error = verify_pantry_compatible_version(pantry, baseline).unwrap_err();
             assert!(
@@ -509,7 +509,7 @@ mod tests {
     #[test]
     fn verifies_staged_submodules_before_initial_parent_commit() {
         let fixture = Fixture::new();
-        assert_eq!(verify(&fixture.0).unwrap(), "0.33.1");
+        assert_eq!(verify(&fixture.0).unwrap(), "0.33.2");
         let build = fixture.0.join("external/pkl/build");
         fs::create_dir(&build).unwrap();
         fs::write(build.join("output.txt"), "ignored output").unwrap();

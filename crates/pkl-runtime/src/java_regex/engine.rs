@@ -74,7 +74,7 @@ fn pattern_max_length(p: &Pattern) -> Option<usize> {
 
 #[inline]
 fn pattern_java_max(p: &Pattern) -> i32 {
-    p.meta.java_max
+    p.meta.java_max.expect("parser validated lookbehind bound")
 }
 
 fn single_char_lowercase(c: u32) -> Option<u32> {
