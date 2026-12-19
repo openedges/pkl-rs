@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 use crate::value::Value;
 
-const VEC_SHIFT: u32 = 5;
-const VEC_WIDTH: usize = 1 << VEC_SHIFT; // 32
+// Each persistent append copies the last leaf. Keep it small for key/value pairs.
+const VEC_SHIFT: u32 = 3;
+const VEC_WIDTH: usize = 1 << VEC_SHIFT;
 const VEC_MASK: usize = VEC_WIDTH - 1;
 
 #[derive(Clone, Debug)]
@@ -56,18 +57,6 @@ impl<T: Clone> VecNode<T> {
         }
     }
 
-    fn set_at(&mut self, level: u32, index: usize, value: T) {
-        match self {
-            Self::Leaf(items) => {
-                items[index & VEC_MASK] = value;
-            }
-            Self::Branch(children) => {
-                let child_idx = (index >> level) & VEC_MASK;
-                Arc::make_mut(&mut children[child_idx]).set_at(level - VEC_SHIFT, index, value);
-            }
-        }
-    }
-
     fn update_at(&mut self, level: u32, index: usize, f: impl FnOnce(&mut T)) {
         match self {
             Self::Leaf(items) => {
@@ -81,24 +70,7 @@ impl<T: Clone> VecNode<T> {
     }
 }
 
-impl<T> VecNode<T> {
-    fn for_each(&self, f: &mut impl FnMut(&T)) {
-        match self {
-            Self::Leaf(items) => {
-                for item in items {
-                    f(item);
-                }
-            }
-            Self::Branch(children) => {
-                for child in children {
-                    child.for_each(f);
-                }
-            }
-        }
-    }
-}
-
-/// 32-way branching persistent vector with O(1) `Clone` and O(log32 N) `push`/`get`/`set`.
+/// The slot vector is independent of Paguro's 32-way hash routing.
 #[derive(Clone, Debug)]
 pub struct PersistentVec<T> {
     root: Option<Arc<VecNode<T>>>,
@@ -133,6 +105,11 @@ impl<T> PersistentVec<T> {
 
     #[inline]
     pub fn get(&self, index: usize) -> Option<&T> {
+        self.leaf(index)?.get(index & VEC_MASK)
+    }
+
+    #[inline]
+    fn leaf(&self, index: usize) -> Option<&[T]> {
         if index >= self.len {
             return None;
         }
@@ -140,7 +117,7 @@ impl<T> PersistentVec<T> {
         let mut level = self.shift;
         loop {
             match node {
-                VecNode::Leaf(items) => return items.get(index & VEC_MASK),
+                VecNode::Leaf(items) => return Some(items),
                 VecNode::Branch(children) => {
                     let child_idx = (index >> level) & VEC_MASK;
                     node = children.get(child_idx)?.as_ref();
@@ -151,14 +128,10 @@ impl<T> PersistentVec<T> {
     }
 
     #[inline]
-    pub fn iter(&self) -> PersistentVecIter<'_, T> {
-        PersistentVecIter::new(self.root.as_deref(), self.len)
-    }
-
-    pub fn for_each(&self, mut f: impl FnMut(&T)) {
-        if let Some(root) = self.root.as_deref() {
-            root.for_each(&mut f);
-        }
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        (0..self.len)
+            .step_by(VEC_WIDTH)
+            .flat_map(|start| self.leaf(start).expect("dense persistent vector"))
     }
 }
 
@@ -191,26 +164,17 @@ impl<T: Clone> PersistentVec<T> {
         }
     }
 
-    #[allow(dead_code)]
-    pub fn set(&mut self, index: usize, value: T) {
-        assert!(index < self.len, "PersistentVec::set out of bounds");
-        let root = self.root.as_mut().expect("non-empty root");
-        Arc::make_mut(root).set_at(self.shift, index, value);
-    }
-
     pub fn update(&mut self, index: usize, f: impl FnOnce(&mut T)) {
         assert!(index < self.len, "PersistentVec::update out of bounds");
         let root = self.root.as_mut().expect("non-empty root");
         Arc::make_mut(root).update_at(self.shift, index, f);
     }
 
-    pub fn from_vec(items: Vec<T>) -> Self {
-        if items.is_empty() {
+    fn from_items(len: usize, mut iter: impl Iterator<Item = T>) -> Self {
+        if len == 0 {
             return Self::new();
         }
-        let len = items.len();
         let mut nodes: Vec<Arc<VecNode<T>>> = Vec::with_capacity(len.div_ceil(VEC_WIDTH));
-        let mut iter = items.into_iter();
         loop {
             let chunk: Vec<T> = iter.by_ref().take(VEC_WIDTH).collect();
             if chunk.is_empty() {
@@ -239,86 +203,6 @@ impl<T: Clone> PersistentVec<T> {
         }
     }
 }
-
-pub(crate) struct PersistentVecIter<'a, T> {
-    stack: [(&'a [Arc<VecNode<T>>], usize); 8],
-    depth: usize,
-    leaf: &'a [T],
-    leaf_idx: usize,
-    remaining: usize,
-}
-
-impl<'a, T> PersistentVecIter<'a, T> {
-    fn new(root: Option<&'a VecNode<T>>, len: usize) -> Self {
-        let mut iter = Self {
-            stack: [(&[], 0); 8],
-            depth: 0,
-            leaf: &[],
-            leaf_idx: 0,
-            remaining: len,
-        };
-        if let Some(node) = root {
-            iter.descend(node);
-        }
-        iter
-    }
-
-    fn descend(&mut self, mut node: &'a VecNode<T>) {
-        loop {
-            match node {
-                VecNode::Leaf(items) => {
-                    self.leaf = items;
-                    self.leaf_idx = 0;
-                    return;
-                }
-                VecNode::Branch(children) => {
-                    debug_assert!(!children.is_empty());
-                    self.stack[self.depth] = (children.as_slice(), 1);
-                    self.depth += 1;
-                    node = children[0].as_ref();
-                }
-            }
-        }
-    }
-}
-
-impl<'a, T> Iterator for PersistentVecIter<'a, T> {
-    type Item = &'a T;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.leaf_idx < self.leaf.len() {
-            let item = &self.leaf[self.leaf_idx];
-            self.leaf_idx += 1;
-            self.remaining -= 1;
-            return Some(item);
-        }
-        while self.depth > 0 {
-            let top = &mut self.stack[self.depth - 1];
-            if top.1 < top.0.len() {
-                let next_node = top.0[top.1].as_ref();
-                top.1 += 1;
-                self.descend(next_node);
-                if self.leaf_idx < self.leaf.len() {
-                    let item = &self.leaf[self.leaf_idx];
-                    self.leaf_idx += 1;
-                    self.remaining -= 1;
-                    return Some(item);
-                }
-            } else {
-                self.depth -= 1;
-            }
-        }
-        None
-    }
-
-    #[inline]
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        (self.remaining, Some(self.remaining))
-    }
-}
-
-impl<T> ExactSizeIterator for PersistentVecIter<'_, T> {}
 
 #[derive(Clone, Debug)]
 pub struct PersistentMapEntry {
@@ -700,25 +584,19 @@ impl Node {
         }
     }
 
-    fn shift_after_removed(&mut self, removed: usize) {
+    fn remap_slots(&mut self, slot: impl Fn(usize) -> usize + Copy) {
         match self {
             Self::Empty => (),
             Self::Collision { indices, .. } => {
                 for index in indices.iter_mut() {
-                    if *index > removed {
-                        *index -= 1;
-                    }
+                    *index = slot(*index);
                 }
             }
             Self::Bitmap { children, .. } => {
                 for branch in children.iter_mut() {
                     match branch {
-                        Branch::Leaf(index) => {
-                            if *index > removed {
-                                *index -= 1;
-                            }
-                        }
-                        Branch::Node(child) => Arc::make_mut(child).shift_after_removed(removed),
+                        Branch::Leaf(index) => *index = slot(*index),
+                        Branch::Node(child) => Arc::make_mut(child).remap_slots(slot),
                     }
                 }
             }
@@ -730,16 +608,16 @@ impl Node {
 pub struct MapIndex {
     root: Option<Arc<Node>>,
     length: usize,
-    insertion_order: PersistentVec<usize>,
     identity_dependent: bool,
+    pub(crate) prepend_next: bool,
     entries: PersistentVec<PersistentMapEntry>,
 }
 
 pub(crate) static EMPTY: MapIndex = MapIndex {
     root: None,
     length: 0,
-    insertion_order: PersistentVec::new(),
     identity_dependent: false,
+    prepend_next: false,
     entries: PersistentVec::new(),
 };
 
@@ -749,9 +627,11 @@ impl MapIndex {
         self.length
     }
 
+    // Map entries and Set values are appended and compacted in slot order.
+    // Only a divergent Map order needs ObjectCold::map_key_order.
     #[inline]
-    pub(crate) fn insertion_order(&self) -> &PersistentVec<usize> {
-        &self.insertion_order
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &PersistentMapEntry> {
+        self.entries.iter()
     }
 
     #[inline]
@@ -762,11 +642,6 @@ impl MapIndex {
     #[inline]
     pub(crate) fn entries_len(&self) -> usize {
         self.entries.len()
-    }
-
-    #[inline]
-    pub(crate) fn for_each_entry(&self, f: impl FnMut(&PersistentMapEntry)) {
-        self.entries.for_each(f);
     }
 
     pub(crate) fn set_entry_value(&mut self, slot: usize, value: Value) {
@@ -806,18 +681,16 @@ impl MapIndex {
     pub(crate) fn insert_lazy<E>(
         &mut self,
         new_hash: Option<i32>,
-        append_order: bool,
-        mut hash_of: impl FnMut(usize) -> Result<Option<i32>, E>,
+        mut hash_of: impl FnMut(usize, &PersistentVec<PersistentMapEntry>) -> Result<Option<i32>, E>,
     ) -> Result<(), E> {
         let index = self.length;
         self.length += 1;
-        if append_order {
-            self.insertion_order.push(index);
-        }
         if let Some(hash) = new_hash {
             if !self.identity_dependent {
                 let root = self.root.get_or_insert_with(|| Arc::new(Node::Empty));
-                if !Arc::make_mut(root).insert_lazy(index, hash, 0, &mut hash_of)? {
+                if !Arc::make_mut(root)
+                    .insert_lazy(index, hash, 0, &mut |slot| hash_of(slot, &self.entries))?
+                {
                     self.identity_dependent = true;
                 }
             }
@@ -827,40 +700,35 @@ impl MapIndex {
         Ok(())
     }
 
-    /// Structurally shared O(log32 N) insertion of a strict `Map` entry,
+    /// Structurally shared append of a strict `Map` entry,
     /// keeping `entries` synchronized with trie slots while computing existing
     /// key hashes directly from `&self.entries` without borrowing `Heap` mutably.
     pub(crate) fn insert_map_entry<E>(
         &mut self,
         new_hash: Option<i32>,
-        append_order: bool,
         key: Value,
         value: Value,
         mut hash_key: impl FnMut(&Value) -> Result<Option<i32>, E>,
-    ) -> Result<usize, E> {
-        let index = self.length;
-        self.length += 1;
-        if append_order {
-            self.insertion_order.push(index);
-        }
-        if let Some(hash) = new_hash {
-            if !self.identity_dependent {
-                let entries_ref = &self.entries;
-                let root = self.root.get_or_insert_with(|| Arc::new(Node::Empty));
-                if !Arc::make_mut(root).insert_lazy(index, hash, 0, &mut |slot| {
-                    let existing = entries_ref
-                        .get(slot)
-                        .expect("strict Map trie slot within persistent entries");
-                    hash_key(&existing.key)
-                })? {
-                    self.identity_dependent = true;
-                }
+    ) -> Result<(), E> {
+        self.insert_lazy(new_hash, |slot, entries| {
+            let entry = entries
+                .get(slot)
+                .expect("strict Map trie slot within persistent entries");
+            hash_key(&entry.key)
+        })?;
+        let entry = PersistentMapEntry { key, value };
+        if std::mem::take(&mut self.prepend_next) {
+            // After a tree join, move the new slot to the front once. Subsequent
+            // appends share the compacted vector and need no separate order list.
+            if let Some(root) = &mut self.root {
+                Arc::make_mut(root).remap_slots(|i| if i + 1 == self.length { 0 } else { i + 1 });
             }
+            let entries = std::iter::once(entry).chain(self.entries.iter().cloned());
+            self.entries = PersistentVec::from_items(self.length, entries);
         } else {
-            self.identity_dependent = true;
+            self.entries.push(entry);
         }
-        self.entries.push(PersistentMapEntry { key, value });
-        Ok(index)
+        Ok(())
     }
 
     pub(crate) fn ordered(&self) -> Vec<usize> {
@@ -904,23 +772,16 @@ impl MapIndex {
                 root_mut.remove_matched(hash.expect("routed hash"), 0, removed),
                 "matched key"
             );
-            root_mut.shift_after_removed(removed);
+            root_mut.remap_slots(|i| i - usize::from(i > removed));
         }
-        let mut next_order = Vec::with_capacity(result.insertion_order.len());
-        for &index in result.insertion_order.iter() {
-            if index != removed {
-                next_order.push(if index > removed { index - 1 } else { index });
-            }
-        }
-        result.insertion_order = PersistentVec::from_vec(next_order);
         if !result.entries.is_empty() {
-            let mut next_entries = Vec::with_capacity(result.entries.len().saturating_sub(1));
-            for (idx, entry) in result.entries.iter().enumerate() {
-                if idx != removed {
-                    next_entries.push(entry.clone());
-                }
-            }
-            result.entries = PersistentVec::from_vec(next_entries);
+            let kept = self
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != removed)
+                .map(|(_, entry)| entry.clone());
+            result.entries = PersistentVec::from_items(result.length, kept);
         }
         result
     }

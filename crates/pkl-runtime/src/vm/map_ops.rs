@@ -150,70 +150,13 @@ impl Vm {
         match operation {
             Operation::Remove => unreachable!(),
             Operation::PutContains => {
-                if matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_))
-                    && let Ok(old) = self.heap.get(source)
-                    && old.collection_kind == CollectionKind::Map
-                    && old.parent.is_none()
-                    && !old.has_object_collection_key
-                    && old.map_key_order().is_none()
-                    && let Ok(key_hash) = equality::java_hash_on_heap(&self.heap, &key)
-                {
-                    let old_len = old.length;
-                    let replacing = {
-                        let map_index = old.map_index();
-                        map_index.assoc_candidates(key_hash).find(|slot| {
-                            map_index
-                                .entry(*slot)
-                                .is_some_and(|e| equality::same_key(&self.heap, &key, &e.key))
-                        })
-                    };
-                    let mut map_index = old.map_index.clone().unwrap_or_default();
-                    let key_is_str = matches!(key, Value::String(_));
-                    let val_is_str = matches!(value, Value::String(_));
-                    let val_is_int = matches!(value, Value::Int(_));
-                    let new_len = if let Some(slot) = replacing {
-                        map_index.set_entry_value(slot, value);
-                        old_len
-                    } else {
-                        map_index.insert_map_entry(key_hash, true, key, value, |existing_key| {
-                            equality::java_hash_on_heap(&self.heap, existing_key)
-                        })?;
-                        map_index.insertion_order().len()
-                    };
-                    let target = self.heap.allocate(Object {
-                        collection_kind: CollectionKind::Map,
-                        length: new_len,
-                        has_object_collection_key: false,
-                        map_index: Some(map_index),
-                        ..Default::default()
-                    });
-                    if key_is_str && self.verified_strict_collections.len() < 16384 {
-                        if old_len == 0
-                            || self
-                                .verified_strict_collections
-                                .contains_key(&(source, FastStrictTypeKey::MapStrAny))
-                        {
-                            self.verified_strict_collections
-                                .insert((target, FastStrictTypeKey::MapStrAny), ());
-                        }
-                        if val_is_str
-                            && (old_len == 0
-                                || self
-                                    .verified_strict_collections
-                                    .contains_key(&(source, FastStrictTypeKey::MapStrStr)))
-                        {
-                            self.verified_strict_collections
-                                .insert((target, FastStrictTypeKey::MapStrStr), ());
-                        } else if val_is_int
-                            && (old_len == 0
-                                || self
-                                    .verified_strict_collections
-                                    .contains_key(&(source, FastStrictTypeKey::MapStrInt)))
-                        {
-                            self.verified_strict_collections
-                                .insert((target, FastStrictTypeKey::MapStrInt), ());
-                        }
-                    }
+                if let Some(target) = fast_map_put(
+                    &mut self.heap,
+                    &mut self.verified_strict_collections,
+                    source,
+                    &key,
+                    &value,
+                )? {
                     self.stack.push(Value::Object(target));
                     let frame = self.frames.last_mut().unwrap();
                     frame.pc = self.program.blocks[frame.block].len() - 1;
@@ -279,15 +222,19 @@ impl Vm {
     ) -> Result<ObjectId, RuntimeError> {
         let old = self.heap.get(source)?;
         let preserve_implicit_order = old.map_key_order().is_none()
-            && removed.is_some_and(|(slot, _)| {
-                old.map_index().insertion_order().get(order_position) == Some(&slot)
-            });
-        let map_index = match removed {
+            && removed.is_some_and(|(slot, _)| order_position == slot);
+        let mut map_index = match removed {
             Some((slot, hash)) => old.map_index().without_matched(hash, slot),
             None => old.map_index().clone(),
         };
+        // Pkl's RrbTree.without joins two trees when both sides exceed
+        // MAX_NODE_LENGTH. join leaves an empty focus at index zero, so
+        // the first new key goes there even after intervening replacements.
+        const MAX_NODE_LENGTH: usize = (32 + 1) * 4 / 3;
+        map_index.prepend_next =
+            order_position > MAX_NODE_LENGTH && old.length - order_position - 1 > MAX_NODE_LENGTH;
         let (length, map_key_order) = if preserve_implicit_order {
-            (map_index.insertion_order().len(), None)
+            (map_index.len(), None)
         } else {
             let mut order = collections::ordered_members(&self.heap, source)?;
             order.remove(order_position);
@@ -306,14 +253,10 @@ impl Vm {
             let len = order.len();
             (len, Some(Box::new(order)))
         };
-        let mut has_object_collection_key = false;
-        if old.has_object_collection_key {
-            map_index.for_each_entry(|entry| {
-                if matches!(entry.key, Value::Object(_)) {
-                    has_object_collection_key = true;
-                }
-            });
-        }
+        let has_object_collection_key = old.has_object_collection_key
+            && map_index
+                .entries()
+                .any(|entry| matches!(entry.key, Value::Object(_)));
         let target = self.heap.allocate(Object {
             collection_kind: CollectionKind::Map,
             length,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare bounded Java/Rust lifecycle protocol bytes; retain full diagnostic gaps."""
+"""Compare Pkl lifecycle protocol bytes and full diagnostic messages."""
 import argparse
 from datetime import datetime, timezone
 import json
@@ -153,7 +153,7 @@ def execute(output):
     report = {"schema": 1, "timestamp_utc": datetime.now(timezone.utc).isoformat(),
               "scope": "bounded lifecycle protocol: failed member retry, successful member memoization, first-error order, same-evaluator callback reentry, shared object/cache, outer resumption, idempotent close and post-close rejection",
               "limitations": ["protocol bytes are not full Java diagnostics or public API compatibility",
-                              "Java parses the Pkl fixtures; Rust uses explicit bytecode translations checked against exact fixture bytes, not frontend read(...) lowering",
+                              "Both evaluators parse the original sources. Exception class names are retained separately from diagnostic bytes.",
                               "reentry uses a prewarmed resource: a new nested Java resource read inside an outer read can raise ConcurrentModificationException; that unsupported upstream edge is outside this successful protocol",
                               "native bounded VM/Host only; not browser/Node lifecycle parity",
                               "no performance or long-session memory claim"],
@@ -246,11 +246,13 @@ def main():
     args = parser.parse_args()
     try:
         report = check_report(args.check_report.resolve()) if args.check_report else execute(args.output.resolve())
+        mismatches = sum(not error["raw_equal"] for row in report["cases"]
+                         for error in row["observations"]["diagnostics"])
         print(json.dumps({"protocol_matches": len(report["cases"]),
-                          "full_diagnostic_mismatches": sum(not error["raw_equal"] for row in report["cases"]
-                                                            for error in row["observations"]["diagnostics"]),
+                          "full_diagnostic_mismatches": mismatches,
                           "compatibility_complete": False}))
-        return 0
+        # Retain the ability to verify historical evidence with known diagnostic gaps.
+        return 1 if args.output and mismatches else 0
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, oracle.OracleError) as error:
         print(f"m1 lifecycle: {error}", file=sys.stderr)
         return 1

@@ -3158,37 +3158,6 @@ enum FastObjectKind<'a> {
     },
 }
 
-#[cfg_attr(not(target_arch = "wasm32"), inline(always))]
-#[cfg_attr(target_arch = "wasm32", inline(never))]
-fn fast_lookup_member_cached<'a>(
-    obj: &'a Object,
-    name: &PklString,
-    entry: bool,
-) -> Option<&'a Value> {
-    if obj.cache_index.is_rehash_incomplete() {
-        return None;
-    }
-    if obj.cache_map.is_empty() && !obj.has_evaluating_keys() {
-        for slot in obj.cache_slots.iter().rev() {
-            if slot.key.entry == entry
-                && !slot.key.method
-                && slot.key.owner.is_none()
-                && slot.key.name == *name
-            {
-                return Some(&slot.value);
-            }
-        }
-        return None;
-    }
-    let key = CacheKey {
-        entry,
-        owner: None,
-        name: name.clone(),
-        method: false,
-    };
-    obj.cache_get_completed(&key)
-}
-
 #[inline]
 fn push_indent_str(buf: &mut String, indent: &str, depth: usize) {
     if depth == 0 || indent.is_empty() {
@@ -3780,11 +3749,12 @@ impl Vm {
         {
             return Ok(false);
         }
-        let mut chain = [id; 16];
-        let mut chain_len = 0usize;
+        // Shared member lists keep declarations alive across mutable evaluations.
+        let mut chain = Vec::with_capacity(4);
+        let mut prefix_len = None;
         let mut cur = Some(id);
         while let Some(anc_id) = cur {
-            if chain_len >= chain.len() || chain[..chain_len].contains(&anc_id) {
+            if chain.len() == 16 || chain.iter().any(|(owner, _)| *owner == anc_id) {
                 return Ok(false);
             }
             let Some(anc) = self.heap.get_fast(anc_id) else {
@@ -3796,29 +3766,19 @@ impl Vm {
             {
                 return Ok(false);
             }
-            chain[chain_len] = anc_id;
-            chain_len += 1;
+            if prefix_len.is_none() && collections::is_canonical_object_root(anc) {
+                prefix_len = Some(chain.len());
+            }
+            chain.push((anc_id, anc.members.clone()));
             cur = anc.parent;
         }
-        let mut prefix_len = 0usize;
-        for &anc_id in &chain[..chain_len] {
-            let Some(anc) = self.heap.get_fast(anc_id) else {
-                return Ok(false);
-            };
-            if collections::is_canonical_object_root(anc) {
-                break;
-            }
-            prefix_len += 1;
-        }
+        chain.truncate(prefix_len.unwrap_or(chain.len()));
         // Walk parent-to-child so a subclass `hidden` property hides only its own
         // declaration and descendants without erasing a superclass's visible property.
         let mut ancestor_hidden: Vec<&PklString> = Vec::new();
-        let mut visible: Vec<(ObjectId, &Member)> = Vec::new();
-        for &anc_id in chain[..prefix_len].iter().rev() {
-            let Some(anc) = self.heap.get_fast(anc_id) else {
-                return Ok(false);
-            };
-            for m in anc.members.iter() {
+        let mut visible: Vec<(ObjectId, &Member)> = Vec::with_capacity(obj.members.len());
+        for (anc_id, members) in chain.iter().rev() {
+            for m in members.iter() {
                 if m.local || m.method || m.entry {
                     continue;
                 }
@@ -3835,32 +3795,26 @@ impl Vm {
                     continue;
                 }
                 if let Some(entry) = visible.iter_mut().find(|(_, prev)| prev.name == m.name) {
-                    *entry = (anc_id, m);
+                    *entry = (*anc_id, m);
                 } else {
-                    visible.push((anc_id, m));
+                    visible.push((*anc_id, m));
                 }
             }
         }
-        let mut to_force: Vec<(ObjectId, Member)> = Vec::new();
-        let mut nested_children: Vec<ObjectId> = Vec::new();
-        {
-            let Some(recv_obj) = self.heap.get_fast(id) else {
-                return Ok(false);
+        let mut nested_children = Vec::new();
+        visible.retain(|(_, member)| {
+            let Some(cached) = fast_lookup_member_cached(obj, &member.name, false) else {
+                return true;
             };
-            for (owner_id, member) in visible {
-                if let Some(cached) = fast_lookup_member_cached(recv_obj, &member.name, false) {
-                    if let Value::Object(child_id) = cached
-                        && *child_id != id
-                    {
-                        nested_children.push(*child_id);
-                    }
-                } else {
-                    to_force.push((owner_id, member.clone()));
-                }
+            if let Value::Object(child_id) = cached
+                && *child_id != id
+            {
+                nested_children.push(*child_id);
             }
-        }
-        for (owner_id, member) in to_force {
-            let Some(val) = self.try_force_trivial_property_sync(id, owner_id, &member)? else {
+            false
+        });
+        for (owner_id, member) in visible {
+            let Some(val) = self.try_force_trivial_property_sync(id, owner_id, member)? else {
                 return Ok(false);
             };
             if let Value::Object(child_id) = val
@@ -3898,10 +3852,8 @@ impl Vm {
         {
             let map_index = self.heap.get_mut(id).ok()?.map_index.as_mut()?;
             for &hash in &hashes {
-                let Ok(()) =
-                    map_index.insert_lazy::<std::convert::Infallible>(hash, true, |slot| {
-                        Ok(hashes[slot])
-                    });
+                let Ok(()) = map_index
+                    .insert_lazy::<std::convert::Infallible>(hash, |slot, _| Ok(hashes[slot]));
             }
         }
         let mut cache_index = crate::economic_map::EconomicMapIndex::with_capacity(0);
@@ -4606,22 +4558,12 @@ impl Vm {
             return None;
         }
         let base = scratch.len();
-        let slots_aligned = obj.cache_slots.len() == obj.collection_members.len();
         for (idx, cm) in obj.collection_members.iter().enumerate() {
             if cm.kind != CollectionMemberKind::Element {
                 scratch.truncate(base);
                 return None;
             }
-            let val = if slots_aligned
-                && obj.cache_slots[idx].key.entry
-                && !obj.cache_slots[idx].key.method
-                && obj.cache_slots[idx].key.owner.is_none()
-                && obj.cache_slots[idx].key.name == cm.name
-            {
-                &obj.cache_slots[idx].value
-            } else if let Some(val) = fast_lookup_member_cached(obj, &cm.name, true) {
-                val
-            } else {
+            let Some(val) = fast_indexed_member(obj, idx, &cm.name, true) else {
                 scratch.truncate(base);
                 return None;
             };
@@ -4655,18 +4597,13 @@ impl Vm {
             return Some(FastObjectKind::StrictMap(order.len()));
         }
         let map_index = obj.map_index();
-        let order = map_index.insertion_order();
-        if order.len() != obj.length {
+        if map_index.entries_len() != obj.length {
             return None;
         }
-        for &slot_idx in order.iter() {
-            let Some(entry) = map_index.entry(slot_idx) else {
-                scratch.truncate(base);
-                return None;
-            };
+        for entry in map_index.entries() {
             scratch.push(FastMember::Entry(&entry.key, &entry.value));
         }
-        Some(FastObjectKind::StrictMap(order.len()))
+        Some(FastObjectKind::StrictMap(obj.length))
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]

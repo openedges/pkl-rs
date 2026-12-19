@@ -442,25 +442,7 @@ impl Vm {
             if !matches!(cm.key, Value::String(_) | Value::Int(_) | Value::Bool(_)) {
                 return Ok(None);
             }
-            let cached = if let Some(slot) = obj.cache_slots.get(idx)
-                && slot.key.entry == member.entry
-                && slot.key.owner.is_none()
-                && !slot.key.method
-                && slot.key.name == cm.name
-            {
-                Some(&slot.value)
-            } else {
-                fast_lookup_cached(obj, None, &cm.name, member.entry).or_else(|| {
-                    (member.code == usize::MAX && member.ty.is_none()).then(|| {
-                        obj.member_values.get(&CacheKey {
-                            owner: None,
-                            name: cm.name.clone(),
-                            method: false,
-                            entry: member.entry,
-                        })
-                    })?
-                })
-            };
+            let cached = fast_collection_value(obj, idx, &cm.name, member.entry, member);
             let Some(value) = cached else {
                 // A single shallow force can populate all remaining slots. Retry
                 // once, otherwise let the resumable conversion handle the object.
@@ -485,14 +467,14 @@ impl Vm {
             all_str_keys &= matches!(key, Value::String(_));
             all_str_vals &= matches!(value, Value::String(_));
             all_int_vals &= matches!(value, Value::Int(_));
-            map_index.insert_map_entry(hash, true, key.clone(), value.clone(), |existing| {
+            map_index.insert_map_entry(hash, key.clone(), value.clone(), |existing| {
                 equality::java_hash_on_heap(&self.heap, existing)
             })?;
         }
         if map_index.len() == 0 {
             return Ok(Some(self.empty_strict_collection(CollectionKind::Map)));
         }
-        let length = map_index.insertion_order().len();
+        let length = map_index.len();
         self.heap
             .note_external_allocation(length.saturating_mul(std::mem::size_of::<Value>() * 2));
         let map_id = self.heap.allocate(Object {

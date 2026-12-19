@@ -3757,23 +3757,15 @@ impl Vm {
             && !profiling_enabled
             && *consumed + 4 <= max_steps
             && let Some(Value::Object(source)) = function.captured_this
-            && matches!(
-                stack[fn_idx + 1],
-                Value::String(_) | Value::Int(_) | Value::Bool(_)
-            )
-            && let Ok(old) = heap.get(source)
-            && old.collection_kind == CollectionKind::Map
-            && old.parent.is_none()
-            && !old.has_object_collection_key
-            && old.map_key_order().is_none()
         {
-            let target = fast_map_put_inline(
+            let target = fast_map_put(
                 heap,
                 verified_strict_collections,
                 source,
                 &stack[fn_idx + 1],
                 &stack[fn_idx + 2],
-            )?;
+            )
+            .ok()??;
             let _ = stack.pop();
             let _ = stack.pop();
             let Some(Value::Function(_)) = stack.pop() else {
@@ -4185,78 +4177,31 @@ impl Vm {
                         )
                     {
                         let method_pc = pc + 1;
-                        let skip = match (
-                            code.get(method_pc + 1),
-                            code.get(method_pc + 2),
-                            code.get(method_pc + 3),
-                        ) {
-                            (
-                                Some(Instruction::PrepareMethodCall {
-                                    lookup,
-                                    arity: 0,
-                                    after_arguments: false,
-                                }),
-                                Some(Instruction::PrepareMethodCall {
-                                    lookup: l2,
-                                    arity: 0,
-                                    after_arguments: true,
-                                }),
-                                Some(Instruction::Call {
-                                    arity: 0,
-                                    method: true,
-                                }),
-                            ) if *lookup == method_pc && *l2 == method_pc => 5,
-                            (
-                                Some(Instruction::PrepareMethodCall {
-                                    lookup, arity: 0, ..
-                                }),
-                                Some(Instruction::Call {
-                                    arity: 0,
-                                    method: true,
-                                }),
-                                _,
-                            ) if *lookup == method_pc => 4,
-                            (
-                                Some(Instruction::Call {
-                                    arity: 0,
-                                    method: true,
-                                }),
-                                _,
-                                _,
-                            ) => 3,
-                            _ => 0,
+                        let skip = match nullary_call_len(code, method_pc) {
+                            0 => 0,
+                            len => len + 1,
                         };
                         if skip > 0 && consumed + skip <= max_steps {
                             let map_index = obj.map_index();
-                            let order = map_index.insertion_order();
-                            if order.len() == obj.length {
-                                let mut keys = Vec::with_capacity(order.len());
+                            if map_index.entries_len() == obj.length {
+                                let mut keys = Vec::with_capacity(obj.length);
                                 let mut approx_bytes =
-                                    order.len().saturating_mul(std::mem::size_of::<Value>());
-                                let mut ok = true;
-                                for &idx in order.iter() {
-                                    if let Some(entry) = map_index.entry(idx) {
-                                        if let Value::String(s) = &entry.key {
-                                            approx_bytes =
-                                                approx_bytes.saturating_add(s.len_bytes());
-                                        }
-                                        keys.push(entry.key.clone());
-                                    } else {
-                                        ok = false;
-                                        break;
+                                    obj.length.saturating_mul(std::mem::size_of::<Value>());
+                                for entry in map_index.entries() {
+                                    if let Value::String(s) = &entry.key {
+                                        approx_bytes = approx_bytes.saturating_add(s.len_bytes());
                                     }
+                                    keys.push(entry.key.clone());
                                 }
-                                if ok {
-                                    heap.note_external_allocation(approx_bytes);
-                                    let list_id = heap.allocate_strict_list(keys);
-                                    let Some(Value::Object(_)) = stack.pop() else {
-                                        unreachable!()
-                                    };
-                                    stack.push_raw(Value::Object(list_id));
-                                    pc += skip;
-                                    consumed += skip;
-                                    continue;
-                                }
+                                heap.note_external_allocation(approx_bytes);
+                                let list_id = heap.allocate_strict_list(keys);
+                                let Some(Value::Object(_)) = stack.pop() else {
+                                    unreachable!()
+                                };
+                                stack.push_raw(Value::Object(list_id));
+                                pc += skip;
+                                consumed += skip;
+                                continue;
                             }
                         }
                     }
@@ -13917,8 +13862,8 @@ fn fast_eval_strict_set_in_poll(
     if elem_ty.noop() && !elem_ty.has_declared() {
         return Some(true);
     }
-    let order = obj.map_index().insertion_order();
-    if order.len() != obj.length {
+    let order = &obj.set_entries;
+    if order.len() != obj.length || obj.map_index().len() != obj.length {
         return None;
     }
     if order.is_empty() {
@@ -13956,8 +13901,7 @@ fn fast_eval_strict_set_in_poll(
     {
         return Some(true);
     }
-    for &idx in order.iter() {
-        let elem = obj.set_entries.get(idx)?;
+    for elem in order.iter() {
         match fast_eval_type_in_poll_budget(
             elem_ty,
             elem,
@@ -14159,12 +14103,10 @@ fn fast_eval_strict_map_in_poll(
             }
         }
     } else {
-        let order = map_index.insertion_order();
-        if order.len() != obj.length {
+        if map_index.entries_len() != obj.length {
             return None;
         }
-        for &idx in order.iter() {
-            let entry = map_index.entry(idx)?;
+        for entry in map_index.entries() {
             match check_kv(&entry.key, &entry.value, &mut verified, budget) {
                 Some(true) => continue,
                 other => return other,
@@ -15031,19 +14973,16 @@ fn poll_fast_map_values(
         return false;
     };
     let map_index = obj.map_index();
-    let order = map_index.insertion_order();
-    if order.is_empty() {
+    if map_index.entries_len() != obj.length {
         return false;
     }
-    let mut values = Vec::with_capacity(order.len());
-    let mut approx_bytes = order.len().saturating_mul(std::mem::size_of::<Value>());
-    for &idx in order.iter() {
-        if let Some(entry) = map_index.entry(idx)
-            && matches!(
-                entry.key,
-                Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
-            )
-        {
+    let mut values = Vec::with_capacity(obj.length);
+    let mut approx_bytes = obj.length.saturating_mul(std::mem::size_of::<Value>());
+    for entry in map_index.entries() {
+        if matches!(
+            entry.key,
+            Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
+        ) {
             if let Value::String(s) = &entry.value {
                 approx_bytes = approx_bytes.saturating_add(s.len_bytes());
             }
@@ -15192,6 +15131,65 @@ fn poll_fast_int_seq_bulk(
 
 type BindOkCacheEntry = (ExecutableOwnerId, usize, usize, identity::SlotKind, bool);
 
+#[inline]
+fn nullary_call_len(code: &[Instruction], pc: usize) -> usize {
+    use Instruction::{Call, PrepareMethodCall};
+    match &code[pc + 1..] {
+        [
+            PrepareMethodCall {
+                lookup,
+                arity: 0,
+                after_arguments: false,
+            },
+            PrepareMethodCall {
+                lookup: second,
+                arity: 0,
+                after_arguments: true,
+            },
+            Call {
+                arity: 0,
+                method: true,
+            },
+            ..,
+        ] if *lookup == pc && *second == pc => 4,
+        [
+            PrepareMethodCall {
+                lookup, arity: 0, ..
+            },
+            Call {
+                arity: 0,
+                method: true,
+            },
+            ..,
+        ] if *lookup == pc => 3,
+        [
+            Call {
+                arity: 0,
+                method: true,
+            },
+            ..,
+        ] => 2,
+        _ => 0,
+    }
+}
+
+#[inline]
+fn fast_exec_owner(
+    frame: &Frame,
+    block: usize,
+    roots: &ExecutableRoots,
+    cached_block: &mut usize,
+    cached_root: &mut Option<ExecutableOwnerId>,
+) -> Option<ExecutableOwnerId> {
+    frame.environment.executable_owner.or_else(|| {
+        if *cached_block != block {
+            *cached_block = block;
+            *cached_root = roots.get(&block).copied();
+        }
+        *cached_root
+    })
+}
+
 #[allow(clippy::too_many_arguments, clippy::vec_box)]
 #[cfg_attr(target_arch = "wasm32", inline(never))]
 fn poll_fast_bind_local(
@@ -15220,17 +15218,14 @@ fn poll_fast_bind_local(
     if !frame.generator_scopes.is_empty() {
         return false;
     }
-    let owner = if let Some(o) = frame.environment.executable_owner {
-        o
-    } else {
-        if *cur_exec_block != block {
-            *cur_exec_block = block;
-            *cur_exec_root = executable_roots.get(&block).copied();
-        }
-        let Some(o) = *cur_exec_root else {
-            return false;
-        };
-        o
+    let Some(owner) = fast_exec_owner(
+        frame,
+        block,
+        executable_roots,
+        cur_exec_block,
+        cur_exec_root,
+    ) else {
+        return false;
     };
     let site = (block, pc);
     let cached_hit = last_bind_ok
@@ -15626,15 +15621,13 @@ fn poll_fast_get_method_property(
             return true;
         }
     }
-    let exec_owner = if let Some(o) = frame.environment.executable_owner {
-        Some(o)
-    } else {
-        if *cur_exec_block != block {
-            *cur_exec_block = block;
-            *cur_exec_root = executable_roots.get(&block).copied();
-        }
-        *cur_exec_root
-    };
+    let exec_owner = fast_exec_owner(
+        frame,
+        block,
+        executable_roots,
+        cur_exec_block,
+        cur_exec_root,
+    );
     if let Some(owner) = exec_owner {
         match heap.existing_method_call_cache(owner, (block, pc)) {
             Ok(Some(cache)) if cache.is_saturated() => {
@@ -16248,25 +16241,25 @@ fn poll_fast_return_inplace(
 }
 
 #[cfg_attr(target_arch = "wasm32", inline(never))]
-fn fast_map_put_inline(
+fn fast_map_put(
     heap: &mut Heap,
     verified_strict_collections: &mut VerifiedStrictMap,
     source: ObjectId,
     key: &Value,
     value: &Value,
-) -> Option<ObjectId> {
+) -> Result<Option<ObjectId>, RuntimeError> {
     if !matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_)) {
-        return None;
+        return Ok(None);
     }
-    let old = heap.get(source).ok()?;
+    let old = heap.get(source)?;
     if old.collection_kind != CollectionKind::Map
         || old.parent.is_some()
         || old.has_object_collection_key
         || old.map_key_order().is_some()
     {
-        return None;
+        return Ok(None);
     }
-    let key_hash = equality::java_hash_on_heap(heap, key).ok()?;
+    let key_hash = equality::java_hash_on_heap(heap, key)?;
     let old_len = old.length;
     let replacing = {
         let map_index = old.map_index();
@@ -16284,12 +16277,10 @@ fn fast_map_put_inline(
         map_index.set_entry_value(slot, value.clone());
         old_len
     } else {
-        map_index
-            .insert_map_entry(key_hash, true, key.clone(), value.clone(), |existing_key| {
-                equality::java_hash_on_heap(heap, existing_key)
-            })
-            .ok()?;
-        map_index.insertion_order().len()
+        map_index.insert_map_entry(key_hash, key.clone(), value.clone(), |existing_key| {
+            equality::java_hash_on_heap(heap, existing_key)
+        })?;
+        map_index.len()
     };
     let target = heap.allocate(Object {
         collection_kind: CollectionKind::Map,
@@ -16318,7 +16309,7 @@ fn fast_map_put_inline(
             verified_strict_collections.insert((target, FastStrictTypeKey::MapStrInt), ());
         }
     }
-    Some(target)
+    Ok(Some(target))
 }
 
 #[allow(clippy::too_many_arguments, clippy::vec_box)]
@@ -16354,54 +16345,16 @@ fn poll_fast_get_method(
         && active_type_trackers == 0
         && let Some(Value::Int(n)) = stack.last()
     {
-        let skip = match (code.get(pc + 1), code.get(pc + 2), code.get(pc + 3)) {
-            (
-                Some(Instruction::PrepareMethodCall {
-                    lookup,
-                    arity: 0,
-                    after_arguments: false,
-                }),
-                Some(Instruction::PrepareMethodCall {
-                    lookup: l2,
-                    arity: 0,
-                    after_arguments: true,
-                }),
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-            ) if *lookup == pc && *l2 == pc => 4,
-            (
-                Some(Instruction::PrepareMethodCall {
-                    lookup, arity: 0, ..
-                }),
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-                _,
-            ) if *lookup == pc => 3,
-            (
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-                _,
-                _,
-            ) => 2,
-            _ => 0,
-        };
+        let skip = nullary_call_len(code, pc);
         if skip > 0 && consumed + skip <= max_steps {
             let frame = frames.last().unwrap();
-            let exec_owner = if let Some(o) = frame.environment.executable_owner {
-                Some(o)
-            } else {
-                if *cur_exec_block != block {
-                    *cur_exec_block = block;
-                    *cur_exec_root = executable_roots.get(&block).copied();
-                }
-                *cur_exec_root
-            };
+            let exec_owner = fast_exec_owner(
+                frame,
+                block,
+                executable_roots,
+                cur_exec_block,
+                cur_exec_root,
+            );
             if !exec_owner.is_some_and(|owner| {
                 heap.existing_method_call_cache(owner, (block, pc))
                     .ok()
@@ -16458,54 +16411,16 @@ fn poll_fast_get_method(
                         && (0x21..=0x7e).contains(&b[b.len() - 1])
                 }))
         {
-            let skip = match (code.get(pc + 1), code.get(pc + 2), code.get(pc + 3)) {
-                (
-                    Some(Instruction::PrepareMethodCall {
-                        lookup,
-                        arity: 0,
-                        after_arguments: false,
-                    }),
-                    Some(Instruction::PrepareMethodCall {
-                        lookup: l2,
-                        arity: 0,
-                        after_arguments: true,
-                    }),
-                    Some(Instruction::Call {
-                        arity: 0,
-                        method: true,
-                    }),
-                ) if *lookup == pc && *l2 == pc => 4,
-                (
-                    Some(Instruction::PrepareMethodCall {
-                        lookup, arity: 0, ..
-                    }),
-                    Some(Instruction::Call {
-                        arity: 0,
-                        method: true,
-                    }),
-                    _,
-                ) if *lookup == pc => 3,
-                (
-                    Some(Instruction::Call {
-                        arity: 0,
-                        method: true,
-                    }),
-                    _,
-                    _,
-                ) => 2,
-                _ => 0,
-            };
+            let skip = nullary_call_len(code, pc);
             if skip > 0 && consumed + skip <= max_steps {
                 let frame = frames.last().unwrap();
-                let exec_owner = if let Some(o) = frame.environment.executable_owner {
-                    Some(o)
-                } else {
-                    if *cur_exec_block != block {
-                        *cur_exec_block = block;
-                        *cur_exec_root = executable_roots.get(&block).copied();
-                    }
-                    *cur_exec_root
-                };
+                let exec_owner = fast_exec_owner(
+                    frame,
+                    block,
+                    executable_roots,
+                    cur_exec_block,
+                    cur_exec_root,
+                );
                 if exec_owner.is_some_and(|owner| {
                     heap.existing_method_call_cache(owner, (block, pc))
                         .ok()
@@ -16562,15 +16477,13 @@ fn poll_fast_get_method(
             if let Some(pat) = arg_str
                 && let (Some(tb), Some(pb)) = (text.as_utf8_bytes(), pat.as_utf8_bytes())
             {
-                let exec_owner = if let Some(o) = frame.environment.executable_owner {
-                    Some(o)
-                } else {
-                    if *cur_exec_block != block {
-                        *cur_exec_block = block;
-                        *cur_exec_root = executable_roots.get(&block).copied();
-                    }
-                    *cur_exec_root
-                };
+                let exec_owner = fast_exec_owner(
+                    frame,
+                    block,
+                    executable_roots,
+                    cur_exec_block,
+                    cur_exec_root,
+                );
                 if exec_owner.is_some_and(|owner| {
                     heap.existing_method_call_cache(owner, (block, pc))
                         .ok()
@@ -16687,15 +16600,13 @@ fn poll_fast_get_method(
                             .is_ok_and(|o| !o.member_deprecations_contains(&decl_code))
                     })
             {
-                let exec_owner = if let Some(o) = frame.environment.executable_owner {
-                    Some(o)
-                } else {
-                    if *cur_exec_block != block {
-                        *cur_exec_block = block;
-                        *cur_exec_root = executable_roots.get(&block).copied();
-                    }
-                    *cur_exec_root
-                };
+                let exec_owner = fast_exec_owner(
+                    frame,
+                    block,
+                    executable_roots,
+                    cur_exec_block,
+                    cur_exec_root,
+                );
                 let prep_ok = exec_owner.is_some_and(|owner| {
                     let key = Some((owner, block, pc, recv_cls));
                     if prep_method_cache[0] == key
@@ -16780,15 +16691,13 @@ fn poll_fast_get_method(
         )
     {
         let frame = frames.last().unwrap();
-        let exec_owner = if let Some(o) = frame.environment.executable_owner {
-            Some(o)
-        } else {
-            if *cur_exec_block != block {
-                *cur_exec_block = block;
-                *cur_exec_root = executable_roots.get(&block).copied();
-            }
-            *cur_exec_root
-        };
+        let exec_owner = fast_exec_owner(
+            frame,
+            block,
+            executable_roots,
+            cur_exec_block,
+            cur_exec_root,
+        );
         let cached_list = exec_owner.is_some_and(|owner| {
             heap.existing_method_call_cache(owner, (block, pc))
                 .ok()
@@ -16801,43 +16710,7 @@ fn poll_fast_get_method(
             return None;
         }
         if name == "toList" && active_type_trackers == 0 {
-            let skip = match (code.get(pc + 1), code.get(pc + 2), code.get(pc + 3)) {
-                (
-                    Some(Instruction::PrepareMethodCall {
-                        lookup,
-                        arity: 0,
-                        after_arguments: false,
-                    }),
-                    Some(Instruction::PrepareMethodCall {
-                        lookup: l2,
-                        arity: 0,
-                        after_arguments: true,
-                    }),
-                    Some(Instruction::Call {
-                        arity: 0,
-                        method: true,
-                    }),
-                ) if *lookup == pc && *l2 == pc => 4,
-                (
-                    Some(Instruction::PrepareMethodCall {
-                        lookup, arity: 0, ..
-                    }),
-                    Some(Instruction::Call {
-                        arity: 0,
-                        method: true,
-                    }),
-                    _,
-                ) if *lookup == pc => 3,
-                (
-                    Some(Instruction::Call {
-                        arity: 0,
-                        method: true,
-                    }),
-                    _,
-                    _,
-                ) => 2,
-                _ => 0,
-            };
+            let skip = nullary_call_len(code, pc);
             if skip > 0 && consumed + skip <= max_steps {
                 return Some((skip, 0));
             }
@@ -16927,53 +16800,15 @@ fn poll_fast_get_method(
         && obj.foreign_map_entry().is_none()
         && obj.map_key_order().is_none()
     {
-        let skip = match (code.get(pc + 1), code.get(pc + 2), code.get(pc + 3)) {
-            (
-                Some(Instruction::PrepareMethodCall {
-                    lookup,
-                    arity: 0,
-                    after_arguments: false,
-                }),
-                Some(Instruction::PrepareMethodCall {
-                    lookup: l2,
-                    arity: 0,
-                    after_arguments: true,
-                }),
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-            ) if *lookup == pc && *l2 == pc => 4,
-            (
-                Some(Instruction::PrepareMethodCall {
-                    lookup, arity: 0, ..
-                }),
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-                _,
-            ) if *lookup == pc => 3,
-            (
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-                _,
-                _,
-            ) => 2,
-            _ => 0,
-        };
+        let skip = nullary_call_len(code, pc);
         let frame = frames.last().unwrap();
-        let exec_owner = if let Some(o) = frame.environment.executable_owner {
-            Some(o)
-        } else {
-            if *cur_exec_block != block {
-                *cur_exec_block = block;
-                *cur_exec_root = executable_roots.get(&block).copied();
-            }
-            *cur_exec_root
-        };
+        let exec_owner = fast_exec_owner(
+            frame,
+            block,
+            executable_roots,
+            cur_exec_block,
+            cur_exec_root,
+        );
         if skip > 0
             && consumed + skip <= max_steps
             && obj.collection_members.len() == obj.length
@@ -16998,16 +16833,7 @@ fn poll_fast_get_method(
                     ok = false;
                     break;
                 }
-                let cached = if let Some(slot) = obj.cache_slots.get(idx)
-                    && slot.key.entry
-                    && slot.key.owner.is_none()
-                    && !slot.key.method
-                    && slot.key.name == cm.name
-                {
-                    Some(&slot.value)
-                } else {
-                    fast_lookup_cached(obj, None, &cm.name, true)
-                };
+                let cached = fast_indexed_member(obj, idx, &cm.name, true);
                 let Some(val) = cached else {
                     ok = false;
                     break;
@@ -17037,15 +16863,13 @@ fn poll_fast_get_method(
         && name.as_utf8_bytes() == Some(b"put")
     {
         let frame = frames.last().unwrap();
-        let exec_owner = if let Some(o) = frame.environment.executable_owner {
-            Some(o)
-        } else {
-            if *cur_exec_block != block {
-                *cur_exec_block = block;
-                *cur_exec_root = executable_roots.get(&block).copied();
-            }
-            *cur_exec_root
-        };
+        let exec_owner = fast_exec_owner(
+            frame,
+            block,
+            executable_roots,
+            cur_exec_block,
+            cur_exec_root,
+        );
         if exec_owner.is_some_and(|owner| {
             heap.existing_method_call_cache(owner, (block, pc))
                 .ok()
@@ -17100,14 +16924,8 @@ fn poll_fast_get_method(
                     && *l2 == pc
                     && let (Some(k_ref), Some(v_ref)) =
                         (eval_simple(k_instr, locals), eval_simple(v_instr, locals))
-                    && matches!(k_ref, Value::String(_) | Value::Int(_) | Value::Bool(_))
-                    && let Some(target) = fast_map_put_inline(
-                        heap,
-                        verified_strict_collections,
-                        recv_id,
-                        k_ref,
-                        v_ref,
-                    )
+                    && let Ok(Some(target)) =
+                        fast_map_put(heap, verified_strict_collections, recv_id, k_ref, v_ref)
                 {
                     stack.pop();
                     stack.push_raw(Value::Object(target));
@@ -17173,13 +16991,8 @@ fn poll_fast_get_method(
                             .map(|e| e.value.clone())
                     });
                     if let Some(val) = found_val
-                        && let Some(target) = fast_map_put_inline(
-                            heap,
-                            verified_strict_collections,
-                            recv_id,
-                            k_ref,
-                            &val,
-                        )
+                        && let Ok(Some(target)) =
+                            fast_map_put(heap, verified_strict_collections, recv_id, k_ref, &val)
                     {
                         stack.pop();
                         stack.push_raw(Value::Object(target));
@@ -17241,15 +17054,13 @@ fn poll_fast_get_method(
         && *l2 == pc
     {
         let frame = frames.last().unwrap();
-        let exec_owner = if let Some(o) = frame.environment.executable_owner {
-            Some(o)
-        } else {
-            if *cur_exec_block != block {
-                *cur_exec_block = block;
-                *cur_exec_root = executable_roots.get(&block).copied();
-            }
-            *cur_exec_root
-        };
+        let exec_owner = fast_exec_owner(
+            frame,
+            block,
+            executable_roots,
+            cur_exec_block,
+            cur_exec_root,
+        );
         let arg_ref = match arg_instr {
             Instruction::Constant(v) => Some(v),
             Instruction::LoadLocal(depth) => depth
@@ -17310,53 +17121,15 @@ fn poll_fast_get_method(
         && obj.collection_members.len() == obj.members.len()
         && collections::is_single_level_leaf_collection(heap, obj)
     {
-        let skip = match (code.get(pc + 1), code.get(pc + 2), code.get(pc + 3)) {
-            (
-                Some(Instruction::PrepareMethodCall {
-                    lookup,
-                    arity: 0,
-                    after_arguments: false,
-                }),
-                Some(Instruction::PrepareMethodCall {
-                    lookup: l2,
-                    arity: 0,
-                    after_arguments: true,
-                }),
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-            ) if *lookup == pc && *l2 == pc => 4,
-            (
-                Some(Instruction::PrepareMethodCall {
-                    lookup, arity: 0, ..
-                }),
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-                _,
-            ) if *lookup == pc => 3,
-            (
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-                _,
-                _,
-            ) => 2,
-            _ => 0,
-        };
+        let skip = nullary_call_len(code, pc);
         let frame = frames.last().unwrap();
-        let exec_owner = if let Some(o) = frame.environment.executable_owner {
-            Some(o)
-        } else {
-            if *cur_exec_block != block {
-                *cur_exec_block = block;
-                *cur_exec_root = executable_roots.get(&block).copied();
-            }
-            *cur_exec_root
-        };
+        let exec_owner = fast_exec_owner(
+            frame,
+            block,
+            executable_roots,
+            cur_exec_block,
+            cur_exec_root,
+        );
         if skip > 0
             && consumed + skip <= max_steps
             && (obj.cache_slots.len() >= obj.collection_members.len()
@@ -17387,25 +17160,7 @@ fn poll_fast_get_method(
                     && !m.external()
                     && !m.definition()
                 {
-                    let val_opt = if let Some(slot) = obj.cache_slots.get(idx)
-                        && slot.key.entry
-                        && slot.key.owner.is_none()
-                        && !slot.key.method
-                        && slot.key.name == cm.name
-                    {
-                        Some(&slot.value)
-                    } else {
-                        fast_lookup_cached(obj, None, &cm.name, true).or_else(|| {
-                            (m.code == usize::MAX && m.ty.is_none()).then(|| {
-                                obj.member_values.get(&CacheKey {
-                                    owner: None,
-                                    name: cm.name.clone(),
-                                    method: false,
-                                    entry: true,
-                                })
-                            })?
-                        })
-                    };
+                    let val_opt = fast_collection_value(obj, idx, &cm.name, true, m);
                     if let Some(val) = val_opt {
                         if let Value::String(s) = val {
                             approx_bytes = approx_bytes.saturating_add(s.len_bytes());
@@ -17426,221 +17181,6 @@ fn poll_fast_get_method(
                 stack.pop();
                 stack.push_raw(Value::Object(list_id));
                 return Some((skip, 0));
-            }
-        }
-    }
-    if matches!(
-        obj.collection_kind,
-        CollectionKind::Dynamic | CollectionKind::Mapping
-    ) && name == "toMap"
-        && active_type_trackers == 0
-        && !profiling_enabled
-        && obj.collection_cast().is_none()
-        && obj.reference().is_none()
-        && obj.pair().is_none()
-        && obj.class_definition.is_none()
-        && obj.instance_class.is_none_or(|cls| {
-            heap.get_class(cls).ok().is_some_and(|c| {
-                heap.get(c.prototype).ok().is_some_and(|p| {
-                    matches!(p.builtin_type(), Some(TypeCheck::Collection(k)) if *k == obj.collection_kind)
-                })
-            })
-        })
-        && !obj.is_module
-        && obj.foreign_map_entry().is_none()
-        && !obj.has_object_collection_key
-        && obj.members.len() <= 256
-        && obj.collection_members.len() == obj.members.len()
-        && collections::is_single_level_leaf_collection(heap, obj)
-    {
-        let skip = match (code.get(pc + 1), code.get(pc + 2), code.get(pc + 3)) {
-            (
-                Some(Instruction::PrepareMethodCall {
-                    lookup,
-                    arity: 0,
-                    after_arguments: false,
-                }),
-                Some(Instruction::PrepareMethodCall {
-                    lookup: l2,
-                    arity: 0,
-                    after_arguments: true,
-                }),
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-            ) if *lookup == pc && *l2 == pc => 4,
-            (
-                Some(Instruction::PrepareMethodCall {
-                    lookup, arity: 0, ..
-                }),
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-                _,
-            ) if *lookup == pc => 3,
-            (
-                Some(Instruction::Call {
-                    arity: 0,
-                    method: true,
-                }),
-                _,
-                _,
-            ) => 2,
-            _ => 0,
-        };
-        let frame = frames.last().unwrap();
-        let exec_owner = if let Some(o) = frame.environment.executable_owner {
-            Some(o)
-        } else {
-            if *cur_exec_block != block {
-                *cur_exec_block = block;
-                *cur_exec_root = executable_roots.get(&block).copied();
-            }
-            *cur_exec_root
-        };
-        let expected_builtin = if obj.collection_kind == CollectionKind::Dynamic {
-            classes::BuiltinClass::Dynamic
-        } else {
-            classes::BuiltinClass::Mapping
-        };
-        if skip > 0
-            && consumed + skip <= max_steps
-            && exec_owner.is_some_and(|owner| {
-                heap.existing_method_call_cache(owner, (block, pc))
-                    .ok()
-                    .flatten()
-                    .is_some_and(|c| c.is_megamorphic() || c.contains_builtin_class(expected_builtin))
-            })
-        {
-            let mut entries: Vec<(Value, Value)> = Vec::with_capacity(obj.members.len());
-            let mut ok = true;
-            for (idx, m) in obj.members.iter().enumerate() {
-                if m.local || m.method {
-                    continue;
-                }
-                let cm = &obj.collection_members[idx];
-                if cm.name != m.name || (cm.kind != crate::heap::CollectionMemberKind::Property) != m.entry
-                {
-                    ok = false;
-                    break;
-                }
-                if m.hidden()
-                    || m.external()
-                    || m.definition()
-                    || m.abstract_member()
-                    || (!m.entry && m.name == "default")
-                {
-                    continue;
-                }
-                if cm.kind == crate::heap::CollectionMemberKind::Element {
-                    if !obj.forced {
-                        ok = false;
-                        break;
-                    }
-                    continue;
-                }
-                if !matches!(cm.key, Value::String(_) | Value::Int(_) | Value::Bool(_)) {
-                    ok = false;
-                    break;
-                }
-                let cached = if let Some(slot) = obj.cache_slots.get(idx)
-                    && slot.key.entry == m.entry
-                    && slot.key.owner.is_none()
-                    && !slot.key.method
-                    && slot.key.name == cm.name
-                {
-                    Some(&slot.value)
-                } else {
-                    fast_lookup_cached(obj, None, &cm.name, m.entry).or_else(|| {
-                        (m.code == usize::MAX && m.ty.is_none()).then(|| {
-                            obj.member_values.get(&CacheKey {
-                                owner: None,
-                                name: cm.name.clone(),
-                                method: false,
-                                entry: m.entry,
-                            })
-                        })?
-                    })
-                };
-                let Some(val) = cached else {
-                    ok = false;
-                    break;
-                };
-                entries.push((cm.key.clone(), val.clone()));
-            }
-            if ok {
-                let mut map_index = crate::strict_map::MapIndex::default();
-                let mut all_str_keys = true;
-                let mut all_str_vals = true;
-                let mut all_int_vals = true;
-                let mut approx_bytes = entries
-                    .len()
-                    .saturating_mul(std::mem::size_of::<Value>() * 2);
-                for (key, value) in entries {
-                    let Ok(key_hash) = equality::java_hash_on_heap(heap, &key) else {
-                        ok = false;
-                        break;
-                    };
-                    let duplicate = map_index.assoc_candidates(key_hash).any(|slot| {
-                        map_index
-                            .entry(slot)
-                            .is_some_and(|e| equality::same_key(heap, &key, &e.key))
-                    });
-                    if duplicate {
-                        ok = false;
-                        break;
-                    }
-                    if let Value::String(s) = &key {
-                        approx_bytes = approx_bytes.saturating_add(s.len_bytes());
-                    } else {
-                        all_str_keys = false;
-                    }
-                    if let Value::String(s) = &value {
-                        approx_bytes = approx_bytes.saturating_add(s.len_bytes());
-                        all_int_vals = false;
-                    } else if matches!(value, Value::Int(_)) {
-                        all_str_vals = false;
-                    } else {
-                        all_str_vals = false;
-                        all_int_vals = false;
-                    }
-                    if map_index
-                        .insert_map_entry(key_hash, true, key, value, |existing_key| {
-                            equality::java_hash_on_heap(heap, existing_key)
-                        })
-                        .is_err()
-                    {
-                        ok = false;
-                        break;
-                    }
-                }
-                if ok {
-                    let length = map_index.insertion_order().len();
-                    heap.note_external_allocation(approx_bytes);
-                    let map_id = heap.allocate(Object {
-                        collection_kind: CollectionKind::Map,
-                        length,
-                        has_object_collection_key: false,
-                        map_index: Some(Box::new(map_index)),
-                        ..Default::default()
-                    });
-                    if all_str_keys && length > 0 && verified_strict_collections.len() < 16384 {
-                        verified_strict_collections
-                            .insert((map_id, FastStrictTypeKey::MapStrAny), ());
-                        if all_str_vals {
-                            verified_strict_collections
-                                .insert((map_id, FastStrictTypeKey::MapStrStr), ());
-                        } else if all_int_vals {
-                            verified_strict_collections
-                                .insert((map_id, FastStrictTypeKey::MapStrInt), ());
-                        }
-                    }
-                    stack.pop();
-                    stack.push_raw(Value::Object(map_id));
-                    return Some((skip, 0));
-                }
             }
         }
     }
@@ -17738,15 +17278,13 @@ fn poll_fast_prepare_method_call(
             let Some(recv_val) = recv_val else {
                 return false;
             };
-            let exec_owner = if let Some(o) = frame.environment.executable_owner {
-                Some(o)
-            } else {
-                if *cur_exec_block != block {
-                    *cur_exec_block = block;
-                    *cur_exec_root = executable_roots.get(&block).copied();
-                }
-                *cur_exec_root
-            };
+            let exec_owner = fast_exec_owner(
+                frame,
+                block,
+                executable_roots,
+                cur_exec_block,
+                cur_exec_root,
+            );
             let Some(owner) = exec_owner else {
                 return false;
             };
@@ -17917,12 +17455,74 @@ fn fast_lookup_cached<'a>(
     name: &PklString,
     method: bool,
 ) -> Option<&'a Value> {
+    fast_cache_slot(obj, owner, name, method, false)
+}
+
+#[inline]
+fn fast_lookup_member_cached<'a>(
+    obj: &'a Object,
+    name: &PklString,
+    entry: bool,
+) -> Option<&'a Value> {
+    fast_cache_slot(obj, None, name, false, entry)
+}
+
+#[inline]
+fn fast_indexed_member<'a>(
+    obj: &'a Object,
+    idx: usize,
+    name: &PklString,
+    entry: bool,
+) -> Option<&'a Value> {
+    if let Some(slot) = obj.cache_slots.get(idx)
+        && !obj.cache_index.is_rehash_incomplete()
+        && !obj.has_evaluating_keys()
+        && slot.key.entry == entry
+        && slot.key.owner.is_none()
+        && !slot.key.method
+        && slot.key.name == *name
+    {
+        Some(&slot.value)
+    } else {
+        fast_lookup_member_cached(obj, name, entry)
+    }
+}
+
+#[inline]
+fn fast_collection_value<'a>(
+    obj: &'a Object,
+    idx: usize,
+    name: &PklString,
+    entry: bool,
+    member: &Member,
+) -> Option<&'a Value> {
+    fast_indexed_member(obj, idx, name, entry).or_else(|| {
+        if member.code != usize::MAX || member.ty.is_some() {
+            return None;
+        }
+        obj.member_values.get(&CacheKey {
+            owner: None,
+            name: name.clone(),
+            method: false,
+            entry,
+        })
+    })
+}
+
+#[inline]
+fn fast_cache_slot<'a>(
+    obj: &'a Object,
+    owner: Option<ObjectId>,
+    name: &PklString,
+    method: bool,
+    entry: bool,
+) -> Option<&'a Value> {
     if obj.cache_index.is_rehash_incomplete() {
         return None;
     }
     if obj.cache_map.is_empty() && !obj.has_evaluating_keys() {
         for slot in obj.cache_slots.iter().rev() {
-            if !slot.key.entry
+            if slot.key.entry == entry
                 && slot.key.method == method
                 && slot.key.owner == owner
                 && slot.key.name == *name
@@ -17933,7 +17533,7 @@ fn fast_lookup_cached<'a>(
         return None;
     }
     let key = CacheKey {
-        entry: false,
+        entry,
         owner,
         name: name.clone(),
         method,

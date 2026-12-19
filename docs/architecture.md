@@ -1,6 +1,6 @@
 # Architecture
 
-The shared Rust engine targets Pkl 0.33.2. Native tools, the Rust evaluator, WebAssembly and N-API share the frontend, VM, value model, diagnostics, standard library and renderers. The Host supplies platform I/O. See the [current verification report](../reports/m7/pkl-0.33.2.md) for measured coverage and limitations.
+The shared Rust engine targets Pkl 0.33.2. Native tools, the Rust evaluator, WebAssembly and N-API share the frontend, VM, value model, diagnostics, standard library and renderers. The Host supplies platform I/O. See the [current verification report](../reports/m7/0.33.2-runtime.md) for measured coverage and limitations.
 
 ### Pkl 0.33.2 behavior
 
@@ -9,6 +9,9 @@ The shared Rust engine targets Pkl 0.33.2. Native tools, the Rust evaluator, Web
 - YAML integers accumulate in the negative range to represent the minimum signed integer directly. Map rendering tracks the number of entries emitted after omission.
 - Alias constraints use the declaration module for lexical lookup. Each type use keeps its own resolution state across failed calls. Class arguments resolve before the first module query.
 - A Dynamic or Mapping with an empty built-in parent can build its strict Map index directly. A Dynamic with elements first evaluates them in source order so a discarded element can still raise an error.
+- Strict Maps and Sets use their stored entries for iteration order. The 32-way hash trie routes lookups independently of the eight-entry leaves used for persistent storage. A Map keeps separate key descriptors only when order diverges from storage.
+- Removing a Map key with more than 44 keys on each side joins two trees in Pkl's `RrbTree`. Its empty insertion buffer starts at zero. The index remembers that the next new key goes first, across replacements and concatenation. Subsequent inserts append normally.
+- The lifecycle probe uses the public `SourceSession` to evaluate source, retry reads and resume reentrant calls. Queries after close retain `ErrorKind::Closed` and report the cancelled context.
 - Regex parsing computes the JDK signed lookbehind bound alongside the matcher's length metadata. An invalid bound rejects the lookbehind. An unbounded greedy character loop contributes `Integer.MAX_VALUE` under JDK 21 rules.
 
 ## Processing Flow

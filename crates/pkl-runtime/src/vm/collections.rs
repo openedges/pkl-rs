@@ -753,11 +753,8 @@ pub fn ordered_members(
             return Ok(order.to_vec());
         }
         let map_index = first.map_index();
-        let mut out = Vec::with_capacity(map_index.insertion_order().len());
-        for &slot in map_index.insertion_order().iter() {
-            let entry = map_index
-                .entry(slot)
-                .ok_or_else(|| invalid("strict Map entry out of bounds"))?;
+        let mut out = Vec::with_capacity(map_index.len());
+        for (slot, entry) in map_index.entries().enumerate() {
             out.push(CollectionMember {
                 key: entry.key.clone(),
                 name: format_entry_internal_name(0, slot),
@@ -1704,7 +1701,7 @@ impl Vm {
                 return Ok(true);
             }
             let mut map_index = self.heap.get_mut(id)?.map_index.take().unwrap_or_default();
-            map_index.insert_lazy(value_hash, true, |slot| {
+            map_index.insert_lazy(value_hash, |slot, _| {
                 self.java_hash(&self.heap.get(id)?.set_entries[slot])
             })?;
             let object = self.heap.get_mut(id)?;
@@ -1891,14 +1888,31 @@ impl Vm {
         } else {
             let mut order = ordered_members(&self.heap, id)?;
             if append_order {
-                order.push(CollectionMember {
-                    key: key.clone(),
-                    name: format_entry_internal_name(0, slot_for_order),
-                    kind: CollectionMemberKind::Entry,
-                });
+                let at = if map_index.prepend_next {
+                    0
+                } else {
+                    order.len()
+                };
+                order.insert(
+                    at,
+                    CollectionMember {
+                        key: key.clone(),
+                        name: format_entry_internal_name(0, slot_for_order),
+                        kind: CollectionMemberKind::Entry,
+                    },
+                );
             }
             Some(order)
         };
+        if explicit_order.is_some() && map_index.prepend_next {
+            // Explicit descriptors already place the key. Keep physical slot names stable.
+            self.heap
+                .get_mut(id)?
+                .map_index
+                .as_mut()
+                .unwrap()
+                .prepend_next = false;
+        }
         if let Some(slot) = replacing {
             let object = self.heap.get_mut(id)?;
             object
@@ -1913,14 +1927,14 @@ impl Vm {
         } else {
             let is_object_key = matches!(key, Value::Object(_));
             let mut map_index = self.heap.get_mut(id)?.map_index.take().unwrap_or_default();
-            map_index.insert_map_entry(key_hash, append_order, key, value, |existing_key| {
+            map_index.insert_map_entry(key_hash, key, value, |existing_key| {
                 self.java_hash(existing_key)
             })?;
             let object = self.heap.get_mut(id)?;
             if is_object_key {
                 object.has_object_collection_key = true;
             }
-            let implicit_len = map_index.insertion_order().len();
+            let implicit_len = map_index.len();
             object.map_index = Some(map_index);
             if let Some(order) = explicit_order {
                 object.length = order.len();

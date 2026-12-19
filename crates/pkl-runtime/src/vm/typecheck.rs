@@ -839,12 +839,11 @@ fn try_fast_strict_set_check(
     if elem_noop {
         return Some(true);
     }
-    let order = object.map_index().insertion_order();
-    if order.len() != object.length {
+    let order = &object.set_entries;
+    if order.len() != object.length || object.map_index().len() != object.length {
         return None;
     }
-    for &idx in order.iter() {
-        let val = object.set_entries.get(idx)?;
+    for val in order.iter() {
         match try_fast_type_with_heap_depth(elem_ty, val, heap, depth + 1, budget) {
             Some(true) => continue,
             Some(false) => return Some(false),
@@ -924,12 +923,10 @@ fn try_fast_strict_map_check(
             }
         }
     } else {
-        let order = map_index.insertion_order();
-        if order.len() != object.length {
+        if map_index.entries_len() != object.length {
             return None;
         }
-        for &idx in order.iter() {
-            let entry = map_index.entry(idx)?;
+        for entry in map_index.entries() {
             match check_kv(&entry.key, &entry.value) {
                 Some(true) => continue,
                 other => return other,

@@ -521,7 +521,7 @@ impl Vm {
                 // Core edges are unique by URI.compareTo, hence their URI strings
                 // and typed Import values are distinct. Still use the ordinary
                 // hash trie and preserve the URI-sorted visible insertion order.
-                map_index.insert_lazy(value_hash, true, |slot| {
+                map_index.insert_lazy(value_hash, |slot, _| {
                     self.java_hash(&self.heap.get(set)?.set_entries[slot])
                 })?;
                 let object = self.heap.get_mut(set)?;

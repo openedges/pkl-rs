@@ -3621,7 +3621,7 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/analyze.rs",
-          "sha256": "ab3358fe4e1eb6856f32864ed66d2e28c928c169384b8d654645906777f1c490",
+          "sha256": "52b45a97d64604bcd990fcddf75d58cea1eeaea32dd246dc6c0d0c38b5b39f39",
           "symbol": "analysis_error"
         }
       ]
@@ -3648,7 +3648,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/rendering.rs",
-          "sha256": "a99e400ed36b7989b346682e0dd25b08d72c478902e63cdd281b6f76b6505d27",
+          "sha256": "4b4672448b78bccfad4762009bd8d73a86207a5e007bb97dfa47b9d3ca08696e",
           "symbol": "PcfRenderer"
         }
       ]

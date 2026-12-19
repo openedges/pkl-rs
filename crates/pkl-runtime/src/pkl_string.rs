@@ -18,7 +18,8 @@ impl PartialEq for PklString {
     fn eq(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (Repr::Inline { len: al, bytes: ab }, Repr::Inline { len: bl, bytes: bb }) => {
-                al == bl && ab[..usize::from(*al)] == bb[..usize::from(*bl)]
+                // Inline constructors zero-fill unused bytes. Compare a fixed-width array.
+                al == bl && ab == bb
             }
             (Repr::Utf8(a), Repr::Utf8(b)) => Arc::ptr_eq(a, b) || a.as_bytes() == b.as_bytes(),
             (Repr::Inline { len, bytes }, Repr::Utf8(b))

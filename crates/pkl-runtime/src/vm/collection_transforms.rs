@@ -1018,16 +1018,13 @@ impl Vm {
             if obj.parent.is_none() {
                 let map_index = obj.map_index();
                 if obj.map_key_order().is_none() {
-                    let order = map_index.insertion_order();
-                    let mut values = Vec::with_capacity(order.len());
+                    let mut values = Vec::with_capacity(map_index.entries_len());
                     let mut fast_ok = true;
-                    for &idx in order.iter() {
-                        if let Some(entry) = map_index.entry(idx)
-                            && matches!(
-                                entry.key,
-                                Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
-                            )
-                        {
+                    for entry in map_index.entries() {
+                        if matches!(
+                            entry.key,
+                            Value::String(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_)
+                        ) {
                             values.push(entry.value.clone());
                         } else {
                             fast_ok = false;

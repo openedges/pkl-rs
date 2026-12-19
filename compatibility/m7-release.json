@@ -253,7 +253,7 @@
       "description": "Whole-language 4,586-case (4,575 ready) and 475-requirement differential inventory",
       "manifest": "compatibility/m2-language.json",
       "milestone": "M2",
-      "sha256": "da0cf6cb66b2f9843503261da707ddbbc5c09616fccfb904cd0229954049fbe9"
+      "sha256": "3d62558d635540ae143bd3922d725310c6ff73efc5da9a6a15b2070bb5f9fadc"
     },
     {
       "bytes": 112055,
@@ -279,7 +279,7 @@
       "description": "1,781 stdlib/builtin/renderer mechanical census + 118 3-lane output/binary differential cases",
       "manifest": "compatibility/m3-stdlib-output.json",
       "milestone": "M3",
-      "sha256": "707be0f58546f0d3f704f3d58c87ebebfd613c20b1eb2dc54523206893939c06"
+      "sha256": "097c6e4051fa8c754740ee3c75c8cc7c8aa44b0f120e8b502a9fd7978a9fbe8c"
     },
     {
       "bytes": 41870,
@@ -437,7 +437,7 @@
       "description": "14 requirement groups, 80 executable + 6 capability-blocked Wasm/N-API & packaging cases",
       "manifest": "compatibility/m6-wasm-napi.json",
       "milestone": "M6",
-      "sha256": "92f3a09b2cc5de74986f9bf77c1abd064c0fb8733a292454ee67d47bf4620968"
+      "sha256": "a06118be01947941581ded3086c87071ee3d5c6d2777d8a96e734a39a69887a9"
     }
   ],
   "requirements": {
@@ -465,7 +465,7 @@
         },
         {
           "path": "crates/pkl-runtime/tests/m7_fuzz_and_gc_regressions.rs",
-          "sha256": "85efe8ab098492663588c98d50bfd3e10ec9fd2598d46316c9f1fd7309622cf3",
+          "sha256": "5c32454d02e60f440ffd58f08e2cf8c77b885fb2ad6fcbb506d41a613104efa0",
           "symbol": "eval_single"
         }
       ],
@@ -592,7 +592,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/columnar_value.rs",
-          "sha256": "7d32d9824843740bc2eafcb73c628042f9f115cfbbaf4c8cda97632a772afd02",
+          "sha256": "8ae48c0aa3c579c2b54284d6222b585f41de23a4092cc460ad0a7a4f42064956",
           "symbol": "ColumnarValueBuffer"
         },
         {
@@ -786,7 +786,7 @@
         },
         {
           "path": "crates/pkl-runtime/tests/m7_fuzz_and_gc_regressions.rs",
-          "sha256": "85efe8ab098492663588c98d50bfd3e10ec9fd2598d46316c9f1fd7309622cf3",
+          "sha256": "5c32454d02e60f440ffd58f08e2cf8c77b885fb2ad6fcbb506d41a613104efa0",
           "symbol": "eval_single"
         }
       ],
@@ -807,11 +807,11 @@
   "sources": {
     "benchmarks/m7_workloads.json": "90d13d0315aa2571fdc3bec2518949b55cb5d80a1b6f2dae21361f24cfefe57c",
     "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
-    "compatibility/m2-language.json": "da0cf6cb66b2f9843503261da707ddbbc5c09616fccfb904cd0229954049fbe9",
-    "compatibility/m3-stdlib-output.json": "707be0f58546f0d3f704f3d58c87ebebfd613c20b1eb2dc54523206893939c06",
+    "compatibility/m2-language.json": "3d62558d635540ae143bd3922d725310c6ff73efc5da9a6a15b2070bb5f9fadc",
+    "compatibility/m3-stdlib-output.json": "097c6e4051fa8c754740ee3c75c8cc7c8aa44b0f120e8b502a9fd7978a9fbe8c",
     "compatibility/m4-io-packages.json": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01",
     "compatibility/m5-product-tools.json": "84c7d81fad39dc16e0913af86ac7de02867eb633bf5402d168278bdac5170b75",
-    "compatibility/m6-wasm-napi.json": "92f3a09b2cc5de74986f9bf77c1abd064c0fb8733a292454ee67d47bf4620968",
+    "compatibility/m6-wasm-napi.json": "a06118be01947941581ded3086c87071ee3d5c6d2777d8a96e734a39a69887a9",
     "compatibility/m7-mappings.json": "4f35db2fb0d3d090325376e28edeebe37c422106926512a7252d48fc06bed024",
     "oracle.lock.json": "25492932322c516614a4bf0eb01977e64c6b1ec9dfa9d1f6997fe979a094a0bd",
     "references.lock": "aef2aa93e2d6651d7efaf5828766503c97a1f7fa56899330d800d5f03188f035",

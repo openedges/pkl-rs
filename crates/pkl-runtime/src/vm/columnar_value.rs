@@ -536,29 +536,18 @@ impl<'a> PackCtx<'a> {
     ) -> bool {
         let base = props.len();
         if !obj.collection_members.is_empty() {
-            let slots_aligned = obj.cache_slots.len() == obj.collection_members.len();
             for (idx, cm) in obj.collection_members.iter().enumerate() {
                 if props[base..].iter().any(|(prev, _)| *prev == &cm.name) {
                     props.truncate(base);
                     return false;
                 }
-                let val = if slots_aligned
-                    && !obj.cache_slots[idx].key.entry
-                    && !obj.cache_slots[idx].key.method
-                    && obj.cache_slots[idx].key.owner.is_none()
-                    && obj.cache_slots[idx].key.name == cm.name
-                {
-                    &obj.cache_slots[idx].value
-                } else if let Some(val) = super::fast_lookup_cached(obj, None, &cm.name, false) {
-                    val
-                } else {
+                let Some(val) = super::fast_indexed_member(obj, idx, &cm.name, false) else {
                     props.truncate(base);
                     return false;
                 };
                 props.push((&cm.name, val));
             }
         } else {
-            let slots_aligned = obj.cache_slots.len() == obj.members.len();
             for (idx, m) in obj.members.iter().enumerate() {
                 if m.local
                     || m.method
@@ -574,16 +563,7 @@ impl<'a> PackCtx<'a> {
                     props.truncate(base);
                     return false;
                 }
-                let val = if slots_aligned
-                    && !obj.cache_slots[idx].key.entry
-                    && !obj.cache_slots[idx].key.method
-                    && obj.cache_slots[idx].key.owner.is_none()
-                    && obj.cache_slots[idx].key.name == m.name
-                {
-                    &obj.cache_slots[idx].value
-                } else if let Some(val) = super::fast_lookup_cached(obj, None, &m.name, false) {
-                    val
-                } else {
+                let Some(val) = super::fast_indexed_member(obj, idx, &m.name, false) else {
                     props.truncate(base);
                     return false;
                 };

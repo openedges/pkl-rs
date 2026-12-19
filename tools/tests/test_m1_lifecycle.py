@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import m1_lifecycle
@@ -86,6 +87,15 @@ class LifecycleEvidenceTests(unittest.TestCase):
         (directory / "rust/stdout.bin").write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "identity"):
             m1_lifecycle.observe("retry", directory, results["java"], results["rust"])
+
+    def test_new_run_rejects_diagnostic_gaps_but_history_remains_verifiable(self):
+        report = self.report()
+        with patch("builtins.print"):
+            with patch.object(sys, "argv", ["probe", "--check-report", str(self.root)]):
+                self.assertEqual(m1_lifecycle.main(), 0)
+            with patch.object(sys, "argv", ["probe", "--output", str(self.root)]), \
+                    patch.object(m1_lifecycle, "execute", return_value=report):
+                self.assertEqual(m1_lifecycle.main(), 1)
 
     def report(self):
         report = {"schema": 1, "acquisition_error": None, "modes": list(m1_lifecycle.MODES),

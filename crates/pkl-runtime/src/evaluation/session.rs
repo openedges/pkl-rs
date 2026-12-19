@@ -1873,7 +1873,13 @@ impl SourceSession {
     }
     fn open(&self) -> Result<(), RuntimeError> {
         if self.host.is_closed() {
-            Err(RuntimeError::new(ErrorKind::Closed, "evaluator is closed"))
+            // EvaluatorImpl.close cancels the polyglot context used for public queries.
+            let message = if self.public_lifecycle {
+                "Context execution was cancelled."
+            } else {
+                "evaluator is closed"
+            };
+            Err(RuntimeError::new(ErrorKind::Closed, message))
         } else {
             Ok(())
         }
@@ -1994,6 +2000,19 @@ mod public_query_storage_tests {
         }
         panic!("event poll bound")
     }
+    #[test]
+    fn closed_public_session_rejects_repeated_queries_before_host_access() {
+        let mut session = SourceSession::module_evaluator(SourceSessionOptions::default());
+        session.close();
+        for _ in 0..2 {
+            let error = session
+                .start_evaluation(source(), "stable", 0, None)
+                .unwrap_err();
+            assert_eq!(error.kind, ErrorKind::Closed);
+            assert_eq!(error.to_string(), "Context execution was cancelled.");
+        }
+    }
+
     #[test]
     fn public_expression_text_tracks_only_active_calls_and_the_current_diagnostic() {
         let mut session = SourceSession::module_evaluator(SourceSessionOptions::default());

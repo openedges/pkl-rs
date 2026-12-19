@@ -3439,10 +3439,10 @@ fn trace_entry_edges(
         push_value(identity, bytes_lists, out, captured);
     }
     if let Some(map_index) = object.map_index.as_deref() {
-        map_index.for_each_entry(|entry| {
+        for entry in map_index.entries() {
             push_value(identity, bytes_lists, out, &entry.key);
             push_value(identity, bytes_lists, out, &entry.value);
-        });
+        }
     }
     for member in &object.collection_members {
         push_value(identity, bytes_lists, out, &member.key);

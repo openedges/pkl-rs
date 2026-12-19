@@ -2,7 +2,7 @@
 
 This experiment closes the failed-lazy-retry and callback-reentry questions
 reopened by the M1 completion review. It compares bounded observations from the
-pinned Java 0.32.0 evaluator and the Rust VM/Host. It does not establish complete
+pinned Java evaluator and the Rust VM/Host. It does not establish complete
 language, resource-cache, public API, diagnostic, or performance compatibility.
 
 ## Compared behavior
@@ -20,15 +20,16 @@ nested context on the same object. The inner result returns before the outer
 continuation resumes. Later reads reuse the member computed by the inner
 evaluation. Both probes also observe idempotent close and post-close rejection.
 
-Java parses the fixture source. Rust explicitly lowers the two exact, byte-checked
-fixtures to its bounded bytecode because general `read(...)` parsing is outside
-the current frontend. This checks evaluation behavior and state sharing; it is
-not source-language coverage for resource reads.
+Both evaluators parse the original fixture source. Rust uses `SourceSession`
+and the typed resource reader interface. It checks that the nested evaluation
+restores the original pending request token and URI. Public queries after
+close preserve the Rust `Closed` kind and report the cancelled-context message.
 
 The runner compares complete deterministic observation-protocol stdout bytes,
 stderr and exit status. It also retains full error payloads and exception classes
-separately, compares the error payload bytes, and reports their differences.
-Protocol equality never converts a diagnostic mismatch into a compatibility pass.
+separately. New acquisitions fail on a message mismatch. The integrity check
+can still verify historical captures from the explicit bytecode probe with
+recorded differences. The exception classes remain platform specific.
 
 ## Observed Java resource-cache limitation
 

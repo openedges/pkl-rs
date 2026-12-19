@@ -1391,6 +1391,61 @@ rows = \"\"\"
 }
 
 #[test]
+fn map_remove_join_places_only_the_first_new_key_at_the_front() {
+    // Pkl 0.33.2 RrbTree.join with 44 versus 45 remaining keys on either side.
+    let result = eval_single(
+        "file:///join.pkl",
+        r#"local base = IntSeq(1, 91).fold(Map(), (m, i) -> m.put(i, i))
+local cut = base.remove(46)
+local updated = cut.put(2, -2).put(100, 10).put(101, 11)
+local merged = cut + Map(2, -2, 100, 10, 101, 11)
+function ends(m: Map<Int, Int>) = List(m.keys.first, m.values.first, m.keys.last, m.values.last)
+limits = List(ends(base.remove(45).put(100, 10)), ends(base.remove(47).put(100, 10)))
+insert = ends(updated)
+concat = ends(merged)
+lookup = List(base[46], cut.length, updated[2], updated[100], updated[101], updated.keys.toList().map((k) -> updated[k]) == updated.values)
+after = ends(updated.remove(100))
+"#,
+    );
+    assert_eq!(result.exit_code, 0);
+    assert!(result.stderr.is_empty());
+    assert_eq!(
+        result.stdout,
+        br#"limits = List(List(1, 1, 100, 10), List(1, 1, 100, 10))
+insert = List(100, 10, 101, 11)
+concat = List(100, 10, 101, 11)
+lookup = List(46, 90, -2, 10, 11, true)
+after = List(1, 1, 101, 11)
+"#
+    );
+}
+
+#[test]
+fn persistent_map_preserves_order_across_collision_replacement_and_compaction() {
+    // "Aa" and "BB" have the same Java hash. Keep the original shared root live.
+    let result = eval_single(
+        "file:///order.pkl",
+        r#"local base = IntSeq(1, 1050).fold(Map("Aa", 1, "BB", 2), (m, i) -> m.put("k\(i)", i))
+local changed = base.put("BB", -2).remove("k31").remove("Aa").put("Aa", 99)
+local keys = changed.keys.toList()
+local vals = changed.values.toList()
+original = List(base.length, base["BB"], base["k31"], base["Aa"])
+edited = List(changed.length, keys.first, keys[31], keys.last, vals.first, vals[31], vals.last)
+aligned = keys.map((k) -> changed[k]) == vals
+"#,
+    );
+    assert_eq!(result.exit_code, 0);
+    assert!(result.stderr.is_empty());
+    assert_eq!(
+        result.stdout,
+        br#"original = List(1052, 2, 31, 1)
+edited = List(1051, "BB", "k32", "Aa", -2, 32, 99)
+aligned = true
+"#
+    );
+}
+
+#[test]
 fn round5_set_to_list_and_map_keys_to_list_preserve_insertion_order() {
     let res = eval_single(
         "file:///round5_set_order.pkl",
