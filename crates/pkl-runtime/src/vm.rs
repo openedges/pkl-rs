@@ -2519,6 +2519,11 @@ pub struct Vm {
     /// Per-block summary cache for `rendering::is_pure_shallow_member_block`.
     /// 0 = impure, `1 | (mask << 1)` = pure requiring scalar locals at set bit depths.
     pure_shallow_blocks: crate::heap::FastMap<usize, u64>,
+    object_shapes: crate::heap::FastMap<(usize, usize), collections::ObjectShape>,
+    /// Poll budget left for the current `step`; an in-place property run debits it.
+    step_budget: usize,
+    /// Bind sites whose recorded slot kind matched; reset whenever a kind is written.
+    last_bind_ok: [Option<BindOkCacheEntry>; 8],
     fast_int_captured: Vec<i64>,
     fast_int_vals: Vec<i64>,
     fast_int_locals: Vec<i64>,
@@ -2630,6 +2635,9 @@ impl Vm {
             last_warm_module: None,
             fast_int_cache: FastIntCache::default(),
             pure_shallow_blocks: crate::heap::FastMap::default(),
+            object_shapes: crate::heap::FastMap::default(),
+            step_budget: 0,
+            last_bind_ok: [None; 8],
             fast_int_captured: Vec::new(),
             fast_int_vals: Vec::new(),
             fast_int_locals: Vec::new(),
@@ -3247,10 +3255,11 @@ impl Vm {
                 self.last_gc_arenas = self.code_arenas.len();
             }
             self.instructions += 1;
-            remaining -= 1;
+            self.step_budget = remaining - 1;
             if let Err(error) = self.step() {
                 self.fail(error);
             }
+            remaining = std::mem::take(&mut self.step_budget);
         }
         match &self.state {
             State::Waiting(request) => request.poll(),
@@ -3968,8 +3977,7 @@ impl Vm {
         // `executable_roots`, `local_kind`, `obj.cache`, or `method_call_caches`.
         let mut cur_exec_block: usize = usize::MAX;
         let mut cur_exec_root: Option<ExecutableOwnerId> = None;
-        let mut last_bind_ok: [Option<BindOkCacheEntry>; 2] = [None, None];
-        let mut last_bind_next: usize = 0;
+        let last_bind_ok = &mut self.last_bind_ok;
         let mut method_cache: [(usize, usize, ObjectId, ObjectId); 2] = [(
             usize::MAX,
             usize::MAX,
@@ -4390,8 +4398,7 @@ impl Vm {
                         builtin_fast_classes,
                         &mut cur_exec_block,
                         &mut cur_exec_root,
-                        &mut last_bind_ok,
-                        &mut last_bind_next,
+                        last_bind_ok,
                     ) {
                         pc += 1;
                     } else {
@@ -4748,6 +4755,7 @@ impl Vm {
         self.last_warm_module = None;
         self.fast_int_cache.clear();
         self.pure_shallow_blocks.clear();
+        self.object_shapes.clear();
         self.fast_int_captured = Vec::new();
         self.fast_int_vals = Vec::new();
         self.fast_int_locals = Vec::new();
@@ -15211,8 +15219,7 @@ fn poll_fast_bind_local(
     builtin_fast_classes: FastBuiltinClasses,
     cur_exec_block: &mut usize,
     cur_exec_root: &mut Option<ExecutableOwnerId>,
-    last_bind_ok: &mut [Option<BindOkCacheEntry>; 2],
-    last_bind_next: &mut usize,
+    last_bind_ok: &mut [Option<BindOkCacheEntry>; 8],
 ) -> bool {
     let frame = frames.last().unwrap();
     if !frame.generator_scopes.is_empty() {
@@ -15228,11 +15235,15 @@ fn poll_fast_bind_local(
         return false;
     };
     let site = (block, pc);
-    let cached_hit = last_bind_ok
-        .iter()
-        .flatten()
-        .find(|&&(co, cb, cp, _, _)| co == owner && cb == block && cp == pc)
-        .copied();
+    let cache_slot = (block ^ pc) % last_bind_ok.len();
+    let cached_hit = last_bind_ok[cache_slot]
+        .filter(|&(co, cb, cp, _, _)| co == owner && cb == block && cp == pc);
+    debug_assert!(
+        cached_hit.is_none_or(
+            |hit| matches!(heap.local_kind(owner, site), Ok(Some(kind)) if kind == hit.3)
+        ),
+        "bind cache outlived its slot kind"
+    );
     // Ultra-fast repeat hit for hot loop/lambda Int or Object bindings.
     if let Some((_, _, _, cached_kind, true)) = cached_hit {
         if cached_kind == identity::SlotKind::Long
@@ -15340,8 +15351,7 @@ fn poll_fast_bind_local(
         if !matches!(heap.local_kind(owner, site), Ok(Some(existing)) if existing == kind) {
             return false;
         }
-        last_bind_ok[*last_bind_next] = Some(entry);
-        *last_bind_next ^= 1;
+        last_bind_ok[cache_slot] = Some(entry);
     }
     let stored = match (kind, stack.last().unwrap()) {
         (identity::SlotKind::Long, Value::Int(v)) => {
@@ -15968,7 +15978,8 @@ fn poll_fast_call_push_frame(
         }
     }
     if !object.environment.local_owners.is_empty() {
-        env.local_owners = object.environment.local_owners.clone();
+        env.local_owners
+            .clone_from(&object.environment.local_owners);
     }
     env.copy_locals.clear();
     env.restore_for_bindings = false;
@@ -17018,6 +17029,11 @@ fn poll_fast_get_method(
         }
         return None;
     }
+    // A power-assertion observation after the key is inert without a tracker,
+    // but still counts against the poll budget.
+    let observed_key =
+        !profiling_enabled && matches!(code.get(pc + 3), Some(Instruction::Observe(_)));
+    let lookup_steps = 5 + usize::from(observed_key);
     if obj.collection_kind == CollectionKind::Map
         && active_type_trackers == 0
         && obj.parent.is_none()
@@ -17027,7 +17043,7 @@ fn poll_fast_get_method(
         && obj.reference().is_none()
         && obj.foreign_map_entry().is_none()
         && matches!(name.as_utf8_bytes(), Some(b"getOrNull" | b"containsKey"))
-        && consumed + 5 <= max_steps
+        && consumed + lookup_steps <= max_steps
         && let (
             Some(Instruction::PrepareMethodCall {
                 lookup: l1,
@@ -17047,8 +17063,8 @@ fn poll_fast_get_method(
         ) = (
             code.get(pc + 1),
             code.get(pc + 2),
-            code.get(pc + 3),
-            code.get(pc + 4),
+            code.get(pc + lookup_steps - 2),
+            code.get(pc + lookup_steps - 1),
         )
         && *l1 == pc
         && *l2 == pc
@@ -17100,8 +17116,9 @@ fn poll_fast_get_method(
             };
             if let Some(val) = result {
                 stack.pop();
-                stack.push_raw(val);
-                return Some((5, 0));
+                // The instrumented call normally returns through invoke_map_lookup.
+                stack.push_raw(if observed_key { val.boxed() } else { val });
+                return Some((lookup_steps, 0));
             }
         }
         return None;

@@ -253,7 +253,7 @@
       "description": "Whole-language 4,586-case (4,575 ready) and 475-requirement differential inventory",
       "manifest": "compatibility/m2-language.json",
       "milestone": "M2",
-      "sha256": "3d62558d635540ae143bd3922d725310c6ff73efc5da9a6a15b2070bb5f9fadc"
+      "sha256": "819c026b330e5df5bb0390cc3ac8b527bececf1b9e8a8e49a4957d39b27248d6"
     },
     {
       "bytes": 112055,
@@ -517,7 +517,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/base_snapshot.rs",
-          "sha256": "1b6a4316dffc9cbcde6473400873274bd157756fcc72aa9915b123a74aaef70e",
+          "sha256": "f83db9ea2dbe372e6220e7d377cfc28f2e7f8f3161e46bd36871e883c76ec922",
           "symbol": "BaseSnapshot"
         }
       ],
@@ -807,7 +807,7 @@
   "sources": {
     "benchmarks/m7_workloads.json": "90d13d0315aa2571fdc3bec2518949b55cb5d80a1b6f2dae21361f24cfefe57c",
     "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
-    "compatibility/m2-language.json": "3d62558d635540ae143bd3922d725310c6ff73efc5da9a6a15b2070bb5f9fadc",
+    "compatibility/m2-language.json": "819c026b330e5df5bb0390cc3ac8b527bececf1b9e8a8e49a4957d39b27248d6",
     "compatibility/m3-stdlib-output.json": "097c6e4051fa8c754740ee3c75c8cc7c8aa44b0f120e8b502a9fd7978a9fbe8c",
     "compatibility/m4-io-packages.json": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01",
     "compatibility/m5-product-tools.json": "84c7d81fad39dc16e0913af86ac7de02867eb633bf5402d168278bdac5170b75",

@@ -16,6 +16,7 @@ This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - Add [regression coverage and local verification](reports/m7/pkl-0.33.2.md) for the patch including generic calls in generators, nested generator bindings and trailing split fields.
 - Fix structural collection keys, inherited member order, alias and abstract method diagnostics, and variable-length regex lookbehind. Reduce allocation during Map conversion and typed rendering. See the [follow-up comparisons](reports/m7/0.33.2-follow-up.md).
 - Preserve Pkl's key order after removing an interior key from a large Map. Reduce persistent collection copies and report cancelled contexts for closed public source sessions. See the [runtime comparisons](reports/m7/0.33.2-runtime.md).
+- Reuse member lists for repeated property-only object bodies, free large collected graphs off the evaluation thread on native targets and keep `Map.containsKey` and `Map.getOrNull` on the direct lookup path when power assertions are on. The 56-module scale workload takes about a quarter less time as a cold CLI process. See the [native-image comparison](reports/m7/0.33.2-native.md).
 
 ## [0.33.1] — 2026-12-02
 

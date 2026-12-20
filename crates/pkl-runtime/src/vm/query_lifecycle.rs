@@ -432,6 +432,7 @@ impl Vm {
                 self.public_operation_entries.remove(&entry);
                 if !self.fast_int_cache.is_empty()
                     || !self.pure_shallow_blocks.is_empty()
+                    || !self.object_shapes.is_empty()
                     || !self.resolved_instruction_types.is_empty()
                 {
                     retired_public_entries.push(entry);
@@ -460,6 +461,12 @@ impl Vm {
                         && !retired_public_entries.contains(block_id)
                 });
             }
+            self.object_shapes.retain(|(block_id, _), _| {
+                !retired_arena_blocks
+                    .iter()
+                    .any(|range| range.contains(block_id))
+                    && !retired_public_entries.contains(block_id)
+            });
         }
         if !retired_public_entries.is_empty() && !self.resolved_instruction_types.is_empty() {
             self.resolved_instruction_types
@@ -526,6 +533,89 @@ mod tests {
             vm.fast_int_cache.capacity() <= 512,
             "fast_int_cache must stay O(live), got cap={}",
             vm.fast_int_cache.capacity()
+        );
+    }
+
+    #[test]
+    fn repl_declarations_invalidate_recorded_shapes() {
+        use crate::repl::{ReplPoll, ReplRequest, ReplResponse, ReplSession, ReplSessionOptions};
+        let mut session = ReplSession::new(ReplSessionOptions::default());
+        let mut eval = |text: &str| {
+            let req = ReplRequest::Eval {
+                id: "t".into(),
+                text: text.into(),
+                eval_definitions: true,
+                force_results: true,
+            };
+            session.start_request(req, 0, None).unwrap();
+            loop {
+                match session.poll(0, 100_000) {
+                    ReplPoll::Ready(responses) => break responses,
+                    ReplPoll::Yielded => {}
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+        };
+        for line in [
+            "class C extends module { x = 0 }",
+            "p = new C {}",
+            "function amend() = (p) { x = 7 }",
+        ] {
+            eval(line);
+        }
+        assert_eq!(
+            eval("amend().x"),
+            vec![ReplResponse::EvalSuccess { result: "7".into() }]
+        );
+        eval("const x = 9");
+        // The recorded site must validate against the new `const` declaration.
+        assert!(
+            matches!(&eval("amend().x")[..], [ReplResponse::EvalError { message }]
+                if message.contains("Cannot assign to const property")),
+        );
+    }
+
+    #[test]
+    fn property_body_shapes_are_reused_only_for_the_recorded_parent() {
+        let mut session = crate::evaluation::session::SourceSession::module_evaluator(
+            crate::evaluation::session::SourceSessionOptions::default(),
+        );
+        let src = "class A { x: Int = 0; y: Int = 0 }\nclass B { y: Int = 0 }\n\
+                   function amend(p) = (p) { x = 7 }\n\
+                   built = IntSeq(1, 3).map((i) -> new A { x = i; y = i + 1 }).toList()\n";
+        let mut eval = |expr: &str| {
+            let spec = ModuleSourceSpec {
+                uri: "repl:text".into(),
+                contents: Some(src.into()),
+            };
+            session.start_evaluation(spec, expr, 0, None).unwrap();
+            loop {
+                match session.poll(0, 100_000) {
+                    crate::host::HostPoll::Yielded => {}
+                    crate::host::HostPoll::Ready(result) => {
+                        break (result, session.vm_mut().object_shapes.len());
+                    }
+                    crate::host::HostPoll::Module { token, request } => {
+                        let comp = crate::modules::default_completion(&request).unwrap();
+                        session.complete_module(&token, comp, 0).unwrap();
+                    }
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+        };
+        // Reused members still read each object's own environment.
+        let (built, shapes) = eval("built.map((o) -> o.x * 10 + o.y) == List(12, 23, 34)");
+        assert_eq!(built.unwrap(), Value::string("true"));
+        assert!(shapes > 0, "the repeated `new A` body records a shape");
+        assert_eq!(
+            eval("amend(new A {}).x == 7").0.unwrap(),
+            Value::string("true")
+        );
+        // The same site with another parent takes the validating path again.
+        let error = eval("amend(new B {}).x").0.unwrap_err();
+        assert!(
+            error.message.contains("Cannot find property `x`"),
+            "{error:?}"
         );
     }
 

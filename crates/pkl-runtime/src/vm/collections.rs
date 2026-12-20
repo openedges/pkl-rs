@@ -174,6 +174,15 @@ pub(super) fn join_blocks(
     })
 }
 
+/// Members of a property-only object body, shared by every object built at
+/// one `BeginCollection` site while its parent stays the same.
+pub(super) struct ObjectShape {
+    parent: ObjectId,
+    end: usize,
+    members: crate::heap::MemberList,
+    collection_members: Vec<CollectionMember>,
+}
+
 pub(super) struct JoinRun {
     source: ObjectId,
     lazy_members: Vec<CollectionMember>,
@@ -3311,6 +3320,72 @@ impl Vm {
         Ok(())
     }
 
+    /// Runs the property run that follows `BeginCollection` in place. The members
+    /// it adds depend only on the parent, so the site keeps them for reuse.
+    fn fill_property_body(
+        &mut self,
+        (block, begin): (usize, usize),
+        parent: ObjectId,
+        id: ObjectId,
+    ) -> Result<(), RuntimeError> {
+        let code = &self.program.blocks[block];
+        let end = (begin + 1..code.len())
+            .find(|&pc| !matches!(code[pc], Instruction::AddCollectionProperty(_)))
+            .unwrap_or(code.len());
+        // The run must fit the poll budget, or the dispatch loop steps it one at a time.
+        let run = end - begin - 1;
+        if run == 0
+            || run > self.step_budget
+            || !matches!(code.get(end), Some(Instruction::EndCollection))
+        {
+            return Ok(());
+        }
+        self.step_budget -= run;
+        // A site amending a different parent each time never hits; record it once,
+        // unless the recorded parent was collected and can never hit again.
+        let recorded = self
+            .object_shapes
+            .get(&(block, begin))
+            .is_some_and(|shape| self.heap.get(shape.parent).is_ok());
+        for pc in begin + 1..end {
+            let Instruction::AddCollectionProperty(member) = &self.program.blocks[block][pc] else {
+                unreachable!("scanned property run")
+            };
+            let member = (**member).clone();
+            self.frames.last_mut().expect("active frame").pc = pc + 1;
+            self.instructions += 1;
+            self.col_add_property(member)?;
+        }
+        // A class or module still publishing members may reject these later.
+        let mut ancestor = Some(parent);
+        for _ in 0..64 {
+            let Some(id) = ancestor else { break };
+            let object = self.heap.get(id)?;
+            if object.class_initializing() || object.module_initializing() {
+                return Ok(());
+            }
+            ancestor = object.parent;
+        }
+        let object = self.heap.get(id)?;
+        if !recorded
+            && ancestor.is_none()
+            && !object.is_module
+            && !object.has_object_collection_key
+            && object.member_environments.is_empty()
+            && object.cold.is_none()
+            && self.object_shapes.len() < 4096
+        {
+            let shape = ObjectShape {
+                parent,
+                end,
+                members: object.members.clone(),
+                collection_members: object.collection_members.clone(),
+            };
+            self.object_shapes.insert((block, begin), shape);
+        }
+        Ok(())
+    }
+
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn col_begin_collection(
         &mut self,
@@ -3318,6 +3393,39 @@ impl Vm {
         has_parent: bool,
         specialized: bool,
     ) -> Result<(), RuntimeError> {
+        let frame = self.frames.last().expect("active frame");
+        let site = (frame.block, frame.pc - 1);
+        let plain_parent = match self.stack.last() {
+            Some(&Value::Object(id))
+                if has_parent && specialized && frame.generator_scopes.is_empty() =>
+            {
+                Some(id)
+            }
+            _ => None,
+        };
+        if let Some(parent) = plain_parent
+            && let Some(shape) = self.object_shapes.get(&site)
+            && shape.parent == parent
+        {
+            let object = self.heap.get(parent)?;
+            let object = Object {
+                parent: Some(parent),
+                collection_kind: object.collection_kind,
+                length: object.length,
+                environment: frame.environment.clone(),
+                specialized_literal: true,
+                members: shape.members.clone(),
+                collection_members: shape.collection_members.clone(),
+                ..Object::default()
+            };
+            let end = shape.end;
+            let id = self.heap.allocate(object);
+            self.stack.pop();
+            let frame = self.frames.last_mut().expect("active frame");
+            frame.builders.push(id);
+            frame.pc = end;
+            return Ok(());
+        }
         let parent = if has_parent {
             let mut value = self.pop()?;
             while let Value::NullWithDefault(id) = value {
@@ -3398,7 +3506,10 @@ impl Vm {
             .expect("active frame")
             .builders
             .push(id);
-        Ok(())
+        match plain_parent {
+            Some(parent) => self.fill_property_body(site, parent, id),
+            None => Ok(()),
+        }
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]

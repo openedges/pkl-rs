@@ -136,6 +136,7 @@ impl Vm {
         };
         if self.heap.local_kind(owner, site)? != Some(kind) {
             self.heap.set_local_kind(owner, site, kind)?;
+            self.last_bind_ok = [None; 8];
         }
         let value = match (kind, value) {
             (SlotKind::Long, Value::Int(value)) => Value::Int(value.unboxed()),
@@ -179,6 +180,7 @@ impl Vm {
             }
             let slot = (usize::MAX, index);
             self.heap.set_local_kind(target, slot, kind)?;
+            self.last_bind_ok = [None; 8];
             environment.local_owners.insert(index, (target, slot));
         }
         Ok(())

@@ -107,3 +107,117 @@ fn empty_object_cache_is_weak_and_rejects_collected_generations() {
     assert!(vm.empty_objects.iter().all(Option::is_none));
     assert_eq!(vm.collect(&[]).slots, 0);
 }
+
+#[test]
+fn in_place_property_runs_respect_the_poll_budget() {
+    let polls = |locals: usize| {
+        let body: String = (0..locals).map(|i| format!("local p{i} = {i}; ")).collect();
+        let source = format!(
+            "class A {{ x: Int = 0 }}\nparent = new A {{}}\nresult = (parent) {{ {body}missing = 1 }}\n"
+        );
+        let parsed = crate::parser::parse_module(&source).unwrap();
+        let program = compile_module(&crate::resolver::resolve_module(&parsed).unwrap()).unwrap();
+        let mut vm = Vm::new(program.clone());
+        vm.start(program.entry, vec![]).unwrap();
+        let module = settle(&mut vm, &[]);
+        vm.start_member(module.as_object().unwrap(), "result")
+            .unwrap();
+        for count in 1..100_000 {
+            match vm.poll(1) {
+                VmPoll::Yielded => {}
+                VmPoll::Ready(result) => {
+                    let error = result.unwrap_err();
+                    assert!(error.message.contains("Cannot find property `missing`"));
+                    return count;
+                }
+                event => panic!("unexpected event: {event:?}"),
+            }
+        }
+        panic!("poll bound")
+    };
+    // Each property instruction costs one unit of a poll(1) budget.
+    assert!(polls(200) >= polls(1) + 199);
+}
+
+#[test]
+fn a_site_whose_recorded_parent_died_records_the_next_parent() {
+    let source = "function f(p) = (p) { x = 1 }\nfirst = f(new Dynamic { y = 0 }).x\n\
+                  stable = new Dynamic { y = 1 }\nsecond = f(stable).x\n";
+    let parsed = crate::parser::parse_module(source).unwrap();
+    let program = compile_module(&crate::resolver::resolve_module(&parsed).unwrap()).unwrap();
+    let mut vm = Vm::new(program.clone());
+    vm.start(program.entry, vec![]).unwrap();
+    let module = settle(&mut vm, &[]);
+    let id = module.as_object().unwrap();
+    // The in-place run needs a poll budget that covers it.
+    let value = |vm: &mut Vm, name: &str| {
+        vm.start_member(id, name).unwrap();
+        match vm.poll(100_000) {
+            VmPoll::Ready(value) => value.unwrap(),
+            event => panic!("unexpected event: {event:?}"),
+        }
+    };
+    value(&mut vm, "first");
+    vm.collect(std::slice::from_ref(&module));
+    let stable = value(&mut vm, "stable").as_object().unwrap();
+    value(&mut vm, "second");
+    assert!(
+        vm.object_shapes
+            .values()
+            .any(|shape| shape.parent == stable)
+    );
+}
+
+#[test]
+fn instrumented_map_lookups_respect_poll_budget_and_trackers() {
+    let parsed = crate::parser::parse_module(
+        r#"
+values = Map("a", 1, "b", 2)
+function lookup(k: String) = if (values.containsKey(k)) values.getOrNull(k) else throw("missing")
+warm = lookup("a")
+result = lookup("b")
+failure = new Dynamic {
+  first = lookup("absent")
+  second = throw("later")
+}.toMap()
+"#,
+    )
+    .unwrap();
+    let program =
+        compile_module_with_power_assertions(&crate::resolver::resolve_module(&parsed).unwrap())
+            .unwrap();
+    let mut vm = Vm::new(program.clone());
+    vm.set_power_assertions(true);
+    vm.start(program.entry, vec![]).unwrap();
+    let module = settle(&mut vm, &[]);
+    let id = module.as_object().unwrap();
+    vm.start_member(id, "warm").unwrap();
+    assert_eq!(
+        settle(&mut vm, std::slice::from_ref(&module)),
+        Value::Int(1.into())
+    );
+
+    vm.start_member(id, "result").unwrap();
+    for name in ["containsKey", "getOrNull"] {
+        while !vm.frames.last().is_some_and(|frame| {
+            matches!(vm.program.blocks[frame.block].get(frame.pc), Some(Instruction::GetMethod(method)) if method == name)
+        }) {
+            assert!(matches!(vm.poll(1), VmPoll::Yielded));
+        }
+        assert_eq!(vm.poll_fast_run(5), 0);
+        vm.active_type_trackers = 1;
+        assert_eq!(vm.poll_fast_run(6), 0);
+        vm.active_type_trackers = 0;
+        assert_eq!(vm.poll_fast_run(6), 6);
+    }
+    assert_eq!(
+        settle(&mut vm, std::slice::from_ref(&module)),
+        Value::Int(2.into())
+    );
+
+    vm.start_member(id, "failure").unwrap();
+    let VmPoll::Ready(Err(error)) = vm.poll(10_000) else {
+        panic!("expected first property to fail");
+    };
+    assert_eq!(error.message, "missing");
+}

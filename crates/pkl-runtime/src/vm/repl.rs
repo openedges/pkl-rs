@@ -483,6 +483,8 @@ impl Vm {
         obj.cold_mut().published_module_members.insert(member.code);
         obj.members.push(member);
         self.declaration_roots_dirty = true;
+        // A shape validated its members against this module's earlier declarations.
+        self.object_shapes.clear();
         Ok(())
     }
 

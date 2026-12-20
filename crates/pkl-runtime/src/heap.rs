@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 /// Fast non-cryptographic hasher for internal VM maps whose keys are never
 /// exposed in iteration order (e.g. `Object.cache`, `member_values`).
@@ -183,6 +183,29 @@ impl<'a> IntoIterator for &'a ScopeList {
     }
 }
 
+/// Batches being freed by detached threads, process wide.
+static DROP_THREADS: AtomicUsize = AtomicUsize::new(0);
+const MAX_DROP_THREADS: usize = 2;
+
+/// Freeing a large dead graph costs more than marking it, so it leaves the
+/// evaluation thread. A failed spawn, or too many batches already in flight,
+/// frees it here instead, so lagging workers cannot pile up garbage.
+fn drop_off_thread<T: Send + 'static>(garbage: Vec<T>) {
+    if cfg!(not(target_arch = "wasm32")) && garbage.len() >= 1024 {
+        if DROP_THREADS.fetch_add(1, Ordering::AcqRel) < MAX_DROP_THREADS
+            && std::thread::Builder::new()
+                .spawn(move || {
+                    drop(garbage);
+                    DROP_THREADS.fetch_sub(1, Ordering::AcqRel);
+                })
+                .is_ok()
+        {
+            return;
+        }
+        DROP_THREADS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 pub type LocalOwnerEntry = (ExecutableOwnerId, (usize, usize));
 
 #[derive(Debug, Default)]
@@ -220,6 +243,15 @@ impl Clone for LocalOwners {
                 Self(Some(Arc::clone(inner)))
             }
             _ => Self(None),
+        }
+    }
+
+    /// A pooled frame keeps its allocation, so the binds after a call do not copy on write.
+    #[inline]
+    fn clone_from(&mut self, source: &Self) {
+        match (self.0.as_mut().and_then(Arc::get_mut), &source.0) {
+            (Some(inner), Some(from)) => inner.clone_from(from),
+            _ => *self = source.clone(),
         }
     }
 }
@@ -3636,6 +3668,7 @@ impl Heap {
             }
         }
         let mut reclaimed_this_pass = 0usize;
+        let mut garbage = Vec::new();
         for (local, slot) in self.slots.iter_mut().enumerate() {
             let index = base_len + local;
             if !marked[index]
@@ -3652,8 +3685,13 @@ impl Heap {
                     slot.generation = generation;
                     self.free.push(index);
                 }
+                // Without threads the queue would only raise peak memory.
+                if cfg!(not(target_arch = "wasm32")) {
+                    garbage.push(entry);
+                }
             }
         }
+        drop_off_thread(garbage);
         if reclaimed_this_pass > 0 {
             let slots = &self.slots;
             let identity = self.identity;
@@ -3847,7 +3885,7 @@ impl Heap {
         self.base_module_index = None;
         self.base_overrides = Vec::new();
         self.base_override_index = None;
-        self.slots = Vec::new();
+        drop_off_thread(std::mem::take(&mut self.slots));
         self.free = Vec::new();
         self.class_index.clear();
         self.module_index.clear();
@@ -3889,6 +3927,47 @@ mod tests {
             ErrorKind::StaleHandle
         );
         assert_eq!(heap.allocate_null(None), Value::Null);
+    }
+
+    #[test]
+    fn saturated_off_thread_drops_free_in_place() {
+        use std::sync::Mutex;
+        use std::sync::atomic::AtomicBool;
+        struct Probe {
+            gate: Option<Arc<Mutex<()>>>,
+            caller: std::thread::ThreadId,
+            in_place: Arc<AtomicBool>,
+        }
+        impl Drop for Probe {
+            fn drop(&mut self) {
+                if std::thread::current().id() == self.caller {
+                    self.in_place.store(true, Ordering::SeqCst);
+                } else if let Some(gate) = &self.gate {
+                    drop(gate.lock());
+                }
+            }
+        }
+        let gate = Arc::new(Mutex::new(()));
+        let held = gate.lock().unwrap();
+        let in_place = Arc::new(AtomicBool::new(false));
+        let batch = || {
+            (0..1024)
+                .map(|i| Probe {
+                    gate: (i == 0).then(|| gate.clone()),
+                    caller: std::thread::current().id(),
+                    in_place: in_place.clone(),
+                })
+                .collect::<Vec<_>>()
+        };
+        // Workers blocked on the gate hold every slot, so a further batch frees here.
+        for _ in 0..=MAX_DROP_THREADS {
+            drop_off_thread(batch());
+            if in_place.load(Ordering::SeqCst) {
+                break;
+            }
+        }
+        drop(held);
+        assert!(in_place.load(Ordering::SeqCst));
     }
 
     #[test]

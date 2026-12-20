@@ -1,6 +1,6 @@
 # Architecture
 
-The shared Rust engine targets Pkl 0.33.2. Native tools, the Rust evaluator, WebAssembly and N-API share the frontend, VM, value model, diagnostics, standard library and renderers. The Host supplies platform I/O. See the [current verification report](../reports/m7/0.33.2-runtime.md) for measured coverage and limitations.
+The shared Rust engine targets Pkl 0.33.2. Native tools, the Rust evaluator, WebAssembly and N-API share the frontend, VM, value model, diagnostics, standard library and renderers. The Host supplies platform I/O. See the [current verification report](../reports/m7/0.33.2-native.md) for measured coverage and limitations.
 
 ### Pkl 0.33.2 behavior
 
