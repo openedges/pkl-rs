@@ -141,6 +141,15 @@ fn in_place_property_runs_respect_the_poll_budget() {
 
 #[test]
 fn a_site_whose_recorded_parent_died_records_the_next_parent() {
+    record_after_dead_parent(false);
+}
+
+#[test]
+fn a_dead_parent_entry_is_replaced_at_the_shape_limit() {
+    record_after_dead_parent(true);
+}
+
+fn record_after_dead_parent(at_shape_limit: bool) {
     let source = "function f(p) = (p) { x = 1 }\nfirst = f(new Dynamic { y = 0 }).x\n\
                   stable = new Dynamic { y = 1 }\nsecond = f(stable).x\n";
     let parsed = crate::parser::parse_module(source).unwrap();
@@ -159,6 +168,26 @@ fn a_site_whose_recorded_parent_died_records_the_next_parent() {
     };
     value(&mut vm, "first");
     vm.collect(std::slice::from_ref(&module));
+    if at_shape_limit {
+        // Unrelated sites fill the table; the dead site's own entry is still replaceable.
+        let parent = vm
+            .object_shapes
+            .values()
+            .next()
+            .expect("recorded site")
+            .parent;
+        for site in 0..4096 - vm.object_shapes.len() {
+            vm.object_shapes.insert(
+                (usize::MAX, site),
+                ObjectShape {
+                    parent,
+                    end: 0,
+                    members: Vec::new().into(),
+                    collection_members: Vec::new(),
+                },
+            );
+        }
+    }
     let stable = value(&mut vm, "stable").as_object().unwrap();
     value(&mut vm, "second");
     assert!(
@@ -170,6 +199,15 @@ fn a_site_whose_recorded_parent_died_records_the_next_parent() {
 
 #[test]
 fn instrumented_map_lookups_respect_poll_budget_and_trackers() {
+    instrumented_map_lookups(false);
+}
+
+#[test]
+fn profiled_instrumented_map_lookups_take_the_call_path() {
+    instrumented_map_lookups(true);
+}
+
+fn instrumented_map_lookups(profiling: bool) {
     let parsed = crate::parser::parse_module(
         r#"
 values = Map("a", 1, "b", 2)
@@ -188,6 +226,7 @@ failure = new Dynamic {
             .unwrap();
     let mut vm = Vm::new(program.clone());
     vm.set_power_assertions(true);
+    vm.set_profiling_enabled(profiling);
     vm.start(program.entry, vec![]).unwrap();
     let module = settle(&mut vm, &[]);
     let id = module.as_object().unwrap();
@@ -208,7 +247,8 @@ failure = new Dynamic {
         vm.active_type_trackers = 1;
         assert_eq!(vm.poll_fast_run(6), 0);
         vm.active_type_trackers = 0;
-        assert_eq!(vm.poll_fast_run(6), 6);
+        // A profiled call must reach `invoke_map_lookup` to be recorded.
+        assert_eq!(vm.poll_fast_run(6), if profiling { 0 } else { 6 });
     }
     assert_eq!(
         settle(&mut vm, std::slice::from_ref(&module)),
@@ -220,4 +260,35 @@ failure = new Dynamic {
         panic!("expected first property to fail");
     };
     assert_eq!(error.message, "missing");
+}
+
+#[test]
+fn a_poll_never_runs_past_its_budget_across_property_runs_and_map_lookups() {
+    let source = "values = Map(\"a\", 1)\n\
+                  function lookup(k) = if (values.containsKey(k)) values.getOrNull(k) else 0\n\
+                  function f(p) = (p) { a = 1; b = 2; c = 3; d = lookup(\"a\") }\n\
+                  parent = new Dynamic { y = 0 }\n\
+                  result = IntSeq(1, 40).fold(0, (acc, i) -> acc + f(parent).d)\n";
+    let parsed = crate::parser::parse_module(source).unwrap();
+    let program = compile_module(&crate::resolver::resolve_module(&parsed).unwrap()).unwrap();
+    for budget in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100_000] {
+        let mut vm = Vm::new(program.clone());
+        vm.start(program.entry, vec![]).unwrap();
+        let module = settle(&mut vm, &[]);
+        vm.start_member(module.as_object().unwrap(), "result")
+            .unwrap();
+        let value = loop {
+            let before = vm.instructions_executed();
+            let event = vm.poll(budget);
+            assert!(vm.instructions_executed() - before <= budget as u64);
+            match event {
+                VmPoll::Yielded => {}
+                VmPoll::Ready(value) => break value.unwrap(),
+                event => panic!("unexpected event: {event:?}"),
+            }
+        };
+        assert_eq!(value, Value::Int(40.into()));
+        // The in-place run (two instructions here) needs a budget that covers it.
+        assert_eq!(!vm.object_shapes.is_empty(), budget > 2, "budget {budget}");
+    }
 }

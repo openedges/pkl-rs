@@ -253,7 +253,7 @@
       "description": "Whole-language 4,586-case (4,575 ready) and 475-requirement differential inventory",
       "manifest": "compatibility/m2-language.json",
       "milestone": "M2",
-      "sha256": "819c026b330e5df5bb0390cc3ac8b527bececf1b9e8a8e49a4957d39b27248d6"
+      "sha256": "9a614f55a3a8675d081793b012ed72f485a2fc5a4fac0e1b5869c4a7951bdabe"
     },
     {
       "bytes": 112055,
@@ -279,7 +279,7 @@
       "description": "1,781 stdlib/builtin/renderer mechanical census + 118 3-lane output/binary differential cases",
       "manifest": "compatibility/m3-stdlib-output.json",
       "milestone": "M3",
-      "sha256": "097c6e4051fa8c754740ee3c75c8cc7c8aa44b0f120e8b502a9fd7978a9fbe8c"
+      "sha256": "965ca884aa463eee9c0950d9c336f1656058df099f4f53f9ca55a0b4d5be8fbc"
     },
     {
       "bytes": 41870,
@@ -401,7 +401,7 @@
       "description": "16 requirement groups, 142 5-lane Rust API, CLI, REPL, server, formatter, and pkldoc cases",
       "manifest": "compatibility/m5-product-tools.json",
       "milestone": "M5",
-      "sha256": "84c7d81fad39dc16e0913af86ac7de02867eb633bf5402d168278bdac5170b75"
+      "sha256": "424a72732558fd62cb43e86cffcd7976cf0d8fa3aafec2435dfda60b44eb115c"
     },
     {
       "bytes": 37227,
@@ -437,7 +437,7 @@
       "description": "14 requirement groups, 80 executable + 6 capability-blocked Wasm/N-API & packaging cases",
       "manifest": "compatibility/m6-wasm-napi.json",
       "milestone": "M6",
-      "sha256": "a06118be01947941581ded3086c87071ee3d5c6d2777d8a96e734a39a69887a9"
+      "sha256": "d3411ae6f6032ac0bc29f817fae3a61bb6f432679ecf6ab90e5c827865ff97ae"
     }
   ],
   "requirements": {
@@ -465,7 +465,7 @@
         },
         {
           "path": "crates/pkl-runtime/tests/m7_fuzz_and_gc_regressions.rs",
-          "sha256": "5c32454d02e60f440ffd58f08e2cf8c77b885fb2ad6fcbb506d41a613104efa0",
+          "sha256": "ac12a9c11bfc020862502ccba7e3288094307993333c14a5123e3dd2756f3b87",
           "symbol": "eval_single"
         }
       ],
@@ -517,7 +517,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/base_snapshot.rs",
-          "sha256": "f83db9ea2dbe372e6220e7d377cfc28f2e7f8f3161e46bd36871e883c76ec922",
+          "sha256": "b45bbca82d281171709c154276594a43c2c33327185e71fe2453f6781e5fb2c6",
           "symbol": "BaseSnapshot"
         }
       ],
@@ -786,7 +786,7 @@
         },
         {
           "path": "crates/pkl-runtime/tests/m7_fuzz_and_gc_regressions.rs",
-          "sha256": "5c32454d02e60f440ffd58f08e2cf8c77b885fb2ad6fcbb506d41a613104efa0",
+          "sha256": "ac12a9c11bfc020862502ccba7e3288094307993333c14a5123e3dd2756f3b87",
           "symbol": "eval_single"
         }
       ],
@@ -807,11 +807,11 @@
   "sources": {
     "benchmarks/m7_workloads.json": "90d13d0315aa2571fdc3bec2518949b55cb5d80a1b6f2dae21361f24cfefe57c",
     "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
-    "compatibility/m2-language.json": "819c026b330e5df5bb0390cc3ac8b527bececf1b9e8a8e49a4957d39b27248d6",
-    "compatibility/m3-stdlib-output.json": "097c6e4051fa8c754740ee3c75c8cc7c8aa44b0f120e8b502a9fd7978a9fbe8c",
+    "compatibility/m2-language.json": "9a614f55a3a8675d081793b012ed72f485a2fc5a4fac0e1b5869c4a7951bdabe",
+    "compatibility/m3-stdlib-output.json": "965ca884aa463eee9c0950d9c336f1656058df099f4f53f9ca55a0b4d5be8fbc",
     "compatibility/m4-io-packages.json": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01",
-    "compatibility/m5-product-tools.json": "84c7d81fad39dc16e0913af86ac7de02867eb633bf5402d168278bdac5170b75",
-    "compatibility/m6-wasm-napi.json": "a06118be01947941581ded3086c87071ee3d5c6d2777d8a96e734a39a69887a9",
+    "compatibility/m5-product-tools.json": "424a72732558fd62cb43e86cffcd7976cf0d8fa3aafec2435dfda60b44eb115c",
+    "compatibility/m6-wasm-napi.json": "d3411ae6f6032ac0bc29f817fae3a61bb6f432679ecf6ab90e5c827865ff97ae",
     "compatibility/m7-mappings.json": "4f35db2fb0d3d090325376e28edeebe37c422106926512a7252d48fc06bed024",
     "oracle.lock.json": "25492932322c516614a4bf0eb01977e64c6b1ec9dfa9d1f6997fe979a094a0bd",
     "references.lock": "aef2aa93e2d6651d7efaf5828766503c97a1f7fa56899330d800d5f03188f035",

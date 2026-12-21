@@ -1532,4 +1532,72 @@ userLocation = reflect.Class(User).location.displayUri
         vm.close();
         assert_eq!(vm.heap_stats().slots, 0);
     }
+
+    #[test]
+    fn reflect_module_and_type_referents_force_standard_base_mirrors() {
+        let src = r#"
+import "pkl:reflect"
+
+class Sample {
+  s: String
+  u: UInt8
+}
+
+local baseMod = reflect.Module(import("pkl:base"))
+modStringLen = baseMod.classes["String"].properties["length"].annotations.map((a) -> "\(a.toMap())").single
+modRegexFind = baseMod.classes["Regex"].methods["findMatchesIn"].annotations.map((a) -> "\(a.toMap())").single
+modUint8Unforced = "\(List(baseMod.typeAliases["UInt8"]))".contains("= ?")
+refStringLen = ((reflect.Class(Sample).properties["s"].type as reflect.DeclaredType).referent as reflect.Class)
+  .properties["length"].annotations.map((a) -> "\(a.toMap())").single
+refUint8Unforced = "\(List((reflect.Class(Sample).properties["u"].type as reflect.DeclaredType).referent))".contains("= ?")
+"#;
+        let parsed = crate::parser::parse_module(src).unwrap();
+        let program = compile_module(&crate::resolver::resolve_module(&parsed).unwrap()).unwrap();
+        let mut vm = Vm::with_context(
+            program.clone(),
+            EvaluationContext {
+                primary_source: Some(Arc::new(crate::value::RuntimeSource {
+                    text: parsed.source.clone(),
+                    uri: "file:///reflect-base-standard.pkl".into(),
+                    module_name: "main".into(),
+                })),
+                ..Default::default()
+            },
+        );
+        let settle = |vm: &mut Vm| loop {
+            match vm.poll(65_536) {
+                VmPoll::Ready(res) => break res.unwrap(),
+                VmPoll::Yielded => {}
+                VmPoll::Module(req) => {
+                    vm.complete_module(req.id, crate::modules::default_completion(&req).unwrap())
+                        .unwrap();
+                }
+                other => panic!("unexpected poll: {other:?}"),
+            }
+        };
+        vm.start(program.entry, vec![]).unwrap();
+        let module = settle(&mut vm).as_object().unwrap();
+        for (member, expected) in [
+            (
+                "modStringLen",
+                Value::String("Map(\"names\", new Listing { \"size\"; \"count\" })".into()),
+            ),
+            (
+                "modRegexFind",
+                Value::String("Map(\"names\", new Listing { ? })".into()),
+            ),
+            ("modUint8Unforced", Value::Bool(false)),
+            (
+                "refStringLen",
+                Value::String("Map(\"names\", new Listing { \"size\"; \"count\" })".into()),
+            ),
+            ("refUint8Unforced", Value::Bool(false)),
+        ] {
+            vm.start_member(module, member).unwrap();
+            assert_eq!(settle(&mut vm), expected, "member {member}");
+            vm.collect(&[Value::Object(module)]);
+        }
+        vm.close();
+        assert_eq!(vm.heap_stats().slots, 0);
+    }
 }

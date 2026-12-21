@@ -316,6 +316,19 @@ impl Vm {
                                     run.tasks.push(Task::Value(value.clone()));
                                 }
                             }
+                        } else if kind == CollectionKind::Map {
+                            // VmMap.force iterates the Paguro hash trie (key before value),
+                            // while Map rendering and iteration keep insertion order.
+                            let map_index = self.heap.get(id)?.map_index();
+                            for slot in map_index.ordered().into_iter().rev() {
+                                let entry = map_index.entry(slot).expect("map entry");
+                                if matches!(entry.value, Value::Object(_)) {
+                                    run.tasks.push(Task::Value(entry.value.clone()));
+                                }
+                                if matches!(entry.key, Value::Object(_)) {
+                                    run.tasks.push(Task::Value(entry.key.clone()));
+                                }
+                            }
                         } else {
                             for member in collections::ordered_members(&self.heap, id)?
                                 .into_iter()
@@ -332,11 +345,6 @@ impl Vm {
                                 })?;
                                 if matches!(value, Value::Object(_)) {
                                     run.tasks.push(Task::Value(value));
-                                }
-                                if kind == CollectionKind::Map
-                                    && matches!(member.key, Value::Object(_))
-                                {
-                                    run.tasks.push(Task::Value(member.key));
                                 }
                             }
                         }

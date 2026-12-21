@@ -637,7 +637,10 @@ impl Vm {
                     .at(name_span));
                 }
             }
-            Task::AsMirror(span) => {
+            Task::AsMirror {
+                span,
+                force_standard,
+            } => {
                 let value = run
                     .values
                     .pop()
@@ -657,7 +660,11 @@ impl Vm {
                     },
                     _ => return Err(invalid("resolved type declaration kind")),
                 };
+                let data = payload.data.clone();
                 run.tasks.push(Task::Make(payload));
+                if force_standard {
+                    run.push_standard_force(self, &data);
+                }
             }
             Task::AsModuleMirror => {
                 let id = run
@@ -676,7 +683,10 @@ impl Vm {
                 };
                 if arguments.is_empty() {
                     run.tasks.push(Task::DefaultArguments);
-                    run.tasks.push(Task::AsMirror(ty.span));
+                    run.tasks.push(Task::AsMirror {
+                        span: ty.span,
+                        force_standard: true,
+                    });
                     run.tasks.push(Task::ResolveName { ty, context });
                 } else {
                     // Java erases only the canonical Class<T> declaration to
@@ -835,7 +845,10 @@ impl Vm {
                 run.tasks.push(Task::Make(type_parameter(parameter)));
             }
             (TypeKind::Named { .. }, "referent") => {
-                run.tasks.push(Task::AsMirror(ty.span));
+                run.tasks.push(Task::AsMirror {
+                    span: ty.span,
+                    force_standard: true,
+                });
                 run.tasks.push(Task::ResolveName {
                     ty: ty.clone(),
                     context,
@@ -1328,7 +1341,9 @@ impl Vm {
                             }
                             _ => None,
                         };
-                        if let Some(d) = data {
+                        if let Some(d) = data
+                            && (is_classes || self.unforced_reflect_standard_const(&d).is_none())
+                        {
                             cached_entries
                                 .as_mut()
                                 .unwrap()
@@ -1367,7 +1382,10 @@ impl Vm {
                     members.iter().map(|member| member.name.clone()).collect(),
                 ));
                 for member in members.into_iter().rev() {
-                    run.tasks.push(Task::AsMirror(member.span));
+                    run.tasks.push(Task::AsMirror {
+                        span: member.span,
+                        force_standard: !is_classes,
+                    });
                     run.tasks.push(Task::Read(module, member.name.clone()));
                 }
             }

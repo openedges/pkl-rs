@@ -2286,6 +2286,27 @@ at  (repl:text)
         } else {
             event.error
         };
+        // Pkl 0.33.2 Dynamic cursors skip discarded values and read parents first.
+        let (kind, expected) = match id {
+            "dynamic-discarded-element-error"
+            | "dynamic-discarded-property-error"
+            | "dynamic-discarded-entry-error" => ("value", "1"),
+            "dynamic-child-before-parent-error" => (
+                "error",
+                r#"–– Pkl Error ––
+parent-bang
+
+1 | (new Dynamic { parent = throw("parent-bang") }) { child = throw("child-bang") }.toMap()
+                            ^^^^^^^^^^^^^^^^^^^^
+at repl:text.parent (repl:text)
+
+1 | (new Dynamic { parent = throw("parent-bang") }) { child = throw("child-bang") }.toMap()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at  (repl:text)
+"#,
+            ),
+            _ => (kind, expected),
+        };
         let expected_units = historical_0_32_0::project_str_u16(expected);
         if event.kind != kind || actual.as_ref() != Some(&expected_units) {
             failures.push(format!(

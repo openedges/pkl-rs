@@ -3373,7 +3373,7 @@ impl Vm {
             && !object.has_object_collection_key
             && object.member_environments.is_empty()
             && object.cold.is_none()
-            && self.object_shapes.len() < 4096
+            && (self.object_shapes.len() < 4096 || self.object_shapes.contains_key(&(block, begin)))
         {
             let shape = ObjectShape {
                 parent,

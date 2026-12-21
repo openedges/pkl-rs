@@ -1130,6 +1130,10 @@ pub struct BlockMetadata {
     pub(crate) type_casts: Vec<usize>,
 }
 
+// One per block: a ninth flag byte costs a word in every block and a Wasm memory page.
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<BlockMetadata>() <= 616);
+
 #[derive(Clone, Debug)]
 pub(crate) struct LetScope {
     body: std::ops::Range<usize>,
@@ -2459,6 +2463,7 @@ pub struct Vm {
     code_validation: Result<(), RuntimeError>,
     power_assertions: bool,
     pure_standard_host: bool,
+    skip_synthetic_local_validation: bool,
     inline_module_depth: u8,
     active_type_trackers: usize,
     /// Optional power-assertion trace active during `pkl test` failing-fact re-evaluation.
@@ -2532,6 +2537,10 @@ pub struct Vm {
     profiling_enabled: bool,
     pub(crate) platform_metadata: Option<crate::logging::PlatformMetadata>,
     pub(crate) monotonic_clock: Option<crate::logging::MonotonicClock>,
+    /// `-x` entries that validate the receiver's own locals first, as
+    /// `VmUtils.buildSyntheticModuleText` does. A flag per block would cost a word in each block.
+    /// Declared last: declared among the fields above, cold recursion measured 3.6% slower.
+    synthetic_local_entries: Vec<usize>,
 }
 
 impl Vm {
@@ -2594,6 +2603,8 @@ impl Vm {
             code_validation: registration.and(code_validation),
             power_assertions: false,
             pure_standard_host: false,
+            skip_synthetic_local_validation: false,
+            synthetic_local_entries: Vec::new(),
             inline_module_depth: 0,
             active_type_trackers: 0,
             fact_tracker: None,
@@ -2722,6 +2733,14 @@ impl Vm {
         self.pure_standard_host = enabled;
     }
 
+    pub(crate) fn set_skip_synthetic_local_validation(&mut self, skip: bool) {
+        self.skip_synthetic_local_validation = skip;
+    }
+
+    pub(crate) fn set_synthetic_local_entries(&mut self, entries: Vec<usize>) {
+        self.synthetic_local_entries = entries;
+    }
+
     #[inline]
     pub(crate) fn public_primary_id(&self) -> Option<ObjectId> {
         self.public_primary
@@ -2801,6 +2820,7 @@ impl Vm {
             self.heap.validate_value(input)?;
         }
         let mut environment = Environment::default();
+        let mut synthetic_failure = None;
         if let Some(index) = self
             .program
             .metadata
@@ -2811,6 +2831,9 @@ impl Vm {
                 .get(index)
                 .ok_or_else(|| invalid("missing module input"))?
                 .as_object()?;
+            if self.synthetic_local_entries.contains(&entry) {
+                synthetic_failure = self.validate_synthetic_locals(receiver).err();
+            }
             environment.scopes.push(Scope {
                 receiver,
                 owner: receiver,
@@ -2821,6 +2844,10 @@ impl Vm {
         }
         self.stack.clear();
         self.inputs = inputs;
+        if let Some(error) = synthetic_failure {
+            self.finish_error(error);
+            return Ok(());
+        }
         let frame = self.alloc_frame(entry, 0, 0, environment);
         self.frames.push(frame);
         self.state = State::Running;

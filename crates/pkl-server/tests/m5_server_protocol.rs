@@ -341,6 +341,42 @@ fn evaluate_error_and_unknown_evaluator() {
 }
 
 #[test]
+fn evaluate_bug_errors_carry_the_exception_class_like_server_kt() {
+    let mut client = TestClient::spawn();
+    let eval_id = create_ok(&mut client, minimal_create(1));
+    let bug = "An unexpected error has occurred. Would you mind filing a bug report?";
+    for (request_id, text, expected) in [
+        (
+            2,
+            "local `true` = 1\nresult = 2\n",
+            format!("org.pkl.core.PklBugException: {bug}"),
+        ),
+        (
+            3,
+            "result = throw(\"plain\")\n",
+            "–– Pkl Error ––\nplain\n".to_string(),
+        ),
+    ] {
+        client.send(&ServerMessage::EvaluateRequest {
+            request_id,
+            evaluator_id: eval_id,
+            module_uri: "repl:text".into(),
+            module_text: Some(text.into()),
+            expr: Some("result".into()),
+        });
+        match client.recv().expect("EvaluateResponse") {
+            ServerMessage::EvaluateResponse {
+                result: None,
+                error: Some(err),
+                ..
+            } => assert!(err.starts_with(&expected), "got: {err:?}"),
+            other => panic!("unexpected response: {other:?}"),
+        }
+    }
+    assert!(client.close_and_join().is_ok());
+}
+
+#[test]
 fn create_invalid_http_rewrite_returns_protocol_error_before_security_check() {
     let mut client = TestClient::spawn();
 

@@ -196,6 +196,7 @@ pub fn run_test_suite(
     let mut stderr = io::stderr().lock();
 
     let mut session = shared_host.new_public_session(DiagnosticProfile::CliBundledSettings);
+    session.set_skip_synthetic_local_validation(true);
 
     for (idx, (uri, path)) in sources.iter().enumerate() {
         match run_single_test_module(

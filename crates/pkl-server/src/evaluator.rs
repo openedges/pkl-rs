@@ -231,6 +231,16 @@ impl ServerEvaluator {
         let expression = expr.as_deref().unwrap_or("module");
         self.host
             .evaluate_expression_pkl_binary_on(session, source, expression)
+            .map_err(|error| {
+                // Server.kt sends `toString()` of a PklBugException; every rendered bug starts so.
+                if error.starts_with(
+                    "An unexpected error has occurred. Would you mind filing a bug report?",
+                ) {
+                    format!("org.pkl.core.PklBugException: {error}")
+                } else {
+                    error
+                }
+            })
     }
 
     /// Non-blocking first phase of closing: marks the evaluator closed and cancels

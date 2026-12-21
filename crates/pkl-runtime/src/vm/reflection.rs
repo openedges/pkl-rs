@@ -362,7 +362,10 @@ enum Task {
     ReadPath {
         rest: Vec<PklString>,
     },
-    AsMirror(Span),
+    AsMirror {
+        span: Span,
+        force_standard: bool,
+    },
     TypeArguments {
         ty: crate::syntax::Type,
         context: declarations::Context,
@@ -422,7 +425,7 @@ impl Run {
                 | Task::BuildFields(_, _)
                 | Task::BuildMap(_)
                 | Task::ReadPath { .. }
-                | Task::AsMirror(_)
+                | Task::AsMirror { .. }
                 | Task::ResolveQualifiedType { .. }
                 | Task::DefaultArguments
                 | Task::ImportModule(_)
@@ -440,6 +443,15 @@ impl Run {
     }
     fn make(&mut self, kind: Kind, fields: Vec<(&'static str, Value)>) {
         self.tasks.push(Task::Make(Payload::fields(kind, fields)));
+    }
+    pub(super) fn push_standard_force(&mut self, vm: &Vm, data: &Data) {
+        if let Some(const_name) = vm.unforced_reflect_standard_const(data) {
+            self.tasks.push(Task::Discard);
+            self.tasks.push(Task::ReadPath {
+                rest: vec![const_name.into()],
+            });
+            self.tasks.push(Task::ImportReflect);
+        }
     }
 }
 
@@ -485,58 +497,48 @@ impl Vm {
                 if let Some(Value::Class(id)) = arguments.first()
                     && let Ok(cls) = self.heap.get_class(*id)
                     && let Ok(proto) = self.heap.get(cls.prototype)
+                    && self
+                        .unforced_reflect_standard_const(&Data::Class(*id))
+                        .is_none()
                 {
-                    let needs_standard_force = !self.in_stdlib_bootstrap()
-                        && self.reflect_standard_const_for_class(*id).is_some()
-                        && !proto
-                            .declaration_mirror()
-                            .and_then(|m| self.heap.get(m).ok())
-                            .is_some_and(|m| m.forced);
-                    if !needs_standard_force {
-                        if let Some(cached) = proto.declaration_mirror() {
-                            self.stack.push(Value::Object(cached));
-                            return Ok(());
-                        }
-                        if let Some(class) = self.cached_reflect_class(Kind::Class) {
-                            let mirror = self.allocate_mirror_with_class(
-                                Payload {
-                                    kind: Kind::Class,
-                                    data: Data::Class(*id),
-                                },
-                                class,
-                            )?;
-                            self.stack.push(Value::Object(mirror));
-                            return Ok(());
-                        }
+                    if let Some(cached) = proto.declaration_mirror() {
+                        self.stack.push(Value::Object(cached));
+                        return Ok(());
+                    }
+                    if let Some(class) = self.cached_reflect_class(Kind::Class) {
+                        let mirror = self.allocate_mirror_with_class(
+                            Payload {
+                                kind: Kind::Class,
+                                data: Data::Class(*id),
+                            },
+                            class,
+                        )?;
+                        self.stack.push(Value::Object(mirror));
+                        return Ok(());
                     }
                 }
             }
             Operation::TypeAlias => {
                 if let Some(Value::TypeAlias(id)) = arguments.first()
                     && let Ok(obj) = self.heap.get(*id)
+                    && self
+                        .unforced_reflect_standard_const(&Data::TypeAlias(*id))
+                        .is_none()
                 {
-                    let needs_standard_force = !self.in_stdlib_bootstrap()
-                        && self.reflect_standard_const_for_alias(*id).is_some()
-                        && !obj
-                            .declaration_mirror()
-                            .and_then(|m| self.heap.get(m).ok())
-                            .is_some_and(|m| m.forced);
-                    if !needs_standard_force {
-                        if let Some(cached) = obj.declaration_mirror() {
-                            self.stack.push(Value::Object(cached));
-                            return Ok(());
-                        }
-                        if let Some(class) = self.cached_reflect_class(Kind::TypeAlias) {
-                            let mirror = self.allocate_mirror_with_class(
-                                Payload {
-                                    kind: Kind::TypeAlias,
-                                    data: Data::TypeAlias(*id),
-                                },
-                                class,
-                            )?;
-                            self.stack.push(Value::Object(mirror));
-                            return Ok(());
-                        }
+                    if let Some(cached) = obj.declaration_mirror() {
+                        self.stack.push(Value::Object(cached));
+                        return Ok(());
+                    }
+                    if let Some(class) = self.cached_reflect_class(Kind::TypeAlias) {
+                        let mirror = self.allocate_mirror_with_class(
+                            Payload {
+                                kind: Kind::TypeAlias,
+                                data: Data::TypeAlias(*id),
+                            },
+                            class,
+                        )?;
+                        self.stack.push(Value::Object(mirror));
+                        return Ok(());
                     }
                 }
             }
@@ -713,22 +715,34 @@ impl Vm {
                 );
             }
             Task::Annotations(declaration) => {
-                let object = self.heap.get(declaration.owner)?;
-                if object.builtin_type().is_none() && declaration.code.is_some() {
-                    let values = self.reflection_existing_annotations(&declaration)?;
-                    run.values.extend(values.iter().cloned());
-                    run.tasks.push(Task::BuildList(values.len()));
-                } else if let Some(values) = object
-                    .mirror_annotations_get(&declaration.syntax.header_span)
-                    .cloned()
+                if declaration.stdlib_default_transformer
+                    && let Some(const_name) =
+                        self.unforced_reflect_standard_const_for_owner(declaration.owner)
                 {
-                    run.values.extend(values.iter().cloned());
-                    run.tasks.push(Task::BuildList(values.len()));
+                    run.tasks.push(Task::Annotations(declaration));
+                    run.tasks.push(Task::Discard);
+                    run.tasks.push(Task::ReadPath {
+                        rest: vec![const_name.into()],
+                    });
+                    run.tasks.push(Task::ImportReflect);
                 } else {
-                    run.tasks
-                        .push(Task::ExecuteAnnotations(declaration.clone()));
-                    run.tasks
-                        .push(Task::ImportModule(declaration.source.uri.clone()));
+                    let object = self.heap.get(declaration.owner)?;
+                    if object.builtin_type().is_none() && declaration.code.is_some() {
+                        let values = self.reflection_existing_annotations(&declaration)?;
+                        run.values.extend(values.iter().cloned());
+                        run.tasks.push(Task::BuildList(values.len()));
+                    } else if let Some(values) = object
+                        .mirror_annotations_get(&declaration.syntax.header_span)
+                        .cloned()
+                    {
+                        run.values.extend(values.iter().cloned());
+                        run.tasks.push(Task::BuildList(values.len()));
+                    } else {
+                        run.tasks
+                            .push(Task::ExecuteAnnotations(declaration.clone()));
+                        run.tasks
+                            .push(Task::ImportModule(declaration.source.uri.clone()));
+                    }
                 }
             }
             Task::ExecuteAnnotations(declaration) => {
@@ -941,45 +955,23 @@ impl Vm {
                 let Value::Class(id) = args[0] else {
                     return Err(invalid("class mirror argument"));
                 };
+                let data = Data::Class(id);
                 run.tasks.push(Task::Make(Payload {
                     kind: Kind::Class,
-                    data: Data::Class(id),
+                    data: data.clone(),
                 }));
-                if !self.in_stdlib_bootstrap()
-                    && let Some(const_name) = self.reflect_standard_const_for_class(id)
-                    && !self
-                        .cached_declaration_mirror(&Data::Class(id))?
-                        .and_then(|m| self.heap.get(m).ok())
-                        .is_some_and(|m| m.forced)
-                {
-                    run.tasks.push(Task::Discard);
-                    run.tasks.push(Task::ReadPath {
-                        rest: vec![const_name.into()],
-                    });
-                    run.tasks.push(Task::ImportReflect);
-                }
+                run.push_standard_force(self, &data);
             }
             Operation::TypeAlias => {
                 let Value::TypeAlias(id) = args[0] else {
                     return Err(invalid("alias mirror argument"));
                 };
+                let data = Data::TypeAlias(id);
                 run.tasks.push(Task::Make(Payload {
                     kind: Kind::TypeAlias,
-                    data: Data::TypeAlias(id),
+                    data: data.clone(),
                 }));
-                if !self.in_stdlib_bootstrap()
-                    && let Some(const_name) = self.reflect_standard_const_for_alias(id)
-                    && !self
-                        .cached_declaration_mirror(&Data::TypeAlias(id))?
-                        .and_then(|m| self.heap.get(m).ok())
-                        .is_some_and(|m| m.forced)
-                {
-                    run.tasks.push(Task::Discard);
-                    run.tasks.push(Task::ReadPath {
-                        rest: vec![const_name.into()],
-                    });
-                    run.tasks.push(Task::ImportReflect);
-                }
+                run.push_standard_force(self, &data);
             }
             Operation::DeclaredType => {
                 let count = self.mirror_parameter_count(&args[0])?;
@@ -1041,11 +1033,51 @@ impl Vm {
         Ok(())
     }
 
+    /// Standard `pkl:base` mirrors forced by `ReflectModule.doLoad()` before reflection calls.
+    pub(super) fn unforced_reflect_standard_const(&self, data: &Data) -> Option<&'static str> {
+        let owner = match *data {
+            Data::Class(id) => self.heap.get_class(id).ok()?.prototype,
+            Data::TypeAlias(id) => id,
+            _ => return None,
+        };
+        self.unforced_reflect_standard_const_for_owner(owner)
+    }
+
+    fn unforced_reflect_standard_const_for_owner(&self, owner: ObjectId) -> Option<&'static str> {
+        if self.in_stdlib_bootstrap() {
+            return None;
+        }
+        let obj = self.heap.get(owner).ok()?;
+        let const_name = self
+            .reflect_standard_const_for_class_prototype(obj)
+            .or_else(|| self.reflect_standard_const_for_alias(owner))?;
+        let forced = obj
+            .declaration_mirror()
+            .and_then(|m| self.heap.get(m).ok())
+            .is_some_and(|m| m.forced);
+        if forced {
+            return None;
+        }
+        let const_completed = matches!(
+            self.modules_stdlib.get("pkl:reflect"),
+            Some(modules::CachedModule::Value(reflect_id))
+                if self.heap.get(*reflect_id).is_ok_and(|reflect_obj| {
+                    reflect_obj
+                        .cache_get_completed(&CacheKey {
+                            entry: false,
+                            owner: None,
+                            name: const_name.into(),
+                            method: false,
+                        })
+                        .is_some()
+                })
+        );
+        (!const_completed).then_some(const_name)
+    }
+
     /// Returns the `pkl:reflect` `const ...Type` property name that Apple Pkl's
     /// `ReflectModule.doLoad()` eagerly forces for a `pkl:base` class.
-    fn reflect_standard_const_for_class(&self, class: ObjectId) -> Option<&'static str> {
-        let proto_id = self.heap.get_class(class).ok()?.prototype;
-        let proto = self.heap.get(proto_id).ok()?;
+    fn reflect_standard_const_for_class_prototype(&self, proto: &Object) -> Option<&'static str> {
         if proto.declaration_code().is_some() {
             return None;
         }
@@ -1079,11 +1111,11 @@ impl Vm {
     /// `ReflectModule.doLoad()` eagerly forces for a `pkl:base` type alias.
     fn reflect_standard_const_for_alias(&self, alias: ObjectId) -> Option<&'static str> {
         let obj = self.heap.get(alias).ok()?;
-        if obj.declaration_code().is_some() {
+        if obj.declaration_code().is_some() || obj.type_alias_declaration().is_some() {
             return None;
         }
         let qualified = obj.type_alias()?.as_str()?;
-        match qualified.strip_prefix("pkl.base#")? {
+        match qualified.strip_prefix("pkl.base#").unwrap_or(qualified) {
             "Int8" => Some("int8Type"),
             "Int16" => Some("int16Type"),
             "Int32" => Some("int32Type"),

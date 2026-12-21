@@ -17,6 +17,7 @@ This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 - Fix structural collection keys, inherited member order, alias and abstract method diagnostics, and variable-length regex lookbehind. Reduce allocation during Map conversion and typed rendering. See the [follow-up comparisons](reports/m7/0.33.2-follow-up.md).
 - Preserve Pkl's key order after removing an interior key from a large Map. Reduce persistent collection copies and report cancelled contexts for closed public source sessions. See the [runtime comparisons](reports/m7/0.33.2-runtime.md).
 - Reuse member lists for repeated property-only object bodies, free large collected graphs off the evaluation thread on native targets and keep `Map.containsKey` and `Map.getOrNull` on the direct lookup path when power assertions are on. The 56-module scale workload takes about a quarter less time as a cold CLI process. See the [native-image comparison](reports/m7/0.33.2-native.md).
+- Match the reference on `Dynamic.toMap()` and `toList()` receivers that mix elements with properties or entries, on the order in which `Map` equality and `pkl test` force entries, on `pkl:base` reflection mirrors and on `eval -x` and `pkl test` for modules whose locals the expression module cannot name. Send the exception class with server bug errors. The 56-module scale workload takes about 4% less time through `pkl server`. See the [release review](reports/m7/0.33.2-release-review.md).
 
 ## [0.33.1] — 2026-12-02
 

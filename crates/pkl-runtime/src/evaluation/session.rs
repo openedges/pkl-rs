@@ -169,6 +169,11 @@ impl SourceSession {
         self.host.finish_fact_trace()
     }
 
+    /// Skips synthetic-module local-identifier validation on internal `pkl test` queries.
+    pub fn set_skip_synthetic_local_validation(&mut self, skip: bool) {
+        self.vm_mut().set_skip_synthetic_local_validation(skip);
+    }
+
     /// Marks whether the driving Host uses pure, immutable standard module resolution
     /// (no custom security manager, no custom/external module readers), allowing warm
     /// cached-module public operations to bypass redundant Host roundtrips.
@@ -968,6 +973,7 @@ impl SourceSession {
         };
         let mut entries = Vec::with_capacity(property_paths.len());
         let mut entry_kinds = Vec::with_capacity(property_paths.len());
+        let mut synthetic_entries = Vec::new();
         for expression in property_paths {
             // EvaluatorImpl.evaluateExpressionString / evaluateExpression fast-path
             // `output.text` and `output.bytes` before creating a REPL root.
@@ -986,7 +992,7 @@ impl SourceSession {
             }
             entry_kinds.push(EntryKind::Path);
             if parsed_expressions {
-                let entry = match crate::vm::compile_session_expression(
+                let compiled = crate::vm::compile_session_expression(
                     program_mut,
                     expression_owner.as_ref().expect("parsed source owner"),
                     expression,
@@ -994,7 +1000,13 @@ impl SourceSession {
                         fuse_constant_add: true,
                     },
                     options.evaluation.power_assertions,
-                ) {
+                );
+                // Only the expression-string mode (CLI `-x`) builds the synthetic module, after
+                // the expression parses and before its names resolve.
+                let synthetic_locals = !fast_path_output_bytes
+                    && (compiled.is_ok()
+                        || crate::parser::parse_expression_for_evaluation(expression).is_ok());
+                let entry = match compiled {
                     Ok(entry) => entry,
                     Err(failure) => {
                         // Java initializes the actual module before parsing this
@@ -1044,6 +1056,9 @@ impl SourceSession {
                             .map_err(|error| error.message)?
                     }
                 };
+                if synthetic_locals {
+                    synthetic_entries.push(entry);
+                }
                 entries.push(entry);
                 continue;
             }
@@ -1137,6 +1152,7 @@ impl SourceSession {
             .map_err(|failure| runtime_error_text(&source, &uri, &name, "", failure, None))?;
         let mut host = HostSession::with_context(program, context);
         host.set_power_assertions(options.evaluation.power_assertions);
+        host.vm_mut().set_synthetic_local_entries(synthetic_entries);
         if output_profile.is_some() {
             host.enable_auto_gc();
         }

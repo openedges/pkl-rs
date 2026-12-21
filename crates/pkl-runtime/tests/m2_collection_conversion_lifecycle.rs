@@ -117,18 +117,18 @@ fn selector_callbacks_and_key_hashes_survive_gc_reentry_and_retry() {
     assert_eq!(session.collect(&[]).slots, 0);
 }
 #[test]
-fn child_first_shallow_forcing_and_set_add_hashing_resume() {
+fn parent_first_member_reads_and_set_add_hashing_resume() {
     let (mut session, module, entries) = setup(SOURCE, &["converted", "setAdded"]);
     session
         .start(entries[0], vec![module.clone()], 0, None)
         .unwrap();
-    let child = read(&mut session, "mem:child");
-    session
-        .resume(&child, Ok(Value::string("child")), 0)
-        .unwrap();
     let parent = read(&mut session, "mem:parent");
     session
         .resume(&parent, Ok(Value::string("parent")), 0)
+        .unwrap();
+    let child = read(&mut session, "mem:child");
+    session
+        .resume(&child, Ok(Value::string("child")), 0)
         .unwrap();
     assert_eq!(ready(&mut session), Ok(Value::string("child")));
     session.start(entries[1], vec![module], 0, None).unwrap();
@@ -210,7 +210,7 @@ fn pending_conversion_and_iterator_work_cancels_or_closes_without_roots() {
     for close in [false, true] {
         for (member, uri) in [
             ("selected", "mem:key/1"),
-            ("converted", "mem:child"),
+            ("converted", "mem:parent"),
             ("setAdded", "mem:set"),
             ("bytesFor", "mem:byte/-128"),
             ("defaultLookup", "mem:lookup-default"),

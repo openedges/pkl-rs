@@ -1,5 +1,4 @@
 //! Object materialization, strict collection bridges and lazy object adapters.
-//! Shallow forcing completes before first-definition iteration or result hashing.
 use super::*;
 use crate::heap::{CollectionKind, CollectionMember, CollectionMemberKind};
 
@@ -287,6 +286,7 @@ pub(super) struct Run {
     members: Vec<collections::RenderMember>,
     next: usize,
     shallow: bool,
+    selective: bool,
     strict: bool,
     seen: Vec<CollectionMember>,
     seen_has_object: bool,
@@ -349,6 +349,9 @@ impl Vm {
         let Some(&(block, arity)) = self.program.conversion_blocks.get(&(class, name)) else {
             return Ok(false);
         };
+        if class == "Dynamic" && name == "toMap" && self.try_cached_dynamic_to_map_call(source)? {
+            return Ok(true);
+        }
         let callable = self.heap.allocate(Object {
             function: Some(Function {
                 block,
@@ -359,6 +362,76 @@ impl Vm {
             ..Default::default()
         });
         self.stack.push(Value::Function(callable));
+        Ok(true)
+    }
+
+    // At this point lookup has already ruled out user-defined methods.
+    fn try_cached_dynamic_to_map_call(&mut self, source: ObjectId) -> Result<bool, RuntimeError> {
+        // GetMethod is already charged. Skip both prepares, Call, BeginConversion and Return.
+        const EXTRA: usize = 5;
+        if self.step_budget < EXTRA
+            || self.profiling_enabled
+            || self.active_type_trackers != 0
+            || self.frames.len() >= 4096
+        {
+            return Ok(false);
+        }
+        let Some(frame) = self.frames.last() else {
+            return Ok(false);
+        };
+        let Some(pc) = frame.pc.checked_sub(1) else {
+            return Ok(false);
+        };
+        let Some(code) = self.program.blocks.get(frame.block) else {
+            return Ok(false);
+        };
+        if frame.method_call_site.is_some()
+            || !matches!(code.get(pc), Some(Instruction::GetMethod(name)) if name == "toMap")
+            || nullary_call_len(code, pc) != 4
+        {
+            return Ok(false);
+        }
+        let obj = self.heap.get(source)?;
+        if obj.members.len() > 256
+            || obj.members.len() != obj.cache_slots.len()
+            || obj.has_evaluating_keys()
+            || obj.cache_index.is_rehash_incomplete()
+            || obj
+                .collection_members
+                .iter()
+                .any(|m| m.kind != CollectionMemberKind::Property)
+        {
+            return Ok(false);
+        }
+        // A cold virtual call must install its receiver class for deprecation tracking.
+        let Some(owner) = frame
+            .environment
+            .executable_owner
+            .or_else(|| self.executable_roots.get(&frame.block).copied())
+        else {
+            return Ok(false);
+        };
+        let Some(cache) = self
+            .heap
+            .existing_method_call_cache(owner, (frame.block, pc))?
+        else {
+            return Ok(false);
+        };
+        let warm = cache.is_megamorphic()
+            || match self.heap.object_class(source)? {
+                Some(class) => cache.contains_declared_class(class),
+                None => cache.contains_builtin_class(classes::BuiltinClass::Dynamic),
+            };
+        if !warm {
+            return Ok(false);
+        }
+        let Some(map) = self.try_fast_to_map_sync(source, true)? else {
+            return Ok(false);
+        };
+        self.frames.last_mut().unwrap().pc += 3;
+        self.step_budget -= EXTRA;
+        self.instructions += EXTRA as u64;
+        self.stack.push(Value::Object(map));
         Ok(true)
     }
 
@@ -423,11 +496,6 @@ impl Vm {
             let cm = &obj.collection_members[idx];
             if cm.name != member.name || (cm.kind != CollectionMemberKind::Property) != member.entry
             {
-                return Ok(None);
-            }
-            // Elements are omitted from the map, but their errors must still be
-            // raised by the shallow force, even if all properties are cached.
-            if cm.kind == CollectionMemberKind::Element && !assume_shallow_forced {
                 return Ok(None);
             }
             if cm.kind == CollectionMemberKind::Element
@@ -501,7 +569,18 @@ impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub(super) fn begin_conversion(&mut self, operation: Operation) -> Result<(), RuntimeError> {
         let source = self.conversion_receiver()?;
+        let object = self.heap.get(source)?;
+        let kind = object.collection_kind;
+        // Dynamic cursors skip discarded values and read amended members parent first.
+        // A shallow force (including the synchronous retry) visits the child first.
+        let amended = kind == CollectionKind::Dynamic
+            && !object.is_module
+            && !self.parent_is_empty_builtin(object.parent, kind, classes::BuiltinClass::Dynamic)
+            && !collections::is_typed_class(&self.heap, source)?;
+        let selective = kind == CollectionKind::Dynamic
+            && (operation == Operation::ToList || object.length != 0 || amended);
         if operation == Operation::ToMap
+            && !selective
             && let Some(map_id) = self.try_fast_to_map_sync(source, false)?
         {
             self.stack.push(Value::Object(map_id));
@@ -509,11 +588,11 @@ impl Vm {
             frame.pc = self.program.blocks[frame.block].len() - 1;
             return Ok(());
         }
-        let kind = self.heap.get(source)?.collection_kind;
         let strict = matches!(
             kind,
             CollectionKind::List | CollectionKind::Set | CollectionKind::Map
         );
+        let shallow = !strict && !selective;
         let members = if strict {
             collections::ordered_members(&self.heap, source)?
                 .into_iter()
@@ -537,7 +616,8 @@ impl Vm {
             source,
             members,
             next: 0,
-            shallow: !strict,
+            shallow,
+            selective,
             strict,
             seen: Vec::new(),
             seen_has_object: false,
@@ -547,7 +627,7 @@ impl Vm {
             key: None,
             kind: CollectionMemberKind::Element,
         }));
-        if !strict {
+        if shallow {
             self.force_shallow_frame(Value::Object(source))?;
         }
         Ok(())
@@ -704,6 +784,12 @@ impl Vm {
                 };
                 if seen || item.skip || !include {
                     continue;
+                }
+                if run.selective {
+                    if operation == Operation::ToMap {
+                        self.stack.push(member.key.clone());
+                    }
+                    return self.force_collection_member(source, member);
                 }
             } else {
                 self.frames
@@ -1056,6 +1142,75 @@ mod tests {
         });
         code.extend([I::EndCollection, I::Return]);
         code
+    }
+
+    #[test]
+    fn dynamic_conversions_only_read_selected_values() {
+        let source = r#"m = new Dynamic { a = 1; throw("elem") }.toMap()["a"]
+l = new Dynamic { a = throw("prop"); ["a"] = throw("entry"); 1 }.toList()[0]"#;
+        for name in ["m", "l"] {
+            let value =
+                crate::evaluation::scalar_expression(source, "file:///test.pkl", "test", name);
+            assert_eq!(value.unwrap(), "1");
+        }
+    }
+
+    #[test]
+    fn cached_dynamic_to_map_obeys_the_call_budget_and_returns_fresh_maps() {
+        let parsed = crate::parser::parse_module(
+            r#"
+function copy(o) = o.toMap()
+obj = new Dynamic { Aa = 1; BB = null }
+warm = copy(obj)
+short = copy(obj)
+full = copy(obj)
+lazyResult = copy(new Dynamic { first = throw("first"); last = throw("last") })
+"#,
+        )
+        .unwrap();
+        let program = compile_module(&crate::resolver::resolve_module(&parsed).unwrap()).unwrap();
+        let mut vm = Vm::new(program.clone());
+        vm.start(program.entry, vec![]).unwrap();
+        let module = result(&mut vm);
+        let id = module.as_object().unwrap();
+        let roots = std::slice::from_ref(&module);
+        vm.start_member(id, "warm").unwrap();
+        let warm = result_with_roots(&mut vm, roots);
+
+        for (name, budget) in [("short", 5), ("full", 6)] {
+            vm.start_member(id, name).unwrap();
+            while !vm.frames.last().is_some_and(|frame| {
+                matches!(vm.program.blocks[frame.block].get(frame.pc), Some(Instruction::GetMethod(method)) if method == "toMap")
+            }) {
+                assert!(matches!(vm.poll(1), VmPoll::Yielded));
+            }
+            vm.collect(roots);
+            let before = vm.instructions_executed();
+            let depth = vm.frames.len();
+            assert!(matches!(vm.poll(budget), VmPoll::Yielded));
+            assert_eq!(vm.instructions_executed() - before, budget as u64);
+            assert_eq!(vm.frames.len(), depth + usize::from(budget == 5));
+            if budget == 6 {
+                // Only the result Map is needed on a warm call.
+                assert_eq!(vm.heap.allocations_since_gc(), 1);
+            }
+            let map = result_with_roots(&mut vm, roots);
+            assert_ne!(map, warm);
+            let obj = map.as_object().unwrap();
+            assert_eq!(
+                vm.map_value(obj, &Value::String("Aa".into())).unwrap(),
+                Some(Value::Int(1.into()))
+            );
+            assert_eq!(
+                vm.map_value(obj, &Value::String("BB".into())).unwrap(),
+                Some(Value::Null)
+            );
+        }
+        vm.start_member(id, "lazyResult").unwrap();
+        let VmPoll::Ready(Err(error)) = vm.poll(100_000) else {
+            panic!("expected the first property to fail")
+        };
+        assert!(error.message.contains("first"));
     }
 
     #[test]

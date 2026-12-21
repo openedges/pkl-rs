@@ -1090,7 +1090,11 @@ impl Vm {
             self.state = State::Running;
             return Ok(());
         }
-        self.validate_synthetic_locals(receiver)?;
+        // TestRunner reads facts/examples directly without building a synthetic
+        // module; public queries (`eval -x`, `pkl-server`, API) validate locals.
+        if !self.skip_synthetic_local_validation {
+            self.validate_synthetic_locals(receiver)?;
+        }
         let (source, primary_template, primary_class_id) = {
             let decl = &self.program.units[unit.0 as usize];
             let source = decl

@@ -1734,3 +1734,57 @@ facts {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn pkl_test_allows_backtick_keyword_locals_across_facts_and_examples() {
+    let tmp = make_temp_dir("test-backtick-local");
+    let pass_mod = tmp.join("testmod.pkl");
+    std::fs::write(
+        &pass_mod,
+        "amends \"pkl:test\"\nlocal `true` = 1\nfacts { [\"local\"] { `true` == 1 } }\nexamples { [\"ex\"] { `true` + 1 } }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        tmp.join("testmod.pkl-expected.pcf"),
+        "examples {\n  [\"ex\"] {\n    2\n  }\n}\n",
+    )
+    .unwrap();
+    let flags = [
+        "--no-cache",
+        "--no-project",
+        "--settings",
+        "pkl:settings",
+        "--color=never",
+    ];
+    let pass_out = run_pkl(&[
+        "test",
+        flags[0],
+        flags[1],
+        flags[2],
+        flags[3],
+        flags[4],
+        pass_mod.to_str().unwrap(),
+    ]);
+    assert_eq!(pass_out.status.code(), Some(0));
+    assert!(pass_out.stderr.is_empty());
+
+    let fail_mod = tmp.join("failmod.pkl");
+    std::fs::write(
+        &fail_mod,
+        "amends \"pkl:test\"\nlocal `true` = 1\nfacts { [\"bad\"] { `true` == 2 } }\n",
+    )
+    .unwrap();
+    let fail_out = run_pkl(&[
+        "test",
+        flags[0],
+        flags[1],
+        flags[2],
+        flags[3],
+        flags[4],
+        fail_mod.to_str().unwrap(),
+    ]);
+    assert_eq!(fail_out.status.code(), Some(1));
+    assert!(fail_out.stderr.is_empty());
+    assert!(String::from_utf8_lossy(&fail_out.stdout).contains("✘ bad"));
+    let _ = std::fs::remove_dir_all(&tmp);
+}

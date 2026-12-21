@@ -634,3 +634,93 @@ output { value = obj }
     vm.close();
     assert_eq!(vm.heap_stats().slots, 0);
 }
+
+#[test]
+fn map_deep_force_follows_hash_trie_order_key_before_value() {
+    let source = r#"
+local m1 = Map(
+  "Function", new Dynamic { a = trace("A") },
+  "Function0", new Dynamic { a = trace("B") },
+  "Function1", new Dynamic { a = trace("C") }
+)
+deq = new Dynamic { x = m1 } == new Dynamic { x = m1 }
+renderJson = new JsonRenderer {}.renderValue(Map("z", new Dynamic { v = 1 }, "a", new Dynamic { v = 2 }))
+throwZa = (new Dynamic { m = Map("z", new Dynamic { v = throw("z") }, "a", new Dynamic { v = throw("a") }) }).toString()
+throwCollide = (new Dynamic { m = Map("FB", new Dynamic { v = throw("FB") }, "Ea", new Dynamic { v = throw("Ea") }) }).toString()
+throwSet = (new Dynamic { s = Set(new Dynamic { v = trace("sz"); k = 1 }, new Dynamic { v = trace("sa"); k = 2 }) }).toString()
+unforcedKey = new Dynamic { k = throw("key-first") }
+unforcedVal = new Dynamic { v = throw("val-second") }
+"#;
+    let parsed = parse_module(source).unwrap();
+    let p = compile_module(&resolve_module(&parsed).unwrap()).unwrap();
+    let entry = p.entry;
+    let mut vm = Vm::with_context(
+        p,
+        EvaluationContext {
+            primary_source: Some(Arc::new(crate::value::RuntimeSource {
+                text: parsed.source.clone(),
+                uri: "file:///map-force-order.pkl".into(),
+                module_name: "main".into(),
+            })),
+            ..Default::default()
+        },
+    );
+    vm.start(entry, vec![]).unwrap();
+    let module = ready(&mut vm).unwrap();
+    assert_eq!(member(&mut vm, &module, "deq"), Ok(Value::Bool(true)));
+    let logs = String::from_utf16(&vm.log_buffer).unwrap();
+    let lines: Vec<_> = logs.lines().collect();
+    assert_eq!(lines.len(), 3, "unexpected trace lines: {lines:?}");
+    assert!(lines[0].contains("\"B\"") && lines[1].contains("\"A\"") && lines[2].contains("\"C\""));
+
+    assert_eq!(
+        member(&mut vm, &module, "renderJson"),
+        Ok(Value::string(
+            "{\n  \"z\": {\n    \"v\": 1\n  },\n  \"a\": {\n    \"v\": 2\n  }\n}"
+        ))
+    );
+    assert_eq!(
+        member(&mut vm, &module, "throwZa").unwrap_err().message,
+        "a"
+    );
+    assert_eq!(
+        member(&mut vm, &module, "throwCollide")
+            .unwrap_err()
+            .message,
+        "FB"
+    );
+    vm.log_buffer.clear();
+    assert!(member(&mut vm, &module, "throwSet").is_ok());
+    let set_logs = String::from_utf16(&vm.log_buffer).unwrap();
+    let set_lines: Vec<_> = set_logs.lines().collect();
+    assert!(set_lines[0].contains("\"sz\"") && set_lines[1].contains("\"sa\""));
+
+    // Verify key-before-value task ordering when a Map slot holds an unforced key and value.
+    let k = member(&mut vm, &module, "unforcedKey").unwrap();
+    let v = member(&mut vm, &module, "unforcedVal").unwrap();
+    let mut map_index = crate::strict_map::MapIndex::default();
+    map_index
+        .insert_map_entry(Some(7), k, v, |_| Ok::<_, RuntimeError>(Some(7)))
+        .unwrap();
+    let map_id = vm.heap.allocate(Object {
+        collection_kind: CollectionKind::Map,
+        length: 1,
+        has_object_collection_key: true,
+        map_index: Some(Box::new(map_index)),
+        ..Default::default()
+    });
+    let env = vm
+        .heap
+        .get(module.as_object().unwrap())
+        .unwrap()
+        .environment
+        .clone();
+    let root_frame = vm.alloc_frame(usize::MAX, 0, vm.stack.len(), env);
+    vm.frames.push(root_frame);
+    vm.state = State::Running;
+    vm.force_value_frame(Value::Object(map_id)).unwrap();
+    assert_eq!(ready(&mut vm).unwrap_err().message, "key-first");
+
+    vm.close();
+    assert_eq!(vm.heap_stats().slots, 0);
+}

@@ -191,18 +191,24 @@ const MAX_DROP_THREADS: usize = 2;
 /// evaluation thread. A failed spawn, or too many batches already in flight,
 /// frees it here instead, so lagging workers cannot pile up garbage.
 fn drop_off_thread<T: Send + 'static>(garbage: Vec<T>) {
-    if cfg!(not(target_arch = "wasm32")) && garbage.len() >= 1024 {
-        if DROP_THREADS.fetch_add(1, Ordering::AcqRel) < MAX_DROP_THREADS
-            && std::thread::Builder::new()
-                .spawn(move || {
-                    drop(garbage);
-                    DROP_THREADS.fetch_sub(1, Ordering::AcqRel);
-                })
-                .is_ok()
-        {
-            return;
+    /// Hands a reserved slot back exactly once, even if a destructor unwinds.
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            DROP_THREADS.fetch_sub(1, Ordering::AcqRel);
         }
-        DROP_THREADS.fetch_sub(1, Ordering::AcqRel);
+    }
+    if cfg!(not(target_arch = "wasm32")) && garbage.len() >= 1024 {
+        let in_flight = DROP_THREADS.fetch_add(1, Ordering::AcqRel);
+        let slot = Slot;
+        if in_flight < MAX_DROP_THREADS {
+            // A failed spawn drops the closure, with its slot and batch, right here.
+            let _ = std::thread::Builder::new().spawn(move || {
+                let _slot = slot;
+                drop(garbage);
+            });
+        }
+        // Saturated: `slot` drops before `garbage`, which is freed here.
     }
 }
 
@@ -3968,6 +3974,38 @@ mod tests {
         }
         drop(held);
         assert!(in_place.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn panicking_off_thread_drop_returns_its_slot() {
+        use std::time::{Duration, Instant};
+        struct Boom(Arc<AtomicUsize>, std::thread::ThreadId);
+        impl Drop for Boom {
+            fn drop(&mut self) {
+                if std::thread::current().id() != self.1 {
+                    self.0.fetch_add(1, Ordering::SeqCst);
+                }
+                panic!("destructor");
+            }
+        }
+        let off_thread = Arc::new(AtomicUsize::new(0));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        // Retry until a worker took a batch; a batch freed here panics here and is caught.
+        while off_thread.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "no batch left the thread");
+            let caller = std::thread::current().id();
+            let batch = (0..1024)
+                .map(|i| (i == 0).then(|| Boom(off_thread.clone(), caller)))
+                .collect::<Vec<_>>();
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                drop_off_thread(batch);
+            }));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        while DROP_THREADS.load(Ordering::SeqCst) != 0 {
+            assert!(Instant::now() < deadline, "panicked worker kept its slot");
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     #[test]

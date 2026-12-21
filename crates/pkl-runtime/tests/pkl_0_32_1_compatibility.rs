@@ -292,6 +292,37 @@ fn pkl_0_32_1_eval_expression_does_not_expose_local_methods_or_parent_locals() {
 }
 
 #[test]
+fn pkl_0_32_1_eval_expression_fails_on_a_local_name_the_synthetic_module_cannot_parse() {
+    // `VmUtils.buildSyntheticModuleText` writes ``local `true` `` unquoted, so every parsed
+    // `-x` expression except `output.text` hits the upstream bug report; a parse error wins.
+    let src = "local `true` = 1\nresult = `true`\n";
+    let bug = "An unexpected error has occurred. Would you mind filing a bug report?";
+    for expression in ["result", "missing", "module"] {
+        assert_eq!(eval_single(src, Some(expression)).unwrap_err(), bug);
+    }
+    assert_eq!(
+        eval_single(src, Some("output.text")).unwrap(),
+        "result = 1\n"
+    );
+    let parse_err = eval_single(src, Some("result +")).unwrap_err();
+    assert!(parse_err.contains("Unexpected end of file."), "{parse_err}");
+    // Local methods are not synthetic declarations.
+    assert_eq!(
+        eval_single("local function `true`() = 1\nresult = 2\n", Some("result")).unwrap(),
+        "2"
+    );
+    // Two `local` modifiers clear the local bit (VmModifier), so the runtime member decides.
+    assert_eq!(
+        eval_single("local local `true` = 1\nresult = 2\n", Some("result")).unwrap(),
+        "2"
+    );
+    assert_eq!(
+        eval_single("local `é` = 1\nresult = 2\n", Some("result")).unwrap(),
+        "2"
+    );
+}
+
+#[test]
 fn pkl_0_32_1_repl_text_preamble_not_trimmed_in_normal_module_eval() {
     let src = "// make sure that we don't trim this identifier when not using the expression evaluator\n\
 // see VmUtils.buildSyntheticModuleText()\n\

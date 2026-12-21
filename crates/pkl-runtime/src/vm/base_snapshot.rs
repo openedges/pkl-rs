@@ -128,6 +128,8 @@ impl Vm {
             pending_classes: std::collections::VecDeque::new(),
             power_assertions: false,
             pure_standard_host: false,
+            skip_synthetic_local_validation: false,
+            synthetic_local_entries: Vec::new(),
             inline_module_depth: 0,
             active_type_trackers: 0,
             fact_tracker: None,

@@ -1532,8 +1532,8 @@ mYamlKeys = mYaml.keys.toList().join(",")
         "{stdout}"
     );
 
-    // An element throwing inside Dynamic must still throw during `.toMap()` even if a property was cached first.
-    let err = eval_single(
+    // Dynamic.toMap skips elements even when a property was cached first.
+    let cached = eval_single(
         "file:///round5_dynamic_to_map_elem_err.pkl",
         r#"
 local d = new Dynamic {
@@ -1544,9 +1544,22 @@ local pre = d.ok
 res = if (pre == 42) d.toMap() else Map()
 "#,
     );
-    assert_ne!(err.exit_code, 0, "expected element error to fire");
-    let stderr = String::from_utf8_lossy(&err.stderr);
-    assert!(stderr.contains("boom-elem"), "unexpected stderr:\n{stderr}");
+    assert_eq!(cached.exit_code, 0);
+    assert_eq!(cached.stdout, b"res = Map(\"ok\", 42)\n");
+    assert!(cached.stderr.is_empty());
+
+    // A cached property must not hide an error in another selected property.
+    let partial = eval_single(
+        "file:///round5_dynamic_to_map_prop_err.pkl",
+        r#"import "pkl:test"
+local d = new Dynamic { ok = 42; bad = throw("boom-prop") }
+local pre = d.ok
+res = if (pre == 42) test.catch(() -> d.toMap()) else "miss"
+"#,
+    );
+    assert_eq!(partial.exit_code, 0);
+    assert_eq!(partial.stdout, b"res = \"boom-prop\"\n");
+    assert!(partial.stderr.is_empty());
 }
 
 #[test]
