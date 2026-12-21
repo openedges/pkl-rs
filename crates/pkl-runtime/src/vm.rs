@@ -2734,6 +2734,10 @@ impl Vm {
     }
 
     pub(crate) fn set_skip_synthetic_local_validation(&mut self, skip: bool) {
+        // Cached queries were compiled under the old setting and skip the check on a hit.
+        if self.skip_synthetic_local_validation != skip {
+            self.query_cache.clear();
+        }
         self.skip_synthetic_local_validation = skip;
     }
 
@@ -3656,7 +3660,7 @@ impl Vm {
                     }
                 }
                 let run = frames.last_mut().unwrap().collection_transform.as_mut()?;
-                match run.try_fast_map_next(heap, stack) {
+                match run.try_fast_list_next(heap, stack) {
                     Some(true) => {
                         *pc += 1;
                         Some(false)
@@ -4481,6 +4485,23 @@ impl Vm {
                     }
                     pc += 1;
                 }
+                Instruction::BeginCollectionEvery
+                | Instruction::CollectionEveryAccept { .. }
+                | Instruction::EndCollectionEvery => {
+                    if list_pred::poll_fast_every_step(
+                        instruction,
+                        code.len(),
+                        base,
+                        frames,
+                        stack,
+                        heap,
+                        &mut pc,
+                    )
+                    .is_none()
+                    {
+                        break;
+                    }
+                }
                 Instruction::CollectionTransformNext { .. }
                 | Instruction::IntSeqNext { .. }
                 | Instruction::IntSeqAccept
@@ -4773,6 +4794,7 @@ impl Vm {
         self.unowned_declaration_roots = empty_value_vec_arc();
         self.public_operation_entries.clear();
         self.query_cache = Vec::new();
+        self.synthetic_local_entries = Vec::new();
         self.fact_tracker = None;
         self.active_type_trackers = 0;
         self.session_root = None;
@@ -6664,8 +6686,10 @@ impl Vm {
             && self.frames.last().is_none_or(|f| f.equality_run.is_none())
             && (!memoize
                 || self.heap.get(receiver).ok().is_some_and(|recv_obj| {
-                    recv_obj.cache_index.len() == recv_obj.cache_slots.len()
-                        && recv_obj.cache_index.can_fast_append_no_rehash()
+                    self.can_cache_forced_member_sync(
+                        recv_obj,
+                        !local && !entry && entry_probe.is_none(),
+                    )
                 }))
             && let Some(value) = self.try_eval_trivial_member_sync(
                 receiver,
@@ -7719,6 +7743,32 @@ impl Vm {
         Some(value)
     }
 
+    #[inline]
+    fn can_cache_forced_member_sync(&self, object: &Object, property: bool) -> bool {
+        if object.cache_index.len() != object.cache_slots.len() {
+            return false;
+        }
+        if object.cache_index.can_fast_append_no_rehash() {
+            return true;
+        }
+        // On the fifth plain property, complete_cache_probe can build the first
+        // hash table synchronously without evaluating any user keys.
+        property
+            && self.active_type_trackers == 0
+            && !self.profiling_enabled
+            && object.cache_slots.len() == 4
+            && !object.cache_index.has_hash()
+            && !object.cache_index.is_rehash_incomplete()
+            && !object.has_evaluating_keys()
+            && !object.has_object_collection_key
+            && object.cache_slots.iter().all(|slot| {
+                !slot.key.entry
+                    && !slot.key.method
+                    && slot.key.owner.is_none()
+                    && slot.entry_key.is_none()
+            })
+    }
+
     pub(super) fn try_force_trivial_property_sync(
         &mut self,
         receiver: ObjectId,
@@ -7735,9 +7785,7 @@ impl Vm {
             return Ok(None);
         }
         let recv_obj = self.heap.get(receiver)?;
-        if recv_obj.cache_index.len() != recv_obj.cache_slots.len()
-            || !recv_obj.cache_index.can_fast_append_no_rehash()
-        {
+        if !self.can_cache_forced_member_sync(recv_obj, true) {
             return Ok(None);
         }
         let owner_obj = self.heap.get(owner)?;
@@ -16350,6 +16398,83 @@ fn fast_map_put(
     Ok(Some(target))
 }
 
+mod list_pred {
+    use super::{Frame, Heap, Instruction, Value, collection_transforms, identity};
+
+    #[inline(never)]
+    pub(super) fn poll_fast_every_step(
+        instruction: &Instruction,
+        code_len: usize,
+        base: usize,
+        frames: &mut [Box<Frame>],
+        stack: &mut identity::OperandStack,
+        heap: &Heap,
+        pc: &mut usize,
+    ) -> Option<bool> {
+        match instruction {
+            Instruction::BeginCollectionEvery => {
+                if stack.len() <= base {
+                    return None;
+                }
+                let frame = frames.last_mut().unwrap();
+                let Some(Value::Object(source)) = frame.environment.this_value else {
+                    return None;
+                };
+                let obj = heap.get(source).ok()?;
+                let len = collection_transforms::dense_list_len(obj)?;
+                let callback = stack.pop().unwrap();
+                frame.collection_transform = Some(Box::new(
+                    collection_transforms::TransformRun::new_dense_list_every(
+                        source, callback, len,
+                    ),
+                ));
+                *pc += 1;
+                Some(false)
+            }
+            Instruction::CollectionEveryAccept { next } => {
+                if stack.len() <= base || *next >= code_len {
+                    return None;
+                }
+                match stack.last() {
+                    Some(Value::Bool(true)) => {
+                        let Some(Value::Bool(true)) = stack.pop() else {
+                            unreachable!()
+                        };
+                        let run = frames.last_mut().unwrap().collection_transform.as_mut()?;
+                        run.clear_current();
+                        *pc = *next;
+                        Some(false)
+                    }
+                    Some(Value::Bool(false)) => {
+                        let frame = frames.last_mut().unwrap();
+                        frame.collection_transform.as_ref()?;
+                        frame.collection_transform = None;
+                        *pc += 1;
+                        Some(false)
+                    }
+                    _ => None,
+                }
+            }
+            Instruction::EndCollectionEvery => {
+                if frames
+                    .last_mut()
+                    .unwrap()
+                    .collection_transform
+                    .take()
+                    .is_some()
+                {
+                    stack.push_raw(Value::Bool(true));
+                    *pc += 1;
+                    Some(false)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments, clippy::vec_box)]
 #[cfg_attr(target_arch = "wasm32", inline(never))]
 fn poll_fast_get_method(
@@ -16718,6 +16843,7 @@ fn poll_fast_get_method(
         return Some((1, 0));
     }
     if obj.collection_kind == CollectionKind::List
+        && !obj.is_module
         && obj.parent.is_none()
         && obj.instance_class.is_none()
         && obj.pair().is_none()
@@ -16725,7 +16851,7 @@ fn poll_fast_get_method(
         && obj.foreign_map_entry().is_none()
         && matches!(
             name.as_utf8_bytes(),
-            Some(b"map" | b"fold" | b"toList" | b"contains")
+            Some(b"map" | b"fold" | b"every" | b"toList" | b"contains")
         )
     {
         let frame = frames.last().unwrap();
@@ -16803,9 +16929,11 @@ fn poll_fast_get_method(
             }
             return None;
         }
-        if name == "map" || name == "fold" {
+        if name == "map" || name == "fold" || name == "every" {
             let (fn_block, arity) = if name == "map" {
                 (program.collection_transform_blocks[0], 1)
+            } else if name == "every" {
+                (program.collection_every_blocks[0], 1)
             } else {
                 (program.list_fold_block, 2)
             };

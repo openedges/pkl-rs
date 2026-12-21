@@ -172,7 +172,7 @@ impl Compiler<'_> {
             return false;
         }
         match name.as_str() {
-            Some("List" | "Set" | "Map" | "Bytes") => self.power_constant_node(expression),
+            Some("List" | "Set" | "Map" | "Bytes") => self.is_constant_node(expression),
             Some("IntSeq" | "Pair" | "Regex" | "Null") => arguments
                 .iter()
                 .all(|argument| self.power_parser_literal(argument)),
@@ -198,7 +198,7 @@ impl Compiler<'_> {
             && !self.resolved.module.folded_integer_spans.contains_key(&expression.span)
     }
 
-    fn power_constant_node(&self, expression: &Expr) -> bool {
+    pub(super) fn is_constant_node(&self, expression: &Expr) -> bool {
         let mut pending = vec![expression];
         while let Some(expression) = pending.pop() {
             match &expression.kind {

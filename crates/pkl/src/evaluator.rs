@@ -1046,7 +1046,14 @@ impl Evaluator {
                 .map(|ms| self.host.clock_ms().saturating_add(ms));
         }
         self.composite_eval_depth += 1;
-        let outcome = self.evaluate_test_inner(source, overwrite);
+        // Java's TestRunner reads facts and examples without a synthetic module.
+        self.session.set_skip_synthetic_local_validation(true);
+        // A host callback may panic; ordinary queries on this evaluator must validate again.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.evaluate_test_inner(source, overwrite)
+        }));
+        self.session.set_skip_synthetic_local_validation(false);
+        let outcome = outcome.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
         self.composite_eval_depth -= 1;
         self.active_deadline_ms = prev_deadline;
         self.reset_cancel_if_top_level();
@@ -1801,6 +1808,84 @@ fn pkl_escape_str(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evaluate_test_accepts_locals_the_synthetic_module_cannot_parse() {
+        let mut evaluator = EvaluatorBuilder::preconfigured()
+            .with_module_cache_dir(None)
+            .build()
+            .expect("build evaluator");
+        let bug = "An unexpected error has occurred. Would you mind filing a bug report?";
+        let module = ModuleSource::text(
+            "amends \"pkl:test\"\nlocal `true` = 1\nfacts { [\"local\"] { `true` == 1 } }\n",
+        );
+        let broken = ModuleSource::text("amends \"pkl:test\"\nlocal `true` = \n");
+        for _ in 0..2 {
+            // Java's Evaluator.evaluateTest passes; a query on the same module still fails.
+            let res = evaluator.evaluate_test(&module, false).expect("test run");
+            assert!(!res.failed(), "unexpected failures: {res:?}");
+            assert_eq!((res.total_tests(), res.total_asserts()), (1, 1));
+            let error = evaluator.evaluate_expression(&module, "facts").unwrap_err();
+            assert!(error.to_string().contains(bug), "{error}");
+            // A failed test run restores the check too.
+            assert!(evaluator.evaluate_test(&broken, false).is_err());
+            let error = evaluator.evaluate_expression(&module, "facts").unwrap_err();
+            assert!(error.to_string().contains(bug), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_panicking_host_callback_in_evaluate_test_restores_the_synthetic_local_check() {
+        // codex's review reproducer: the security manager panics on the expected-file lookup.
+        struct Host;
+        impl SecurityManager for Host {
+            fn check_resolve_module(&self, uri: &str) -> Result<()> {
+                if uri.ends_with("-expected.pcf") {
+                    panic!("test host callback");
+                }
+                Ok(())
+            }
+            fn check_import_module(&self, _: &str, _: &str) -> Result<()> {
+                Ok(())
+            }
+            fn check_read_resource(&self, _: &str) -> Result<()> {
+                Ok(())
+            }
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "pkl-test-unwind-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp test dir");
+        let test_path = dir.join("example.pkl");
+        std::fs::write(
+            &test_path,
+            "amends \"pkl:test\"\nexamples { [\"sample\"] { 42 } }\n",
+        )
+        .expect("write test module");
+        let mut evaluator = EvaluatorBuilder::preconfigured()
+            .with_module_cache_dir(None)
+            .with_security_manager(Arc::new(Host))
+            .build()
+            .expect("build evaluator");
+        let query = ModuleSource::text("local `true` = 1\nstable = 7\n");
+        let bug = "An unexpected error has occurred. Would you mind filing a bug report?";
+        let before = evaluator.evaluate_expression_string(&query, "stable");
+        assert_eq!(before.unwrap_err().to_string(), bug);
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            evaluator.evaluate_test(&ModuleSource::path(&test_path), false)
+        }));
+        assert!(ran.is_err());
+        for expression in ["stable", "stable + 0"] {
+            let after = evaluator.evaluate_expression_string(&query, expression);
+            assert_eq!(after.unwrap_err().to_string(), bug, "{expression}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn evaluate_test_runs_passing_and_failing_pkl_test_modules() {

@@ -571,14 +571,24 @@ impl Vm {
         let source = self.conversion_receiver()?;
         let object = self.heap.get(source)?;
         let kind = object.collection_kind;
-        // Dynamic cursors skip discarded values and read amended members parent first.
-        // A shallow force (including the synchronous retry) visits the child first.
-        let amended = kind == CollectionKind::Dynamic
-            && !object.is_module
-            && !self.parent_is_empty_builtin(object.parent, kind, classes::BuiltinClass::Dynamic)
-            && !collections::is_typed_class(&self.heap, source)?;
-        let selective = kind == CollectionKind::Dynamic
-            && (operation == Operation::ToList || object.length != 0 || amended);
+        // A shallow force visits the child first. Both cursors read effective
+        // values in parent key order, and Dynamic also skips discarded values.
+        let selective = match kind {
+            CollectionKind::Dynamic => {
+                let amended = !object.is_module
+                    && !self.parent_is_empty_builtin(
+                        object.parent,
+                        kind,
+                        classes::BuiltinClass::Dynamic,
+                    )
+                    && !collections::is_typed_class(&self.heap, source)?;
+                operation == Operation::ToList || object.length != 0 || amended
+            }
+            CollectionKind::Mapping if operation == Operation::ToMap => {
+                !self.parent_is_empty_builtin(object.parent, kind, classes::BuiltinClass::Mapping)
+            }
+            _ => false,
+        };
         if operation == Operation::ToMap
             && !selective
             && let Some(map_id) = self.try_fast_to_map_sync(source, false)?
@@ -665,8 +675,8 @@ impl Vm {
         let (source, operation, member) = loop {
             let run = self
                 .frames
-                .last()
-                .and_then(|f| f.conversion_run.as_ref())
+                .last_mut()
+                .and_then(|f| f.conversion_run.as_mut())
                 .ok_or_else(|| invalid("conversion cursor"))?;
             let Some(item) = run.members.get(run.next).cloned() else {
                 return self.jump(end);
@@ -674,6 +684,14 @@ impl Vm {
             let source = run.source;
             let operation = run.operation;
             let member = item.descriptor;
+            // Dynamic's element cursor never hashes entry keys or lets them hide an index.
+            if run.selective
+                && operation == Operation::ToList
+                && member.kind != CollectionMemberKind::Element
+            {
+                run.next += 1;
+                continue;
+            }
             if !run.strict {
                 let key_is_obj = matches!(member.key, Value::Object(_));
                 let seen = if !key_is_obj && !run.seen_has_object {
@@ -1152,6 +1170,21 @@ l = new Dynamic { a = throw("prop"); ["a"] = throw("entry"); 1 }.toList()[0]"#;
             let value =
                 crate::evaluation::scalar_expression(source, "file:///test.pkl", "test", name);
             assert_eq!(value.unwrap(), "1");
+        }
+    }
+
+    #[test]
+    fn dynamic_to_list_ignores_entry_keys_before_hashing_and_deduplication() {
+        let source = r#"
+local parent = new Dynamic { [new Dynamic { x = throw("key") }] = 2 }
+empty = parent.toList().length
+element = (new Dynamic { [0] = 7 }) { 3 }.toList()[0]
+overridden = (new Dynamic { throw("old") }) { [0] = 3 }.toList()[0]
+"#;
+        for (name, expected) in [("empty", "0"), ("element", "3"), ("overridden", "3")] {
+            let value =
+                crate::evaluation::scalar_expression(source, "file:///test.pkl", "test", name);
+            assert_eq!(value.unwrap(), expected);
         }
     }
 

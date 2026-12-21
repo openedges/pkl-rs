@@ -1991,31 +1991,76 @@ mod public_query_storage_tests {
             contents: Some("stable=7".into()),
         }
     }
+    fn complete(
+        session: &mut SourceSession,
+        token: String,
+        request: &crate::modules::ModuleRequest,
+    ) {
+        let completion = if let ModuleRequestKind::SelectKey { id, uri, .. } = &request.kind {
+            ModuleCompletion::KeySelected(Ok(ModuleKey {
+                id: *id,
+                uri: uri.clone(),
+                kind: ModuleKeyKind::Host,
+                handle: "fixture".into(),
+            }))
+        } else {
+            crate::modules::default_completion(request).unwrap()
+        };
+        session.complete_module(&token, completion, 0).unwrap();
+    }
     fn event(session: &mut SourceSession) -> HostPoll {
         for _ in 0..100_000 {
             let event = session.poll(0, 1);
             session.collect(&[]);
             match event {
                 HostPoll::Yielded => {}
-                HostPoll::Module { token, request } => {
-                    let completion =
-                        if let ModuleRequestKind::SelectKey { id, uri, .. } = &request.kind {
-                            ModuleCompletion::KeySelected(Ok(ModuleKey {
-                                id: *id,
-                                uri: uri.clone(),
-                                kind: ModuleKeyKind::Host,
-                                handle: "fixture".into(),
-                            }))
-                        } else {
-                            crate::modules::default_completion(&request).unwrap()
-                        };
-                    session.complete_module(&token, completion, 0).unwrap();
-                }
+                HostPoll::Module { token, request } => complete(session, token, &request),
                 event => return event,
             }
         }
         panic!("event poll bound")
     }
+    #[test]
+    fn a_cached_query_does_not_outlive_the_synthetic_local_skip() {
+        let bug = "An unexpected error has occurred. Would you mind filing a bug report?";
+        for pure in [false, true] {
+            let mut session = SourceSession::module_evaluator(SourceSessionOptions::default());
+            session.set_pure_standard_host(pure);
+            for (skip, expression, expected) in [
+                (false, "stable", Err(bug)),
+                (true, "stable", Ok("7")),
+                (false, "stable", Err(bug)),
+                (false, "stable + 0", Err(bug)),
+            ] {
+                session.set_skip_synthetic_local_validation(skip);
+                let source = ModuleSourceSpec {
+                    uri: "memo:/main.pkl".into(),
+                    contents: Some("local `true` = 1\nstable = 7\n".into()),
+                };
+                session
+                    .start_evaluation(source, expression, 0, None)
+                    .unwrap();
+                // No collection between polls: a collected query owner would hide the cache hit.
+                let result = loop {
+                    match session.poll(0, 2000) {
+                        HostPoll::Yielded => {}
+                        HostPoll::Module { token, request } => {
+                            complete(&mut session, token, &request)
+                        }
+                        HostPoll::Ready(result) => break result,
+                        event => panic!("unexpected event: {event:?}"),
+                    }
+                };
+                let actual = result.map_err(|error| session.format_error(error));
+                assert_eq!(
+                    actual,
+                    expected.map(Value::string).map_err(str::to_owned),
+                    "pure={pure} skip={skip} {expression}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn closed_public_session_rejects_repeated_queries_before_host_access() {
         let mut session = SourceSession::module_evaluator(SourceSessionOptions::default());

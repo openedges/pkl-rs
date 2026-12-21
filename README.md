@@ -3,7 +3,7 @@
 A Rust implementation of [Apple Pkl](https://pkl-lang.org/) with one evaluation engine for native tools, Rust, WebAssembly and Node.js. Production evaluation runs without Java.
 
 > [!NOTE]
-> This working tree targets [Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2). See the [release review](reports/m7/0.33.2-release-review.md) for open compatibility and performance checks. Use [Build from Source](#build-from-source) to try the changes. Published installation examples below refer to the preceding release.
+> This working tree targets [Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2). See the [second release review](reports/m7/0.33.2-release-review-2.md) for open compatibility and performance checks. Use [Build from Source](#build-from-source) to try the changes. Published installation examples below refer to the preceding release.
 
 ## Products & Capabilities
 

@@ -131,6 +131,12 @@ impl WasmEvaluator {
         self.force_suspend_logs = capture;
     }
 
+    /// Java's TestRunner reads facts and examples without a synthetic module.
+    #[wasm_bindgen(js_name = setSkipSyntheticLocalValidation)]
+    pub fn set_skip_synthetic_local_validation(&mut self, skip: bool) {
+        self.session.set_skip_synthetic_local_validation(skip);
+    }
+
     #[wasm_bindgen(js_name = isClosed)]
     pub fn is_closed(&self) -> bool {
         self.closed || self.session.is_closed()

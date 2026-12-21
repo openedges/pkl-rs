@@ -61,6 +61,13 @@ selected = List(1,2).toMap(
 ).values.toBytes()
 setAdded = Set(new Key { text = "old" }).add(new Key { text = read("mem:set") }).length
 converted = (new Dynamic { a = read("mem:parent"); "ignored" }) { b = read("mem:child") }.toMap()["b"]
+mapped = (new Mapping {
+  ["a"] = read("mem:parent")
+  ["b"] = throw("overridden")
+}) {
+  ["c"] = read("mem:child")
+  ["b"] = read("mem:override")
+}.toMap()["b"]
 bytesFor = new Listing { for (b in Bytes(128,255)) { if (read("mem:byte/\(b)") == "ok") b else 0 } }.toList()
 bytesSpread = new Listing { ...Bytes(128,255) }.toList().toBytes()
 defaultLookup = new Mapping { default = (key) -> read("mem:lookup-default") }.getOrDefault("missing")
@@ -139,6 +146,18 @@ fn parent_first_member_reads_and_set_add_hashing_resume() {
     assert_eq!(session.collect(&[]).slots, 0);
 }
 #[test]
+fn amended_mapping_reads_effective_values_in_parent_key_order() {
+    let (mut session, module, entries) = setup(SOURCE, &["mapped"]);
+    session.start(entries[0], vec![module], 0, None).unwrap();
+    for name in ["parent", "override", "child"] {
+        let token = read(&mut session, &format!("mem:{name}"));
+        session.resume(&token, Ok(Value::string(name)), 0).unwrap();
+    }
+    assert_eq!(ready(&mut session), Ok(Value::string("override")));
+    session.close();
+    assert_eq!(session.collect(&[]).slots, 0);
+}
+#[test]
 fn lazy_adapters_retain_source_without_creator_and_cache_successful_reads() {
     for (expression, properties) in [
         (
@@ -211,6 +230,7 @@ fn pending_conversion_and_iterator_work_cancels_or_closes_without_roots() {
         for (member, uri) in [
             ("selected", "mem:key/1"),
             ("converted", "mem:parent"),
+            ("mapped", "mem:parent"),
             ("setAdded", "mem:set"),
             ("bytesFor", "mem:byte/-128"),
             ("defaultLookup", "mem:lookup-default"),

@@ -1940,15 +1940,22 @@ impl EvaluatorShared {
                 reporter,
             } => {
                 self.logger.begin_capture();
-                let res = self.run_test_locked(
-                    session,
-                    &uri,
-                    contents.as_ref(),
-                    overwrite,
-                    call_cancel,
-                    watchdog,
-                    timeout_ms,
-                );
+                // Java's TestRunner reads facts and examples without a synthetic module.
+                session.set_skip_synthetic_local_validation(true);
+                // A panic must not leave later queries on this session unvalidated.
+                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.run_test_locked(
+                        &mut *session,
+                        &uri,
+                        contents.as_ref(),
+                        overwrite,
+                        call_cancel,
+                        watchdog,
+                        timeout_ms,
+                    )
+                }));
+                session.set_skip_synthetic_local_validation(false);
+                let res = res.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
                 let logs = self.logger.end_capture();
                 let mut results = res?;
                 results.logs = logs;

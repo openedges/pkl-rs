@@ -3584,8 +3584,12 @@ impl Vm {
                 return Err(RuntimeError::new(
                     ErrorKind::Type,
                     format!(
-                        "Expected value of type `Int`, but got type `{}`.",
-                        value_type_name(&key)
+                        "Expected key of type `Int`, but got type `{}`.",
+                        crate::diagnostic_values::type_name(
+                            &key,
+                            &self.heap,
+                            &self.program.module_name
+                        )?
                     ),
                 ));
             };
@@ -4687,9 +4691,6 @@ impl Compiler<'_> {
             has_parent,
             specialized: !generators,
         });
-        let mixed = members
-            .iter()
-            .any(|m| matches!(m, crate::syntax::ObjectMember::Element { .. }));
         let mut parameter_check = None;
         if let Some(first_gen) = first_generator {
             if first_gen > 0 && prefix_unlabeled > 0 {
@@ -4745,12 +4746,21 @@ impl Compiler<'_> {
                 self.collection_members(members, false, output)?;
             }
         } else {
+            use crate::syntax::ObjectMember;
+            // AstBuilder selects one literal node for the whole body. One
+            // nonconstant key makes every entry an index into the parent.
+            let check_index = members
+                .iter()
+                .any(|m| matches!(m, ObjectMember::Element { .. }))
+                && members.iter().any(
+                    |m| matches!(m, ObjectMember::Entry { key, .. } if !self.is_constant_node(key)),
+                );
             // Pinned specialized literals install keyed members before elements.
             for member in members
                 .iter()
-                .filter(|m| matches!(m, crate::syntax::ObjectMember::Property(_)))
+                .filter(|m| matches!(m, ObjectMember::Property(_)))
             {
-                self.collection_members(std::slice::from_ref(member), mixed, output)?;
+                self.collection_members(std::slice::from_ref(member), false, output)?;
             }
             if !parameters.is_empty() {
                 parameter_check = Some(output.len());
@@ -4762,15 +4772,15 @@ impl Compiler<'_> {
             }
             for member in members
                 .iter()
-                .filter(|m| matches!(m, crate::syntax::ObjectMember::Entry { .. }))
+                .filter(|m| matches!(m, ObjectMember::Entry { .. }))
             {
-                self.collection_members(std::slice::from_ref(member), mixed, output)?;
+                self.collection_members(std::slice::from_ref(member), check_index, output)?;
             }
             for member in members
                 .iter()
-                .filter(|m| matches!(m, crate::syntax::ObjectMember::Element { .. }))
+                .filter(|m| matches!(m, ObjectMember::Element { .. }))
             {
-                self.collection_members(std::slice::from_ref(member), mixed, output)?;
+                self.collection_members(std::slice::from_ref(member), false, output)?;
             }
         }
         output.push(Instruction::EndCollection);
@@ -4977,7 +4987,7 @@ impl Compiler<'_> {
     fn collection_members(
         &mut self,
         members: &[crate::syntax::ObjectMember],
-        mixed: bool,
+        check_index: bool,
         output: &mut Code,
     ) -> Result<(), RuntimeError> {
         use crate::syntax::ObjectMember;
@@ -5008,18 +5018,10 @@ impl Compiler<'_> {
                 ObjectMember::Entry { key, value, span } => {
                     self.collection_eager_expression(key, output)?;
                     let member = self.lazy_collection_member(value, Some(key), key.span)?;
-                    let literal = matches!(
-                        key.kind,
-                        crate::syntax::ExprKind::Int(_)
-                            | crate::syntax::ExprKind::Float(_)
-                            | crate::syntax::ExprKind::String(_)
-                            | crate::syntax::ExprKind::Bool(_)
-                            | crate::syntax::ExprKind::Null
-                    );
                     output.push_at(
                         Instruction::AddCollectionEntry {
                             member: Box::new(member),
-                            check_index: mixed && !literal,
+                            check_index,
                             span: *span,
                         },
                         key.span,

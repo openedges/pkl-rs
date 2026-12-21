@@ -595,7 +595,37 @@ struct LazyEvery {
     awaiting: Option<CollectionMember>,
 }
 
+pub(super) fn dense_list_len(object: &Object) -> Option<usize> {
+    if object.collection_kind == CollectionKind::List && object.parent.is_none() {
+        object.list_elements.as_ref().map(Vec::len)
+    } else {
+        None
+    }
+}
+
 impl TransformRun {
+    pub(super) fn new_dense_list_every(source: ObjectId, callback: Value, len: usize) -> Self {
+        Self {
+            operation: Operation::Every,
+            source,
+            callback: Some(callback),
+            members: Vec::new(),
+            strict_list_len: Some(len),
+            next: 0,
+            current: None,
+            matched: 0,
+            accumulator: None,
+            lazy: None,
+            inner: None,
+            distinct: None,
+        }
+    }
+
+    #[inline]
+    pub(super) fn clear_current(&mut self) {
+        self.current = None;
+    }
+
     pub(super) fn roots(&self, roots: &mut Vec<Value>) {
         roots.push(Value::Object(self.source));
         if let Some(distinct) = &self.distinct {
@@ -916,14 +946,16 @@ impl TransformRun {
 
     #[cfg_attr(not(target_arch = "wasm32"), inline)]
     #[cfg_attr(target_arch = "wasm32", inline(never))]
-    pub(super) fn try_fast_map_next(
+    pub(super) fn try_fast_list_next(
         &mut self,
         heap: &Heap,
         stack: &mut identity::OperandStack,
     ) -> Option<bool> {
         let len = self.strict_list_len?;
-        if !matches!(self.operation, Operation::Callback(Transform::Map))
-            || self.lazy.is_some()
+        if !matches!(
+            self.operation,
+            Operation::Callback(Transform::Map) | Operation::Every
+        ) || self.lazy.is_some()
             || self.distinct.is_some()
         {
             return None;
@@ -936,7 +968,9 @@ impl TransformRun {
         let obj = heap.get(self.source).ok()?;
         let val = obj.list_elements.as_ref()?.get(idx)?.clone();
         let cb = self.callback.as_ref()?.clone();
-        self.current = Some((Value::Int((idx as i64).into()), val.clone()));
+        if !matches!(self.operation, Operation::Every) {
+            self.current = Some((Value::Int((idx as i64).into()), val.clone()));
+        }
         stack.push_raw(cb);
         stack.push_raw(val);
         self.next = idx + 1;
@@ -1197,16 +1231,10 @@ impl Vm {
             Operation::Projection(Projection::Reverse)
                 | Operation::Callback(Transform::FindLast | Transform::FindLastOrNull)
         );
-        let strict_list_len = {
-            let src_obj = self.heap.get(source)?;
-            if !reverse
-                && src_obj.collection_kind == CollectionKind::List
-                && src_obj.parent.is_none()
-            {
-                src_obj.list_elements.as_ref().map(Vec::len)
-            } else {
-                None
-            }
+        let strict_list_len = if reverse {
+            None
+        } else {
+            dense_list_len(self.heap.get(source)?)
         };
         // Fast synchronous strict-List projections for bounded non-object lists,
         // avoiding per-element TransformRun loops while keeping huge lists cancelable.
@@ -1501,7 +1529,9 @@ impl Vm {
                 if matches!(run.operation, Operation::Callback(operation) if operation.indexed()) {
                     self.stack.push(Value::Int((idx as i64).into()));
                 }
-                run.current = Some((Value::Int((idx as i64).into()), value.clone()));
+                if !matches!(run.operation, Operation::Every) {
+                    run.current = Some((Value::Int((idx as i64).into()), value.clone()));
+                }
             }
             self.stack.push(value);
             run.next += 1;
@@ -2354,8 +2384,15 @@ impl Vm {
     pub(super) fn begin_collection_every(&mut self) -> Result<(), RuntimeError> {
         let callback = self.pop()?;
         let source = self.conversion_receiver()?;
+        let object = self.heap.get(source)?;
+        if let Some(len) = dense_list_len(object) {
+            self.frames.last_mut().unwrap().collection_transform = Some(Box::new(
+                TransformRun::new_dense_list_every(source, callback, len),
+            ));
+            return Ok(());
+        }
         let lazy = matches!(
-            self.heap.get(source)?.collection_kind,
+            object.collection_kind,
             CollectionKind::Listing | CollectionKind::Mapping
         );
         let (members, lazy) = if lazy {

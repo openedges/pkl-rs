@@ -724,3 +724,389 @@ unforcedVal = new Dynamic { v = throw("val-second") }
     vm.close();
     assert_eq!(vm.heap_stats().slots, 0);
 }
+
+#[test]
+fn fifth_property_sync_rehash_preserves_order_guards_and_gc_resume() {
+    let source = r#"
+open class BaseSix {
+  Aa: Int(isPositive)
+  BB: Int(isPositive)
+  c: Int(isPositive)
+  d: Int(isPositive)
+  e: Int(isPositive)
+  f: Int(this > 10)
+}
+class SubSix extends BaseSix {
+  g: String = "tail"
+}
+obj = new SubSix { Aa = 1; BB = 2; c = 3; d = 4; e = 5; f = throw("sixth-throw") }
+badConstraint = new SubSix { Aa = 1; BB = 2; c = 3; d = 4; e = 5; f = 7 }
+resumable = new SubSix { Aa = 1; BB = 2; c = 3; d = 4; e = 5; f = 20; g = read("mem:seventh") }
+renderResumable = resumable.toString()
+"#;
+    let parsed = parse_module(source).unwrap();
+    let p = compile_module(&resolve_module(&parsed).unwrap()).unwrap();
+    let entry = p.entry;
+    let mut vm = Vm::with_context(
+        p,
+        EvaluationContext {
+            primary_source: Some(Arc::new(crate::value::RuntimeSource {
+                text: parsed.source.clone(),
+                uri: "file:///fifth-prop-rehash.pkl".into(),
+                module_name: "main".into(),
+            })),
+            ..Default::default()
+        },
+    );
+    vm.start(entry, vec![]).unwrap();
+    let module = ready(&mut vm).unwrap();
+    let object = member(&mut vm, &module, "obj").unwrap();
+    let id = object.as_object().unwrap();
+    for key in ["d", "BB", "c", "Aa"] {
+        member(&mut vm, &object, key).unwrap();
+    }
+    let fifth = vm
+        .heap
+        .get(id)
+        .unwrap()
+        .members
+        .iter()
+        .find(|m| m.name == "e")
+        .unwrap()
+        .clone();
+
+    // Profiling, active trackers, object-key flags, and incomplete rehashes refuse the fast path.
+    vm.set_profiling_enabled(true);
+    assert_eq!(
+        vm.try_force_trivial_property_sync(id, id, &fifth).unwrap(),
+        None
+    );
+    vm.set_profiling_enabled(false);
+    vm.active_type_trackers = 1;
+    assert_eq!(
+        vm.try_force_trivial_property_sync(id, id, &fifth).unwrap(),
+        None
+    );
+    vm.active_type_trackers = 0;
+    vm.heap.get_mut(id).unwrap().has_object_collection_key = true;
+    assert_eq!(
+        vm.try_force_trivial_property_sync(id, id, &fifth).unwrap(),
+        None
+    );
+    vm.heap.get_mut(id).unwrap().has_object_collection_key = false;
+    let saved_index = vm.heap.get(id).unwrap().cache_index.clone();
+    vm.heap.get_mut(id).unwrap().cache_index.start_rehash();
+    assert_eq!(
+        vm.try_force_trivial_property_sync(id, id, &fifth).unwrap(),
+        None
+    );
+    vm.heap.get_mut(id).unwrap().cache_index = saved_index;
+
+    assert_eq!(
+        vm.try_force_trivial_property_sync(id, id, &fifth).unwrap(),
+        Some(Value::Int(5.into()))
+    );
+    assert!(vm.heap.get(id).unwrap().cache_index.has_hash());
+    for (key, value) in [("Aa", 1), ("BB", 2), ("c", 3), ("d", 4), ("e", 5)] {
+        assert_eq!(member(&mut vm, &object, key), Ok(Value::Int(value.into())));
+    }
+    // Sixth property still throws in declaration order, and inherited constraint still fails.
+    assert_eq!(
+        member(&mut vm, &object, "f").unwrap_err().message,
+        "sixth-throw"
+    );
+    let bad = member(&mut vm, &module, "badConstraint").unwrap();
+    let cerr = member(&mut vm, &bad, "f").unwrap_err();
+    assert_eq!(cerr.kind, ErrorKind::Type);
+    assert_eq!(cerr.message, "Type constraint violated.");
+
+    // Deep-forcing `resumable` sync-rehashes on `e` (5th), sync-forces `f` (6th),
+    // suspends on `g` (`read("mem:seventh")`), survives GC, and resumes cleanly.
+    vm.start_member(module.as_object().unwrap(), "renderResumable")
+        .unwrap();
+    let req = read(&mut vm);
+    vm.collect(std::slice::from_ref(&module));
+    vm.resume(req, Ok(Value::string("resumed-ok"))).unwrap();
+    let rendered = ready(&mut vm).unwrap();
+    let Value::String(s) = rendered else {
+        panic!("expected string");
+    };
+    assert!(s.as_str().unwrap().contains("resumed-ok"));
+
+    // Real replacement write on a 5-slot colliding cache index retains original slot and chain order.
+    let probe_obj = vm.heap.allocate(Object::default());
+    for (name, val) in [("a", 1), ("b", 2), ("c", 3), ("Aa", 4), ("BB", 5)] {
+        vm.complete_cache_probe(
+            probe_obj,
+            CacheKey {
+                entry: false,
+                owner: None,
+                name: name.into(),
+                method: false,
+            },
+            Value::Int(val.into()),
+            None,
+        )
+        .unwrap();
+    }
+    vm.complete_cache_probe(
+        probe_obj,
+        CacheKey {
+            entry: false,
+            owner: None,
+            name: "Aa".into(),
+            method: false,
+        },
+        Value::Int(40.into()),
+        None,
+    )
+    .unwrap();
+    let pob = vm.heap.get(probe_obj).unwrap();
+    assert_eq!(pob.cache_slots.len(), 5);
+    assert_eq!(pob.cache_index.len(), 5);
+    assert_eq!(pob.cache_index.candidates(Some(2112)), vec![4, 3]);
+    assert_eq!(pob.cache_slots[3].value, Value::Int(40.into()));
+    assert_eq!(pob.cache_slots[4].value, Value::Int(5.into()));
+
+    vm.close();
+    assert_eq!(vm.heap_stats().slots, 0);
+}
+
+#[test]
+fn dense_list_every_fast_steps_match_slow_poll_budgets_across_modes() {
+    let source = r#"
+local items = List(10, 20, 30)
+local lookup = Map(10, true, 20, true, 30, true)
+function checkAll(xs: List<Int>): Boolean = xs.every((x) -> lookup.containsKey(x))
+warm = checkAll(items)
+allTrue = checkAll(items)
+shortFalse = items.every((x) -> if (x == 30) throw("must-not-run") else x < 15)
+emptyTrue = List().every((x) -> throw("empty"))
+badType = List(1).every((x) -> (x as Any))
+okConstraint: List<Int>(this.every((x) -> x > 0)) = items
+badConstraint: List<Int>(this.every((x) -> x < 25)) = items
+"#;
+    let parsed = parse_module(source).unwrap();
+    let authored = Arc::new(crate::value::RuntimeSource {
+        text: parsed.source.clone(),
+        uri: "file:///dense-list-every.pkl".into(),
+        module_name: "main".into(),
+    });
+    let mut program =
+        compile_module_with_power_assertions(&resolve_module(&parsed).unwrap()).unwrap();
+    let unit = program.metadata[program.entry].unit;
+    for meta in Arc::make_mut(&mut program).metadata.iter_mut() {
+        if meta.unit == unit {
+            meta.source = Some(authored.clone());
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum PollKind {
+        Yielded,
+        Pending(usize),
+        ReadyOk(Option<bool>),
+        ReadyErr(ErrorKind, PklString),
+    }
+    let snap = |vm: &Vm, poll: &VmPoll| {
+        let kind = match poll {
+            VmPoll::Yielded => PollKind::Yielded,
+            VmPoll::Ready(Ok(Value::Bool(b))) => PollKind::ReadyOk(Some(*b)),
+            VmPoll::Ready(Ok(_)) => PollKind::ReadyOk(None),
+            VmPoll::Ready(Err(e)) => PollKind::ReadyErr(e.kind, e.message.clone()),
+            _ => PollKind::Pending(vm.pending_requests().len()),
+        };
+        let loc = vm.frames.last().map(|f| (f.block, f.pc));
+        (
+            kind,
+            vm.instructions,
+            loc,
+            vm.frames.len(),
+            vm.stack.len(),
+            vm.pending_requests().len(),
+        )
+    };
+
+    // Sanity check empty list short-circuit and non-Boolean predicate TypeError.
+    {
+        let mut vm = Vm::new(program.clone());
+        vm.start(program.entry, vec![]).unwrap();
+        let module = ready(&mut vm).unwrap();
+        assert_eq!(member(&mut vm, &module, "emptyTrue"), Ok(Value::Bool(true)));
+        assert_eq!(
+            member(&mut vm, &module, "shortFalse"),
+            Ok(Value::Bool(false))
+        );
+        assert_eq!(
+            member(&mut vm, &module, "badType").unwrap_err().kind,
+            ErrorKind::Type
+        );
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum StopAt {
+        GetMethodEvery,
+        BeginEvery,
+        TransformNext,
+        AcceptTrue,
+        AcceptFalse,
+        EndEvery,
+    }
+
+    for stop in [
+        StopAt::GetMethodEvery,
+        StopAt::BeginEvery,
+        StopAt::TransformNext,
+        StopAt::AcceptTrue,
+        StopAt::AcceptFalse,
+        StopAt::EndEvery,
+    ] {
+        for mode in ["inactive", "constraint", "fact", "profiling"] {
+            if matches!(stop, StopAt::EndEvery) && mode == "constraint" {
+                // `badConstraint` fails on the first element (`10 > 25` is false), so it hits AcceptFalse rather than EndEvery.
+                continue;
+            }
+            if matches!(stop, StopAt::AcceptFalse) && mode != "constraint" && mode != "inactive" {
+                // Still test AcceptFalse across all 4 modes using `shortFalse`!
+            }
+            for budget in 1..=12usize {
+                let make_vm = || {
+                    let mut vm = Vm::with_context(
+                        program.clone(),
+                        EvaluationContext {
+                            primary_source: Some(Arc::new(crate::value::RuntimeSource {
+                                text: parsed.source.clone(),
+                                uri: "file:///dense-list-every.pkl".into(),
+                                module_name: "main".into(),
+                            })),
+                            ..Default::default()
+                        },
+                    );
+                    vm.power_assertions = true;
+                    vm.start(program.entry, vec![]).unwrap();
+                    let module = ready(&mut vm).unwrap();
+                    member(&mut vm, &module, "warm").unwrap();
+                    if mode == "constraint" {
+                        member(&mut vm, &module, "okConstraint").unwrap();
+                    }
+                    let target_prop = if mode == "constraint" {
+                        "badConstraint"
+                    } else if matches!(stop, StopAt::AcceptFalse) {
+                        "shortFalse"
+                    } else {
+                        "allTrue"
+                    };
+                    if mode == "profiling" {
+                        vm.set_profiling_enabled(true);
+                    }
+                    if mode == "fact" {
+                        vm.fact_tracker = Some((
+                            "file:///dense-list-every.pkl".into(),
+                            Span::new(0, source.len()),
+                            BTreeMap::new(),
+                        ));
+                        vm.recompute_active_type_trackers();
+                        assert_eq!(vm.active_type_trackers, 1);
+                    }
+                    vm.start_member(module.as_object().unwrap(), target_prop)
+                        .unwrap();
+                    while !vm.frames.last().is_some_and(|f| {
+                        if mode == "constraint" && vm.active_type_trackers == 0 {
+                            return false;
+                        }
+                        let Some(ins) = vm.program.blocks.get(f.block).and_then(|b| b.get(f.pc))
+                        else {
+                            return false;
+                        };
+                        match stop {
+                            StopAt::GetMethodEvery => {
+                                matches!(ins, Instruction::GetMethod(m) if m == "every")
+                            }
+                            StopAt::BeginEvery => matches!(ins, Instruction::BeginCollectionEvery),
+                            StopAt::TransformNext => {
+                                matches!(ins, Instruction::CollectionTransformNext { .. })
+                            }
+                            StopAt::AcceptTrue => {
+                                matches!(ins, Instruction::CollectionEveryAccept { .. })
+                                    && matches!(vm.stack.last(), Some(Value::Bool(true)))
+                            }
+                            StopAt::AcceptFalse => {
+                                matches!(ins, Instruction::CollectionEveryAccept { .. })
+                                    && matches!(vm.stack.last(), Some(Value::Bool(false)))
+                            }
+                            StopAt::EndEvery => matches!(ins, Instruction::EndCollectionEvery),
+                        }
+                    }) {
+                        assert!(matches!(vm.poll(1), VmPoll::Yielded));
+                    }
+                    (vm, module)
+                };
+
+                let (mut cand, _m1) = make_vm();
+                let (mut slow_ref, _m2) = make_vm();
+
+                // Verify candidate executes the target instruction inside `poll_fast_run` in inactive mode.
+                if mode == "inactive" && budget == 1 {
+                    let fast_steps = cand.poll_fast_run(1);
+                    assert_eq!(
+                        fast_steps, 1,
+                        "expected poll_fast_run to handle {stop:?} directly"
+                    );
+                    let cand_poll = VmPoll::Yielded;
+                    slow_ref.instructions += 1;
+                    slow_ref.step_budget = 0;
+                    if let Err(e) = slow_ref.step() {
+                        slow_ref.fail(e);
+                    }
+                    let slow_poll = match &slow_ref.state {
+                        State::Finished(res) => VmPoll::Ready(res.clone()),
+                        _ => VmPoll::Yielded,
+                    };
+                    assert_eq!(
+                        snap(&cand, &cand_poll),
+                        snap(&slow_ref, &slow_poll),
+                        "mismatch at budget=1 for {stop:?} mode={mode}"
+                    );
+                    continue;
+                }
+
+                let cand_poll = cand.poll(budget);
+
+                // Slow reference forces the changed instruction through `Vm::step()`,
+                // then delegates any remaining budget to `Vm::poll`.
+                slow_ref.instructions += 1;
+                slow_ref.step_budget = budget - 1;
+                if let Err(e) = slow_ref.step() {
+                    slow_ref.fail(e);
+                }
+                let rem = std::mem::take(&mut slow_ref.step_budget);
+                let slow_poll = if rem > 0 && matches!(slow_ref.state, State::Running) {
+                    slow_ref.poll(rem)
+                } else {
+                    match &slow_ref.state {
+                        State::Waiting(req) => req.poll(),
+                        State::Finished(res) => VmPoll::Ready(res.clone()),
+                        _ => VmPoll::Yielded,
+                    }
+                };
+
+                assert_eq!(
+                    snap(&cand, &cand_poll),
+                    snap(&slow_ref, &slow_poll),
+                    "mismatch for {stop:?} mode={mode} budget={budget}"
+                );
+                if mode == "fact" {
+                    let _ = ready(&mut cand);
+                    let _ = ready(&mut slow_ref);
+                    let cand_trace = cand.finish_fact_trace();
+                    let slow_trace = slow_ref.finish_fact_trace();
+                    assert!(
+                        !cand_trace.is_empty(),
+                        "expected non-empty fact observations for {stop:?} budget={budget}"
+                    );
+                    assert_eq!(cand_trace, slow_trace);
+                }
+            }
+        }
+    }
+}

@@ -1790,6 +1790,35 @@ test('Wave 2B regressions: evaluateTest single-exec facts, VFS glob parity, cust
   );
 });
 
+test('evaluateTest accepts locals the synthetic module cannot parse', async () => {
+  // Java's Evaluator.evaluateTest passes; a query on the same module still fails.
+  const bug = 'An unexpected error has occurred. Would you mind filing a bug report?';
+  const ev = await createEvaluator();
+  try {
+    const src = ModuleSource.text(
+      'amends "pkl:test"\nlocal `true` = 1\nfacts { ["local"] { `true` == 1 } }\n',
+    );
+    const broken = ModuleSource.text('amends "pkl:test"\nlocal `true` = \n');
+    for (let i = 0; i < 2; i += 1) {
+      const tr = await ev.evaluateTest(src);
+      assert.equal(tr.failed, false, tr.rendered);
+      assert.equal(tr.facts.totalAsserts, 1);
+      await assert.rejects(
+        () => ev.evaluateExpression(src, 'facts'),
+        (e) => e instanceof PklError && e.message.includes(bug),
+      );
+      // A failed test run restores the check too.
+      await assert.rejects(() => ev.evaluateTest(broken));
+      await assert.rejects(
+        () => ev.evaluateExpression(src, 'facts'),
+        (e) => e instanceof PklError && e.message.includes(bug),
+      );
+    }
+  } finally {
+    ev.close();
+  }
+});
+
 test('npm pack tarball installs cleanly in isolated temp directory and executes in Node', () => {
   const workDir = mkdtempSync(join(tmpdir(), 'pkl-wasm-pack-test-'));
   try {

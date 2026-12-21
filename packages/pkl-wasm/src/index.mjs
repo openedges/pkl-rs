@@ -1028,6 +1028,7 @@ export class Evaluator {
       this._testLogBuffer = [];
       this._inFlightCount += 1;
       this._wasm.setCaptureLogs(true);
+      this._wasm.setSkipSyntheticLocalValidation(true);
       try {
         const checkVal = await this._evalExpressionValueDirect(
           source,
@@ -1132,6 +1133,7 @@ export class Evaluator {
       } finally {
         if (this._wasm) {
           this._wasm.setCaptureLogs(false);
+          this._wasm.setSkipSyntheticLocalValidation(false);
         }
         this._testLogBuffer = null;
         this._inFlightCount -= 1;

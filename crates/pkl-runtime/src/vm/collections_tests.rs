@@ -198,6 +198,38 @@ fn record_after_dead_parent(at_shape_limit: bool) {
 }
 
 #[test]
+fn mixed_literal_checks_all_keys_if_any_key_is_dynamic() {
+    let parsed = crate::parser::parse_module(
+        r#"
+constant = new Dynamic { ["a"] = 1; [List(1)] = 2; 3 }.toMap().length
+mixed = new Dynamic { ["a"] = 1; [Pair(1, 2)] = 2; 3 }
+computed = new Dynamic { [List(1 + 2)] = 1; 3 }
+"#,
+    )
+    .unwrap();
+    let program = compile_module(&crate::resolver::resolve_module(&parsed).unwrap()).unwrap();
+    let mut vm = Vm::new(program.clone());
+    vm.start(program.entry, vec![]).unwrap();
+    let module = settle(&mut vm, &[]);
+    let id = module.as_object().unwrap();
+    vm.start_member(id, "constant").unwrap();
+    assert_eq!(
+        settle(&mut vm, std::slice::from_ref(&module)),
+        Value::Int(2.into())
+    );
+    for (member, ty) in [("mixed", "String"), ("computed", "List")] {
+        vm.start_member(id, member).unwrap();
+        let VmPoll::Ready(Err(error)) = vm.poll(10_000) else {
+            panic!("expected invalid key in {member}");
+        };
+        assert_eq!(
+            error.message,
+            format!("Expected key of type `Int`, but got type `{ty}`.")
+        );
+    }
+}
+
+#[test]
 fn instrumented_map_lookups_respect_poll_budget_and_trackers() {
     instrumented_map_lookups(false);
 }

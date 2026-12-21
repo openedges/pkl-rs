@@ -1657,4 +1657,38 @@ await test("wave2b_audit_regressions_facts_side_effects_and_timeout_reuse", asyn
   }
 });
 
+await test("evaluateTest accepts locals the synthetic module cannot parse", async () => {
+  // Java's Evaluator.evaluateTest passes; a query on the same module still fails.
+  const bug = "An unexpected error has occurred. Would you mind filing a bug report?";
+  const ev = await createEvaluator();
+  try {
+    const src = ModuleSource.text(
+      'amends "pkl:test"\nlocal `true` = 1\nfacts { ["local"] { `true` == 1 } }\n',
+      "file:///napi_synthetic_local_test.pkl",
+    );
+    const broken = ModuleSource.text(
+      'amends "pkl:test"\nlocal `true` = \n',
+      "file:///napi_synthetic_local_broken.pkl",
+    );
+    for (let i = 0; i < 2; i += 1) {
+      for (const tr of [await ev.evaluateTest(src), ev.evaluateTestSync(src)]) {
+        assert.equal(tr.failed, false, tr.rendered);
+        assert.equal(tr.facts.results.length, 1);
+      }
+      await assert.rejects(
+        () => ev.evaluateExpression(src, "facts"),
+        (e) => e instanceof PklError && e.message.includes(bug),
+      );
+      // A failed test run restores the check too.
+      await assert.rejects(() => ev.evaluateTest(broken));
+      await assert.rejects(
+        () => ev.evaluateExpression(src, "facts"),
+        (e) => e instanceof PklError && e.message.includes(bug),
+      );
+    }
+  } finally {
+    await ev.close();
+  }
+});
+
 console.log(JSON.stringify({ passed: results.length, results }, null, 2));
