@@ -250,10 +250,10 @@
           "specification": 197
         }
       },
-      "description": "Whole-language 4,586-case (4,575 ready) and 475-requirement differential inventory",
+      "description": "Whole-language requirements, executable differential cases and unmapped cases",
       "manifest": "compatibility/m2-language.json",
       "milestone": "M2",
-      "sha256": "6546d148a1bac6c131ef080234ea833126f190c4387c082fe0a3142eb25342e8"
+      "sha256": "0c3fb525a5cf813689d5df67e94862524de4c92f9ad20cb33ed3f24164d204f4"
     },
     {
       "bytes": 112055,
@@ -276,7 +276,7 @@
         "stdlib_m3_required": 1308,
         "stdlib_total": 1316
       },
-      "description": "1,781 stdlib/builtin/renderer mechanical census + 118 3-lane output/binary differential cases",
+      "description": "Standard library, builtin and renderer census and output and binary differential cases",
       "manifest": "compatibility/m3-stdlib-output.json",
       "milestone": "M3",
       "sha256": "965ca884aa463eee9c0950d9c336f1656058df099f4f53f9ca55a0b4d5be8fbc"
@@ -329,7 +329,7 @@
         "pantry_unfixed_external_inputs": 2,
         "pantry_verified_offline_remote_packages": 7
       },
-      "description": "16 requirement groups, 429 5-lane offline Host I/O, packages, and all 29 Pantry packages",
+      "description": "Offline Host I/O, projects, packages and the Pantry corpus",
       "manifest": "compatibility/m4-io-packages.json",
       "milestone": "M4",
       "sha256": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01"
@@ -398,7 +398,7 @@
         "pkldoc_vendored_assets_status": "exact-match-with-branded-icons",
         "stdlib_doc_package_info_items": 8
       },
-      "description": "16 requirement groups, 142 5-lane Rust API, CLI, REPL, server, formatter, and pkldoc cases",
+      "description": "Rust API, CLI, REPL, server, formatter and pkldoc cases",
       "manifest": "compatibility/m5-product-tools.json",
       "milestone": "M5",
       "sha256": "0a043e5134550146c486e7fd4e2fe5bbc10cc99ae064a81de0c219da9ac4e415"
@@ -434,10 +434,10 @@
         },
         "m6_total_cases": 87
       },
-      "description": "14 requirement groups, 80 executable + 6 capability-blocked Wasm/N-API & packaging cases",
+      "description": "Executable cases and capability boundaries for Wasm, N-API and packaging",
       "manifest": "compatibility/m6-wasm-napi.json",
       "milestone": "M6",
-      "sha256": "4fdf71593a04d85d65745b31fc1789cbb7754b3dc996d8ca89156371268dbcde"
+      "sha256": "e6cac15a0b909104d2669e7a67ade2d5f36190b368bdf8014b0951563d3808c4"
     }
   ],
   "requirements": {
@@ -708,7 +708,7 @@
       "implementation_links": [
         {
           "path": "tools/m7_manifest.py",
-          "sha256": "20a72e9c3052de59f478e2270dfe6553432162a3f7c2f9af2de870bd37394e08",
+          "sha256": "336a955849313eb943fa542068bed2e00b51d6cb89dcd88d7b0eef7ed9688d81",
           "symbol": "verify_release"
         },
         {
@@ -807,12 +807,12 @@
   "sources": {
     "benchmarks/m7_workloads.json": "90d13d0315aa2571fdc3bec2518949b55cb5d80a1b6f2dae21361f24cfefe57c",
     "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
-    "compatibility/m2-language.json": "6546d148a1bac6c131ef080234ea833126f190c4387c082fe0a3142eb25342e8",
+    "compatibility/m2-language.json": "0c3fb525a5cf813689d5df67e94862524de4c92f9ad20cb33ed3f24164d204f4",
     "compatibility/m3-stdlib-output.json": "965ca884aa463eee9c0950d9c336f1656058df099f4f53f9ca55a0b4d5be8fbc",
     "compatibility/m4-io-packages.json": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01",
     "compatibility/m5-product-tools.json": "0a043e5134550146c486e7fd4e2fe5bbc10cc99ae064a81de0c219da9ac4e415",
-    "compatibility/m6-wasm-napi.json": "4fdf71593a04d85d65745b31fc1789cbb7754b3dc996d8ca89156371268dbcde",
-    "compatibility/m7-mappings.json": "4f35db2fb0d3d090325376e28edeebe37c422106926512a7252d48fc06bed024",
+    "compatibility/m6-wasm-napi.json": "e6cac15a0b909104d2669e7a67ade2d5f36190b368bdf8014b0951563d3808c4",
+    "compatibility/m7-mappings.json": "0761bae7b5992afb844ec14905a795f28ec6f878102899cf717c5787affef298",
     "oracle.lock.json": "25492932322c516614a4bf0eb01977e64c6b1ec9dfa9d1f6997fe979a094a0bd",
     "references.lock": "aef2aa93e2d6651d7efaf5828766503c97a1f7fa56899330d800d5f03188f035",
     "reports/m0/benchmarks.json": "ecab898e432e0fcd0ae81e1cda44fa2789df20c6a158531b6d42389173251914",

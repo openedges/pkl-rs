@@ -292,6 +292,43 @@ fn pkl_0_32_1_eval_expression_does_not_expose_local_methods_or_parent_locals() {
 }
 
 #[test]
+fn eval_expression_uses_effective_local_flags_after_repeated_modifiers() {
+    let parent = ("file:///plain.pkl", "open module plain\nresult = 1\n");
+    let query = |child: &str| {
+        eval_module_with_files(
+            &[parent, ("file:///child.pkl", child)],
+            "file:///child.pkl",
+            Some("result"),
+        )
+    };
+    for header in ["", "amends \"plain.pkl\"\n", "extends \"plain.pkl\"\n"] {
+        assert_eq!(
+            query(&format!("{header}local local result = 2\n")).unwrap(),
+            "2"
+        );
+    }
+    assert_eq!(
+        query("amends \"plain.pkl\"\nlocal local newMember = 1\n").unwrap_err(),
+        "–– Pkl Error ––\nCannot find property `newMember` in module `plain`.\n\n2 | local local newMember = 1\n                ^^^^^^^^^\nat child (file:///child.pkl, line 2)\n\nAvailable properties in module `plain`:\noutput\nresult\n"
+    );
+}
+
+#[test]
+fn derived_modifier_without_a_source_token_reports_the_pinned_builder_error() {
+    for modifiers in [
+        "local local local",
+        "abstract abstract abstract",
+        "hidden hidden local",
+    ] {
+        let source = format!("{modifiers} result = 1\n");
+        assert_eq!(
+            eval_single(&source, Some("result")).unwrap_err(),
+            "An unexpected error has occurred. Would you mind filing a bug report?"
+        );
+    }
+}
+
+#[test]
 fn pkl_0_32_1_eval_expression_fails_on_a_local_name_the_synthetic_module_cannot_parse() {
     // `VmUtils.buildSyntheticModuleText` writes ``local `true` `` unquoted, so every parsed
     // `-x` expression except `output.text` hits the upstream bug report; a parse error wins.
@@ -306,7 +343,25 @@ fn pkl_0_32_1_eval_expression_fails_on_a_local_name_the_synthetic_module_cannot_
     );
     let parse_err = eval_single(src, Some("result +")).unwrap_err();
     assert!(parse_err.contains("Unexpected end of file."), "{parse_err}");
-    // Local methods are not synthetic declarations.
+    assert_eq!(
+        eval_single("local `𐐀` = 1\nresult = 2\n", Some("result")).unwrap_err(),
+        bug
+    );
+    // Only amending modules put local methods on the module object.
+    for (mode, expected) in [("amends", Err(bug)), ("extends", Ok("2"))] {
+        let child = format!("{mode} \"plain.pkl\"\nlocal function `true`() = 1\nresult = 2\n");
+        assert_eq!(
+            eval_module_with_files(
+                &[
+                    ("file:///plain.pkl", "open module plain\nresult = 1\n"),
+                    ("file:///child.pkl", &child)
+                ],
+                "file:///child.pkl",
+                Some("result"),
+            ),
+            expected.map(str::to_owned).map_err(str::to_owned)
+        );
+    }
     assert_eq!(
         eval_single("local function `true`() = 1\nresult = 2\n", Some("result")).unwrap(),
         "2"

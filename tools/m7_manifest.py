@@ -26,8 +26,10 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from collections.abc import Callable
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import sys
@@ -428,6 +430,7 @@ def _detect_platforms(
 def verify_js_analysis_report(
     js_analysis_dir: Path,
     *,
+    root: Path = ROOT,
     browser_smoke_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Verify a multi-browser `tools/m7_js_analysis.py` output directory.
@@ -445,6 +448,8 @@ def verify_js_analysis_report(
     doc = json.loads(raw)
     if doc.get("schema_version") != 1 or doc.get("mode") != "js-analysis":
         raise ValueError(f"invalid JS analysis report header in {report_path}")
+    if doc.get("profile") != "full":
+        raise ValueError("release verification requires a full JS analysis profile")
     results = doc.get("results")
     if not isinstance(results, list) or not results:
         raise ValueError(f"JS analysis report has empty results: {report_path}")
@@ -461,11 +466,18 @@ def verify_js_analysis_report(
         smoke_doc = json.loads(smoke_path.read_bytes())
         if smoke_doc.get("schema_version") != 1 or smoke_doc.get("mode") != "smoke-browsers":
             raise ValueError(f"invalid browser smoke report header in {smoke_path}")
-        for bname, brow in (smoke_doc.get("results") or {}).items():
+        if not isinstance(smoke_doc.get("results"), dict):
+            raise ValueError(f"invalid browser smoke results: {smoke_path}")
+        for bname, brow in smoke_doc["results"].items():
+            if not isinstance(brow, dict):
+                raise ValueError(f"invalid smoke result for {bname}")
             smoke_by_browser[str(bname)] = str(brow.get("status", "unknown"))
 
+    targets = m7_benchmark.load_contract(root)["browser_wasm_targets"]
     by_browser: dict[str, dict[str, dict[str, Any]]] = {}
     for row in results:
+        if not isinstance(row, dict):
+            raise ValueError(f"invalid JS analysis result: {report_path}")
         if row.get("kind") != "wasm-browser":
             continue
         engine = row.get("browser_engine")
@@ -475,7 +487,41 @@ def verify_js_analysis_report(
         if row.get("launch_args"):
             continue
         workload = str(row.get("workload", ""))
+        if workload in by_browser.get(engine, {}):
+            raise ValueError(f"duplicate browser measurement: {engine}/{workload}")
         by_browser.setdefault(engine, {})[workload] = row
+
+    def browser_verdict(row: dict[str, Any]) -> str:
+        recorded = row.get("contract_verdict")
+        if row.get("status") != "ok" or not isinstance(recorded, dict):
+            return "fail"
+        if recorded.get("verdict") != "pass":
+            return recorded.get("verdict") or "fail"
+        gzip_bytes = doc.get("wasm_binary_gzip_bytes")
+        js_heap = row.get("js_heap_after_eval")
+        if js_heap is not None and not isinstance(js_heap, dict):
+            return "fail"
+        used = (js_heap or {}).get("usedJSHeapSize")
+        if used is not None and (type(used) is not int or used < 0):
+            return "fail"
+        if type(gzip_bytes) is not int or gzip_bytes <= 0:
+            return "fail"
+        for key in ("median_ns", "java_median_ns", "total_peak_rss_bytes",
+                    "java_peak_rss_bytes", "wasm_linear_memory_bytes"):
+            value = row.get(key)
+            if type(value) not in (float, int) or not 0 < value < math.inf:
+                return "fail"
+        return m7_benchmark.evaluate_browser_wasm_verdict(
+            row["median_ns"], row["java_median_ns"], row["total_peak_rss_bytes"], row["java_peak_rss_bytes"],
+            wasm_linear_memory_bytes=row["wasm_linear_memory_bytes"],
+            js_heap_used_bytes=used,
+            wasm_binary_gzip_bytes=gzip_bytes,
+            correctness_verified=row.get("preflight_verified") is True,
+            converged=row.get("converged") is True,
+            browser_targets=targets,
+            browser_engine=row["browser_engine"],
+            workload_key=row["workload"],
+        )["verdict"]
 
     verified_browsers: set[str] = set()
     non_passing_browsers: set[str] = set()
@@ -484,21 +530,15 @@ def verify_js_analysis_report(
         wmap = by_browser.get(engine)
         if not wmap:
             continue
-        smoke_ok = (engine not in smoke_by_browser) or (smoke_by_browser[engine] == "pass")
-        all_workloads_ok = all(
-            (w in wmap)
-            and wmap[w].get("status") == "ok"
-            and bool(wmap[w].get("preflight_verified"))
-            and (wmap[w].get("contract_verdict") or {}).get("verdict") == "pass"
-            for w in REQUIRED_JS_BROWSER_WORKLOADS
-        )
-        passed = smoke_ok and all_workloads_ok
+        smoke_ok = smoke_path is None or smoke_by_browser.get(engine) == "pass"
+        verdicts = {w: browser_verdict(wmap[w]) if w in wmap else "missing" for w in REQUIRED_JS_BROWSER_WORKLOADS}
+        passed = smoke_ok and all(v == "pass" for v in verdicts.values())
         browser_details[pid] = {
             "engine": engine,
             "workloads": {
                 w: {
                     "status": wmap[w].get("status") if w in wmap else "missing",
-                    "verdict": (wmap[w].get("contract_verdict") or {}).get("verdict") if w in wmap else "missing",
+                    "verdict": verdicts[w],
                     "time_ratio_vs_java": wmap[w].get("time_ratio_vs_java") if w in wmap else None,
                     "wasm_linear_memory_bytes": wmap[w].get("wasm_linear_memory_bytes") if w in wmap else None,
                 }
@@ -513,6 +553,7 @@ def verify_js_analysis_report(
             non_passing_browsers.add(pid)
 
     return {
+        "git_head": _report_git_head(doc),
         "report_path": str(report_path),
         "report_sha256": digest(raw),
         "profile": doc.get("profile"),
@@ -552,26 +593,38 @@ def verify_ci_attestation(
     if not run_id.isdigit():
         raise ValueError(f"CI attestation missing numeric github_run_id: {run_id!r}")
     commit = doc.get("source_commit")
-    if not isinstance(commit, str) or not HEX_COMMIT_RE.match(commit):
+    if not isinstance(commit, str) or not HEX_COMMIT_RE.fullmatch(commit):
         raise ValueError(f"CI attestation invalid source_commit: {commit!r}")
     if expected_commit and commit != expected_commit:
         raise ValueError(
             f"CI attestation source_commit ({commit}) does not match local verification git_head ({expected_commit})"
         )
+    def valid_artifact(artifact: Any) -> bool:
+        return (isinstance(artifact, dict) and isinstance(artifact.get("sha256"), str)
+                and HEX_SHA256_RE.fullmatch(artifact["sha256"]) is not None)
+
     checksums_sha = doc.get("checksums_sha256")
-    if not isinstance(checksums_sha, str) or not HEX_SHA256_RE.match(checksums_sha):
+    if not isinstance(checksums_sha, str) or not HEX_SHA256_RE.fullmatch(checksums_sha):
         raise ValueError("CI attestation missing valid checksums_sha256")
 
     wasm_pkg = doc.get("wasm_package")
     if not isinstance(wasm_pkg, dict):
         raise ValueError("CI attestation missing wasm_package section")
-    if not wasm_pkg.get("tests_passed"):
+    if wasm_pkg.get("tests_passed") is not True:
         raise ValueError("CI attestation wasm_package.tests_passed is not true")
-    if not HEX_SHA256_RE.match(str(wasm_pkg.get("sha256", ""))):
+    if not valid_artifact(wasm_pkg):
         raise ValueError("CI attestation wasm_package missing valid sha256")
     gzip_bytes = wasm_pkg.get("gzip_bytes")
-    if not isinstance(gzip_bytes, int) or gzip_bytes <= 0 or gzip_bytes > 2_621_440:
+    if type(gzip_bytes) is not int or gzip_bytes <= 0 or gzip_bytes > 2_621_440:
         raise ValueError(f"CI attestation wasm_package gzip_bytes out of budget: {gzip_bytes!r}")
+
+    napi = doc.get("napi_package")
+    if not isinstance(napi, dict) or napi.get("tests_passed") is not True:
+        raise ValueError("CI attestation missing passing napi_package tests")
+    if napi.get("platforms_bundled") != len(REQUIRED_CI_NATIVE_PLATFORMS):
+        raise ValueError("CI attestation napi_package platform count mismatch")
+    if not valid_artifact(napi):
+        raise ValueError("CI attestation napi_package missing valid sha256")
 
     crates = doc.get("crates_packaged")
     if not isinstance(crates, list) or not set(REQUIRED_PUBLISHABLE_CRATES).issubset(set(crates)):
@@ -590,13 +643,8 @@ def verify_ci_attestation(
             continue
         ok = (
             entry.get("status") == "pass"
-            and bool(entry.get("smoke_verified"))
-            and isinstance(entry.get("cli_archive"), dict)
-            and HEX_SHA256_RE.match(str(entry["cli_archive"].get("sha256", "")))
-            and isinstance(entry.get("pkldoc_archive"), dict)
-            and HEX_SHA256_RE.match(str(entry["pkldoc_archive"].get("sha256", "")))
-            and isinstance(entry.get("napi_addon"), dict)
-            and HEX_SHA256_RE.match(str(entry["napi_addon"].get("sha256", "")))
+            and entry.get("smoke_verified") is True
+            and all(valid_artifact(entry.get(key)) for key in ("cli_archive", "pkldoc_archive", "napi_addon"))
         )
         if ok:
             verified.add(pid)
@@ -622,24 +670,10 @@ def verify_ci_attestation(
     }
 
 
-def _extract_bundle_git_head(
-    bench_rep: dict[str, Any] | None,
-    soak_rep: dict[str, Any] | None,
-    fuzz_rep: dict[str, Any] | None,
-    js_rep: dict[str, Any] | None = None,
-) -> tuple[str | None, list[str]]:
-    heads: set[str] = set()
-    for rep in (bench_rep, soak_rep, fuzz_rep, js_rep):
-        if not isinstance(rep, dict):
-            continue
-        head = (rep.get("source") or {}).get("git_head") or rep.get("git_head")
-        if isinstance(head, str) and HEX_COMMIT_RE.match(head):
-            heads.add(head)
-    if len(heads) == 1:
-        return next(iter(heads)), []
-    if len(heads) > 1:
-        return None, [f"mismatched git_head commits across M7 reports: {sorted(heads)}"]
-    return None, []
+def _report_git_head(report: dict[str, Any]) -> str | None:
+    source = report.get("source")
+    head = source.get("git_head") if isinstance(source, dict) else report.get("git_head")
+    return head if isinstance(head, str) and HEX_COMMIT_RE.fullmatch(head) else None
 
 
 def verify_release(
@@ -676,116 +710,94 @@ def verify_release(
     integrity_failures: list[str] = []
     strict_failures: list[str] = []
 
+    def check_report(
+        label: str, directory: Path | None, verify: Callable[..., dict], **kwargs: Any
+    ) -> tuple[dict | None, bool]:
+        if directory is None or not directory.is_dir():
+            message = f"missing M7 {label} report directory"
+            integrity_failures.append(message)
+            strict_failures.append(message)
+            return None, False
+        # Strict verification includes integrity. Only re-read failed evidence to classify it.
+        try:
+            return verify(directory, strict=True, **kwargs), True
+        except ValueError as strict_error:
+            try:
+                report = verify(directory, strict=False, **kwargs)
+            except ValueError as err:
+                integrity_failures.append(f"{label} integrity failed: {err}")
+                return None, False
+            strict_failures.append(f"{label} strict gate: {strict_error}")
+            return report, False
+
     # 1. Benchmark verification
-    bench_rep: dict[str, Any] | None = None
-    bench_strict_ok = False
+    bench_rep, bench_strict_ok = check_report("benchmark", benchmark_dir, m7_benchmark.verify_report, root=root)
     unmet_native_image: list[dict[str, Any]] = []
     unmet_perf: list[dict[str, Any]] = []
     unmet_graalvm: list[dict[str, Any]] = []
-    if benchmark_dir is None or not benchmark_dir.is_dir():
-        integrity_failures.append("missing M7 benchmark report directory")
-        strict_failures.append("missing M7 benchmark report directory")
-    else:
-        try:
-            bench_rep = m7_benchmark.verify_report(benchmark_dir, root=root, strict=False)
-        except ValueError as err:
-            integrity_failures.append(f"benchmark integrity failed: {err}")
-        if bench_rep is not None:
-            for row in bench_rep.get("results", []):
-                mode = row.get("mode")
-                vni = row.get("vs_official_native_image")
-                if mode in m7_benchmark.NATIVE_IMAGE_ELIGIBLE_MODES:
-                    if not isinstance(vni, dict):
-                        unmet_native_image.append(
-                            {
-                                "id": row["id"],
-                                "time_ratio": None,
-                                "rss_ratio": None,
-                                "verdict": "missing",
-                                "reason": "missing required Official Apple Pkl 0.33.2 native-image comparison",
-                            }
-                        )
-                    elif vni["verdict"] != "pass":
-                        unmet_native_image.append(
-                            {
-                                "id": row["id"],
-                                "time_ratio": vni["time_ratio"],
-                                "rss_ratio": vni["rss_ratio"],
-                                "verdict": vni["verdict"],
-                                "reason": vni["reason"],
-                            }
-                        )
-                vt = row.get("vs_live_temurin_21")
-                if isinstance(vt, dict) and vt["verdict"] != "pass":
-                    unmet_perf.append(
+    if bench_rep is not None:
+        for row in bench_rep.get("results", []):
+            mode = row.get("mode")
+            vni = row.get("vs_official_native_image")
+            if mode in m7_benchmark.NATIVE_IMAGE_ELIGIBLE_MODES:
+                if not isinstance(vni, dict):
+                    unmet_native_image.append(
                         {
                             "id": row["id"],
-                            "time_ratio": vt["time_ratio"],
-                            "rss_ratio": vt["rss_ratio"],
-                            "verdict": vt["verdict"],
-                            "reason": vt["reason"],
+                            "time_ratio": None,
+                            "rss_ratio": None,
+                            "verdict": "missing",
+                            "reason": "missing required Official Apple Pkl 0.33.2 native-image comparison",
                         }
                     )
-                vg = row.get("vs_m0_graalvm_25_0_1")
-                if vg is not None and vg["verdict"] != "pass":
-                    unmet_graalvm.append(
+                elif vni["verdict"] != "pass":
+                    unmet_native_image.append(
                         {
                             "id": row["id"],
-                            "time_ratio": vg["time_ratio"],
-                            "rss_ratio": vg["rss_ratio"],
-                            "verdict": vg["verdict"],
-                            "reason": vg["reason"],
+                            "time_ratio": vni["time_ratio"],
+                            "rss_ratio": vni["rss_ratio"],
+                            "verdict": vni["verdict"],
+                            "reason": vni["reason"],
                         }
                     )
-            try:
-                m7_benchmark.verify_report(benchmark_dir, root=root, strict=True)
-                bench_strict_ok = True
-            except ValueError as err:
-                strict_failures.append(f"benchmark strict gate: {err}")
+            vt = row.get("vs_live_temurin_21")
+            if isinstance(vt, dict) and vt["verdict"] != "pass":
+                unmet_perf.append(
+                    {
+                        "id": row["id"],
+                        "time_ratio": vt["time_ratio"],
+                        "rss_ratio": vt["rss_ratio"],
+                        "verdict": vt["verdict"],
+                        "reason": vt["reason"],
+                    }
+                )
+            vg = row.get("vs_m0_graalvm_25_0_1")
+            if vg is not None and vg["verdict"] != "pass":
+                unmet_graalvm.append(
+                    {
+                        "id": row["id"],
+                        "time_ratio": vg["time_ratio"],
+                        "rss_ratio": vg["rss_ratio"],
+                        "verdict": vg["verdict"],
+                        "reason": vg["reason"],
+                    }
+                )
 
     # 2. Memory soak verification
-    soak_rep: dict[str, Any] | None = None
-    soak_strict_ok = False
+    soak_rep, soak_strict_ok = check_report("memory soak", soak_dir, m7_memory_soak.verify_report)
     leaking_runs: list[str] = []
-    if soak_dir is None or not soak_dir.is_dir():
-        integrity_failures.append("missing M7 memory soak report directory")
-        strict_failures.append("missing M7 memory soak report directory")
-    else:
-        try:
-            soak_rep = m7_memory_soak.verify_report(soak_dir, strict=False)
-        except ValueError as err:
-            integrity_failures.append(f"memory soak integrity failed: {err}")
-        if soak_rep is not None:
-            for row in soak_rep.get("results", []):
-                if row.get("verdict") != "bounded":
-                    leaking_runs.append(f"{row['target']}/{row['scenario']}={row['verdict']}")
-            try:
-                m7_memory_soak.verify_report(soak_dir, strict=True)
-                soak_strict_ok = True
-            except ValueError as err:
-                strict_failures.append(f"memory soak strict gate: {err}")
+    if soak_rep is not None:
+        for row in soak_rep.get("results", []):
+            if row.get("verdict") != "bounded":
+                leaking_runs.append(f"{row['target']}/{row['scenario']}={row['verdict']}")
 
     # 3. Differential fuzz verification
-    fuzz_rep: dict[str, Any] | None = None
-    fuzz_strict_ok = False
+    fuzz_rep, fuzz_strict_ok = check_report("differential fuzz", fuzz_dir, m7_fuzz.verify_report)
     fuzz_mismatches: list[str] = []
-    if fuzz_dir is None or not fuzz_dir.is_dir():
-        integrity_failures.append("missing M7 differential fuzz report directory")
-        strict_failures.append("missing M7 differential fuzz report directory")
-    else:
-        try:
-            fuzz_rep = m7_fuzz.verify_report(fuzz_dir, strict=False)
-        except ValueError as err:
-            integrity_failures.append(f"differential fuzz integrity failed: {err}")
-        if fuzz_rep is not None:
-            for row in fuzz_rep.get("results", []):
-                if row.get("status") != "pass":
-                    fuzz_mismatches.append(f"{row['id']}={row['status']}")
-            try:
-                m7_fuzz.verify_report(fuzz_dir, strict=True)
-                fuzz_strict_ok = True
-            except ValueError as err:
-                strict_failures.append(f"differential fuzz strict gate: {err}")
+    if fuzz_rep is not None:
+        for row in fuzz_rep.get("results", []):
+            if row.get("status") != "pass":
+                fuzz_mismatches.append(f"{row['id']}={row['status']}")
 
     verified_set, observed_non_passing_set = _detect_platforms(
         bench_rep,
@@ -797,13 +809,20 @@ def verify_release(
     )
 
     # 4. Optional multi-browser JS analysis verification (Chromium/Firefox/WebKit)
+    report_heads = {
+        "benchmark": _report_git_head(bench_rep or {}),
+        "memory soak": _report_git_head(soak_rep or {}),
+        "differential fuzz": _report_git_head(fuzz_rep or {}),
+    }
     js_analysis_summary: dict[str, Any] | None = None
     if js_analysis_dir is not None:
         try:
             js_res = verify_js_analysis_report(
                 js_analysis_dir,
+                root=root,
                 browser_smoke_dir=browser_smoke_dir,
             )
+            report_heads["JS analysis"] = js_res["git_head"]
             verified_set.update(js_res["verified_platforms"])
             observed_non_passing_set.update(js_res["observed_non_passing_platforms"])
             js_analysis_summary = {
@@ -822,21 +841,19 @@ def verify_release(
             strict_failures.append(f"JS analysis verification failed: {err}")
 
     # 5. Optional hosted-CI 7-platform release attestation (distinct provenance from local)
-    js_raw_rep = (
-        load_json(js_analysis_dir / "report.json")
-        if js_analysis_dir is not None and (js_analysis_dir / "report.json").is_file()
-        else None
-    )
-    expected_commit, head_mismatch_errors = _extract_bundle_git_head(
-        bench_rep, soak_rep, fuzz_rep, js_raw_rep
-    )
-    if head_mismatch_errors:
-        integrity_failures.extend(head_mismatch_errors)
-        strict_failures.extend(head_mismatch_errors)
+    heads = {head for head in report_heads.values() if head is not None}
+    expected_commit = next(iter(heads)) if len(heads) == 1 else None
+    if len(heads) > 1:
+        message = f"mismatched git_head commits across M7 reports: {sorted(heads)}"
+        integrity_failures.append(message)
+        strict_failures.append(message)
 
     ci_attestation_summary: dict[str, Any] | None = None
-    if ci_attestation_path is not None:
+    if ci_attestation_path is not None and not integrity_failures:
         try:
+            missing = [label for label, head in report_heads.items() if head is None]
+            if missing:
+                raise ValueError(f"missing or invalid git_head for {', '.join(missing)}")
             ci_res = verify_ci_attestation(
                 ci_attestation_path,
                 expected_commit=expected_commit,

@@ -2784,21 +2784,34 @@ fn validate_modifiers(
             ));
         }
     }
-    let find = |kind| modifiers.iter().find(|modifier| modifier.kind == kind);
+    // Summed flags can name a token that AbstractAstBuilder.createSourceSection cannot find.
+    let find = |kind| {
+        modifiers
+            .iter()
+            .find(|modifier| modifier.kind == kind)
+            .ok_or_else(|| {
+                use crate::java_exception::provenance::{
+                    ForeignExceptionProvenance, ForeignOperation,
+                };
+                let mut error = Diagnostic::language(
+                    DiagnosticOrigin::Resolver,
+                    DiagnosticKind::Syntax,
+                    modifiers[0].span,
+                    "An unexpected error has occurred. Would you mind filing a bug report?",
+                );
+                error.provenance.disposition = crate::diagnostic::FailureDisposition::OracleError;
+                error.provenance.foreign_exception = Some(Arc::new(
+                    ForeignExceptionProvenance::new(ForeignOperation::MissingModifierToken),
+                ));
+                error
+            })
+    };
     let flags = modifier_flags(modifiers);
     if flags & M::External.flag() != 0 && !standard_library {
-        let Some(modifier) = find(M::External) else {
-            return Err(Diagnostic::unsupported(
-                DiagnosticOrigin::Resolver,
-                "derived-external-modifier",
-                modifiers[0].span,
-                "Derived external modifier semantics are not implemented.",
-            ));
-        };
         return Err(Diagnostic::language(
             DiagnosticOrigin::Resolver,
             DiagnosticKind::Unsupported,
-            modifier.span,
+            find(M::External)?.span,
             "External members can only be defined by standard library modules.",
         ));
     }
@@ -2820,18 +2833,10 @@ fn validate_modifiers(
         ),
     ] {
         if flags & first.flag() != 0 && flags & second.flag() != 0 {
-            let Some(modifier) = find(second) else {
-                return Err(Diagnostic::unsupported(
-                    DiagnosticOrigin::Resolver,
-                    "derived-modifier-diagnostic",
-                    modifiers[0].span,
-                    "Derived modifier diagnostics are not implemented.",
-                ));
-            };
             return Err(Diagnostic::language(
                 DiagnosticOrigin::Resolver,
                 DiagnosticKind::Syntax,
-                modifier.span,
+                find(second)?.span,
                 message,
             ));
         }
@@ -3139,7 +3144,12 @@ pub(crate) fn resolve_session_expression<'a>(
     let local_members: Vec<&Member> = module
         .members
         .iter()
-        .filter(|member| member.local && !is_method(member))
+        .filter(|member| {
+            member.local
+                && !is_method(member)
+                && (member.modifiers.is_empty()
+                    || modifier_flags(&member.modifiers) & ModifierKind::Local.flag() != 0)
+        })
         .collect();
     resolver.enter_object(local_members, ObjectKind::Module);
     let preparation_failure = resolver

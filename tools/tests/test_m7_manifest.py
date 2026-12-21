@@ -258,6 +258,11 @@ class M7ManifestTests(unittest.TestCase):
                             "launch_args": [],
                             "status": "ok",
                             "preflight_verified": True,
+                            "converged": True,
+                            "median_ns": 650,
+                            "java_median_ns": 1000,
+                            "java_peak_rss_bytes": 200_000_000,
+                            "total_peak_rss_bytes": 1_000_000_000,
                             "time_ratio_vs_java": 0.65,
                             "wasm_linear_memory_bytes": 6_000_000,
                             "contract_verdict": {"verdict": "pass", "reason": "ok"},
@@ -268,6 +273,7 @@ class M7ManifestTests(unittest.TestCase):
                     {
                         "schema_version": 1,
                         "mode": "js-analysis",
+                        "source": {"git_head": commit},
                         "profile": "full",
                         "wasm_binary_gzip_bytes": 2_100_000,
                         "results": js_rows,
@@ -288,6 +294,11 @@ class M7ManifestTests(unittest.TestCase):
                     "tarball": "openedges-pkl-wasm-0.32.0.tgz",
                     "sha256": sha,
                     "gzip_bytes": 2_100_000,
+                    "tests_passed": True,
+                },
+                "napi_package": {
+                    "sha256": sha,
+                    "platforms_bundled": len(m7_manifest.REQUIRED_CI_NATIVE_PLATFORMS),
                     "tests_passed": True,
                 },
                 "crates_packaged": list(m7_manifest.REQUIRED_PUBLISHABLE_CRATES),
@@ -319,6 +330,49 @@ class M7ManifestTests(unittest.TestCase):
                 self.assertTrue(verdict["release_ready"])
                 self.assertEqual(verdict["provenance"]["hosted_ci_attestation"]["provenance"], "hosted-ci")
 
+                for name, report in (("benchmark", fake_bench_pass), ("soak", fake_soak_pass), ("fuzz", fake_fuzz_pass)):
+                    with self.subTest(report=name):
+                        source = report.pop("source")
+                        missing = m7_manifest.verify_release(m7_manifest.ROOT, bundle_dir=bundle)
+                        report["source"] = source
+                        self.assertFalse(missing["release_ready"])
+                        self.assertIn("hosted-ci", missing["unverified_platforms"])
+
+                js_path = bundle / "js-analysis" / "report.json"
+                js = json.loads(js_path.read_bytes())
+                for field, invalid in (("source", {"git_head": "invalid"}), ("profile", "quick")):
+                    with self.subTest(field=field):
+                        js_path.write_text(json.dumps({**js, field: invalid}), encoding="utf-8")
+                        self.assertFalse(m7_manifest.verify_release(m7_manifest.ROOT, bundle_dir=bundle)["release_ready"])
+                for key, value in (("preflight_verified", "false"), ("converged", False), ("median_ns", 1100),
+                                   ("wasm_linear_memory_bytes", 40_000_000),
+                                   ("js_heap_after_eval", {"usedJSHeapSize": 70_000_000})):
+                    with self.subTest(measurement=key):
+                        stale = copy.deepcopy(js)
+                        stale["results"][0][key] = value
+                        js_path.write_text(json.dumps(stale), encoding="utf-8")
+                        self.assertFalse(m7_manifest.verify_release(m7_manifest.ROOT, bundle_dir=bundle)["release_ready"])
+                js_path.write_text(json.dumps(js), encoding="utf-8")
+
+                smoke = bundle / "partial-smoke"
+                smoke.mkdir()
+                (smoke / "report.json").write_text(json.dumps({
+                    "schema_version": 1, "mode": "smoke-browsers", "results": {"chromium": {"status": "pass"}}
+                }), encoding="utf-8")
+                partial = m7_manifest.verify_release(m7_manifest.ROOT, bundle_dir=bundle, browser_smoke_dir=smoke)
+                self.assertFalse(partial["release_ready"])
+                self.assertIn("browser-webkit", partial["unverified_platforms"])
+
+                for key, field in (("wasm_package", "tests_passed"), ("platforms", "smoke_verified"),
+                                   ("napi_package", "tests_passed"), ("napi_package", "platforms_bundled"),
+                                   ("napi_package", "sha256")):
+                    with self.subTest(package=key, field=field):
+                        invalid = copy.deepcopy(attestation)
+                        row = invalid[key]["linux-x64-gnu"] if key == "platforms" else invalid[key]
+                        row[field] = "false"
+                        att_path.write_text(json.dumps(invalid), encoding="utf-8")
+                        self.assertFalse(m7_manifest.verify_release(m7_manifest.ROOT, bundle_dir=bundle)["release_ready"])
+
                 # Commit mismatch between local verification and hosted CI attestation MUST fail integrity!
                 bad_commit = copy.deepcopy(attestation)
                 bad_commit["source_commit"] = "c" * 40
@@ -340,18 +394,7 @@ class M7ManifestTests(unittest.TestCase):
                 att_path.write_text(json.dumps(attestation), encoding="utf-8")
                 bad_js = copy.deepcopy(js_rows)
                 bad_js[-1]["contract_verdict"] = {"verdict": "fail", "reason": "time_ratio=1.20>1.00"}
-                (bundle / "js-analysis" / "report.json").write_text(
-                    json.dumps(
-                        {
-                            "schema_version": 1,
-                            "mode": "js-analysis",
-                            "profile": "full",
-                            "wasm_binary_gzip_bytes": 2_100_000,
-                            "results": bad_js,
-                        }
-                    ),
-                    encoding="utf-8",
-                )
+                js_path.write_text(json.dumps({**js, "results": bad_js}), encoding="utf-8")
                 v_browser_fail = m7_manifest.verify_release(m7_manifest.ROOT, bundle_dir=bundle)
                 self.assertFalse(v_browser_fail["release_ready"])
                 self.assertIn("browser-webkit", v_browser_fail["observed_non_passing_platforms"])

@@ -295,6 +295,41 @@ failure = new Dynamic {
 }
 
 #[test]
+fn cached_map_put_stays_within_the_poll_budget() {
+    for (argument, cost) in [("k", 8), ("src[k]", 10)] {
+        let source = format!(
+            r#"function update(m, k, src) = m.put(k, {argument})
+            warm = update(Map(), 1, Map(1, 1))[1]
+            result = update(Map(), 2, Map(2, 2))[2]"#
+        );
+        let parsed = crate::parser::parse_module(&source).unwrap();
+        let program = compile_module(&crate::resolver::resolve_module(&parsed).unwrap()).unwrap();
+        for budget in cost - 2..=cost {
+            let mut vm = Vm::new(program.clone());
+            vm.start(program.entry, vec![]).unwrap();
+            let module = settle(&mut vm, &[]);
+            let id = module.as_object().unwrap();
+            let roots = std::slice::from_ref(&module);
+            vm.start_member(id, "warm").unwrap();
+            assert_eq!(settle(&mut vm, roots), Value::Int(1.into()));
+            vm.start_member(id, "result").unwrap();
+            while !vm.frames.last().is_some_and(|frame| {
+                matches!(vm.program.blocks[frame.block].get(frame.pc), Some(Instruction::GetMethod(method)) if method == "put")
+            }) {
+                assert!(matches!(vm.poll(1), VmPoll::Yielded));
+            }
+            let before = vm.instructions_executed();
+            assert!(matches!(vm.poll(budget), VmPoll::Yielded));
+            assert!(
+                vm.instructions_executed() - before <= budget as u64,
+                "{argument}: {budget}"
+            );
+            assert_eq!(settle(&mut vm, roots), Value::Int(2.into()));
+        }
+    }
+}
+
+#[test]
 fn a_poll_never_runs_past_its_budget_across_property_runs_and_map_lookups() {
     let source = "values = Map(\"a\", 1)\n\
                   function lookup(k) = if (values.containsKey(k)) values.getOrNull(k) else 0\n\

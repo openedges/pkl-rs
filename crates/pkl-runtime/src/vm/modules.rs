@@ -1024,13 +1024,16 @@ impl Vm {
     /// VmUtils.buildSyntheticModuleText emits unquoted local names. Validate
     /// only exceptional spellings, without constructing a module on the hot path.
     pub(crate) fn validate_synthetic_locals(&self, receiver: ObjectId) -> Result<(), RuntimeError> {
-        for member in &self.heap.get(receiver)?.members {
+        let module = self.heap.get(receiver)?;
+        let amends = module
+            .module_unit
+            .is_some_and(|unit| self.program.units[unit.0 as usize].mode == ModuleMode::Amends);
+        for member in &module.members {
             if !member.local
-                || member.method
-                || member
-                    .name
-                    .as_str()
-                    .is_some_and(crate::parser::is_regular_identifier)
+                || (member.method && !amends)
+                || member.name.as_str().is_some_and(|name| {
+                    name.is_ascii() && crate::parser::is_regular_identifier(name)
+                })
             {
                 continue;
             }
@@ -1092,8 +1095,23 @@ impl Vm {
         }
         // TestRunner reads facts/examples directly without building a synthetic
         // module; public queries (`eval -x`, `pkl-server`, API) validate locals.
-        if !self.skip_synthetic_local_validation {
-            self.validate_synthetic_locals(receiver)?;
+        let query_error = |error| {
+            imported_diagnostic(
+                error,
+                Arc::new(RuntimeSource {
+                    text: expression.clone(),
+                    uri: "repl:text".into(),
+                    module_name: "".into(),
+                }),
+                "".into(),
+            )
+        };
+        if !self.skip_synthetic_local_validation
+            && let Err(error) = self.validate_synthetic_locals(receiver)
+        {
+            // VmUtils parses the original expression before parsing the synthetic declarations.
+            crate::parser::parse_expression_for_evaluation(&expression).map_err(query_error)?;
+            return Err(error);
         }
         let (source, primary_template, primary_class_id) = {
             let decl = &self.program.units[unit.0 as usize];
@@ -1257,15 +1275,7 @@ impl Vm {
                 )
             }
             .map_err(|failure| match failure {
-                SessionExpressionError::Frontend(error) => imported_diagnostic(
-                    *error,
-                    Arc::new(RuntimeSource {
-                        text: expression.clone(),
-                        uri: "repl:text".into(),
-                        module_name: "".into(),
-                    }),
-                    "".into(),
-                ),
+                SessionExpressionError::Frontend(error) => query_error(*error),
                 SessionExpressionError::Runtime(error) => *error,
             })?;
             let blocks_end = program.blocks.next_id();

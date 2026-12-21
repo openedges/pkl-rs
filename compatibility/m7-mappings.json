@@ -47,27 +47,27 @@
     {
       "milestone": "M2",
       "manifest": "compatibility/m2-language.json",
-      "description": "Whole-language 4,586-case (4,575 ready) and 475-requirement differential inventory"
+      "description": "Whole-language requirements, executable differential cases and unmapped cases"
     },
     {
       "milestone": "M3",
       "manifest": "compatibility/m3-stdlib-output.json",
-      "description": "1,781 stdlib/builtin/renderer mechanical census + 118 3-lane output/binary differential cases"
+      "description": "Standard library, builtin and renderer census and output and binary differential cases"
     },
     {
       "milestone": "M4",
       "manifest": "compatibility/m4-io-packages.json",
-      "description": "16 requirement groups, 429 5-lane offline Host I/O, packages, and all 29 Pantry packages"
+      "description": "Offline Host I/O, projects, packages and the Pantry corpus"
     },
     {
       "milestone": "M5",
       "manifest": "compatibility/m5-product-tools.json",
-      "description": "16 requirement groups, 142 5-lane Rust API, CLI, REPL, server, formatter, and pkldoc cases"
+      "description": "Rust API, CLI, REPL, server, formatter and pkldoc cases"
     },
     {
       "milestone": "M6",
       "manifest": "compatibility/m6-wasm-napi.json",
-      "description": "14 requirement groups, 80 executable + 6 capability-blocked Wasm/N-API & packaging cases"
+      "description": "Executable cases and capability boundaries for Wasm, N-API and packaging"
     }
   ],
   "requirements": {

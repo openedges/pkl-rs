@@ -8927,9 +8927,15 @@ impl Vm {
                     );
                     error.span = self
                         .program
-                        .metadata
-                        .get(member.code)
-                        .and_then(|metadata| metadata.declaration);
+                        .declaration_source(member.code)
+                        .filter(|_| module_name.is_some() && !member.method)
+                        .map(|declaration| declaration.name_span)
+                        .or_else(|| {
+                            self.program
+                                .metadata
+                                .get(member.code)
+                                .and_then(|metadata| metadata.declaration)
+                        });
                     error.hint = crate::diagnostic::property_suggestions(
                         &member.name,
                         property_names.clone(),
@@ -17060,8 +17066,9 @@ fn poll_fast_get_method(
                     }
                 }
                 let locals = &frame.environment.locals;
+                // Both patterns charge two method-body steps in addition to the skipped call site.
                 // Pattern 1: `m.put(k, v)` with simple Constant/LoadLocal args (6 instructions)
-                if consumed + 6 <= max_steps
+                if consumed + 8 <= max_steps
                     && let (
                         Some(Instruction::PrepareMethodCall {
                             lookup: l1,
@@ -17098,7 +17105,7 @@ fn poll_fast_get_method(
                     return Some((6, 2));
                 }
                 // Pattern 2: `m.put(k, src[k2])` (e.g. `mergeMaps` / patch folds, 8 instructions)
-                if consumed + 8 <= max_steps
+                if consumed + 10 <= max_steps
                     && let (
                         Some(Instruction::PrepareMethodCall {
                             lookup: l1,

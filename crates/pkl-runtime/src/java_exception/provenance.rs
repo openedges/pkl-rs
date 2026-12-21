@@ -28,6 +28,7 @@ pub enum ForeignOperation {
         uri: PklString,
     },
     ConstLambdaNullPointer,
+    MissingModifierToken,
     SyntheticModuleParse(PklString),
     KeyValueHolderTypeVisitor {
         is_set: bool,
@@ -124,6 +125,7 @@ impl ForeignExceptionProvenance {
                 "java.lang.IllegalArgumentException",
                 PklString::from("unsupported URI ").concat(uri),
             ),
+            ForeignOperation::MissingModifierToken => ("java.util.NoSuchElementException", "No value present".into()),
             ForeignOperation::SyntheticModuleParse(message) => ("org.pkl.parser.ParserError", message.clone()),
             ForeignOperation::ConstLambdaNullPointer => (
                 "java.lang.NullPointerException",
@@ -196,7 +198,9 @@ impl ForeignExceptionProvenance {
     ) -> PklString {
         if matches!(
             self.operation,
-            ForeignOperation::ConstLambdaNullPointer | ForeignOperation::SyntheticModuleParse(_)
+            ForeignOperation::ConstLambdaNullPointer
+                | ForeignOperation::MissingModifierToken
+                | ForeignOperation::SyntheticModuleParse(_)
         ) {
             return "An unexpected error has occurred. Would you mind filing a bug report?".into();
         }
@@ -424,6 +428,7 @@ impl ForeignExceptionProvenance {
                 ),
             ],
             ForeignOperation::ConstLambdaNullPointer
+            | ForeignOperation::MissingModifierToken
             | ForeignOperation::SyntheticModuleParse(_) => Vec::new(),
             ForeignOperation::KeyValueHolderTypeVisitor { is_set } => {
                 let mut v = vec![

@@ -187599,12 +187599,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "binary"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "binary_error"
           },
           {
@@ -188788,17 +188788,17 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "binary"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "integer_power"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "binary_error"
           }
         ],
@@ -188838,12 +188838,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "JumpIfNotNull"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "JumpIfFalse"
           }
         ],
@@ -188922,12 +188922,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "binding"
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "leaf_expression"
           },
           {
@@ -189487,12 +189487,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "initialize_member_types"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "validate_class_override"
           },
           {
@@ -189502,7 +189502,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "force_key"
           },
           {
@@ -191129,7 +191129,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "AmbiguousProperty"
           },
           {
@@ -191139,7 +191139,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "read_ambiguous_property"
           }
         ],
@@ -192157,12 +192157,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "validate_object_override"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "inherited_member"
           },
           {
@@ -192177,7 +192177,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "validate_member"
           },
           {
@@ -192207,7 +192207,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "GetSuperMember"
           },
           {
@@ -192441,17 +192441,17 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "validate_class_override"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "validate_object_override"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "initialize_member_types"
           },
           {
@@ -192891,32 +192891,32 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "validate_class_override"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "validate_object_override"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "initialize_member_types"
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "validate_modifiers"
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "ConstLevel"
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "ConstScope"
           },
           {
@@ -192931,7 +192931,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "publish_const_receiver"
           }
         ],
@@ -193244,12 +193244,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "TypeCheck"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "compile_type_at"
           },
           {
@@ -193259,7 +193259,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "invoke_function"
           },
           {
@@ -193269,7 +193269,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "ConstScope"
           },
           {
@@ -193762,7 +193762,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "MakeFunction"
           },
           {
@@ -195952,12 +195952,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "TypeCheck"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "initialize_type_resolution"
           },
           {
@@ -195967,12 +195967,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "type_resolution_plan"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "active_constraints"
           },
           {
@@ -196022,7 +196022,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "PrepareTypeArguments"
           },
           {
@@ -197791,32 +197791,32 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "BeginTypeAlias"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "NamedAlias"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "compile_type_at"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "type_resolution_plan"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "initialize_type_resolution"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "active_constraints"
           },
           {
@@ -198623,7 +198623,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "invoke_function"
           },
           {
@@ -198658,7 +198658,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "resolve_session_expression"
           }
         ],
@@ -199370,12 +199370,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "NamedAlias"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "compile_type_at"
           },
           {
@@ -199385,12 +199385,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "type_resolution_plan"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "initialize_type_resolution"
           },
           {
@@ -199415,7 +199415,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "PrepareTypeArguments"
           },
           {
@@ -200137,12 +200137,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "TypeCheck"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "step_type"
           }
         ],
@@ -200872,7 +200872,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Annotations"
           },
           {
@@ -201040,7 +201040,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "initialize_member_types"
           },
           {
@@ -201252,17 +201252,17 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "visit"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "compile_type_at"
           },
           {
             "path": "crates/pkl-runtime/src/evaluation/session.rs",
-            "sha256": "a89a08bce5c82f7012361130b34b547b18ba4fb692fd8ecdb1fb0e42cf9a22e9",
+            "sha256": "14ba681f5fed4eb76c92cb5c006d4a2f5cb367d8ccd7924f6b468cb609485405",
             "symbol": "start_output_bytes"
           },
           {
@@ -201272,12 +201272,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "CheckModuleOutput"
           },
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "begin_import"
           },
           {
@@ -201312,7 +201312,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "ResolveClassType"
           }
         ],
@@ -201501,7 +201501,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "ConstScope"
           },
           {
@@ -201521,7 +201521,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "executable_value_span"
           },
           {
@@ -201551,7 +201551,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/evaluation/session.rs",
-            "sha256": "a89a08bce5c82f7012361130b34b547b18ba4fb692fd8ecdb1fb0e42cf9a22e9",
+            "sha256": "14ba681f5fed4eb76c92cb5c006d4a2f5cb367d8ccd7924f6b468cb609485405",
             "symbol": "output_failure"
           },
           {
@@ -204038,7 +204038,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/evaluation/session.rs",
-            "sha256": "a89a08bce5c82f7012361130b34b547b18ba4fb692fd8ecdb1fb0e42cf9a22e9",
+            "sha256": "14ba681f5fed4eb76c92cb5c006d4a2f5cb367d8ccd7924f6b468cb609485405",
             "symbol": "SourceSession"
           }
         ],
@@ -205150,7 +205150,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Vm"
           },
           {
@@ -205468,7 +205468,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Annotations"
           },
           {
@@ -209051,7 +209051,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Annotations"
           },
           {
@@ -212211,7 +212211,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "ConstLevel"
           }
         ],
@@ -212730,7 +212730,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           }
         ],
@@ -213712,7 +213712,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           }
         ],
@@ -217293,7 +217293,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "VmPoll"
           }
         ],
@@ -217337,12 +217337,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "resolve_module"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "compile_module"
           }
         ],
@@ -217625,7 +217625,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleRun"
           },
           {
@@ -217674,12 +217674,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Program"
           }
         ],
@@ -217772,7 +217772,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Annotations"
           },
           {
@@ -218496,12 +218496,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "ConstLevel"
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "ConstScope"
           }
         ],
@@ -219281,7 +219281,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Vm"
           },
           {
@@ -219369,7 +219369,7 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleUnit"
           },
           {
@@ -219565,7 +219565,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleRun"
           },
           {
@@ -219609,7 +219609,7 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleUnit"
           },
           {
@@ -219759,17 +219759,17 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "validate_class_override"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "validate_object_override"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "initialize_member_types"
           }
         ],
@@ -220510,7 +220510,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Instruction"
           }
         ],
@@ -220646,12 +220646,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "visit"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "compile_type_at"
           }
         ],
@@ -220692,7 +220692,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ImportSpec"
           },
           {
@@ -220741,7 +220741,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ImportSpec"
           },
           {
@@ -220883,7 +220883,7 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleUnit"
           },
           {
@@ -220937,12 +220937,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "resolve_module"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "compile_module"
           }
         ],
@@ -220991,7 +220991,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "VmPoll"
           }
         ],
@@ -221040,7 +221040,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "VmPoll"
           }
         ],
@@ -221089,7 +221089,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "VmPoll"
           }
         ],
@@ -221138,7 +221138,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "VmPoll"
           }
         ],
@@ -221182,7 +221182,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "LetScope"
           },
           {
@@ -221473,12 +221473,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Program"
           }
         ],
@@ -221860,7 +221860,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Vm"
           }
         ],
@@ -222036,7 +222036,7 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleUnit"
           },
           {
@@ -222183,7 +222183,7 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleUnit"
           },
           {
@@ -222275,7 +222275,7 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleUnit"
           },
           {
@@ -222459,12 +222459,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Resolver"
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           },
           {
@@ -222551,12 +222551,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Resolver"
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           },
           {
@@ -223420,7 +223420,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           }
         ],
@@ -223459,12 +223459,12 @@
         "links": [
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Resolver"
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           },
           {
@@ -223556,12 +223556,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Frame"
           }
         ],
@@ -224828,7 +224828,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleRun"
           }
         ],
@@ -225558,7 +225558,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ImportSpec"
           },
           {
@@ -225743,12 +225743,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Program"
           }
         ],
@@ -225792,7 +225792,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ImportSpec"
           },
           {
@@ -226123,12 +226123,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/vm/modules.rs",
-            "sha256": "1fe3fd8c4e0ad45911cce181feb5605164878fe708fe6c7c3f3d5cdfee94a2a3",
+            "sha256": "55e4723a14e8ffce29739c66fb8a1e140fed9fffabdb1c07497ff687717940e3",
             "symbol": "ModuleUnit"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Vm"
           }
         ],
@@ -226172,7 +226172,7 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           },
           {
@@ -226264,12 +226264,12 @@
           },
           {
             "path": "crates/pkl-runtime/src/resolver.rs",
-            "sha256": "e21498c78fe605e2aa1fc5b6685172adf0f1b4dc3ec3d0869665f8b2e69ce090",
+            "sha256": "5ed797f1825b35da3e77dfcaebc5aca333d2bd0ecaf5f3c2d7e9d2125f746dce",
             "symbol": "Scope"
           },
           {
             "path": "crates/pkl-runtime/src/vm.rs",
-            "sha256": "6e67a8f8b9ed345d88018712e2b144c153a563ac5e062b515b68e73757623b3f",
+            "sha256": "cd76a7cef8573c5ba088f637dc19d406fe156cbf6023b82b5302cc16a1d6857f",
             "symbol": "Frame"
           }
         ],

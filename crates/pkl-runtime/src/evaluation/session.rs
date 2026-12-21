@@ -2031,6 +2031,13 @@ mod public_query_storage_tests {
                 (true, "stable", Ok("7")),
                 (false, "stable", Err(bug)),
                 (false, "stable + 0", Err(bug)),
+                (
+                    false,
+                    "stable +",
+                    Err(
+                        "–– Pkl Error ––\nUnexpected end of file.\n\n1 | stable +\n    ^\nat  (repl:text)\n",
+                    ),
+                ),
             ] {
                 session.set_skip_synthetic_local_validation(skip);
                 let source = ModuleSourceSpec {
