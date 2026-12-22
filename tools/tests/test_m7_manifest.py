@@ -282,6 +282,7 @@ class M7ManifestTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
+            version = json.loads((m7_manifest.ROOT / "packages/pkl-napi/package.json").read_bytes())["version"]
             attestation = {
                 "schema_version": 1,
                 "provenance": "hosted-ci",
@@ -291,12 +292,13 @@ class M7ManifestTests(unittest.TestCase):
                 "source_commit": commit,
                 "checksums_sha256": sha,
                 "wasm_package": {
-                    "tarball": "openedges-pkl-wasm-0.32.0.tgz",
+                    "tarball": f"openedges-pkl-wasm-{version}.tgz",
                     "sha256": sha,
                     "gzip_bytes": 2_100_000,
                     "tests_passed": True,
                 },
                 "napi_package": {
+                    "tarball": f"openedges-pkl-napi-{version}.tgz",
                     "sha256": sha,
                     "platforms_bundled": len(m7_manifest.REQUIRED_CI_NATIVE_PLATFORMS),
                     "tests_passed": True,
@@ -306,9 +308,9 @@ class M7ManifestTests(unittest.TestCase):
                     pid: {
                         "status": "pass",
                         "smoke_verified": True,
-                        "cli_archive": {"name": f"pkl-{pid}.tar.gz", "sha256": sha},
-                        "pkldoc_archive": {"name": f"pkldoc-{pid}.tar.gz", "sha256": sha},
-                        "napi_addon": {"name": f"pkl_napi.{pid}.node", "sha256": sha},
+                        "cli_archive": {"name": "pkl-win32-x64.zip" if pid == "win32-x64-msvc" else f"pkl-{pid}.tar.gz", "sha256": sha},
+                        "pkldoc_archive": {"name": "pkldoc-win32-x64.zip" if pid == "win32-x64-msvc" else f"pkldoc-{pid}.tar.gz", "sha256": sha},
+                        "napi_addon": {"name": "pkl_napi.win32-x64.node" if pid == "win32-x64-msvc" else f"pkl_napi.{pid}.node", "sha256": sha},
                     }
                     for pid in m7_manifest.REQUIRED_CI_NATIVE_PLATFORMS
                 },
@@ -370,6 +372,16 @@ class M7ManifestTests(unittest.TestCase):
                         invalid = copy.deepcopy(attestation)
                         row = invalid[key]["linux-x64-gnu"] if key == "platforms" else invalid[key]
                         row[field] = "false"
+                        att_path.write_text(json.dumps(invalid), encoding="utf-8")
+                        self.assertFalse(m7_manifest.verify_release(m7_manifest.ROOT, bundle_dir=bundle)["release_ready"])
+
+                for key in ("wasm_package", "napi_package", "cli_archive", "pkldoc_archive", "napi_addon"):
+                    with self.subTest(swapped_artifact=key):
+                        invalid = copy.deepcopy(attestation)
+                        if key.endswith("_package"):
+                            invalid[key]["tarball"] = invalid[key]["tarball"].replace(version, "0.0.0")
+                        else:
+                            invalid["platforms"]["win32-x64-msvc"][key] = invalid["platforms"]["darwin-arm64"][key]
                         att_path.write_text(json.dumps(invalid), encoding="utf-8")
                         self.assertFalse(m7_manifest.verify_release(m7_manifest.ROOT, bundle_dir=bundle)["release_ready"])
 

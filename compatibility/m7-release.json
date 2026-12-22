@@ -708,7 +708,7 @@
       "implementation_links": [
         {
           "path": "tools/m7_manifest.py",
-          "sha256": "336a955849313eb943fa542068bed2e00b51d6cb89dcd88d7b0eef7ed9688d81",
+          "sha256": "0b215c09f5462aafeefef531560dba789cf60c1ba96186f11b86e5acbc4199c3",
           "symbol": "verify_release"
         },
         {
