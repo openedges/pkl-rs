@@ -19,6 +19,10 @@ GitHub Actions is split into two focused workflows to keep routine CI costs mini
 Both bundle assembly and npm publication check the two tarballs before
 either package can be published. Each archive must have a single matching
 checksum and a package manifest with the expected name and version.
+The npm job uses `--npm-pending` to check both registry entries before
+publishing. It skips a version only when its `dist.integrity` matches the
+tarball's SHA-512 digest. Only npm's `E404` queues a new publication.
+Conflicting bytes and other lookup errors stop the job.
 Before writing the CI attestation, assembly compares the exact set of
 packed N-API addons and their SHA-256 digests with all seven platform
 builds. A missing, duplicated, extra or changed addon fails assembly.

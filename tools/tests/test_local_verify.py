@@ -3,6 +3,7 @@
 """Tests for tools/local_verify.py and GitHub Actions cost/packaging separation."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import json
@@ -14,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -104,7 +106,8 @@ class LocalVerifyAndWorkflowContractTests(unittest.TestCase):
         self.assertIn("npm publish", rel_text)
         self.assertIn('--npm-bundle target/release-bundle', rel_text)
         self.assertLess(rel_text.index('--npm-bundle "${BUNDLE_DIR}"'), rel_text.index('npm publish "${TGZ}"'))
-        self.assertIn('npm view "${PKG_NAME}@${VERSION}" version', rel_text)
+        self.assertIn('--npm-bundle "${BUNDLE_DIR}" --npm-pending', rel_text)
+        self.assertIn('done <<< "${PENDING}"', rel_text)
         self.assertIn("openedges-pkl-wasm-*.tgz", rel_text)
         self.assertIn("openedges-pkl-napi-*.tgz", rel_text)
         self.assertIn("verify_napi_addons(napi_tgz,", rel_text)
@@ -282,6 +285,24 @@ class LocalVerifyAndWorkflowContractTests(unittest.TestCase):
                 checksums.write_text(wasm + pack("pkl-napi", **kwargs), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     check_release_version.verify_npm_bundle(root, "1.0.0")
+
+    def test_npm_retry_requires_identical_registry_bytes_or_explicit_absence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "a.tgz"
+            archive.write_bytes(b"already published")
+            packages = {"@scope/a@1.0.0": archive, "@scope/b@1.0.0": Path(tmp) / "b.tgz"}
+            integrity = "sha512-" + base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
+            existing = subprocess.CompletedProcess([], 0, json.dumps(integrity).encode())
+            absent = subprocess.CompletedProcess([], 1, b'{"error":{"code":"E404"}}')
+            with patch("subprocess.run", side_effect=[existing, absent]) as view:
+                self.assertEqual(check_release_version.pending_npm_packages(packages), [Path(tmp) / "b.tgz"])
+                self.assertEqual(view.call_args.args[0], ["npm", "view", "@scope/b@1.0.0", "dist.integrity", "--json"])
+            archive.write_bytes(b"different release")
+            for response in (existing, subprocess.CompletedProcess([], 1, b'{"error":{"code":"E503"}}'),
+                             subprocess.CompletedProcess([], 0, b"")):
+                with self.subTest(response=response), patch("subprocess.run", return_value=response):
+                    with self.assertRaises(ValueError):
+                        check_release_version.pending_npm_packages(packages)
 
     def test_packed_addons_match_the_smoke_tested_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

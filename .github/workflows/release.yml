@@ -754,20 +754,15 @@ jobs:
               --pattern "openedges-pkl-napi-${VERSION}.tgz" \
               --pattern "SHA256SUMS.txt"
           fi
-          python3 tools/check_release_version.py --tag "${TAG}" --npm-bundle "${BUNDLE_DIR}"
+          PENDING="$(python3 tools/check_release_version.py --tag "${TAG}" --npm-bundle "${BUNDLE_DIR}" --npm-pending)"
           DIST_TAG_ARGS=()
           if [[ "${VERSION}" == *-* ]]; then
             DIST_TAG_ARGS=(--tag next)
           fi
-          for NAME in pkl-wasm pkl-napi; do
-            PKG_NAME="@openedges/${NAME}"
-            TGZ="${BUNDLE_DIR}/openedges-${NAME}-${VERSION}.tgz"
-            if [ "$(npm view "${PKG_NAME}@${VERSION}" version 2>/dev/null || true)" = "${VERSION}" ]; then
-              echo "${PKG_NAME}@${VERSION} already exists on npm; skipping publish."
-            else
-              npm publish "${TGZ}" --access public --provenance "${DIST_TAG_ARGS[@]}"
-            fi
-          done
+          while IFS= read -r TGZ; do
+            [[ -n "${TGZ}" ]] || continue
+            npm publish "${TGZ}" --access public --provenance "${DIST_TAG_ARGS[@]}"
+          done <<< "${PENDING}"
 
   publish-homebrew:
     name: Publish Homebrew formula to tap repository

@@ -14,10 +14,12 @@ Checks that:
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tarfile
 import tomllib
@@ -68,9 +70,10 @@ def verify_napi_addons(archive: Path, expected: dict[str, str]) -> None:
         raise ValueError(f"Missing addons in {archive.name}: {sorted(pending)}")
 
 
-def verify_npm_bundle(bundle: Path, version: str) -> None:
+def verify_npm_bundle(bundle: Path, version: str) -> dict[str, Path]:
     """Check both tarballs before either is published, including on partial reruns."""
     lines = (bundle / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
+    packages = {}
     for name in ("pkl-wasm", "pkl-napi"):
         archive = bundle / f"openedges-{name}-{version}.tgz"
         with archive.open("rb") as stream:
@@ -87,6 +90,30 @@ def verify_npm_bundle(bundle: Path, version: str) -> None:
             metadata.get("name"), metadata.get("version")
         ) != (f"@openedges/{name}", version):
             raise ValueError(f"Package name or version mismatch in {archive.name}")
+        packages[f"@openedges/{name}@{version}"] = archive
+    return packages
+
+
+def pending_npm_packages(packages: dict[str, Path]) -> list[Path]:
+    """Finish both registry checks before handing any files to npm publish."""
+    pending = []
+    for spec, archive in packages.items():
+        view = subprocess.run(
+            ["npm", "view", spec, "dist.integrity", "--json"],
+            capture_output=True, timeout=120,
+        )
+        metadata = json.loads(view.stdout)
+        if view.returncode:
+            error = metadata.get("error") if isinstance(metadata, dict) else None
+            if not isinstance(error, dict) or error.get("code") != "E404":
+                raise ValueError(f"npm registry lookup failed for {spec}")
+            pending.append(archive)
+            continue
+        with archive.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha512").digest()
+        if metadata != "sha512-" + base64.b64encode(digest).decode("ascii"):
+            raise ValueError(f"npm integrity mismatch for {spec}")
+    return pending
 
 
 def verify_versions(root: Path = ROOT, tag: str | None = None) -> dict[str, str]:
@@ -148,12 +175,20 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional Git release tag (e.g. v0.32.0, v0.32.0-rc.1, or refs/tags/v0.32.0)",
     )
     parser.add_argument("--npm-bundle", type=Path, help="Verify npm release tarballs against SHA256SUMS.txt")
+    parser.add_argument("--npm-pending", action="store_true",
+                        help="Check npm registry integrity and print only unpublished tarball paths")
     args = parser.parse_args(argv)
+    if args.npm_pending and args.npm_bundle is None:
+        parser.error("--npm-pending requires --npm-bundle")
     try:
         result = verify_versions(root=args.root, tag=args.tag)
         if args.npm_bundle is not None:
-            verify_npm_bundle(args.npm_bundle, result["Cargo.toml"])
-    except (OSError, ValueError, tarfile.TarError) as exc:
+            packages = verify_npm_bundle(args.npm_bundle, result["Cargo.toml"])
+            if args.npm_pending:
+                for archive in pending_npm_packages(packages):
+                    print(archive)
+                return 0
+    except (OSError, ValueError, tarfile.TarError, subprocess.TimeoutExpired) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     print(json.dumps({"status": "ok", "versions": result}, sort_keys=True))
