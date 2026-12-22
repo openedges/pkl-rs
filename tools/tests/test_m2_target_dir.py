@@ -256,8 +256,19 @@ class TargetDirTests(unittest.TestCase):
         report['full_gate_failures'] = ['required case incomplete']
         self.assertFalse(subject.full_gate_passes(report))
 
+    def test_historical_scalar_capture_remains_readable_but_cannot_qualify(self):
+        report = {'schema_version': 7, 'status_counts': {'pass': 1}, 'full_gate_failures': [],
+                  'candidate': {'source_binding': 'recorded-build'}}
+        with patch.object(subject, 'check_report', return_value=report):
+            with patch.object(sys, 'argv', ['m2_language.py', '--verify-report', str(self.evidence)]):
+                self.assertEqual(subject.main(), 0)
+            for mode in ('--verify-full', '--verify-subset', '--verify-development'):
+                with patch.object(sys, 'argv', ['m2_language.py', mode, str(self.evidence)]):
+                    with self.assertRaisesRegex(ValueError, 'historical scalar'):
+                        subject.main()
+
     def test_verify_full_cli_rejects_mixed_provenance(self):
-        report = {'status_counts': {'pass': 1}, 'full_gate_failures': [],
+        report = {'schema_version': 8, 'status_counts': {'pass': 1}, 'full_gate_failures': [],
                   'candidate': {'source_binding': 'recorded-build'},
                   'module_candidate': {'source_binding': 'unbound-caller-supplied'},
                   'classpath_candidate': None}
