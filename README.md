@@ -3,7 +3,7 @@
 A Rust implementation of [Apple Pkl](https://pkl-lang.org/) with one evaluation engine for native tools, Rust, WebAssembly and Node.js. Production evaluation runs without Java.
 
 > [!NOTE]
-> This working tree targets [Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2). See the [second release review](reports/m7/0.33.2-release-review-2.md) for open compatibility and performance checks. Use [Build from Source](#build-from-source) to try the changes. Published installation examples below refer to the preceding release.
+> This working tree targets [Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2). See the [fourth release review](reports/m7/0.33.2-release-review-4.md) for open compatibility and performance checks. Use [Build from Source](#build-from-source) to try the changes. Published installation examples below refer to the preceding release.
 
 ## Products & Capabilities
 
@@ -156,7 +156,7 @@ try {
 ## Compatibility & Performance
 
 - The compatibility target covers **Apple Pkl `0.33.2`** raw-byte output, diagnostics, source positions, generated files, and exit codes. Java/Kotlin code generation (`pkl-codegen-java`, `pkl-codegen-kotlin`) and JVM public API adapters are explicitly excluded from scope ([INTENT.md](INTENT.md)).
-- The [test contract](TESTING.md) compares each workload separately against the pinned reference. See [0.33.2 results](reports/m7/pkl-0.33.2.md) and [earlier measurements](docs/development-history.md).
+- The [test contract](TESTING.md) compares each workload separately against the pinned reference. See [0.33.2 results](reports/m7/0.33.2-release-review-4.md) and [earlier measurements](docs/development-history.md).
 
 ## Testing & Verification
 
