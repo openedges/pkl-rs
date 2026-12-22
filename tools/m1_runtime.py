@@ -94,6 +94,17 @@ def series(result, samples, java):
             "warmup_measured_ns": sum(row["elapsed_ns"] for row in warmup)}
 
 
+def comparison_prefixes(metadata, classes, probe):
+    base = metadata["command"]
+    java = [*base[:base.index("-cp")], "-cp", os.pathsep.join((str(classes), metadata["artifact"])), "M1RuntimeProbe"]
+    rust = [str(probe)]
+    # Stack exhaustion in forcing-cycle depends on compilation and frame size.
+    if metadata["profile"] == "reference":
+        java[1:1] = oracle.M2_STACK_OPTIONS
+        rust.extend(oracle.m2_stack_candidate_options(metadata))
+    return java, rust
+
+
 def run(output, measure=False, forks=2, samples=9, specialized=False):
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -102,7 +113,7 @@ def run(output, measure=False, forks=2, samples=9, specialized=False):
     inputs = [ROOT / "Cargo.toml", ROOT / "Cargo.lock", ROOT / "rust-toolchain.toml",
               ROOT / "references.lock", ROOT / "oracle.lock.json",
               ROOT / "crates/pkl-runtime/Cargo.toml", ROOT / "tools/java/M1RuntimeProbe.java",
-              Path(__file__), ROOT / "tools/tests/test_m1_runtime.py",
+              Path(__file__), ROOT / "tools/oracle.py", ROOT / "tools/tests/test_m1_runtime.py",
               *sorted((ROOT / "crates/pkl-runtime/src").rglob("*.rs")),
               *sorted((ROOT / "crates/pkl-runtime/src").rglob("*.pkl")),
               *sorted((ROOT / "crates/pkl-runtime/examples").rglob("*.rs")),
@@ -133,13 +144,12 @@ def run(output, measure=False, forks=2, samples=9, specialized=False):
     probe, rust_bench = binaries / "runtime_probe", binaries / "runtime_bench"
     shutil.copy2(ROOT / "target/release/examples/runtime_probe", probe)
     shutil.copy2(ROOT / "target/release/examples/runtime_bench", rust_bench)
-    cp = metadata["command"].index("-cp")
-    prefix = [*metadata["command"][:cp], "-cp", os.pathsep.join((str(classes), metadata["artifact"])), "M1RuntimeProbe"]
+    java_prefix, rust_prefix = comparison_prefixes(metadata, classes, probe)
     cases = []
     for name in SUCCESS_CASES + ERROR_CASES:
         module = ROOT / f"tests/fixtures/m1/runtime/{name}.pkl"
-        java = benchmark.capture([*prefix, "compare", str(module), "result"], ROOT, metadata["environment"], output / name / "java")
-        rust = benchmark.capture([str(probe), str(module), "result"], ROOT, metadata["environment"], output / name / "rust")
+        java = benchmark.capture([*java_prefix, "compare", str(module), "result"], ROOT, metadata["environment"], output / name / "java")
+        rust = benchmark.capture([*rust_prefix, str(module), "result"], ROOT, metadata["environment"], output / name / "rust")
         equality = equivalent(java, rust)
         expected_success = name in SUCCESS_CASES
         if (expected_success and (not equality or java["exit_code"] != 0)
@@ -151,6 +161,7 @@ def run(output, measure=False, forks=2, samples=9, specialized=False):
                       if equality else "diagnostic-byte-mismatch"})
     measured = []
     if measure:
+        cp = metadata["command"].index("-cp")
         if forks < 2 or samples < 5:
             raise ValueError("at least two independent forks and five samples required")
         workload = ROOT / "tests/fixtures/m1/runtime/arithmetic-workload.pkl"

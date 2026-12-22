@@ -34,6 +34,19 @@ class RuntimeEvidenceTests(unittest.TestCase):
         self.assertFalse(m1_runtime.equivalent(self.capture(code=1), self.capture(code=0)))
         self.assertTrue(m1_runtime.equivalent(self.capture(), self.capture()))
 
+    def test_cycle_comparison_leaves_the_performance_profile_untouched(self):
+        metadata = {"profile": "reference", "artifact": "tools.jar",
+                    "command": ["java", "-Xmx512m", "-cp", "tools.jar", "org.pkl.cli.Main"],
+                    "jdk": {"properties": {"os.name": "Mac OS X", "os.arch": "aarch64",
+                                           "java.runtime.version": "21.0.13.1+2-LTS"}}}
+        java, rust = m1_runtime.comparison_prefixes(metadata, self.root, "probe")
+        self.assertEqual(java[1:5], ["-Xint", "-Xss2m", "-XX:MaxJavaStackTraceDepth=1024", "-Xmx512m"])
+        self.assertEqual(rust, ["probe", "--temurin-xint"])
+        metadata["profile"] = "performance"
+        timed_java, timed_rust = m1_runtime.comparison_prefixes(metadata, self.root, "probe")
+        self.assertEqual(timed_java, ["java", *java[4:]])
+        self.assertEqual(timed_rust, ["probe"])
+
     def test_capture_tampering_is_rejected(self):
         result = self.capture()
         Path(result["stdout"]["path"]).write_bytes(b"99")
