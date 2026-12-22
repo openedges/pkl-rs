@@ -542,6 +542,7 @@ jobs:
           else
             FORMULA_TAG="v${VERSION}"
           fi
+          python3 tools/check_release_version.py --tag "${FORMULA_TAG}" --npm-bundle target/release-bundle
           python3 tools/render_homebrew_formula.py \
             --version "${VERSION}" \
             --tag "${FORMULA_TAG}" \
@@ -744,23 +745,15 @@ jobs:
               --pattern "openedges-pkl-wasm-${VERSION}.tgz" \
               --pattern "openedges-pkl-napi-${VERSION}.tgz" \
               --pattern "SHA256SUMS.txt"
-            (
-              cd "${BUNDLE_DIR}"
-              MATCHES="$(grep -F -e "  openedges-pkl-wasm-${VERSION}.tgz" -e "  openedges-pkl-napi-${VERSION}.tgz" SHA256SUMS.txt | grep -E "  openedges-pkl-(wasm|napi)-[^/]+\.tgz$")"
-              MATCH_COUNT="$(printf '%s\n' "${MATCHES}" | wc -l | tr -d ' ')"
-              if [ "${MATCH_COUNT}" -ne 2 ]; then
-                echo "ERROR: expected 2 npm tarball checksum entries in SHA256SUMS.txt, found ${MATCH_COUNT}" >&2
-                exit 1
-              fi
-              printf '%s\n' "${MATCHES}" | sha256sum -c -
-            )
           fi
+          python3 tools/check_release_version.py --tag "${TAG}" --npm-bundle "${BUNDLE_DIR}"
           DIST_TAG_ARGS=()
           if [[ "${VERSION}" == *-* ]]; then
             DIST_TAG_ARGS=(--tag next)
           fi
-          for TGZ in "${BUNDLE_DIR}/openedges-pkl-wasm-${VERSION}.tgz" "${BUNDLE_DIR}/openedges-pkl-napi-${VERSION}.tgz"; do
-            PKG_NAME="$(node -e 'const cp = require("child_process"); const pkg = JSON.parse(cp.execFileSync("tar", ["-xOf", process.argv[1], "package/package.json"], {encoding: "utf8"})); console.log(pkg.name);' "${TGZ}")"
+          for NAME in pkl-wasm pkl-napi; do
+            PKG_NAME="@openedges/${NAME}"
+            TGZ="${BUNDLE_DIR}/openedges-${NAME}-${VERSION}.tgz"
             if [ "$(npm view "${PKG_NAME}@${VERSION}" version 2>/dev/null || true)" = "${VERSION}" ]; then
               echo "${PKG_NAME}@${VERSION} already exists on npm; skipping publish."
             else

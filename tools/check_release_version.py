@@ -14,10 +14,13 @@ Checks that:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
 import sys
+import tarfile
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,23 +29,6 @@ SEMVER_RE = re.compile(
     r"(?:-((?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
     r"(?:\.(?:0|[1-9][0-9]*|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*))*))?$"
 )
-
-
-def parse_workspace_cargo_version(cargo_toml_text: str) -> str:
-    """Extract `version` from `[workspace.package]` in root Cargo.toml."""
-    in_section = False
-    for raw_line in cargo_toml_text.splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            in_section = line == "[workspace.package]"
-            continue
-        if in_section:
-            m = re.match(r'^version\s*=\s*"([^"]+)"$', line)
-            if m:
-                return m.group(1)
-    raise ValueError("Could not find `[workspace.package].version` in Cargo.toml")
 
 
 def parse_npm_version(package_json_path: Path) -> str:
@@ -54,13 +40,11 @@ def parse_npm_version(package_json_path: Path) -> str:
 
 
 def normalize_tag(raw_tag: str) -> str:
-    tag = raw_tag.strip()
-    if tag.startswith("refs/tags/"):
-        tag = tag[len("refs/tags/") :]
+    tag = raw_tag.removeprefix("refs/tags/")
     if not tag.startswith("v"):
         raise ValueError(f"Release tag must start with 'v' (got {raw_tag!r})")
     version = tag[1:]
-    if not SEMVER_RE.match(version):
+    if not SEMVER_RE.fullmatch(version):
         raise ValueError(
             f"Release tag {raw_tag!r} must match vMAJOR.MINOR.PATCH[-prerelease] "
             "(build metadata '+' is not allowed in release tags)"
@@ -68,39 +52,41 @@ def normalize_tag(raw_tag: str) -> str:
     return version
 
 
-def parse_workspace_internal_dep_versions(cargo_toml_text: str) -> dict[str, str]:
-    """Extract `version` for internal workspace path dependencies under `[workspace.dependencies]`."""
-    in_section = False
-    versions: dict[str, str] = {}
-    for raw_line in cargo_toml_text.splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            in_section = line == "[workspace.dependencies]"
-            continue
-        if in_section:
-            m = re.match(r'^([A-Za-z0-9_-]+)\s*=\s*\{(.+)\}$', line)
-            if not m:
-                continue
-            dep_name, body = m.group(1), m.group(2)
-            path_m = re.search(r'\bpath\s*=\s*"([^"]+)"', body)
-            if not path_m or not path_m.group(1).startswith("crates/"):
-                continue
-            ver_m = re.search(r'\bversion\s*=\s*"([^"]+)"', body)
-            if not ver_m:
-                raise ValueError(
-                    f"Workspace internal dependency {dep_name!r} in `[workspace.dependencies]` "
-                    "must declare an explicit `version` for crates.io publishing"
-                )
-            versions[f"Cargo.toml:[workspace.dependencies].{dep_name}"] = ver_m.group(1)
-    return versions
+def verify_npm_bundle(bundle: Path, version: str) -> None:
+    """Check both tarballs before either is published, including on partial reruns."""
+    lines = (bundle / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
+    for name in ("pkl-wasm", "pkl-napi"):
+        archive = bundle / f"openedges-{name}-{version}.tgz"
+        with archive.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        entries = [line.split() for line in lines if line.endswith(archive.name)]
+        if entries != [[digest, archive.name]]:
+            raise ValueError(f"Missing, duplicate or incorrect checksum for {archive.name}")
+        with tarfile.open(archive, "r:gz") as package:
+            manifests = [m for m in package if m.name == "package/package.json"]
+            if len(manifests) != 1 or not manifests[0].isfile():
+                raise ValueError(f"Expected one package.json in {archive.name}")
+            metadata = json.loads(package.extractfile(manifests[0]).read())
+        if not isinstance(metadata, dict) or (
+            metadata.get("name"), metadata.get("version")
+        ) != (f"@openedges/{name}", version):
+            raise ValueError(f"Package name or version mismatch in {archive.name}")
 
 
 def verify_versions(root: Path = ROOT, tag: str | None = None) -> dict[str, str]:
-    cargo_toml_text = (root / "Cargo.toml").read_text(encoding="utf-8")
-    cargo_version = parse_workspace_cargo_version(cargo_toml_text)
-    internal_dep_versions = parse_workspace_internal_dep_versions(cargo_toml_text)
+    workspace = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8")).get("workspace", {})
+    cargo_version = workspace.get("package", {}).get("version")
+    internal_dep_versions = {}
+    for name, dep in workspace.get("dependencies", {}).items():
+        if not isinstance(dep, dict) or "path" not in dep:
+            continue
+        if not isinstance(dep["path"], str):
+            raise ValueError(f"Invalid workspace dependency path for {name!r}")
+        if not Path(dep["path"]).is_relative_to("crates"):
+            continue
+        if "version" not in dep:
+            raise ValueError(f"Workspace internal dependency {name!r} must declare an explicit version")
+        internal_dep_versions[f"Cargo.toml:[workspace.dependencies].{name}"] = dep["version"]
     wasm_version = parse_npm_version(root / "packages" / "pkl-wasm" / "package.json")
     napi_version = parse_npm_version(root / "packages" / "pkl-napi" / "package.json")
 
@@ -112,7 +98,7 @@ def verify_versions(root: Path = ROOT, tag: str | None = None) -> dict[str, str]
     }
 
     for path_label, ver in versions.items():
-        if not SEMVER_RE.match(ver):
+        if not isinstance(ver, str) or not SEMVER_RE.fullmatch(ver):
             raise ValueError(f"Invalid SemVer in {path_label}: {ver!r}")
 
     distinct = set(versions.values())
@@ -121,7 +107,7 @@ def verify_versions(root: Path = ROOT, tag: str | None = None) -> dict[str, str]
         raise ValueError(f"Package version mismatch across manifests: {details}")
 
     unified = cargo_version
-    if tag is not None and tag.strip():
+    if tag is not None:
         tag_version = normalize_tag(tag)
         if tag_version != unified:
             raise ValueError(
@@ -145,10 +131,13 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional Git release tag (e.g. v0.32.0, v0.32.0-rc.1, or refs/tags/v0.32.0)",
     )
+    parser.add_argument("--npm-bundle", type=Path, help="Verify npm release tarballs against SHA256SUMS.txt")
     args = parser.parse_args(argv)
     try:
         result = verify_versions(root=args.root, tag=args.tag)
-    except ValueError as exc:
+        if args.npm_bundle is not None:
+            verify_npm_bundle(args.npm_bundle, result["Cargo.toml"])
+    except (OSError, ValueError, tarfile.TarError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     print(json.dumps({"status": "ok", "versions": result}, sort_keys=True))

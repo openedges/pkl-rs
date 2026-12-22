@@ -718,7 +718,7 @@
         },
         {
           "path": ".github/workflows/release.yml",
-          "sha256": "6f276bb2aae23d9b3c806bf6d3131664bfbaa9f563be6a130c6bf63ef03bbc35",
+          "sha256": "fce028c453b8a220fd2af6eb4f343848324d0d8b6f742b0b843b014a1fd4ddf9",
           "symbol": "assemble-and-release"
         },
         {

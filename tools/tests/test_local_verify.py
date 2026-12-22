@@ -3,12 +3,15 @@
 """Tests for tools/local_verify.py and GitHub Actions cost/packaging separation."""
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 
@@ -99,6 +102,8 @@ class LocalVerifyAndWorkflowContractTests(unittest.TestCase):
             rel_text,
         )
         self.assertIn("npm publish", rel_text)
+        self.assertIn('--npm-bundle target/release-bundle', rel_text)
+        self.assertLess(rel_text.index('--npm-bundle "${BUNDLE_DIR}"'), rel_text.index('npm publish "${TGZ}"'))
         self.assertIn('npm view "${PKG_NAME}@${VERSION}" version', rel_text)
         self.assertIn("openedges-pkl-wasm-*.tgz", rel_text)
         self.assertIn("openedges-pkl-napi-*.tgz", rel_text)
@@ -217,6 +222,23 @@ class LocalVerifyAndWorkflowContractTests(unittest.TestCase):
                 check_release_version.verify_versions(root, tag="0.32.0-rc.1")
             with self.assertRaises(ValueError):
                 check_release_version.verify_versions(root, tag="v0.32.0+build.1")
+            for tag in ("", " ", " v0.32.0-rc.1", "v0.32.0-rc.1\n"):
+                with self.subTest(tag=tag), self.assertRaises(ValueError):
+                    check_release_version.verify_versions(root, tag=tag)
+
+            # Cargo accepts quoted keys and dependency subtables as well as inline tables.
+            for dep in ("", "version = '0.31.0'", "version = '0.32.0-rc.1'"):
+                (root / "Cargo.toml").write_text(
+                    "[workspace.package]\nversion = '0.32.0-rc.1'\n"
+                    "[workspace.dependencies.'pkl-runtime']\npath = './crates/pkl-runtime'\n" + dep,
+                    encoding="utf-8",
+                )
+                if dep == "version = '0.32.0-rc.1'":
+                    verified = check_release_version.verify_versions(root)
+                    self.assertEqual(verified["Cargo.toml:[workspace.dependencies].pkl-runtime"], "0.32.0-rc.1")
+                else:
+                    with self.subTest(dep=dep), self.assertRaises(ValueError):
+                        check_release_version.verify_versions(root)
 
             # Workspace internal dep version drift must fail loudly.
             (root / "Cargo.toml").write_text(
@@ -233,6 +255,32 @@ class LocalVerifyAndWorkflowContractTests(unittest.TestCase):
             (root / "packages" / "pkl-napi" / "package.json").write_text('{"version":"0.32.0"}\n', encoding="utf-8")
             with self.assertRaises(ValueError):
                 check_release_version.verify_versions(root)
+
+    def test_npm_bundle_checks_both_tarballs_before_publish(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            checksums = root / "SHA256SUMS.txt"
+
+            def pack(name, version="1.0.0", package=None):
+                path = root / f"openedges-{name}-1.0.0.tgz"
+                data = json.dumps({"name": package or f"@openedges/{name}", "version": version}).encode()
+                with tarfile.open(path, "w:gz") as archive:
+                    entry = tarfile.TarInfo("package/package.json")
+                    entry.size = len(data)
+                    archive.addfile(entry, io.BytesIO(data))
+                return f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+
+            wasm, napi = pack("pkl-wasm"), pack("pkl-napi")
+            checksums.write_text(napi + wasm, encoding="utf-8")
+            check_release_version.verify_npm_bundle(root, "1.0.0")
+            for rows in (wasm * 2, napi, napi + wasm * 2, wasm + "0" * 64 + napi[64:]):
+                checksums.write_text(rows, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    check_release_version.verify_npm_bundle(root, "1.0.0")
+            for kwargs in ({"version": "1.0.1"}, {"package": "@openedges/pkl-wasm"}):
+                checksums.write_text(wasm + pack("pkl-napi", **kwargs), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    check_release_version.verify_npm_bundle(root, "1.0.0")
 
     def test_render_homebrew_formula_validates_checksums_and_ruby_syntax(self) -> None:
         archives = [

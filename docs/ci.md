@@ -16,6 +16,12 @@ GitHub Actions is split into two focused workflows to keep routine CI costs mini
    - `assemble-and-release` (`ubuntu-24.04`): Collects all CLI archives (each bundling `LICENSE`, `NOTICE`, and `THIRD-PARTY-NOTICES.md`), `@openedges/pkl-wasm` tarball, and all 7 platform `.node` addons into a single multi-platform `@openedges/pkl-napi` tarball, computes `SHA256SUMS.txt`, renders and syntax-checks (`ruby -c`) `Formula/pkl-rs.rb` via [tools/render_homebrew_formula.py](../tools/render_homebrew_formula.py), uploads `release-bundle` (30-day retention), and publishes a GitHub Release on `v*` tags (or manual `publish_github_release=true`).
    - Downstream publish jobs (each isolated with least-privilege permissions and depending on `assemble-and-release`; triggered automatically on `v*` tag pushes or selectively via `workflow_dispatch`): `publish-npm` (`--tag next` on prereleases, `environment: npm`, `id-token: write` OIDC Trusted Publishing + `--provenance`, no static `NPM_TOKEN`), `publish-homebrew` (automatic on stable non-`-` `v*` tags or manual `publish_homebrew=true`, `openedges/homebrew-tap`, `HOMEBREW_TAP_TOKEN`), and `publish-crates` (topological order for all 8 crates via `environment: crates.io`, `id-token: write` + `rust-lang/crates-io-auth-action` OIDC Trusted Publishing, no static `CARGO_REGISTRY_TOKEN`). See [docs/versioning.md](versioning.md) for the release checklist.
 
+Both bundle assembly and npm publication check the two tarballs before
+either package can be published. Each archive must have a single matching
+checksum and a package manifest with the expected name and version.
+Recheck a downloaded bundle locally with
+`python3 tools/check_release_version.py --tag v0.33.2 --npm-bundle target/release-bundle`.
+
 All GitHub Actions third-party steps are commit-SHA pinned and mechanically guarded by [tools/tests/test_local_verify.py](../tools/tests/test_local_verify.py).
 
 ## 2. Local / dedicated verification environment ([tools/local_verify.py](../tools/local_verify.py))
