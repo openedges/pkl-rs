@@ -1,5 +1,9 @@
 # M2 language verification
 
+For current scalar and lifecycle diagnostics, see the
+[interpreter contract](../TESTING.md#repeatable-jvm-stack-diagnostics)
+and [0.33.2 measurements](../reports/m2/0.33.2-interpreted-stacks.md).
+
 The [Pkl 0.33.2 follow-up](../reports/m7/0.33.2-follow-up.md) inventories 4,720 required cases and 11 optional unmapped cases. Inventory freshness, recorded observations, the development contract and strict completion are separate checks. Earlier checkpoints below use their original pins.
 
 The [Stage 161 M2 development-closure checkpoint](../reports/m2/stage161-m2-closure/README.md) completes frozen-source M2 verification on local macOS arm64 (`rustc 1.98.1`) against the exact pinned **Eclipse Adoptium Temurin `21.0.12.1+1-LTS`** JDK (**`exact_jdk_lock_match: true`**, no `PKL_ALLOW_LOCAL_JDK=1`): lazy-property cycle diagnostics align to `"A stack overflow occurred."` (`tools/m2_language.py:817` updated; `status()`/`full_gate_failures()` unchanged), `t43_043` and `t43_064` stage isolated sibling `lib.pkl` files under `CLI_PROFILE` `pkl-0.32-historical-cli-no-cache-no-project-v2` (`tools/m2_historical.py`), single-command `cargo test --workspace --locked` exits `0` (`2,222 passed; 0 failed; 2 ignored` across `337` outer targets/doctests, `13` nested child passes excluded), `422/422` executed Python unit tests pass (`test_m2_*.py` `256` + core shared tooling `166`; untouched historical golden-fixture suites not run), M1 `target/m1/stage161-platforms --verify-contract` matches `6,078 / 6,078` across `rust`/`node`/`browser` (`92` scenarios each), `target/m2/stage161-protobuf-strict` exits `101` (`240` regular, `8` pre-renderer, `18` `REFERENCE-NONPASS`), and full `4,575`-case `target/m2/stage161-full` records **`4,574 pass / 1 oracle-error (error-cycle) / 0 mismatch`** (`88/88` metamorphic, `21/21` `historical-cli-module-eval`, `68/68` `package-project-eval` with `188` HTTP requests; `--verify-report` and `--verify-development` Exit `0`, `--verify-full` honest Exit `1`). Preserved open limits: `error-cycle` strict-gate exception (`NoClassDefFoundError` + nondeterministic repetition counts in `reports/m2/cycle-complete.json`), `18` Protobuf `REFERENCE-NONPASS` slots (`java04_strict_full_compatibility_gate` `#[ignore]`, carried to M3), `11` `required: false` `rev1` unmapped entries, unexecuted historical Python golden-fixture suites, Linux/Windows hosted CI, and Milestones M3–M7.
@@ -1970,7 +1974,8 @@ python3 tools/m2_class_lifecycle.py --verify-contract target/m2/class-lifecycle-
 
 The runner retains source snapshots, the recorded Rust build and frozen
 executable, Java classes and oracle identity, ordered process markers, and each
-call's complete status, stdout, stderr and exception class bytes. In schema 3
+call's complete status, stdout, stderr and exception class bytes. [Schema 4](../TESTING.md#repeatable-jvm-stack-diagnostics)
+pins the interpreter and stack settings. In schemas 3 and 4
 the Rust adapter uses the evaluator's error category to emit the Java API
 exception class. The verifier recomputes all four comparisons. Schema 2 retains
 the original status, stdout and stderr comparison. The bounded contract requires

@@ -1060,14 +1060,29 @@ the singleton, its parent if already resolved, and the successful declaration
 prefix. Later access returns that same partial class without resuming its
 initialization. The immutable shared `Program` never owns heap handles.
 
+Each active class initializer records its Host context depth and frame index.
+A reentrant query starts its own frame numbering. Unwinding a query error
+must leave a suspended initializer and its pending checks intact. An error
+escaping an initializer clears the entire pending queue, as in
+`ClassNode.executeGeneric` and `VmLocalContext.clearClassInitState`. The outermost
+initializer stays active until deferred validation finishes.
+
 Method publication defers override checks until the pending hierarchy closes.
 A concrete class collects inherited methods at that point. Reaching the same
 class twice in this walk raises a catchable stack overflow and preserves the
 published identities. A guest handler sees the language exception. At the
 evaluator boundary a shallow method collection overflow becomes a
 bug report, following the frame threshold in `VmUtils.isPklBug`. The projection
-uses the pinned JVM trace limit for uniform method lookup paths. Mixed paths
-keep the cause without a guessed trace.
+uses the pinned JVM trace limit for uniform method lookup paths. With an
+unknown dispatch depth, mixed paths retain only the cause.
+
+The development probes can select the
+[measured Temurin interpreter profile](../reports/m2/0.33.2-interpreted-stacks.md).
+The VM projects plain alias reads into diagnostic frames before the regular
+stack compressor runs. For class identity queries it uses the ordered method
+tables and forwarding depth to locate the last recursive dispatch. Neither
+operation reexecutes guest code. Guest catch, heap ownership, evaluator limits,
+and production diagnostics are independent of the measurement profile.
 
 This cache is separate from ordinary member caches. Failed lazy properties still
 become unevaluated and retry normally. Only active direct class or type-alias

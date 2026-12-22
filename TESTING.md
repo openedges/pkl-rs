@@ -54,6 +54,42 @@ A CLI language error may follow complete Java warning or trace lines with
 source locations. Compare all bytes, including those lines. Matching an
 internal exception in a regression test gives no normal evaluation credit.
 
+### Repeatable JVM stack diagnostics
+
+New M2 scalar expression captures (language schema 8) and ordered class
+captures (lifecycle schema 4) require the pinned JVM with
+`-Xint -Xss2m -XX:MaxJavaStackTraceDepth=1024`. JIT compilation can change
+the native stack cost of a recursive call during evaluation. On the same host
+and source, the default JVM varied both the number of repetitions in
+`error-cycle` and the first printed frame in `super-mutual`. The interpreter,
+thread stack size and trace limit are fixed across each probe family. The
+other adapters and performance comparisons keep their own JVM settings.
+Never compare an interpreter timing to a benchmark baseline.
+
+Run the repeatability check in a fresh output directory.
+
+```sh
+python3 tools/m2_cycle.py --output target/m2/cycle-observations-new
+```
+
+It captures five fresh JVMs for each combination of input and execution
+mode, including the historical preinitialization experiment for the property
+cycle. It records process exits and byte comparisons of every output file.
+The two interpreter groups must complete with stable raw observations and
+unchanged sources. Default-JIT samples can agree by chance. Preserve every
+sample whether or not a run exposes variation. This Java-only experiment
+does not contribute compatibility passes.
+
+The differential verifiers reconstruct the JVM and Rust invocation from
+the recorded oracle. The Rust development probes use `--temurin-xint` for
+the measured macOS arm64 Temurin 21.0.13.1+2 profile. Other hosts retain
+the ordinary Rust diagnostic and must report differences. Each language
+capture repeats `error-cycle` in an independent Java process and compares
+exit, stdout, stderr and the exception sidecar. Any difference is an
+oracle error. The current development gate rejects a cycle mismatch.
+Retain older captures for integrity checks or use their captured verifier
+to reproduce their historical verdict. Never upgrade the recorded profile.
+
 ### Test layers and their claims
 
 | Layer | Required observation | Existing entry points |
@@ -1733,9 +1769,10 @@ python3 tools/m2_class_lifecycle.py --verify-report target/m2/class-lifecycle-ne
 python3 tools/m2_class_lifecycle.py --verify-contract target/m2/class-lifecycle-new
 ```
 
-Class lifecycle captures use schema 3. The Rust probe takes the recorded OS,
+Class lifecycle captures use schema 4. The Rust probe takes the recorded OS,
 architecture and Java version as platform metadata for formatting diagnostics.
 The verifier checks those arguments against the captured oracle metadata.
+Schema 3 retains its original JIT settings for integrity checks.
 Schema 2 keeps its original three-channel comparison and command line.
 Native source snapshots must include the root
 `.cargo/config.toml`, Cargo manifests and lockfile, and the pinned Rust toolchain;
