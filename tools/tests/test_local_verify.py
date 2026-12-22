@@ -107,6 +107,7 @@ class LocalVerifyAndWorkflowContractTests(unittest.TestCase):
         self.assertIn('npm view "${PKG_NAME}@${VERSION}" version', rel_text)
         self.assertIn("openedges-pkl-wasm-*.tgz", rel_text)
         self.assertIn("openedges-pkl-napi-*.tgz", rel_text)
+        self.assertIn("verify_napi_addons(napi_tgz,", rel_text)
         self.assertIn("--tag next", rel_text)
         self.assertIn("unset NODE_AUTH_TOKEN NPM_TOKEN", rel_text)
         self.assertIn("environment: npm", rel_text)
@@ -281,6 +282,27 @@ class LocalVerifyAndWorkflowContractTests(unittest.TestCase):
                 checksums.write_text(wasm + pack("pkl-napi", **kwargs), encoding="utf-8")
                 with self.assertRaises(ValueError):
                     check_release_version.verify_npm_bundle(root, "1.0.0")
+
+    def test_packed_addons_match_the_smoke_tested_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "napi.tgz"
+            files = [("one.node", b"alpha"), ("two.node", b"beta")]
+            expected = {key: hashlib.sha256(data).hexdigest() for key, data in files}
+
+            def pack(rows):
+                with tarfile.open(path, "w:gz") as archive:
+                    for key, data in rows:
+                        entry = tarfile.TarInfo(f"package/native/{key}")
+                        entry.size = len(data)
+                        archive.addfile(entry, io.BytesIO(data))
+
+            pack(reversed(files))
+            check_release_version.verify_napi_addons(path, expected)
+            for rows in (files[:1], files + files[:1], files + [("extra.node", b"x")],
+                         [files[0], ("two.node", b"alpha")]):
+                pack(rows)
+                with self.assertRaises(ValueError):
+                    check_release_version.verify_napi_addons(path, expected)
 
     def test_render_homebrew_formula_validates_checksums_and_ruby_syntax(self) -> None:
         archives = [

@@ -554,6 +554,7 @@ jobs:
           python3 - <<'PY'
           import gzip, hashlib, json, os, tarfile
           from pathlib import Path
+          from tools.check_release_version import verify_napi_addons
 
           bundle = Path("target/release-bundle")
           downloaded = Path("target/downloaded-release")
@@ -568,7 +569,11 @@ jobs:
               ("linux-arm64-musl", "pkl-linux-arm64-musl.tar.gz", "pkldoc-linux-arm64-musl.tar.gz", "pkl_napi.linux-arm64-musl.node"),
               ("win32-x64-msvc", "pkl-win32-x64.zip", "pkldoc-win32-x64.zip", "pkl_napi.win32-x64.node"),
           ]
-          napi_paths = {p.name: p for p in downloaded.rglob("*.node")}
+          napi_paths = {}
+          for path in downloaded.glob("*/napi/*.node"):
+              if path.name in napi_paths:
+                  raise ValueError(f"Duplicate native input: {path.name}")
+              napi_paths[path.name] = path
           platforms = {}
           for pid, cli_name, doc_name, addon_name in platform_specs:
               cli_p = bundle / cli_name
@@ -582,8 +587,11 @@ jobs:
                   "napi_addon": {"name": addon_name, "sha256": sha256(addon_p)},
               }
 
-          wasm_tgz = next(bundle.glob("openedges-pkl-wasm-*.tgz"))
-          napi_tgz = next(bundle.glob("openedges-pkl-napi-*.tgz"))
+          wasm_tgz, = bundle.glob("openedges-pkl-wasm-*.tgz")
+          napi_tgz, = bundle.glob("openedges-pkl-napi-*.tgz")
+          verify_napi_addons(napi_tgz, {
+              row["napi_addon"]["name"]: row["napi_addon"]["sha256"] for row in platforms.values()
+          })
           with tarfile.open(wasm_tgz, "r:gz") as tf:
               wasm_raw = tf.extractfile("package/dist/wasm/pkl_wasm_bg.wasm").read()
           wasm_gzip_bytes = len(gzip.compress(wasm_raw, compresslevel=9))

@@ -52,6 +52,22 @@ def normalize_tag(raw_tag: str) -> str:
     return version
 
 
+def verify_napi_addons(archive: Path, expected: dict[str, str]) -> None:
+    """Match the packed addons to the native artifacts exercised by the platform jobs."""
+    pending = {f"package/native/{name}": digest for name, digest in expected.items()}
+    with tarfile.open(archive, "r|gz") as package:
+        for member in package:
+            if not member.name.endswith(".node"):
+                continue
+            digest = pending.pop(member.name, None)
+            if not member.isfile() or not digest:
+                raise ValueError(f"Unexpected or duplicate addon in {archive.name}: {member.name}")
+            if hashlib.file_digest(package.extractfile(member), "sha256").hexdigest() != digest:
+                raise ValueError(f"Native addon mismatch in {archive.name}: {member.name}")
+    if pending:
+        raise ValueError(f"Missing addons in {archive.name}: {sorted(pending)}")
+
+
 def verify_npm_bundle(bundle: Path, version: str) -> None:
     """Check both tarballs before either is published, including on partial reruns."""
     lines = (bundle / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()

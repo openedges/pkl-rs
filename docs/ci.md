@@ -19,6 +19,9 @@ GitHub Actions is split into two focused workflows to keep routine CI costs mini
 Both bundle assembly and npm publication check the two tarballs before
 either package can be published. Each archive must have a single matching
 checksum and a package manifest with the expected name and version.
+Before writing the CI attestation, assembly compares the exact set of
+packed N-API addons and their SHA-256 digests with all seven platform
+builds. A missing, duplicated, extra or changed addon fails assembly.
 Recheck a downloaded bundle locally with
 `python3 tools/check_release_version.py --tag v0.33.2 --npm-bundle target/release-bundle`.
 
