@@ -218,36 +218,52 @@ mod m1_probes {
         module_name: JsString,
         expressions: js_sys::Array,
         power_assertions: Option<bool>,
+        temurin_platform: Option<js_sys::Array>,
     ) -> Result<js_sys::Array, JsValue> {
+        let fields = temurin_platform
+            .map(|values| {
+                if !js_sys::Array::is_array(&values) || values.length() != 4 {
+                    return Err(error("expected four Temurin platform fields"));
+                }
+                values
+                    .iter()
+                    .map(|v| string(&JsString::from(v)))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+        let diagnostics = pkl_runtime::evaluation::SequenceDiagnostics::for_temurin_interpreter(
+            fields.as_deref(),
+        )
+        .map_err(error)?;
         let expressions = expressions
             .iter()
             .map(|value| source_text(&JsString::from(value)))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(
-            pkl_runtime::evaluation::scalar_expressions_source_with_options(
-                source_text(&source)?,
-                pkl_text(&uri)?,
-                pkl_text(&module_name)?,
-                &expressions,
-                pkl_runtime::evaluation::EvaluationOptions {
-                    power_assertions: power_assertions.unwrap_or(false),
-                },
-            )
-            .map_err(text_error)?
-            .into_iter()
-            .map(|result| {
-                let (prefix, text) = match result {
-                    Ok(value) => ("value\t", value),
-                    Err(error) => ("error\t", error),
-                };
-                let units = prefix
-                    .encode_utf16()
-                    .chain(text.encode_utf16())
-                    .collect::<Vec<_>>();
-                JsValue::from(js_text(&PklString::from_utf16(units)))
-            })
-            .collect(),
+        Ok(pkl_runtime::evaluation::scalar_sequence_with_diagnostics(
+            source_text(&source)?,
+            pkl_text(&uri)?,
+            pkl_text(&module_name)?,
+            &expressions,
+            pkl_runtime::evaluation::EvaluationOptions {
+                power_assertions: power_assertions.unwrap_or(false),
+            },
+            diagnostics,
+            |_, text| text,
         )
+        .map_err(text_error)?
+        .into_iter()
+        .map(|result| {
+            let (prefix, text) = match result {
+                Ok(value) => ("value\t", value),
+                Err(error) => ("error\t", error),
+            };
+            let units = prefix
+                .encode_utf16()
+                .chain(text.encode_utf16())
+                .collect::<Vec<_>>();
+            JsValue::from(js_text(&PklString::from_utf16(units)))
+        })
+        .collect())
     }
     #[wasm_bindgen(js_name = roundtripInteger)]
     pub fn roundtrip_integer(input: JsValue) -> Result<BigInt, JsValue> {

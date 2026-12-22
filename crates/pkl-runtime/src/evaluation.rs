@@ -134,6 +134,36 @@ pub struct SequenceDiagnostics {
     pub temurin_interpreter: bool,
 }
 
+impl SequenceDiagnostics {
+    /// The diagnostic-only probes take the oracle's OS, version, architecture and JDK.
+    pub fn for_temurin_interpreter(fields: Option<&[String]>) -> Result<Self, &'static str> {
+        let Some(fields) = fields else {
+            return Ok(Self::default());
+        };
+        let [os, version, arch, java] = fields else {
+            return Err("expected four Temurin platform fields");
+        };
+        if os != "macOS"
+            || arch != "aarch64"
+            || java != "21.0.13.1"
+            || !version
+                .split('.')
+                .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err("unsupported Temurin interpreter platform");
+        }
+        Ok(Self {
+            platform: Some(crate::logging::PlatformMetadata {
+                os_name: os.as_str().into(),
+                os_version: version.as_str().into(),
+                cpu_architecture: arch.as_str().into(),
+                java_version: java.as_str().into(),
+            }),
+            temurin_interpreter: true,
+        })
+    }
+}
+
 impl From<Option<crate::logging::PlatformMetadata>> for SequenceDiagnostics {
     fn from(platform: Option<crate::logging::PlatformMetadata>) -> Self {
         Self {

@@ -25,7 +25,7 @@ import { frontendOwnerCases, frontendOwnerContext } from './frontend-owner-cases
 import { frontendParentCases, frontendParentContext } from './frontend-parent-cases.mjs';
 
 // Identical assertions execute inside Node and an actual Chromium page.
-export async function scenarios(api, { legacyUtf8Observations = [] } = {}) {
+export async function scenarios(api, { classCycle, legacyUtf8Observations = [] } = {}) {
   const passed = [];
   const assert = (condition, message) => { if (!condition) throw new Error(message); };
   const eq = (actual, expected) => assert(actual === expected, `${String(actual)} != ${String(expected)}`);
@@ -83,6 +83,23 @@ export async function scenarios(api, { legacyUtf8Observations = [] } = {}) {
     for (const fixture of classPublicationCases) checkSequence(fixture, {
       uri: 'file:///m2-platform.pkl', moduleName: 'm2-platform', powerAssertions: false,
     });
+  });
+  await check('m2-interpreted-class-cycle', () => {
+    const run = platform => api.evaluateLanguageSequence(classCycle.source, 'file:///m2-platform.pkl',
+      'm2-platform', ['isA', 'isB', 'isA'], false, platform);
+    const ordinary = run(undefined);
+    const platform = ['macOS', '27.3', 'aarch64', '21.0.13.1'];
+    const expected = ['error\t' + classCycle.error, 'value\ttrue', 'value\ttrue'];
+    for (let repetition = 0; repetition < 2; repetition++) {
+      const results = run(platform);
+      eq(results.length, expected.length);
+      results.forEach((result, index) => eq(result, expected[index]));
+    }
+    throws(() => run(platform.slice(0, 3)), 'expected four Temurin platform fields');
+    throws(() => run(['Linux', ...platform.slice(1)]), 'unsupported Temurin interpreter platform');
+    const again = run(undefined);
+    assert(ordinary[0] !== expected[0], 'ordinary evaluation adopted the interpreter profile');
+    ordinary.forEach((result, index) => eq(again[index], result));
   });
   for (const [cases, oracle] of [
     [typeMetadataCases, typeMetadataOracle],

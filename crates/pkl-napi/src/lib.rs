@@ -199,9 +199,14 @@ pub fn evaluate_language_sequence<'env>(
     module_name: Utf16String,
     expressions: Vec<Utf16String>,
     power_assertions: Option<bool>,
+    temurin_platform: Option<Vec<String>>,
 ) -> Result<Vec<napi::JsString<'env>>> {
+    let diagnostics = pkl_runtime::evaluation::SequenceDiagnostics::for_temurin_interpreter(
+        temurin_platform.as_deref(),
+    )
+    .map_err(error)?;
     let expressions = expressions.iter().map(source_text).collect::<Vec<_>>();
-    pkl_runtime::evaluation::scalar_expressions_source_with_options(
+    pkl_runtime::evaluation::scalar_sequence_with_diagnostics(
         source_text(&source),
         pkl_text(&uri),
         pkl_text(&module_name),
@@ -209,6 +214,8 @@ pub fn evaluate_language_sequence<'env>(
         pkl_runtime::evaluation::EvaluationOptions {
             power_assertions: power_assertions.unwrap_or(false),
         },
+        diagnostics,
+        |_, text| text,
     )
     .map_err(|text| text_error(env, text))?
     .into_iter()

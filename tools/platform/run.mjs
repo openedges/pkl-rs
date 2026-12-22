@@ -27,8 +27,13 @@ const cases = JSON.parse(manifestBytes).cases;
 if (!cases.length || new Set(cases.map(c => c.id)).size !== cases.length) throw new Error('empty or duplicate corpus');
 const encode = value => Buffer.from(value).toString('hex');
 const native = createRequire(import.meta.url)(resolve(napiArg));
+// Both adapters replay the same pinned Java interpreter capture.
+const classCycle = {
+  source: await readFile(new URL('../../compatibility/m2-class-lifecycle/super-mutual.pkl', import.meta.url), 'utf8'),
+  error: await readFile(new URL('../../tests/fixtures/m2-class-lifecycle-0332/super-mutual.stderr.bin', import.meta.url), 'utf8'),
+};
 const nodeLegacyUtf8Observations = [];
-const nodeChecks = await scenarios(native, {legacyUtf8Observations: nodeLegacyUtf8Observations});
+const nodeChecks = await scenarios(native, {classCycle, legacyUtf8Observations: nodeLegacyUtf8Observations});
 await writeFile(resolve(output, 'node-legacy-utf8-observations.json'), JSON.stringify(nodeLegacyUtf8Observations, null, 2) + '\n');
 const nodeOutputs = cases.map(c => encode(native.primitive(c.family, c.input)));
 await writeFile(resolve(output, 'node.stdout.bin'), nodeOutputs.join('\n') + '\n');
@@ -62,15 +67,15 @@ try {
   const page = await browser.newPage();
   page.on('pageerror', e => browserErrors.push(e.stack));
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  const result = await page.evaluate(async cases => {
+  const result = await page.evaluate(async ({cases, classCycle}) => {
     const api = await import('/pkl_wasm.js');
     await api.default();
     const { scenarios } = await import('/scenarios.mjs');
     const legacyUtf8Observations = [];
-    const checks = await scenarios(api, {legacyUtf8Observations});
+    const checks = await scenarios(api, {classCycle, legacyUtf8Observations});
     const encode = value => [...new TextEncoder().encode(value)].map(b => b.toString(16).padStart(2, '0')).join('');
     return { checks, legacyUtf8Observations, outputs: cases.map(c => encode(api.primitive(c.family, c.input))) };
-  }, cases);
+  }, {cases, classCycle});
   await writeFile(resolve(output, 'browser-legacy-utf8-observations.json'), JSON.stringify(result.legacyUtf8Observations, null, 2) + '\n');
   await writeFile(resolve(output, 'browser.stdout.bin'), result.outputs.join('\n') + '\n');
   await writeFile(resolve(output, 'browser-checks.json'), JSON.stringify(result.checks, null, 2) + '\n');

@@ -253,7 +253,7 @@
       "description": "Whole-language requirements, executable differential cases and unmapped cases",
       "manifest": "compatibility/m2-language.json",
       "milestone": "M2",
-      "sha256": "441d478971614cf8d433f6eac9050293f402548488cfe87c658d8460d829e288"
+      "sha256": "fe006e1ab432558f0cd8da2922fd3d5d27317bffe1c5fb489aad6b64d39fb5db"
     },
     {
       "bytes": 112055,
@@ -401,7 +401,7 @@
       "description": "Rust API, CLI, REPL, server, formatter and pkldoc cases",
       "manifest": "compatibility/m5-product-tools.json",
       "milestone": "M5",
-      "sha256": "0a043e5134550146c486e7fd4e2fe5bbc10cc99ae064a81de0c219da9ac4e415"
+      "sha256": "b92d5c00e50cddfb55d3236128eba789d793906e89ba4f3cf047a39882f1f45c"
     },
     {
       "bytes": 37227,
@@ -807,10 +807,10 @@
   "sources": {
     "benchmarks/m7_workloads.json": "90d13d0315aa2571fdc3bec2518949b55cb5d80a1b6f2dae21361f24cfefe57c",
     "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
-    "compatibility/m2-language.json": "441d478971614cf8d433f6eac9050293f402548488cfe87c658d8460d829e288",
+    "compatibility/m2-language.json": "fe006e1ab432558f0cd8da2922fd3d5d27317bffe1c5fb489aad6b64d39fb5db",
     "compatibility/m3-stdlib-output.json": "965ca884aa463eee9c0950d9c336f1656058df099f4f53f9ca55a0b4d5be8fbc",
     "compatibility/m4-io-packages.json": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01",
-    "compatibility/m5-product-tools.json": "0a043e5134550146c486e7fd4e2fe5bbc10cc99ae064a81de0c219da9ac4e415",
+    "compatibility/m5-product-tools.json": "b92d5c00e50cddfb55d3236128eba789d793906e89ba4f3cf047a39882f1f45c",
     "compatibility/m6-wasm-napi.json": "e6cac15a0b909104d2669e7a67ade2d5f36190b368bdf8014b0951563d3808c4",
     "compatibility/m7-mappings.json": "0761bae7b5992afb844ec14905a795f28ec6f878102899cf717c5787affef298",
     "oracle.lock.json": "25492932322c516614a4bf0eb01977e64c6b1ec9dfa9d1f6997fe979a094a0bd",

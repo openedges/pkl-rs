@@ -1810,6 +1810,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn module_export_survives_a_failed_query_with_a_keyword_local() {
+        for name in ["true", "false", "null"] {
+            let mut evaluator = EvaluatorBuilder::preconfigured()
+                .with_module_cache_dir(None)
+                .build()
+                .unwrap();
+            let source = ModuleSource::text(format!("local `{name}` = 11\nresult = `{name}`\n"));
+            for _ in 0..2 {
+                // Java exports the module directly, even after a synthetic query failed.
+                let error = evaluator
+                    .evaluate_expression_string(&source, "result")
+                    .unwrap_err();
+                assert_eq!(
+                    error.to_string(),
+                    "An unexpected error has occurred. Would you mind filing a bug report?"
+                );
+                let module = evaluator.evaluate(&source).unwrap();
+                assert_eq!(module.properties.get("result"), Some(&PklValue::Int(11)));
+            }
+        }
+    }
+
+    #[test]
     fn evaluate_test_accepts_locals_the_synthetic_module_cannot_parse() {
         let mut evaluator = EvaluatorBuilder::preconfigured()
             .with_module_cache_dir(None)

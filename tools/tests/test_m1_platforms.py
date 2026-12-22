@@ -33,6 +33,8 @@ class PlatformEvidenceTests(unittest.TestCase):
             root = Path(temporary)
             fixed = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
                      'tools/m1_platforms.py', 'tools/m1_semantics.py', 'tools/vendor_sources.py',
+                     'compatibility/m2-class-lifecycle/super-mutual.pkl',
+                     'tests/fixtures/m2-class-lifecycle-0332/super-mutual.stderr.bin',
                      'tools/java/M1SemanticsProbe.java', 'tests/fixtures/m1/semantics/cases.json',
                      'crates/pkl-runtime/Cargo.toml',
                      'crates/pkl-runtime/examples/semantics_probe.rs',
@@ -142,6 +144,7 @@ class PlatformEvidenceTests(unittest.TestCase):
             'm2-fixed-reference-declaration-metadata',
             'm2-fixed-property-diagnostics',
             'm2-class-publication-sequences',
+            'm2-interpreted-class-cycle',
             'm2-type-alias-values',
             'm2-function-type-metadata',
             'm2-generic-alias-diagnostics',

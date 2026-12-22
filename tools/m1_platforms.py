@@ -60,6 +60,7 @@ REQUIRED_SCENARIOS = {
     'm2-fixed-reference-declaration-metadata',
     'm2-fixed-property-diagnostics',
     'm2-class-publication-sequences',
+    'm2-interpreted-class-cycle',
     'm2-type-alias-values',
     'm2-function-type-metadata',
     'm2-generic-alias-diagnostics',
@@ -165,6 +166,8 @@ def source_paths(root=ROOT):
     paths = {root / name for name in ['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
              'tools/m1_platforms.py', 'tools/m1_semantics.py', 'tools/java/M1SemanticsProbe.java',
              'tests/fixtures/m1/semantics/cases.json', 'crates/pkl-runtime/Cargo.toml',
+             'compatibility/m2-class-lifecycle/super-mutual.pkl',
+             'tests/fixtures/m2-class-lifecycle-0332/super-mutual.stderr.bin',
              'crates/pkl-runtime/examples/semantics_probe.rs',
              'crates/pkl-runtime/src/stdlib/modules.txt']}
     suffixes = {'.rs', '.pkl', '.toml', '.mjs', '.json', '.bin', '.tsv'}
