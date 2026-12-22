@@ -456,7 +456,68 @@ fn class_cache_observations_match_java_across_sources_and_evaluators() {
 
 #[test]
 fn annotation_read_retains_class_during_reentry_and_after_failure() {
-    let src = include_str!("../../../tests/fixtures/m2-class-lifecycle-0332/input.pkl");
+    use pkl_runtime::{host::ReadFailure, resources::ReadResult};
+    let cases = [
+        (
+            Ok(ReadResult::Text("resource".into())),
+            include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/0.stderr.bin")
+                .as_slice(),
+        ),
+        (
+            Ok(ReadResult::Missing),
+            include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/missing.stderr.bin"),
+        ),
+        (
+            Err(ReadFailure::Io("reader failed".into())),
+            include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/io.stderr.bin"),
+        ),
+        (
+            Err(ReadFailure::UriSyntax {
+                reason: "invalid resource".into(),
+            }),
+            include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/uri.stderr.bin"),
+        ),
+        (
+            Err(ReadFailure::SecurityManagerException {
+                message: Some("read denied".into()),
+            }),
+            include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/security.stderr.bin"),
+        ),
+        (
+            Err(ReadFailure::ExternalReaderProcess {
+                message: Some("reader exited".into()),
+            }),
+            include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/external.stderr.bin"),
+        ),
+    ];
+    for (completion, expected) in cases {
+        check_annotation_read(
+            include_str!("../../../tests/fixtures/m2-class-lifecycle-0332/input.pkl"),
+            completion,
+            expected,
+            None,
+        );
+    }
+}
+
+#[test]
+fn failed_callback_query_preserves_suspended_class_validation() {
+    check_annotation_read(
+        include_str!("../../../tests/fixtures/m2-class-lifecycle-0332/reentry.pkl"),
+        Ok(pkl_runtime::resources::ReadResult::Text("resource".into())),
+        include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/reentry.0.stderr.bin"),
+        Some(include_bytes!(
+            "../../../tests/fixtures/m2-class-lifecycle-0332/reentry.inner.stderr.bin"
+        )),
+    );
+}
+
+fn check_annotation_read(
+    src: &str,
+    completion: Result<pkl_runtime::resources::ReadResult, pkl_runtime::host::ReadFailure>,
+    expected: &[u8],
+    inner_error: Option<&[u8]>,
+) {
     let uri = "file:///m2-platform.pkl";
     let mut p = SourceProbe::new_module_evaluator("compact", false, false, false).unwrap();
     p.evaluate_module_source(uri, Some(src), "trigger", 0, None)
@@ -473,12 +534,18 @@ fn annotation_read_retains_class_during_reentry_and_after_failure() {
         log.push_str(&format!("{label}={value}\n"));
         assert_eq!(p.poll(0, 1).unwrap().token.as_ref(), Some(&token));
     }
-    p.complete_read_text(&token, "resource".into(), 0).unwrap();
+    if let Some(error) = inner_error {
+        p.reenter_module_source(&token, uri, Some(src), "throw(\"inner\")", 0, None)
+            .unwrap();
+        assert_eq!(
+            settle(&mut p, &mut file_source).unwrap_err().as_bytes(),
+            error
+        );
+        assert_eq!(p.poll(0, 1).unwrap().token.as_ref(), Some(&token));
+    }
+    p.complete_read(&token, completion, 0).unwrap();
     let error = settle(&mut p, &mut file_source).unwrap_err();
-    assert_eq!(
-        error.as_bytes(),
-        include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/0.stderr.bin")
-    );
+    assert_eq!(error.as_bytes(), expected);
     log.push_str("attempt=0 calls=1\n");
     p.evaluate_module_source(uri, Some(src), "trigger", 0, None)
         .unwrap();

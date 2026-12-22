@@ -127,6 +127,22 @@ pub fn scalar_expressions_source_with_options(
     )
 }
 
+#[doc(hidden)]
+#[derive(Default)]
+pub struct SequenceDiagnostics {
+    pub platform: Option<crate::logging::PlatformMetadata>,
+    pub temurin_interpreter: bool,
+}
+
+impl From<Option<crate::logging::PlatformMetadata>> for SequenceDiagnostics {
+    fn from(platform: Option<crate::logging::PlatformMetadata>) -> Self {
+        Self {
+            platform,
+            ..Self::default()
+        }
+    }
+}
+
 /// Development probes retain the failure category before encoding the diagnostic.
 #[doc(hidden)]
 pub fn scalar_sequence_with_diagnostics<E>(
@@ -135,7 +151,7 @@ pub fn scalar_sequence_with_diagnostics<E>(
     name: PklString,
     expressions: &[SourceText],
     options: EvaluationOptions,
-    platform_metadata: Option<crate::logging::PlatformMetadata>,
+    diagnostics: impl Into<SequenceDiagnostics>,
     failure: impl Fn(bool, PklString) -> E,
 ) -> Result<Vec<Result<PklString, E>>, PklString> {
     let uri = &uri;
@@ -181,10 +197,11 @@ pub fn scalar_sequence_with_diagnostics<E>(
             },
         )
         .map_err(|error| runtime_error_text(source, uri, name, expression, error, None))?;
+    let diagnostics = diagnostics.into();
     let mut vm = Vm::with_context(
         program,
         crate::logging::EvaluationContext {
-            platform_metadata,
+            platform_metadata: diagnostics.platform,
             primary_source: Some(std::sync::Arc::new(crate::value::RuntimeSource {
                 text: source_text.into(),
                 uri: uri.into(),
@@ -193,6 +210,7 @@ pub fn scalar_sequence_with_diagnostics<E>(
             ..Default::default()
         },
     );
+    vm.temurin_interpreter = diagnostics.temurin_interpreter;
     vm.set_power_assertions(options.power_assertions);
     vm.start(entry, vec![])
         .map_err(|error| runtime_error_text(source, uri, name, expression, error, None))?;

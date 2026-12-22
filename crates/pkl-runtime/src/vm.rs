@@ -2477,13 +2477,9 @@ pub struct Vm {
     resources: BTreeMap<crate::host::resources::CacheKey, Option<Value>>,
     glob_list_threshold: u32,
     class_singletons: Arc<BTreeMap<usize, ObjectId>>,
-    class_init_frames: Vec<usize>,
-    pending_classes: std::collections::VecDeque<(
-        ObjectId,
-        Span,
-        Option<Arc<crate::value::RuntimeSource>>,
-        usize,
-    )>,
+    class_init_frames: Vec<(usize, usize)>,
+    pending_classes:
+        std::collections::VecDeque<(ObjectId, Span, Option<Arc<crate::value::RuntimeSource>>)>,
     builtin_classes: Arc<BTreeMap<classes::BuiltinClass, ObjectId>>,
     builtin_fast_classes: FastBuiltinClasses,
     alias_singletons: Arc<BTreeMap<usize, ObjectId>>,
@@ -2535,6 +2531,7 @@ pub struct Vm {
     fast_int_calls: Vec<(u32, u32)>,
     scratch_utf8: String,
     profiling_enabled: bool,
+    pub(crate) temurin_interpreter: bool,
     pub(crate) platform_metadata: Option<crate::logging::PlatformMetadata>,
     pub(crate) monotonic_clock: Option<crate::logging::MonotonicClock>,
     /// `-x` entries that validate the receiver's own locals first, as
@@ -2655,6 +2652,7 @@ impl Vm {
             fast_int_calls: Vec::new(),
             scratch_utf8: String::with_capacity(256),
             profiling_enabled: false,
+            temurin_interpreter: false,
             platform_metadata,
             monotonic_clock: None,
         }
@@ -4993,7 +4991,7 @@ impl Vm {
         roots.extend(
             self.pending_classes
                 .iter()
-                .map(|(id, _, _, _)| Value::Class(*id)),
+                .map(|(id, _, _)| Value::Class(*id)),
         );
         if self.declaration_roots_dirty
             || self.declaration_root_counts() != self.declaration_roots_lens
@@ -5257,6 +5255,76 @@ impl Vm {
         if let Some(run) = &frame.type_run {
             run.roots(roots);
         }
+    }
+
+    fn direct_alias(&self, frame: &Frame) -> Option<&PklString> {
+        match self.program.blocks[frame.block].as_slice() {
+            [
+                Instruction::GetProperty {
+                    name,
+                    owner_depth: 0,
+                    local: false,
+                },
+                Instruction::Return,
+            ] => Some(name),
+            _ => None,
+        }
+    }
+
+    // Temurin 21.0.13.1 macOS arm64 -Xint -Xss2m. Only plain module aliases
+    // have a measured cold lookup and a uniform cached dispatch cost.
+    #[cold]
+    fn project_property_cycle(&self, trace: &mut Vec<RuntimeFrame>) {
+        let [_, query, reads @ ..] = self.frames.as_slice() else {
+            return;
+        };
+        if !matches!(
+            self.program.blocks[query.block].as_slice(),
+            [
+                Instruction::PrepareModuleImports(_),
+                Instruction::GetImplicitProperty(_),
+                Instruction::ToString,
+                Instruction::Return
+            ]
+        ) || reads.len() > trace.len()
+        {
+            return;
+        }
+        let Some(last) = reads.last() else { return };
+        let (Some(name), Some(target)) = (self.direct_alias(last), &last.force) else {
+            return;
+        };
+        let mut width = 0;
+        for (index, frame) in reads.iter().enumerate() {
+            let Some(force) = &frame.force else { return };
+            if force.receiver != target.receiver
+                || force.owner != target.receiver
+                || force.entry
+                || force.method
+                || self.direct_alias(frame).is_none()
+            {
+                return;
+            }
+            if &force.name == name {
+                width = reads.len() - index;
+            }
+        }
+        if width == 0 {
+            return;
+        }
+        // Measured with single-property cycles at different stack sizes and
+        // forwarding depths. Never re-enter a guest expression to grow a trace.
+        const AVAILABLE: usize = 2 * 1024 * 1024 - 129_984;
+        const FIRST: usize = 1712;
+        const REPEAT: usize = 1376;
+        let extra = AVAILABLE.saturating_sub(reads.len() * FIRST) / REPEAT;
+        let frames = trace[..width].to_vec();
+        trace.splice(
+            ..0,
+            (0..extra)
+                .rev()
+                .map(|i| frames[width - 1 - i % width].clone()),
+        );
     }
 
     fn fail(&mut self, mut error: RuntimeError) {
@@ -5955,6 +6023,13 @@ impl Vm {
                     .frames
                     .extend(context.diagnostic_callers.iter().cloned());
             }
+        }
+        if self.temurin_interpreter
+            && error.kind == ErrorKind::Cycle
+            && catch_boundary.is_none()
+            && self.suspended.is_empty()
+        {
+            self.project_property_cycle(&mut error.frames);
         }
         if error.span.is_none() {
             error.span = error.frames.first().map(|frame| frame.span);
@@ -12200,26 +12275,36 @@ impl Vm {
         source: Option<Arc<crate::value::RuntimeSource>>,
     ) {
         let frame_index = self.frames.len().saturating_sub(1);
-        self.class_init_frames.push(frame_index);
+        self.class_init_frames
+            .push((self.suspended.len(), frame_index));
         self.pending_classes
-            .push_back((class_id, header_span, source, frame_index));
+            .push_back((class_id, header_span, source));
     }
 
     fn unwind_class_init_state(&mut self, cleanup_start: usize) {
-        self.class_init_frames.retain(|&idx| idx < cleanup_start);
-        self.pending_classes
-            .retain(|(_, _, _, idx)| *idx < cleanup_start);
+        // Frame indices restart on Host reentry. ClassNode clears the whole
+        // pending queue only when an exception escapes an initializer.
+        if self
+            .class_init_frames
+            .last()
+            .is_some_and(|&(context, index)| {
+                context == self.suspended.len() && index >= cleanup_start
+            })
+        {
+            self.class_init_frames.clear();
+            self.pending_classes.clear();
+        }
     }
 
     fn end_class_init(&mut self) -> Result<(), RuntimeError> {
+        // Keep the outer initializer active through onFullyInitialized.
+        if self.class_init_frames.len() == 1 {
+            while let Some((class_id, header_span, source)) = self.pending_classes.pop_front() {
+                self.check_abstract_methods(class_id, header_span, source)?;
+                self.check_method_overrides(class_id)?;
+            }
+        }
         self.class_init_frames.pop();
-        if !self.class_init_frames.is_empty() {
-            return Ok(());
-        }
-        while let Some((class_id, header_span, source, _)) = self.pending_classes.pop_front() {
-            self.check_abstract_methods(class_id, header_span, source)?;
-            self.check_method_overrides(class_id)?;
-        }
         Ok(())
     }
 
@@ -12297,18 +12382,28 @@ impl Vm {
             .take(100)
             .count();
         if depth < 100 {
-            let mut empty = None;
+            let mut empty_methods = Vec::new();
             for &id in cycle {
                 let prototype = self.heap.get_class(id)?.prototype;
-                let no_methods = !self.heap.get(prototype)?.members.iter().any(|m| m.method);
-                if empty.is_some_and(|previous| previous != no_methods) {
-                    empty = None;
-                    break;
-                }
-                empty = Some(no_methods);
+                empty_methods.push(!self.heap.get(prototype)?.members.iter().any(|m| m.method));
             }
+            let interpreted_depth = match self.frames.as_slice() {
+                [aliases @ .., query, class]
+                    if self.temurin_interpreter
+                        && self.suspended.is_empty()
+                        && aliases.iter().all(|f| self.direct_alias(f).is_some())
+                        && matches!(self.program.blocks[query.block].as_slice(), [
+                        Instruction::GetProperty {name: a, ..}, Instruction::GetProperty {name: b, ..},
+                        Instruction::Equal, Instruction::Return
+                    ] if a == b && class.force.as_ref().is_some_and(|force| force.name == *a)) =>
+                {
+                    Some(aliases.len())
+                }
+                _ => None,
+            };
             let operation = ForeignOperation::ClassMethodStackOverflow {
-                empty_methods: empty,
+                empty_methods,
+                interpreted_depth,
             };
             error.foreign_exception = Some(Arc::new(ForeignExceptionProvenance::new(operation)));
         }

@@ -1,0 +1,16 @@
+–– Pkl Error ––
+Resource URI `life:class` has invalid syntax.
+
+1 | @Deprecated { ...(read("life:class")) }
+                      ^^^^^^^^^^^^^^^^^^
+at m2-platform#Child (file:///m2-platform.pkl)
+
+invalid resource
+
+3 | trigger = Child == Child
+              ^^^^^
+at m2-platform#trigger (file:///m2-platform.pkl)
+
+1 | trigger
+    ^^^^^^^
+at  (repl:text)

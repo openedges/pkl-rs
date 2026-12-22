@@ -83,11 +83,13 @@ def expression_arguments(source, expression, power_assertions=False):
     return [str(source), expression, *(['--power-assertions'] if power_assertions else [])]
 
 
-def java_case_command(metadata, binary, identifier, source, expression, power_assertions=False):
+def java_case_command(metadata, binary, identifier, source, expression, power_assertions=False, *, interpreted=True):
     output = binary.parent.parent
     outcome = output / 'cases' / identifier / 'java.outcome.bin'
     base = list(metadata['command'][:-1])
     base[-1] += os.pathsep + str(binary.parent / 'java')
+    if interpreted:
+        base[1:1] = oracle.M2_STACK_OPTIONS
     base.insert(1, '-Dpkl.m2.outcome=' + str(outcome))
     return [*base, 'M2LanguageProbe', *expression_arguments(source, expression, power_assertions)]
 
@@ -169,18 +171,28 @@ def acquire_case(case, output, metadata, frozen):
     java_version = metadata.get('jdk', {}).get('properties', {}).get('java.version')
     rust_env = ({**metadata['environment'], 'PKL_ORACLE_JAVA_VERSION': java_version}
                 if java_version else metadata['environment'])
-    rust = capture([str(frozen), *arguments], directory, 'rust', rust_env)
+    rust = capture([str(frozen), *oracle.m2_stack_candidate_options(metadata), *arguments], directory, 'rust', rust_env)
     outcome = status(case, java, rust, *((directory / f'{name}.{channel}.bin').read_bytes()
                                          for name in ('java', 'rust') for channel in ('stdout', 'stderr')),
                      (directory / 'java.outcome.bin').read_bytes())
     result = dict(id=case['id'], status=outcome, java=java, rust=rust)
-    if case['id'] == 'error-remainder-zero':
+    if case['id'] in ('error-remainder-zero', 'error-cycle'):
         repeated = directory / 'java-repeat'
         repeated.mkdir()
         result['java_repeat'] = capture_java(metadata, frozen, case['id'] + '/java-repeat',
                                              source, case['expression'], repeated,
                                              case.get('power_assertions', False))
+        if case['id'] == 'error-cycle' and not repeat_is_stable(directory, result):
+            result['status'] = 'oracle-error'
     return result
+
+
+def repeat_is_stable(folder, row):
+    first, second = row['java'], row['java_repeat']
+    return (not first['timed_out'] and not second['timed_out'] and first['exit_code'] == second['exit_code']
+            and all((folder / f'java.{name}.bin').read_bytes() ==
+                    (folder / 'java-repeat' / f'java.{name}.bin').read_bytes()
+                    for name in ('stdout', 'stderr', 'outcome')))
 
 
 def acquire_cases(selected, output, metadata, frozen, workers=1):
@@ -395,11 +407,12 @@ def execute(output: Path, candidate: Path | None, workers=1, *, adapters=None,
     results = [by_id[row['id']] for row in selected]
     relation_manifest = dict(manifest, cases=scalars)
     relations = check_relations(relation_manifest, output)
-    report = dict(schema_version=7 if retained else 6 if (historical or cli_historical or package_project) else 5 if modules else 4 if classpath else 3, scope=manifest['comparison_boundary'],
+    report = dict(schema_version=8 if scalars else 7 if retained else 6 if (historical or cli_historical or package_project) else 5 if modules else 4 if classpath else 3, scope=manifest['comparison_boundary'],
                   module_scope=manifest.get('module_comparison_boundary'),
                   inventory_counts=manifest['counts'], selected_count=len(selected),
                   selection=selection,
                   execution=dict(workers=workers), oracle=metadata,
+                  scalar_jvm_options=list(oracle.M2_STACK_OPTIONS) if scalars else [],
                   candidate=bindings.get('language_probe'), module_candidate=bindings.get('module_eval_probe'),
                   classpath_candidate=bindings.get('jvm_snippet_probe'), classpath_eval=classpath_context,
                   module_eval=module_context, historical_eval=historical_context,
@@ -551,6 +564,11 @@ def check_report(directory: Path):
     selected = {row['id']: row for row in selected_cases(manifest, adapters)}
     if not selected:
         raise ValueError('empty executable adapter selection')
+    interpreted = report.get('schema_version') == 8
+    if interpreted and not any(row['adapter'] == 'language-api-string' for row in selected.values()):
+        raise ValueError('interpreter profile without a scalar selection')
+    if report.get('scalar_jvm_options', []) != (list(oracle.M2_STACK_OPTIONS) if interpreted else []):
+        raise ValueError('unexpected scalar Java execution profile')
     has_modules = any(row['adapter'] == m2_module_eval.ADAPTER for row in selected.values())
     has_classpath = any(row['adapter'] == m2_jvm_classpath.ADAPTER for row in selected.values())
     has_historical = any(row['adapter'] == m2_historical.ADAPTER for row in selected.values())
@@ -559,20 +577,20 @@ def check_report(directory: Path):
     retained = [row for row in selected.values() if row['adapter'] == m2_selected_regressions.ADAPTER]
     if retained:
         expected_profile = m2_selected_regressions.SOURCE_PROFILE if len(retained) == len(selected) else None
-        if (report.get('schema_version') != 7 or source_profile != expected_profile
+        if (report.get('schema_version') not in (7, 8) or source_profile != expected_profile
                 or report.get('source_dependency_closure_established') is not False):
             raise ValueError('selected original schema/source profile differs')
     elif report.get('schema_version') == 7 or report.get('selected_regression_eval') is not None or source_profile is not None:
         raise ValueError('unselected original regression context/source profile')
-    if has_historical and report.get('schema_version') not in (6, 7):
+    if has_historical and report.get('schema_version') not in (6, 7, 8):
         raise ValueError('historical adapter requires explicit schema6 context')
     if not has_historical and report.get('historical_eval') is not None:
         raise ValueError('unselected historical context')
-    if has_cli_historical and report.get('schema_version') not in (6, 7):
+    if has_cli_historical and report.get('schema_version') not in (6, 7, 8):
         raise ValueError('historical CLI adapter requires explicit schema6 context')
     if not has_cli_historical and report.get('historical_cli_eval') is not None:
         raise ValueError('unselected historical CLI context')
-    if has_package_project and report.get('schema_version') not in (6, 7):
+    if has_package_project and report.get('schema_version') not in (6, 7, 8):
         raise ValueError('package-project adapter requires explicit schema6 context')
     if not has_package_project and report.get('package_project_eval') is not None:
         raise ValueError('unselected package project context')
@@ -580,12 +598,12 @@ def check_report(directory: Path):
                             or (directory / 'module-workspace-profile.json').exists()
                             or report.get('schema_version') == 5):
         raise ValueError('unselected module workspace context or profile')
-    if has_modules and (type(report.get('schema_version')) is not int or report['schema_version'] not in (3, 4, 5, 6, 7)):
+    if has_modules and (type(report.get('schema_version')) is not int or report['schema_version'] not in (3, 4, 5, 6, 7, 8)):
         raise ValueError('module-eval requires the current report schema')
     if (has_modules and 'tools/m2_workspace.py' in report['source_sha256']
-            and report.get('schema_version') not in (5, 6, 7)):
+            and report.get('schema_version') not in (5, 6, 7, 8)):
         raise ValueError('captured workspace-profile tooling requires report schema 5')
-    if has_classpath and report.get('schema_version') not in (4, 5, 6, 7):
+    if has_classpath and report.get('schema_version') not in (4, 5, 6, 7, 8):
         raise ValueError('JVM-classpath requires the bound child report schema')
     if report.get('schema_version', 2) >= 3:
         selection = report.get('selection')
@@ -614,7 +632,7 @@ def check_report(directory: Path):
             raise ValueError('module-eval staged input provenance differs')
         corpus_path = directory / 'sources/compatibility/corpus.json'
         # Schema6 adds historical context and inherits the original schema5 module-profile safeguards.
-        profiled_module_schema = report['schema_version'] in (5, 6, 7)
+        profiled_module_schema = report['schema_version'] in (5, 6, 7, 8)
         if (profiled_module_schema
                 and oracle.sha256(corpus_path) != manifest.get('sources', {}).get('compatibility/corpus.json')):
             raise ValueError('module-eval corpus differs from the authoritative manifest pin')
@@ -706,31 +724,35 @@ def check_report(directory: Path):
                                              case.get('power_assertions', False))
             if process['command'][-len(arguments):] != arguments:
                 raise ValueError('oracle/candidate input URI, expression or power assertion mode differs: ' + row['id'])
-            if runtime == 'rust' and process['command'][1:] != arguments:
+            options = oracle.m2_stack_candidate_options(report['oracle']) if interpreted else []
+            if runtime == 'rust' and process['command'][1:] != [*options, *arguments]:
                 raise ValueError('candidate command adds unrecorded evaluation options: ' + row['id'])
             for channel in ('stdout', 'stderr'):
                 if oracle.sha256(folder / f'{runtime}.{channel}.bin') != process[channel + '_sha256']:
                     raise ValueError('process raw hash differs: ' + row['id'])
         if row['java']['command'] != java_case_command(report['oracle'], Path(row['rust']['command'][0]),
-                case['id'], ROOT / case['input'], case['expression'], case.get('power_assertions', False)):
+                case['id'], ROOT / case['input'], case['expression'], case.get('power_assertions', False),
+                interpreted=interpreted):
             raise ValueError('case Java command changes pinned oracle options/classpath')
         if oracle.sha256(folder / 'java.outcome.bin') != row['java']['outcome_sha256']:
             raise ValueError('oracle outcome sidecar differs')
-        if row['id'] == 'error-remainder-zero':
+        if row['id'] == 'error-remainder-zero' or (interpreted and row['id'] == 'error-cycle'):
             repeated = folder / 'java-repeat'
             process = json.loads((repeated / 'java.process.json').read_bytes())
             if process != row.get('java_repeat'):
-                raise ValueError('independent remainder Java capture metadata differs')
+                raise ValueError('independent repeat Java capture metadata differs')
             if process['command'] != java_case_command(report['oracle'], Path(row['rust']['command'][0]),
                     case['id'] + '/java-repeat', ROOT / case['input'], case['expression'],
-                    case.get('power_assertions', False)):
-                raise ValueError('independent remainder Java command differs')
+                    case.get('power_assertions', False), interpreted=interpreted):
+                raise ValueError('independent repeat Java command differs')
             for channel in ('stdout', 'stderr', 'outcome'):
                 if oracle.sha256(repeated / f'java.{channel}.bin') != process[channel + '_sha256']:
-                    raise ValueError('independent remainder Java raw capture differs')
+                    raise ValueError('independent repeat Java raw capture differs')
         outcome = status(case, row['java'], row['rust'], *((folder / f'{name}.{channel}.bin').read_bytes()
                                     for name in ('java', 'rust') for channel in ('stdout', 'stderr')),
                          (folder / 'java.outcome.bin').read_bytes())
+        if interpreted and row['id'] == 'error-cycle' and not repeat_is_stable(folder, row):
+            outcome = 'oracle-error'
         if row['status'] != outcome:
             raise ValueError('raw comparison status differs: ' + row['id'])
     relation_manifest = dict(manifest, cases=[row for row in selected.values() if row['adapter'] == 'language-api-string'])
@@ -799,7 +821,7 @@ def development_passes(report, directory: Path):
             if not remainder_development_exception(row, directory):
                 return False
             continue
-        if row['id'] != 'error-cycle' or row['status'] not in ('oracle-error', 'mismatch'):
+        if report.get('schema_version') == 8 or row['id'] != 'error-cycle' or row['status'] not in ('oracle-error', 'mismatch'):
             return False
         folder = directory / 'cases/error-cycle'
         if (folder / 'input.pkl').read_bytes() != b'a = b\nb = a\nresult = a\n':
@@ -887,6 +909,8 @@ def main():
     print(json.dumps(dict(selected=report['status_counts'], full_gate_failures=len(report['full_gate_failures'])), sort_keys=True))
     if args.verify_report or args.record_only:
         return 0
+    if report.get('candidate') and report.get('schema_version') != 8:
+        raise ValueError('historical scalar evidence requires its captured verifier or --verify-report')
     if args.verify_development:
         return int(not development_passes(report, args.verify_development.resolve()))
     return int(not subset_passes(report) or bool(args.verify_full and not full_gate_passes(report)))

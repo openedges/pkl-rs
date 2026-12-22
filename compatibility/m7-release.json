@@ -253,7 +253,7 @@
       "description": "Whole-language requirements, executable differential cases and unmapped cases",
       "manifest": "compatibility/m2-language.json",
       "milestone": "M2",
-      "sha256": "081ea8a6ded47f91968e0b4735974533c768c83274a044e5cb0948653ff24b10"
+      "sha256": "441d478971614cf8d433f6eac9050293f402548488cfe87c658d8460d829e288"
     },
     {
       "bytes": 112055,
@@ -477,7 +477,7 @@
       "implementation_links": [
         {
           "path": "tools/oracle.py",
-          "sha256": "88ee581fe1f4dffe3e88d03bf45f0523a784cd18c8127ba3ef2e54f725360705",
+          "sha256": "75d7e31e4d3b7156b1c8e41a8d5b8affdc9767abe46470fb97db36c7a001e334",
           "symbol": "ensure_native_image_oracle"
         },
         {
@@ -517,7 +517,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/base_snapshot.rs",
-          "sha256": "b45bbca82d281171709c154276594a43c2c33327185e71fe2453f6781e5fb2c6",
+          "sha256": "6164608187b9a68eb30db6974822148dbcf2a0e7ce2eaa6c27b935ab5a9c764e",
           "symbol": "BaseSnapshot"
         }
       ],
@@ -807,7 +807,7 @@
   "sources": {
     "benchmarks/m7_workloads.json": "90d13d0315aa2571fdc3bec2518949b55cb5d80a1b6f2dae21361f24cfefe57c",
     "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
-    "compatibility/m2-language.json": "081ea8a6ded47f91968e0b4735974533c768c83274a044e5cb0948653ff24b10",
+    "compatibility/m2-language.json": "441d478971614cf8d433f6eac9050293f402548488cfe87c658d8460d829e288",
     "compatibility/m3-stdlib-output.json": "965ca884aa463eee9c0950d9c336f1656058df099f4f53f9ca55a0b4d5be8fbc",
     "compatibility/m4-io-packages.json": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01",
     "compatibility/m5-product-tools.json": "0a043e5134550146c486e7fd4e2fe5bbc10cc99ae064a81de0c219da9ac4e415",
@@ -819,7 +819,7 @@
     "tools/m7_benchmark.py": "fdb7de5cd9490d2754df3c81afc11f80d713d3a0a07c390b45795441c8ac13f7",
     "tools/m7_fuzz.py": "860941a3610979f20169810b62ed0ace23555d04a407c608efbda9e4c537bf80",
     "tools/m7_memory_soak.py": "710fa31272003db0b92b4daa2cfb86f2a08a2e3bf570b4558e0ee590e63a984a",
-    "tools/oracle.py": "88ee581fe1f4dffe3e88d03bf45f0523a784cd18c8127ba3ef2e54f725360705"
+    "tools/oracle.py": "75d7e31e4d3b7156b1c8e41a8d5b8affdc9767abe46470fb97db36c7a001e334"
   },
   "target_ratios": {
     "execution_time_max": 1.0,

@@ -1,0 +1,4 @@
+abstract class Parent { abstract function required(): Int }
+@Deprecated { when (read("life:class") == "resource") { message = "ok" } }
+class Child extends Parent { value = 1 }
+trigger = Child == Child

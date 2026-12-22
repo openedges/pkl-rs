@@ -17,6 +17,19 @@ import urllib.request
 import zipfile
 
 
+# Stack overflow diagnostics expose JIT decisions and thread stack size. Only
+# M2 expression and ordered class probes use this profile, never benchmarks.
+M2_STACK_OPTIONS = ("-Xint", "-Xss2m", "-XX:MaxJavaStackTraceDepth=1024")
+
+
+def m2_stack_candidate_options(metadata):
+    props = metadata.get("jdk", {}).get("properties", {})
+    if (props.get("os.name"), props.get("os.arch"), props.get("java.runtime.version")) == (
+            "Mac OS X", "aarch64", "21.0.13.1+2-LTS"):
+        return ["--temurin-xint"]
+    return []
+
+
 class OracleError(RuntimeError):
     """The requested pinned oracle cannot be verified."""
 

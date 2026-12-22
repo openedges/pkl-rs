@@ -29,8 +29,9 @@ pub enum ForeignOperation {
     },
     ConstLambdaNullPointer,
     ClassMethodStackOverflow {
-        /// Mixed cycles can exhaust the JVM stack at different method lookups.
-        empty_methods: Option<bool>,
+        /// Method table state in superclass traversal order.
+        empty_methods: Vec<bool>,
+        interpreted_depth: Option<usize>,
     },
     MissingModifierToken,
     SyntheticModuleParse(PklString),
@@ -440,12 +441,10 @@ impl ForeignExceptionProvenance {
             ForeignOperation::ConstLambdaNullPointer
             | ForeignOperation::MissingModifierToken
             | ForeignOperation::SyntheticModuleParse(_) => Vec::new(),
-            ForeignOperation::ClassMethodStackOverflow { empty_methods } => {
-                // A mixed cycle has no stable deepest dispatch. Keep the cause without guessed frames.
-                empty_methods
-                    .map(class_method_overflow_frames)
-                    .unwrap_or_default()
-            }
+            ForeignOperation::ClassMethodStackOverflow {
+                empty_methods,
+                interpreted_depth,
+            } => class_method_overflow_frames(empty_methods, *interpreted_depth),
             ForeignOperation::KeyValueHolderTypeVisitor { is_set } => {
                 let mut v = vec![
                     java_frame(
@@ -651,10 +650,32 @@ impl ForeignExceptionProvenance {
 
 // Temurin 21 bounds Throwable traces at MaxJavaStackTraceDepth. The two uniform
 // paths recurse through VmClass.java:823 and either :873 or :878.
-fn class_method_overflow_frames(empty: bool) -> Vec<JavaStackTraceElement> {
+fn class_method_overflow_frames(
+    empty: &[bool],
+    depth: Option<usize>,
+) -> Vec<JavaStackTraceElement> {
     const TRACE_LIMIT: usize = 1024;
+    if empty.is_empty() || (depth.is_none() && !empty.iter().all(|&v| v == empty[0])) {
+        // Without a stable dispatch depth, a mixed cycle has no known first caller.
+        return Vec::new();
+    }
     let class = "org.pkl.core.runtime.VmClass";
     let mut frames = Vec::with_capacity(TRACE_LIMIT);
+    let mut calls = TRACE_LIMIT;
+    if let Some(depth) = depth {
+        // Measured on the same interpreter as project_property_cycle. A
+        // getAllMethods/collectAllMethods pair occupies 288 stack bytes.
+        let available = (2 * 1024 * 1024usize - 126_416).saturating_sub(depth * 1712);
+        calls = available / 288;
+        let remaining = available % 288;
+        let map = "org.graalvm.collections.EconomicMapImpl";
+        if remaining >= 160 {
+            frames.push(java_frame(map, "size", "EconomicMapImpl.java", 640));
+        }
+        if remaining >= 48 {
+            frames.push(java_frame(map, "isEmpty", "EconomicMapImpl.java", 776));
+        }
+    }
     frames.push(java_frame(
         "org.pkl.core.util.EconomicMaps",
         "isEmpty",
@@ -662,17 +683,19 @@ fn class_method_overflow_frames(empty: bool) -> Vec<JavaStackTraceElement> {
         108,
     ));
     frames.push(java_frame(class, "collectAllMethods", "VmClass.java", 872));
-    let caller = if empty { 873 } else { 878 };
-    let recursion = [
-        java_frame(class, "getAllMethods", "VmClass.java", 823),
-        java_frame(class, "collectAllMethods", "VmClass.java", caller),
-    ];
-    frames.extend(
-        recursion
-            .into_iter()
-            .cycle()
-            .take(TRACE_LIMIT - frames.len()),
-    );
+    let get = java_frame(class, "getAllMethods", "VmClass.java", 823);
+    let collect =
+        [878, 873].map(|line| java_frame(class, "collectAllMethods", "VmClass.java", line));
+    for i in (0..calls).rev() {
+        frames.push(get.clone());
+        if frames.len() == TRACE_LIMIT {
+            break;
+        }
+        frames.push(collect[usize::from(empty[i % empty.len()])].clone());
+        if frames.len() == TRACE_LIMIT {
+            break;
+        }
+    }
     frames
 }
 

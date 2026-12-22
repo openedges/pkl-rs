@@ -390,7 +390,7 @@ class EvidenceTests(unittest.TestCase):
         (self.directory / 'artifacts/language_probe').write_bytes(b'binary')
         processes = {}
         for runtime in ('java', 'rust'):
-            command = [str(self.directory / 'artifacts/language_probe'), str(m2_language.ROOT / selected['input']), 'result'] if runtime == 'rust' else m2_language.java_case_command(dict(command=['java', '-cp', 'jar', 'org.pkl.cli.Main']), self.directory / 'artifacts/language_probe', 'one', m2_language.ROOT / selected['input'], 'result')
+            command = [str(self.directory / 'artifacts/language_probe'), str(m2_language.ROOT / selected['input']), 'result'] if runtime == 'rust' else m2_language.java_case_command(dict(command=['java', '-cp', 'jar', 'org.pkl.cli.Main']), self.directory / 'artifacts/language_probe', 'one', m2_language.ROOT / selected['input'], 'result', interpreted=False)
             row = dict(command=command, exit_code=0, timed_out=False)
             for channel, data in [('stdout', b'42'), ('stderr', b'')]:
                 (self.case / f'{runtime}.{channel}.bin').write_bytes(data)
@@ -500,6 +500,50 @@ class EvidenceTests(unittest.TestCase):
                 m2_language.check_report(self.directory)
             row['command'].append('--power-assertions')
             (self.case / f'{runtime}.process.json').write_bytes(m2_manifest.encoded(row))
+
+    def test_stack_profile_rejects_jit_or_missing_rust_option_even_after_rehash(self):
+        selection = dict(adapters=['language-api-string'], case_ids=['one'])
+        (self.directory / 'selection.json').write_bytes(m2_manifest.encoded(selection))
+        options = ['-Xint', '-Xss2m', '-XX:MaxJavaStackTraceDepth=1024']
+        self.report.update(schema_version=8, selection=selection, scalar_jvm_options=options)
+        self.report['oracle']['jdk'] = dict(properties={'os.name': 'Mac OS X', 'os.arch': 'aarch64',
+                                                       'java.runtime.version': '21.0.13.1+2-LTS'})
+        row = self.report['results'][0]
+        row['java']['command'][2:2] = options
+        row['rust']['command'].insert(1, '--temurin-xint')
+
+        def save_processes():
+            for runtime in ('java', 'rust'):
+                (self.case / f'{runtime}.process.json').write_bytes(m2_manifest.encoded(row[runtime]))
+            self.refresh()
+
+        save_processes()
+        m2_language.check_report(self.directory)
+        for runtime, flag in [('java', option) for option in options] + [('rust', '--temurin-xint')]:
+            command = row[runtime]['command']
+            index = command.index(flag)
+            command.pop(index)
+            save_processes()
+            with self.assertRaises(ValueError):
+                m2_language.check_report(self.directory)
+            command.insert(index, flag)
+
+    def test_cycle_repeat_preserves_all_channels_and_timeout(self):
+        row = self.report['results'][0]
+        row['java_repeat'] = row['java'].copy()
+        repeat = self.case / 'java-repeat'
+        repeat.mkdir()
+        for channel in ('stdout', 'stderr', 'outcome'):
+            name = f'java.{channel}.bin'
+            (repeat / name).write_bytes((self.case / name).read_bytes())
+        self.assertTrue(m2_language.repeat_is_stable(self.case, row))
+        for path in repeat.iterdir():
+            raw = path.read_bytes()
+            path.write_bytes(raw + b' ')
+            self.assertFalse(m2_language.repeat_is_stable(self.case, row))
+            path.write_bytes(raw)
+        row['java_repeat']['timed_out'] = True
+        self.assertFalse(m2_language.repeat_is_stable(self.case, row))
 
     def test_default_candidate_cannot_inject_power_assertions_before_source(self):
         row = self.report['results'][0]['rust']

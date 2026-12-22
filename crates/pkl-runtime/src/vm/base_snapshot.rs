@@ -178,6 +178,7 @@ impl Vm {
             fast_int_calls: Vec::new(),
             scratch_utf8: String::new(),
             profiling_enabled: false,
+            temurin_interpreter: false,
             platform_metadata,
             monotonic_clock: None,
         }

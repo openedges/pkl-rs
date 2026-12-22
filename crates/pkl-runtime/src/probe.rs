@@ -1322,6 +1322,11 @@ impl SourceProbe {
     pub fn set_glob_test_mode(&mut self, enabled: bool) -> Result<(), RuntimeError> {
         self.session.set_glob_test_mode(enabled)
     }
+    /// Development-only diagnostic comparison with Temurin 21 on macOS arm64.
+    #[doc(hidden)]
+    pub fn use_temurin_interpreter_stack(&mut self) {
+        self.session.vm_mut().temurin_interpreter = true;
+    }
     pub fn set_platform_metadata(&mut self, metadata: Option<crate::logging::PlatformMetadata>) {
         self.session.set_platform_metadata(metadata);
     }

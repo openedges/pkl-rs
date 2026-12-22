@@ -235,14 +235,15 @@ class ClassLifecycleEvidenceTests(unittest.TestCase):
             javac[name] = {'path': str(path), 'bytes': 0, 'sha256': tool.oracle.sha256(path)}
         (javac_dir / 'result.json').write_text(json.dumps(javac))
         manifest = tool.manifest_at(self.root / 'sources')
-        report = {'schema': tool.REPORT_SCHEMA, 'acquisition_error': None, 'languages': ['java'], 'sources': sources,
+        report = {'schema': tool.REPORT_SCHEMA, 'jvm_options': ['-Xint', '-Xss2m', '-XX:MaxJavaStackTraceDepth=1024'],
+                  'acquisition_error': None, 'languages': ['java'], 'sources': sources,
                   'artifacts': [{'path': artifact.relative_to(self.root).as_posix(), 'bytes': artifact.stat().st_size, 'sha256': tool.oracle.sha256(artifact)}],
                   'source_stability_before_execution': True, 'source_stability_after_execution': True,
                   'repetitions': tool.REPETITIONS, 'oracle': metadata, 'compatibility_complete': False,
                   'comparison_channels': tool.CHANNELS, 'workspace': '/workspace',
                   'output_directory': str(self.root), 'javac': javac, 'cases': [], 'unexecuted_groups': manifest['unexecuted_groups']}
         cp = metadata['command'].index('-cp')
-        prefix = metadata['command'][:cp] + ['-cp', str(classes) + tool.os.pathsep + metadata['artifact'], 'M2ClassLifecycleProbe']
+        prefix = [metadata['java'], *report['jvm_options'], *metadata['command'][1:cp]] + ['-cp', str(classes) + tool.os.pathsep + metadata['artifact'], 'M2ClassLifecycleProbe']
         for spec in manifest['sequences']:
             calls = (self.root / 'sources' / tool.FIXTURES / spec['expressions']).read_text().splitlines()
             for repetition in range(tool.REPETITIONS):
@@ -281,6 +282,16 @@ class ClassLifecycleEvidenceTests(unittest.TestCase):
         report['evidence_sha256'] = tool.inventory(self.root)
         (self.root / 'report.json').write_text(json.dumps(report))
         with self.assertRaisesRegex(ValueError, 'execution conditions'):
+            tool.check_report(self.root)
+
+    def test_rehashed_command_cannot_restore_default_jit(self):
+        report = self.report_fixture()
+        case = report['cases'][0]
+        case['java']['command'].remove('-Xint')
+        (self.root / case['directory'] / 'java/result.json').write_text(json.dumps(case['java']))
+        report['evidence_sha256'] = tool.inventory(self.root)
+        (self.root / 'report.json').write_text(json.dumps(report))
+        with self.assertRaisesRegex(ValueError, 'unexpected lifecycle command'):
             tool.check_report(self.root)
 
     def test_complete_report_verifies_after_relocation(self):

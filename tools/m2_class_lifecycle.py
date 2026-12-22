@@ -15,7 +15,7 @@ import oracle
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path('compatibility/m2-class-lifecycle')
 REPETITIONS = 2
-REPORT_SCHEMA = 3
+REPORT_SCHEMA = 4
 LEGACY_CHANNELS = ['status', 'stdout', 'stderr']
 CHANNELS = [*LEGACY_CHANNELS, 'error-class']
 
@@ -25,7 +25,15 @@ def candidate_command(binary, metadata, schema=REPORT_SCHEMA):
         return [str(binary)]
     props = metadata['jdk']['properties']
     os_name = 'macOS' if props['os.name'] == 'Mac OS X' else props['os.name']
-    return [str(binary), os_name, props['os.version'], props['os.arch'], props['java.version']]
+    options = oracle.m2_stack_candidate_options(metadata) if schema >= 4 else []
+    return [str(binary), *options, os_name, props['os.version'], props['os.arch'], props['java.version']]
+
+
+def java_command(metadata, classes, schema):
+    base = metadata['command']
+    options = oracle.M2_STACK_OPTIONS if schema >= 4 else ()
+    return [base[0], *options, *base[1:base.index('-cp')], '-cp',
+            os.pathsep.join((str(classes), metadata['artifact'])), 'M2ClassLifecycleProbe']
 
 
 def source_paths(root=ROOT, java_only=False):
@@ -148,8 +156,11 @@ def check_report(directory):
     report = json.loads((directory / 'report.json').read_bytes())
     if report.get('schema') == 1:
         raise ValueError('legacy lifecycle schema 1: use its captured verifier; Rust captures did not include .cargo/config.toml')
-    if report.get('schema') not in (2, REPORT_SCHEMA) or report.get('acquisition_error'):
+    if report.get('schema') not in (2, 3, REPORT_SCHEMA) or report.get('acquisition_error'):
         raise ValueError('failed or unsupported lifecycle acquisition report')
+    expected_options = list(oracle.M2_STACK_OPTIONS) if report['schema'] >= 4 else []
+    if report.get('jvm_options', []) != expected_options:
+        raise ValueError('unexpected lifecycle Java execution profile')
     if report.get('languages') not in (['java'], ['java', 'rust']):
         raise ValueError('unknown lifecycle languages')
     if not report.get('source_stability_before_execution') or not report.get('source_stability_after_execution'):
@@ -227,8 +238,7 @@ def check_report(directory):
             raise ValueError('candidate build/copy identity mismatch')
     if {r['path'] for r in report['artifacts']} != artifact_paths or len(report['artifacts']) != len(artifact_paths):
         raise ValueError('missing/duplicate artifact identities')
-    cp = metadata['command'].index('-cp')
-    prefix = [*metadata['command'][:cp], '-cp', os.pathsep.join((str(classes), metadata['artifact'])), 'M2ClassLifecycleProbe']
+    prefix = java_command(metadata, classes, report['schema'])
     expected = [(r, repetition) for r in manifest['sequences'] for repetition in range(REPETITIONS)]
     if [(r['id'], r['repetition']) for r in report['cases']] != [(r['id'], n) for r, n in expected]:
         raise ValueError('missing, duplicate or reordered sequence executions')
@@ -258,7 +268,7 @@ def checked(result):
 def execute(output, java_only=False):
     output.mkdir(parents=True, exist_ok=False)
     languages = ['java'] if java_only else ['java', 'rust']
-    report = {'schema': REPORT_SCHEMA, 'timestamp_utc': datetime.now(timezone.utc).isoformat(),
+    report = {'schema': REPORT_SCHEMA, 'jvm_options': list(oracle.M2_STACK_OPTIONS), 'timestamp_utc': datetime.now(timezone.utc).isoformat(),
               'scope': 'bounded ordered class/type-alias declaration publication calls; separate from M2 single-expression inventory',
               'languages': languages, 'workspace': str(ROOT), 'output_directory': str(output), 'repetitions': REPETITIONS, 'cases': [], 'sources': [], 'artifacts': [],
               'compatibility_complete': False, 'acquisition_error': None,
@@ -302,8 +312,7 @@ def execute(output, java_only=False):
         report['source_stability_before_execution'] = stable()
         if not stable():
             raise ValueError('sources changed during build; preserve evidence and rerun')
-        cp = metadata['command'].index('-cp')
-        prefix = [*metadata['command'][:cp], '-cp', os.pathsep.join((str(classes), metadata['artifact'])), 'M2ClassLifecycleProbe']
+        prefix = java_command(metadata, classes, REPORT_SCHEMA)
         for spec in manifest['sequences']:
             source = output / 'sources' / FIXTURES / spec['source']; expressions = output / 'sources' / FIXTURES / spec['expressions']
             calls = expressions.read_text().splitlines()
@@ -341,7 +350,7 @@ def main():
     args = parser.parse_args()
     try:
         report = execute(args.output.resolve(), args.java_only) if args.output else check_report((args.verify_report or args.verify_contract).resolve())
-        passing = contract_passes(report)
+        passing = report['schema'] == REPORT_SCHEMA and contract_passes(report)
         comparisons = [call for row in report['cases'] for call in row['observations']['comparisons']]
         print(json.dumps({'sequence_executions': len(report['cases']), 'call_comparisons': len(comparisons),
                           'raw_equal_calls': sum(c['raw_equal'] for c in comparisons),

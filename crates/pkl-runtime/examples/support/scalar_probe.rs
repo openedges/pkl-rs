@@ -135,9 +135,11 @@ fn run(arguments: &[String]) -> AdapterResult<Observation> {
     } else {
         arguments
     };
+    let interpreted = arguments.first().is_some_and(|arg| arg == "--temurin-xint");
+    let arguments = &arguments[usize::from(interpreted)..];
     if arguments.len() != 2 && !(arguments.len() == 3 && arguments[2] == "--power-assertions") {
         return Err(AdapterError::Unsupported(
-            "expected source path, expression, and optional --power-assertions".into(),
+            "expected [--temurin-xint] source expression [--power-assertions]".into(),
         ));
     }
     // ModuleSource.path uses an original absolute URI. Canonical resolution and
@@ -157,6 +159,9 @@ fn run(arguments: &[String]) -> AdapterResult<Observation> {
         SourceProbe::new_module_evaluator("compact", false, false, arguments.len() == 3)
             .map_err(|error| internal(error.to_java_utf8()))?;
     probe.set_platform_metadata(Some(detect_platform_metadata()));
+    if interpreted {
+        probe.use_temurin_interpreter_stack();
+    }
     let result = (|| {
         // Keep the exact query. The shared public operation loads/initializes
         // the module before parsing it, applies shared ToString, and dispatches

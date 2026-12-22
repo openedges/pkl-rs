@@ -1,0 +1,14 @@
+–– Pkl Error ––
+Class `m2-platform#Child` should either be declared `abstract`, or should implement method `required()`.
+
+3 | class Child extends Parent { value = 1 }
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+at m2-platform#Child (file:///m2-platform.pkl)
+
+4 | trigger = Child == Child
+              ^^^^^
+at m2-platform#trigger (file:///m2-platform.pkl)
+
+1 | trigger
+    ^^^^^^^
+at  (repl:text)

@@ -1,14 +1,18 @@
 //! Development-only ordered calls against one retained VM and module.
-use pkl_runtime::evaluation::{EvaluationOptions, scalar_sequence_with_diagnostics};
+use pkl_runtime::evaluation::{
+    EvaluationOptions, SequenceDiagnostics, scalar_sequence_with_diagnostics,
+};
 use pkl_runtime::{logging::PlatformMetadata, source::SourceText};
 use std::{fs, path::Path};
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
+    let interpreted = args.get(1).is_some_and(|arg| arg == "--temurin-xint");
+    let args = &args[usize::from(interpreted)..];
     assert_eq!(
         args.len(),
         8,
-        "os version arch java source expressions output"
+        "[--temurin-xint] os version arch java source expressions output"
     );
     let source = fs::read_to_string(&args[5]).expect("read source");
     let expressions: Vec<_> = fs::read_to_string(&args[6])
@@ -23,12 +27,15 @@ fn main() {
         "m2-platform".into(),
         &expressions,
         EvaluationOptions::default(),
-        Some(PlatformMetadata {
-            os_name: args[1].as_str().into(),
-            os_version: args[2].as_str().into(),
-            cpu_architecture: args[3].as_str().into(),
-            java_version: args[4].as_str().into(),
-        }),
+        SequenceDiagnostics {
+            temurin_interpreter: interpreted,
+            platform: Some(PlatformMetadata {
+                os_name: args[1].as_str().into(),
+                os_version: args[2].as_str().into(),
+                cpu_architecture: args[3].as_str().into(),
+                java_version: args[4].as_str().into(),
+            }),
+        },
         |bug, text| (bug, text.to_java_utf8()),
     ) {
         Ok(results) => results,
