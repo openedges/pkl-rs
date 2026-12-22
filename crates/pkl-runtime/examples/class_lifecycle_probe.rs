@@ -1,36 +1,56 @@
 //! Development-only ordered calls against one retained VM and module.
-use pkl_runtime::evaluation::{EvaluationOptions, scalar_expressions_with_options};
+use pkl_runtime::evaluation::{EvaluationOptions, scalar_sequence_with_diagnostics};
+use pkl_runtime::{logging::PlatformMetadata, source::SourceText};
 use std::{fs, path::Path};
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    assert_eq!(args.len(), 4, "source expressions output");
-    let source = fs::read_to_string(&args[1]).expect("read source");
-    let expressions: Vec<_> = fs::read_to_string(&args[2])
+    assert_eq!(
+        args.len(),
+        8,
+        "os version arch java source expressions output"
+    );
+    let source = fs::read_to_string(&args[5]).expect("read source");
+    let expressions: Vec<_> = fs::read_to_string(&args[6])
         .expect("read expressions")
         .lines()
-        .map(str::to_owned)
+        .map(SourceText::from)
         .collect();
-    let out = Path::new(&args[3]);
-    let results = match scalar_expressions_with_options(
-        &source,
-        "file:///m2-platform.pkl",
-        "m2-platform",
+    let out = Path::new(&args[7]);
+    let results = match scalar_sequence_with_diagnostics(
+        source.into(),
+        "file:///m2-platform.pkl".into(),
+        "m2-platform".into(),
         &expressions,
         EvaluationOptions::default(),
+        Some(PlatformMetadata {
+            os_name: args[1].as_str().into(),
+            os_version: args[2].as_str().into(),
+            cpu_architecture: args[3].as_str().into(),
+            java_version: args[4].as_str().into(),
+        }),
+        |bug, text| (bug, text.to_java_utf8()),
     ) {
         Ok(results) => results,
         Err(error) => {
-            fs::write(out.join("setup.stderr.bin"), error).expect("write setup error");
+            fs::write(out.join("setup.stderr.bin"), error.to_java_utf8())
+                .expect("write setup error");
             std::process::exit(2);
         }
     };
     for (index, result) in results.into_iter().enumerate() {
-        let (status, stdout, stderr) = match result {
-            Ok(value) => ("success\n", value, String::new()),
-            Err(error) => ("error\n", String::new(), error),
+        let (status, stdout, stderr, class) = match result {
+            Ok(value) => ("success\n", value.to_java_utf8(), String::new(), ""),
+            Err((false, error)) => ("error\n", String::new(), error, "org.pkl.core.PklException"),
+            Err((true, error)) => (
+                "oracle-error\n",
+                String::new(),
+                error,
+                "org.pkl.core.PklBugException",
+            ),
         };
         for (channel, bytes) in [
+            ("error-class", class.as_bytes()),
             ("status", status.as_bytes()),
             ("stdout", stdout.as_bytes()),
             ("stderr", stderr.as_bytes()),
@@ -38,7 +58,6 @@ fn main() {
             fs::write(out.join(format!("{index}.{channel}.bin")), bytes)
                 .expect("write call capture");
         }
-        fs::write(out.join(format!("{index}.error-class.bin")), b"").expect("write class capture");
         println!("call={index} completed");
     }
     println!("closed");

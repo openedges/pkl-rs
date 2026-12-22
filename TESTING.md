@@ -1733,7 +1733,11 @@ python3 tools/m2_class_lifecycle.py --verify-report target/m2/class-lifecycle-ne
 python3 tools/m2_class_lifecycle.py --verify-contract target/m2/class-lifecycle-new
 ```
 
-New captures use report schema 2. Native source snapshots must include the root
+Class lifecycle captures use schema 3. The Rust probe takes the recorded OS,
+architecture and Java version as platform metadata for formatting diagnostics.
+The verifier checks those arguments against the captured oracle metadata.
+Schema 2 keeps its original three-channel comparison and command line.
+Native source snapshots must include the root
 `.cargo/config.toml`, Cargo manifests and lockfile, and the pinned Rust toolchain;
 missing build controls fail acquisition. Schema 1 records omitted the root Cargo
 configuration. Verify those immutable records with their captured
@@ -1743,7 +1747,9 @@ rejects schema 1 explicitly. Java-only captures do not require Rust build inputs
 
 Each sequence retains one module and evaluator across ordered calls, including
 errors, and repeats with a fresh evaluator. Every selected call must match its
-raw Java status, stdout, and stderr without exceptions. These sequences have
+raw Java status, stdout, stderr and exception class. Internal oracle errors
+remain nonpasses even if every byte matches. The summary separates raw equality
+from accepted calls. These sequences have
 separate execution/call counts and do not close the full language gate. Native
 GC and Host lifecycle tests separately check class and alias roots, temporary reclamation,
 ordinary lazy retries, and terminal release. See the

@@ -1,0 +1,5 @@
+host-read=life:class calls=1
+inner-class-identity=true
+inner-partial-assignment=77
+attempt=0 calls=1
+attempt=1 calls=1

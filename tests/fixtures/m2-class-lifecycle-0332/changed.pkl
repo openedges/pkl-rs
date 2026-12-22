@@ -1,0 +1,2 @@
+class Child { value = 2 }
+marker = 2

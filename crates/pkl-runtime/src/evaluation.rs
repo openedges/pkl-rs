@@ -116,6 +116,28 @@ pub fn scalar_expressions_source_with_options(
     expressions: &[SourceText],
     options: EvaluationOptions,
 ) -> Result<Vec<Result<PklString, PklString>>, PklString> {
+    scalar_sequence_with_diagnostics(
+        source_text,
+        uri,
+        name,
+        expressions,
+        options,
+        None,
+        |_, text| text,
+    )
+}
+
+/// Development probes retain the failure category before encoding the diagnostic.
+#[doc(hidden)]
+pub fn scalar_sequence_with_diagnostics<E>(
+    source_text: SourceText,
+    uri: PklString,
+    name: PklString,
+    expressions: &[SourceText],
+    options: EvaluationOptions,
+    platform_metadata: Option<crate::logging::PlatformMetadata>,
+    failure: impl Fn(bool, PklString) -> E,
+) -> Result<Vec<Result<PklString, E>>, PklString> {
     let uri = &uri;
     let name = &name;
     let source_text = &source_text;
@@ -162,6 +184,7 @@ pub fn scalar_expressions_source_with_options(
     let mut vm = Vm::with_context(
         program,
         crate::logging::EvaluationContext {
+            platform_metadata,
             primary_source: Some(std::sync::Arc::new(crate::value::RuntimeSource {
                 text: source_text.into(),
                 uri: uri.into(),
@@ -174,6 +197,12 @@ pub fn scalar_expressions_source_with_options(
     vm.start(entry, vec![])
         .map_err(|error| runtime_error_text(source, uri, name, expression, error, None))?;
     let module = poll(&mut vm);
+    let diagnostic = |error: RuntimeError, expression: &SourceText, end| {
+        failure(
+            error.foreign_exception.is_some(),
+            runtime_error_text(source, uri, name, expression, error, end),
+        )
+    };
     let mut results = Vec::with_capacity(expressions.len());
     for expression in expressions {
         let module_value = match &module {
@@ -184,9 +213,7 @@ pub fn scalar_expressions_source_with_options(
                     .start_failed(error.clone())
                     .and_then(|()| poll(&mut vm))
                     .and_then(session::SourceSession::result_string)
-                    .map_err(|error| {
-                        runtime_error_text(source, uri, name, expression, error, None)
-                    });
+                    .map_err(|error| diagnostic(error, expression, None));
                 results.push(result);
                 vm.collect(&[]);
                 continue;
@@ -202,7 +229,7 @@ pub fn scalar_expressions_source_with_options(
                 )
                 .and_then(|()| poll(&mut vm))
                 .and_then(session::SourceSession::result_string)
-                .map_err(|error| runtime_error_text(source, uri, name, "", error, None));
+                .map_err(|error| diagnostic(error, &empty, None));
             results.push(result);
             vm.collect(std::slice::from_ref(module_value));
             continue;
@@ -234,9 +261,7 @@ pub fn scalar_expressions_source_with_options(
             Ok(value)
         };
         let result = evaluate()
-            .map_err(|error| {
-                runtime_error_text(source, uri, name, expression, error, Some(expression_end))
-            })
+            .map_err(|error| diagnostic(error, expression, Some(expression_end)))
             .and_then(|mut value| {
                 if vm.is_reference(&value)
                     || vm.is_map(&value)
@@ -247,9 +272,7 @@ pub fn scalar_expressions_source_with_options(
                     value = vm
                         .start(stringify, vec![value])
                         .and_then(|()| poll(&mut vm))
-                        .map_err(|error| {
-                            runtime_error_text(source, uri, name, expression, error, None)
-                        })?;
+                        .map_err(|error| diagnostic(error, expression, None))?;
                 }
                 match value {
                     Value::Null | Value::NullWithDefault(_) => Ok("null".into()),
@@ -259,10 +282,13 @@ pub fn scalar_expressions_source_with_options(
                     Value::Duration(value) => Ok(value.to_string().into()),
                     Value::DataSize(value) => Ok(value.to_string().into()),
                     Value::String(value) => Ok(value),
-                    _ => Err(render_error_text(
-                        &"the M2 probe does not yet stringify compound values".into(),
-                        &[],
-                        None,
+                    _ => Err(failure(
+                        false,
+                        render_error_text(
+                            &"the M2 probe does not yet stringify compound values".into(),
+                            &[],
+                            None,
+                        ),
                     )),
                 }
             });

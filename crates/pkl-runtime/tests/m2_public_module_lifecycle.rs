@@ -19,7 +19,7 @@ fn settle(
                 probe.complete_module(&token, completion, 0).unwrap();
             }
             "value" => return Ok(String::from_utf16(&event.value.unwrap()).unwrap()),
-            "error" => return Err(String::from_utf16_lossy(&event.error.unwrap())),
+            "error" => return Err(String::from_utf16(&event.error.unwrap()).unwrap()),
             _ => panic!("unexpected {event:?}"),
         }
     }
@@ -363,6 +363,140 @@ fn declaration_resolve_uri_override_runs_for_absolute_authored_imports() {
     assert_eq!(overrides, 1);
 }
 
+fn file_source(request: &ModuleRequest) -> Option<ModuleCompletion> {
+    match &request.kind {
+        ModuleRequestKind::SelectKey { uri, .. } if uri.starts_with("file:") => {
+            Some(select(request))
+        }
+        _ => default_completion(request),
+    }
+}
+
+fn pending_read(p: &mut SourceProbe) -> (String, String) {
+    for _ in 0..100_000 {
+        let event = p.poll(0, 1).unwrap();
+        p.collect();
+        match event.kind {
+            "yield" => {}
+            "module-request" => {
+                let token = event.token.unwrap();
+                let request = p.module_request(&token).unwrap();
+                p.complete_module(&token, file_source(&request).unwrap(), 0)
+                    .unwrap();
+            }
+            "read" => return (event.token.unwrap(), event.uri.unwrap()),
+            _ => panic!("unexpected {event:?}"),
+        }
+    }
+    panic!("read exceeded poll bound")
+}
+
+#[test]
+fn class_cache_observations_match_java_across_sources_and_evaluators() {
+    use pkl_runtime::{
+        value::Value,
+        vm::{Instruction, Program, Vm, VmPoll},
+    };
+    use std::sync::Arc;
+    fn read(vm: &mut Vm, entry: usize) -> Value {
+        vm.start(entry, vec![]).unwrap();
+        for _ in 0..10_000 {
+            match vm.poll(100) {
+                VmPoll::Yielded => {}
+                VmPoll::Module(request) => vm
+                    .complete_module(request.id, file_source(&request).unwrap())
+                    .unwrap(),
+                VmPoll::Ready(result) => {
+                    vm.collect(&[]);
+                    return result.unwrap();
+                }
+                event => panic!("unexpected event {event:?}"),
+            }
+        }
+        panic!("class evaluation exceeded budget");
+    }
+    let first = include_str!("../../../tests/fixtures/m2-class-lifecycle-0332/first.pkl");
+    let changed = include_str!("../../../tests/fixtures/m2-class-lifecycle-0332/changed.pkl");
+    let uri = "file:///m2-platform.pkl";
+    let blocks = [
+        (uri, first, "Child"),
+        (uri, changed, "Child"),
+        (uri, changed, "marker"),
+        ("file:///m2-other.pkl", first, "Child"),
+    ]
+    .map(|(uri, contents, name)| {
+        vec![
+            Instruction::LoadPrimary(Arc::new(ModuleSourceSpec {
+                uri: uri.into(),
+                contents: Some(contents.into()),
+            })),
+            Instruction::GetMember(name.into()),
+            Instruction::Return,
+        ]
+    });
+    let program = Arc::new(Program::new(blocks.into()));
+    let mut vm = Vm::new(program.clone());
+    let class = read(&mut vm, 0);
+    assert!(matches!(class, Value::Class(_)));
+    let same = class == read(&mut vm, 0);
+    let updated = class == read(&mut vm, 1);
+    let Value::Int(marker) = read(&mut vm, 2) else {
+        panic!("expected integer marker")
+    };
+    let other = class == read(&mut vm, 3);
+    let independent = class == read(&mut Vm::new(program), 0);
+    let observations = format!(
+        "same-uri-source={same}\nsame-uri-changed-source={updated}\nsame-uri-changed-marker={marker}\ndifferent-uri-same-source={other}\ndifferent-evaluator={independent}\n"
+    );
+    assert_eq!(
+        observations.as_bytes(),
+        include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/identity.stdout")
+    );
+}
+
+#[test]
+fn annotation_read_retains_class_during_reentry_and_after_failure() {
+    let src = include_str!("../../../tests/fixtures/m2-class-lifecycle-0332/input.pkl");
+    let uri = "file:///m2-platform.pkl";
+    let mut p = SourceProbe::new_module_evaluator("compact", false, false, false).unwrap();
+    p.evaluate_module_source(uri, Some(src), "trigger", 0, None)
+        .unwrap();
+    let (token, read_uri) = pending_read(&mut p);
+    let mut log = format!("host-read={read_uri} calls=1\n");
+    for (label, expr) in [
+        ("inner-class-identity", "Child == Child"),
+        ("inner-partial-assignment", "new Child { fresh = 77 }.fresh"),
+    ] {
+        p.reenter_module_source(&token, uri, Some(src), expr, 0, None)
+            .unwrap();
+        let value = settle(&mut p, &mut file_source).unwrap();
+        log.push_str(&format!("{label}={value}\n"));
+        assert_eq!(p.poll(0, 1).unwrap().token.as_ref(), Some(&token));
+    }
+    p.complete_read_text(&token, "resource".into(), 0).unwrap();
+    let error = settle(&mut p, &mut file_source).unwrap_err();
+    assert_eq!(
+        error.as_bytes(),
+        include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/0.stderr.bin")
+    );
+    log.push_str("attempt=0 calls=1\n");
+    p.evaluate_module_source(uri, Some(src), "trigger", 0, None)
+        .unwrap();
+    let value = settle(&mut p, &mut file_source).unwrap();
+    assert_eq!(
+        value.as_bytes(),
+        include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/1.stdout.bin")
+    );
+    log.push_str("attempt=1 calls=1\n");
+    assert_eq!(
+        log.as_bytes(),
+        include_bytes!("../../../tests/fixtures/m2-class-lifecycle-0332/host.stdout")
+    );
+    p.close();
+    assert_eq!(p.collect().slots, 0);
+    assert!(p.complete_read_text(&token, "late".into(), 0).is_err());
+}
+
 #[test]
 fn public_query_callback_reentry_restores_parent_and_close_releases_every_root() {
     let mut p = SourceProbe::new_module_evaluator("compact", false, false, false).unwrap();
@@ -374,19 +508,7 @@ fn public_query_callback_reentry_restores_parent_and_close_releases_every_root()
         None,
     )
     .unwrap();
-    let token = loop {
-        let event = p.poll(0, 1).unwrap();
-        p.collect();
-        match event.kind {
-            "yield" => {}
-            "module-request" => assert!(
-                p.complete_default_module(event.token.as_deref().unwrap(), 0)
-                    .unwrap()
-            ),
-            "read" => break event.token.unwrap(),
-            _ => panic!("unexpected {event:?}"),
-        }
-    };
+    let (token, _) = pending_read(&mut p);
     p.reenter_module_source(&token, "repl:text", Some("value=9"), "value", 0, None)
         .unwrap();
     assert_eq!(settle(&mut p, &mut |_| None).unwrap(), "9");

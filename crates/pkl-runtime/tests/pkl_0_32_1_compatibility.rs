@@ -329,6 +329,24 @@ fn derived_modifier_without_a_source_token_reports_the_pinned_builder_error() {
 }
 
 #[test]
+fn keyword_identifier_classes_evaluate_through_output_but_fail_in_synthetic_locals() {
+    for source in [
+        include_str!("../../../tests/fixtures/m2/token-stage97-true-identifier-classes.pkl"),
+        include_str!("../../../tests/fixtures/m2/token-stage97-false-identifier-classes.pkl"),
+        include_str!("../../../tests/fixtures/m2/token-stage97-null-identifier-classes.pkl"),
+    ] {
+        assert_eq!(
+            eval_single(source, Some("result")).unwrap_err(),
+            "An unexpected error has occurred. Would you mind filing a bug report?"
+        );
+        assert_eq!(
+            eval_single(source, Some("output.text")).unwrap(),
+            "result = \"List(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11)\"\n"
+        );
+    }
+}
+
+#[test]
 fn pkl_0_32_1_eval_expression_fails_on_a_local_name_the_synthetic_module_cannot_parse() {
     // `VmUtils.buildSyntheticModuleText` writes ``local `true` `` unquoted, so every parsed
     // `-x` expression except `output.text` hits the upstream bug report; a parse error wins.

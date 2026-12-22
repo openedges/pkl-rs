@@ -1060,6 +1060,15 @@ the singleton, its parent if already resolved, and the successful declaration
 prefix. Later access returns that same partial class without resuming its
 initialization. The immutable shared `Program` never owns heap handles.
 
+Method publication defers override checks until the pending hierarchy closes.
+A concrete class collects inherited methods at that point. Reaching the same
+class twice in this walk raises a catchable stack overflow and preserves the
+published identities. A guest handler sees the language exception. At the
+evaluator boundary a shallow method collection overflow becomes a
+bug report, following the frame threshold in `VmUtils.isPklBug`. The projection
+uses the pinned JVM trace limit for uniform method lookup paths. Mixed paths
+keep the cause without a guessed trace.
+
 This cache is separate from ordinary member caches. Failed lazy properties still
 become unevaluated and retry normally. Only active direct class or type-alias
 declarations can return their published singleton before the ordinary forcing-cycle check;

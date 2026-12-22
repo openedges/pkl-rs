@@ -192,14 +192,77 @@ fn ordinary_failure_after_completed_class_does_not_reset_class_or_cache_error() 
 }
 
 #[test]
-fn indirect_superclass_backedges_preserve_class_identity() {
-    let (mut vm, module) =
-        module("open class A extends B\nopen class B extends A\nisA = A == A\nisB = B == B");
+fn indirect_superclass_backedges_fail_method_collection_once_but_preserve_identity() {
+    for declarations in [
+        "open class A extends B\nopen class B extends A",
+        "open class A extends B { function f() = 1 }\nopen class B extends A { function g() = 2 }",
+        "open class A extends B { function f() = 1 }\nopen class B extends A",
+        "abstract class A extends B\nopen class B extends A",
+    ] {
+        let (mut vm, module) = module(&format!(
+            "{declarations}\nisA = A == A\nisB = B == B\nclass C\nisC = C == C"
+        ));
+        let error = member(&mut vm, module, "isA").unwrap_err();
+        assert_eq!(
+            error.foreign_exception.as_ref().unwrap().class_name,
+            "java.lang.StackOverflowError"
+        );
+        assert_eq!(
+            vm.member_state(module, "isA").unwrap(),
+            LazyState::Unevaluated
+        );
+        assert_eq!(member(&mut vm, module, "isB"), Ok(Value::Bool(true)));
+        assert_eq!(member(&mut vm, module, "isA"), Ok(Value::Bool(true)));
+        assert_eq!(member(&mut vm, module, "isC"), Ok(Value::Bool(true)));
+    }
+}
+
+#[test]
+fn class_method_overflow_classification_counts_guest_frames() {
+    let mut source =
+        String::from("open class A extends B {}\nopen class B extends A {}\nx0 = A == A\n");
+    for i in 1..=98 {
+        source.push_str(&format!("x{i} = x{}\n", i - 1));
+    }
+    // Direct member access has the property chain and class root, without a synthetic query.
+    for (name, is_bug) in [("x97", true), ("x98", false)] {
+        let (mut vm, module) = module(&source);
+        let error = member(&mut vm, module, name).unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Cycle);
+        assert_eq!(error.foreign_exception.is_some(), is_bug, "{name}");
+    }
+}
+
+#[test]
+fn missing_property_in_a_published_superclass_cycle_terminates() {
+    // This is a bounded Rust safety check. Java times out on the fourth call.
+    let (mut vm, module) = module(include_str!(
+        "../../../compatibility/m2-class-lifecycle/super-mutual.pkl"
+    ));
+    assert!(member(&mut vm, module, "isA").is_err());
+    for name in ["isB", "isA"] {
+        assert_eq!(member(&mut vm, module, name), Ok(Value::Bool(true)));
+    }
+    let error = member(&mut vm, module, "construct").unwrap_err();
+    assert_eq!(error.kind, ErrorKind::Cycle);
+    assert_eq!(member(&mut vm, module, "isA"), Ok(Value::Bool(true)));
+}
+
+#[test]
+fn method_publication_does_not_apply_property_const_override_rules() {
+    let (mut vm, module) = module(
+        "open class A { const function f() = 1 }\nclass B extends A { function f() = 2 }\nresult = new B {}.f()",
+    );
+    assert_eq!(member(&mut vm, module, "result"), Ok(Value::Int(2.into())));
+}
+
+#[test]
+fn abstract_hierarchy_does_not_collect_concrete_method_implementations() {
+    let (mut vm, module) = module(
+        "abstract class A extends B { function f() = 1 }\nabstract class B extends A { function g() = 2 }\nisA = A == A\nisB = B == B",
+    );
     assert_eq!(member(&mut vm, module, "isA"), Ok(Value::Bool(true)));
     assert_eq!(member(&mut vm, module, "isB"), Ok(Value::Bool(true)));
-    assert_eq!(member(&mut vm, module, "isA"), Ok(Value::Bool(true)));
-    // This covers publication identity only. Java hierarchy traversal on this
-    // cyclic graph is separately retained as a timed-out oracle observation.
 }
 
 #[test]

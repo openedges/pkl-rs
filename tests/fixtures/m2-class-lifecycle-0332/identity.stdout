@@ -1,0 +1,5 @@
+same-uri-source=true
+same-uri-changed-source=true
+same-uri-changed-marker=1
+different-uri-same-source=false
+different-evaluator=false

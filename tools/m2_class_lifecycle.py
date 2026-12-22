@@ -15,7 +15,17 @@ import oracle
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path('compatibility/m2-class-lifecycle')
 REPETITIONS = 2
-REPORT_SCHEMA = 2
+REPORT_SCHEMA = 3
+LEGACY_CHANNELS = ['status', 'stdout', 'stderr']
+CHANNELS = [*LEGACY_CHANNELS, 'error-class']
+
+
+def candidate_command(binary, metadata, schema=REPORT_SCHEMA):
+    if schema == 2:
+        return [str(binary)]
+    props = metadata['jdk']['properties']
+    os_name = 'macOS' if props['os.name'] == 'Mac OS X' else props['os.name']
+    return [str(binary), os_name, props['os.version'], props['os.arch'], props['java.version']]
 
 
 def source_paths(root=ROOT, java_only=False):
@@ -101,7 +111,7 @@ def observe_process(directory, result, calls):
     return {'status': 'executed', 'calls': outcomes}
 
 
-def observe_pair(directory, row, calls, languages):
+def observe_pair(directory, row, calls, languages, channels=CHANNELS):
     result = {lang: observe_process(directory / lang, row[lang], calls) for lang in languages}
     comparisons = []
     if languages == ['java', 'rust']:
@@ -109,7 +119,7 @@ def observe_pair(directory, row, calls, languages):
             executed = all(result[lang]['status'] == 'executed' for lang in languages)
             equal = executed and all((directory / 'java' / f'{index}.{name}.bin').read_bytes() ==
                                      (directory / 'rust' / f'{index}.{name}.bin').read_bytes()
-                                     for name in ('status', 'stdout', 'stderr'))
+                                     for name in channels)
             valid = executed and all(result[lang]['calls'][index]['status'] != 'oracle-error' for lang in languages)
             comparisons.append({'index': index, 'expression': expression, 'raw_equal': equal,
                                 'status': 'pass' if valid and equal else ('mismatch' if executed else 'unexecuted')})
@@ -122,19 +132,15 @@ def contract_passes(report):
                 all(call['status'] == 'pass' for call in row['observations']['comparisons']) for row in report['cases']))
 
 
-def checked_command(directory, relative, result, expected_command):
+def checked_command(directory, report, relative, result, expected_command):
     if result != json.loads((directory / relative / 'result.json').read_bytes()):
         raise ValueError('process identity differs from its retained result')
-    if result['command'] != [str(arg) for arg in expected_command] or result['cwd'] != report_workspace(directory):
+    if result['command'] != [str(arg) for arg in expected_command] or result['cwd'] != report['workspace']:
         raise ValueError('unexpected lifecycle command/source/working directory')
     for name in ('stdout', 'stderr'):
-        if result[name]['path'] != str(Path(json.loads((directory / 'report.json').read_bytes())['output_directory']) / relative / (name + '.bin')):
+        if result[name]['path'] != str(Path(report['output_directory']) / relative / (name + '.bin')):
             raise ValueError('capture path differs from command identity')
         channel(result, directory / relative, name)
-
-
-def report_workspace(directory):
-    return json.loads((directory / 'report.json').read_bytes())['workspace']
 
 
 def check_report(directory):
@@ -142,7 +148,7 @@ def check_report(directory):
     report = json.loads((directory / 'report.json').read_bytes())
     if report.get('schema') == 1:
         raise ValueError('legacy lifecycle schema 1: use its captured verifier; Rust captures did not include .cargo/config.toml')
-    if report.get('schema') != REPORT_SCHEMA or report.get('acquisition_error'):
+    if report.get('schema') not in (2, REPORT_SCHEMA) or report.get('acquisition_error'):
         raise ValueError('failed or unsupported lifecycle acquisition report')
     if report.get('languages') not in (['java'], ['java', 'rust']):
         raise ValueError('unknown lifecycle languages')
@@ -193,7 +199,8 @@ def check_report(directory):
         digest = metadata['jdk'][key]
         if len(digest) != 64 or any(ch not in '0123456789abcdef' for ch in digest):
             raise ValueError('missing Java runtime identity')
-    if report.get('compatibility_complete') is not False or report.get('comparison_channels') != ['status', 'stdout', 'stderr']:
+    channels = LEGACY_CHANNELS if report['schema'] == 2 else CHANNELS
+    if report.get('compatibility_complete') is not False or report.get('comparison_channels') != channels:
         raise ValueError('unsupported compatibility claim or comparison channels')
     original = Path(report['output_directory'])
     if not original.is_absolute():
@@ -201,15 +208,15 @@ def check_report(directory):
     classes = original / 'classes'
     original_sources = original / 'sources'
     javac = [str(Path(metadata['java']).with_name('javac')), '-cp', metadata['artifact'], '-d', str(classes), str(original_sources / 'tools/java/M2ClassLifecycleProbe.java')]
-    checked_command(directory, Path('javac'), report['javac'], javac)
+    checked_command(directory, report, Path('javac'), report['javac'], javac)
     checked(report['javac'])
     artifact_paths = {p.relative_to(directory).as_posix() for p in (directory / 'classes').glob('*.class')}
     binary = original / 'binaries/class_lifecycle_probe'
     if report['languages'] == ['java', 'rust']:
-        checked_command(directory, Path('rustc'), report['rustc'], ['rustc', '-vV'])
+        checked_command(directory, report, Path('rustc'), report['rustc'], ['rustc', '-vV'])
         checked(report['rustc'])
         build_command = ['cargo', 'build', '-p', 'pkl-runtime', '--locked', '--release', '--example', 'class_lifecycle_probe', '--message-format=json']
-        checked_command(directory, Path('cargo'), report['build'], build_command)
+        checked_command(directory, report, Path('cargo'), report['build'], build_command)
         checked(report['build'])
         messages = [json.loads(line) for line in channel(report['build'], directory / 'cargo', 'stdout').splitlines()]
         executables = [Path(r['executable']) for r in messages if r.get('reason') == 'compiler-artifact' and r.get('executable') and r.get('target', {}).get('name') == 'class_lifecycle_probe']
@@ -232,9 +239,9 @@ def check_report(directory):
             raise ValueError('sequence directory/group changed')
         for language in report['languages']:
             dest = original / relative / language
-            command = prefix if language == 'java' else [str(binary)]
-            checked_command(directory, relative / language, row[language], [*command, str(original_sources / FIXTURES / spec['source']), str(original_sources / FIXTURES / spec['expressions']), str(dest)])
-        observed = observe_pair(directory / row['directory'], row, calls, report['languages'])
+            command = prefix if language == 'java' else candidate_command(binary, metadata, report['schema'])
+            checked_command(directory, report, relative / language, row[language], [*command, str(original_sources / FIXTURES / spec['source']), str(original_sources / FIXTURES / spec['expressions']), str(dest)])
+        observed = observe_pair(directory / row['directory'], row, calls, report['languages'], channels)
         if observed != row['observations']:
             raise ValueError('observations differ from raw captures')
     if report['unexecuted_groups'] != manifest['unexecuted_groups']:
@@ -256,9 +263,8 @@ def execute(output, java_only=False):
               'languages': languages, 'workspace': str(ROOT), 'output_directory': str(output), 'repetitions': REPETITIONS, 'cases': [], 'sources': [], 'artifacts': [],
               'compatibility_complete': False, 'acquisition_error': None,
               'session_contract': 'fresh evaluator per sequence/repetition; retained module and evaluator across all calls including errors; Rust collects with module root after each call, then closes',
-              'comparison_channels': ['status', 'stdout', 'stderr'],
+              'comparison_channels': CHANNELS,
               'limitations': ['property-path scalar adapter; fixture helper members contain the expressions',
-                              'Java error class is retained as provenance, not cross-language class-name equality',
                               'GC/Host/terminal architectural tests have a separate denominator',
                               'unexecuted groups remain gaps, not passing language coverage']}
     try:
@@ -306,7 +312,7 @@ def execute(output, java_only=False):
                 row = {'id': spec['id'], 'group': spec['group'], 'repetition': repetition, 'directory': relative.as_posix()}
                 for language in languages:
                     dest = output / relative / language
-                    command = prefix if language == 'java' else [str(binary)]
+                    command = prefix if language == 'java' else candidate_command(binary, metadata)
                     row[language] = benchmark.capture([*command, str(source), str(expressions), str(dest)],
                                                      ROOT, metadata['environment'], dest, timeout=30)
                 row['observations'] = observe_pair(output / relative, row, calls, languages)
@@ -338,6 +344,8 @@ def main():
         passing = contract_passes(report)
         comparisons = [call for row in report['cases'] for call in row['observations']['comparisons']]
         print(json.dumps({'sequence_executions': len(report['cases']), 'call_comparisons': len(comparisons),
+                          'raw_equal_calls': sum(c['raw_equal'] for c in comparisons),
+                          'matching_nonpasses': sum(c['raw_equal'] and c['status'] != 'pass' for c in comparisons),
                           'passing_calls': sum(c['status'] == 'pass' for c in comparisons),
                           'selected_contract_passes': passing, 'unexecuted_groups': report['unexecuted_groups'],
                           'compatibility_complete': False}))

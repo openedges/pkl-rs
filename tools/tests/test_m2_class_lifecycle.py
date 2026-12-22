@@ -72,6 +72,13 @@ class ClassLifecycleEvidenceTests(unittest.TestCase):
             'raw.bin': hashlib.sha256(b'raw bytes\r\n').hexdigest()})
         self.assertEqual(list(inventory), sorted(inventory))
 
+    def test_error_class_is_compared_even_for_identical_diagnostics(self):
+        row = self.pair()
+        (self.root / 'java/0.error-class.bin').write_bytes(b'org.pkl.core.PklException')
+        result = tool.observe_pair(self.root, row, self.calls, ['java', 'rust'])
+        self.assertFalse(result['comparisons'][0]['raw_equal'])
+        self.assertEqual(result['comparisons'][0]['status'], 'mismatch')
+
     def test_raw_whitespace_difference_is_preserved(self):
         row = self.pair()
         (self.root / 'rust/0.stderr.bin').write_bytes(b'full error\n')
@@ -128,17 +135,17 @@ class ClassLifecycleEvidenceTests(unittest.TestCase):
         result['command'] = ['probe', 'source.pkl', 'calls.expressions', str(directory)]
         result['cwd'] = '/workspace'
         (directory / 'result.json').write_text(json.dumps(result))
-        (self.root / 'report.json').write_text(json.dumps({'workspace': '/workspace', 'output_directory': str(self.root)}))
+        report = {'workspace': '/workspace', 'output_directory': str(self.root)}
         # Synthetic paths are made consistent with the subprocess capture contract.
         for name in ['stdout', 'stderr']:
             result[name]['path'] = str(directory / (name + '.bin'))
         (directory / 'result.json').write_text(json.dumps(result))
-        tool.checked_command(self.root, Path('java'), result, result['command'])
+        tool.checked_command(self.root, report, Path('java'), result, result['command'])
         with self.assertRaisesRegex(ValueError, 'command'):
-            tool.checked_command(self.root, Path('java'), result, ['probe', 'other.pkl', 'calls.expressions', str(directory)])
+            tool.checked_command(self.root, report, Path('java'), result, ['probe', 'other.pkl', 'calls.expressions', str(directory)])
         altered = copy.deepcopy(result); altered['exit_code'] = 1
         with self.assertRaisesRegex(ValueError, 'retained result'):
-            tool.checked_command(self.root, Path('java'), altered, result['command'])
+            tool.checked_command(self.root, report, Path('java'), altered, result['command'])
 
     def test_command_validation_reads_relocated_bytes_but_preserves_original_paths(self):
         import shutil
@@ -150,13 +157,13 @@ class ClassLifecycleEvidenceTests(unittest.TestCase):
         for name in ['stdout', 'stderr']:
             result[name]['path'] = str(directory / (name + '.bin'))
         (directory / 'result.json').write_text(json.dumps(result))
-        (original / 'report.json').write_text(json.dumps({'workspace': '/workspace', 'output_directory': str(original)}))
+        report = {'workspace': '/workspace', 'output_directory': str(original)}
         relocated = self.root / 'relocated'
         shutil.copytree(original, relocated)
-        tool.checked_command(relocated, Path('java'), result, result['command'])
+        tool.checked_command(relocated, report, Path('java'), result, result['command'])
         (relocated / 'java/stdout.bin').write_bytes(b'changed at relocated path')
         with self.assertRaisesRegex(ValueError, 'identity'):
-            tool.checked_command(relocated, Path('java'), result, result['command'])
+            tool.checked_command(relocated, report, Path('java'), result, result['command'])
 
     def test_missing_required_tool_source_is_rejected(self):
         with self.assertRaisesRegex(ValueError, 'required lifecycle source'):
@@ -232,7 +239,7 @@ class ClassLifecycleEvidenceTests(unittest.TestCase):
                   'artifacts': [{'path': artifact.relative_to(self.root).as_posix(), 'bytes': artifact.stat().st_size, 'sha256': tool.oracle.sha256(artifact)}],
                   'source_stability_before_execution': True, 'source_stability_after_execution': True,
                   'repetitions': tool.REPETITIONS, 'oracle': metadata, 'compatibility_complete': False,
-                  'comparison_channels': ['status', 'stdout', 'stderr'], 'workspace': '/workspace',
+                  'comparison_channels': tool.CHANNELS, 'workspace': '/workspace',
                   'output_directory': str(self.root), 'javac': javac, 'cases': [], 'unexecuted_groups': manifest['unexecuted_groups']}
         cp = metadata['command'].index('-cp')
         prefix = metadata['command'][:cp] + ['-cp', str(classes) + tool.os.pathsep + metadata['artifact'], 'M2ClassLifecycleProbe']

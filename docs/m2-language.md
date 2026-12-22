@@ -1970,10 +1970,11 @@ python3 tools/m2_class_lifecycle.py --verify-contract target/m2/class-lifecycle-
 
 The runner retains source snapshots, the recorded Rust build and frozen
 executable, Java classes and oracle identity, ordered process markers, and each
-call's complete status/stdout/stderr bytes. Java exception class names are
-provenance metadata; they are not compared to Rust implementation type names.
-The report verifier recomputes comparisons from the captured bytes. The bounded
-contract requires every selected call to match, with no mismatch allowance.
+call's complete status, stdout, stderr and exception class bytes. In schema 3
+the Rust adapter uses the evaluator's error category to emit the Java API
+exception class. The verifier recomputes all four comparisons. Schema 2 retains
+the original status, stdout and stderr comparison. The bounded contract requires
+every call to match and rejects internal oracle errors even on byte equality.
 `--java-only` acquires exploratory oracle observations and cannot pass that
 contract. Unexecuted groups and nonterminating oracle observations remain
 explicit gaps. Sequence executions and call comparisons have their own counts;

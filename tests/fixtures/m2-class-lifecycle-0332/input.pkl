@@ -1,0 +1,3 @@
+@Deprecated { ...(read("life:class")) }
+class Child { value = 1 }
+trigger = Child == Child

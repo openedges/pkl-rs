@@ -11535,7 +11535,10 @@ impl Vm {
                     .ok_or_else(|| invalid("missing class member"))?
                     .clone();
                 let prototype = self.heap.get_class(id)?.prototype;
-                if let Some(parent) = self.heap.get(prototype)?.parent {
+                // UnresolvedMethodNode publishes before VmClass checks the complete hierarchy.
+                if !member.method
+                    && let Some(parent) = self.heap.get(prototype)?.parent
+                {
                     self.validate_class_override(parent, &member)?;
                 }
                 self.heap.get_mut(prototype)?.members.push(member);
@@ -12273,6 +12276,45 @@ impl Vm {
         Ok(())
     }
 
+    #[cold]
+    fn class_method_overflow<'a>(
+        &self,
+        cycle: impl Iterator<Item = &'a ObjectId>,
+    ) -> Result<(), RuntimeError> {
+        // VmClass.getAllMethods recursively collects the superclass before caching.
+        // Keep the published identities, but fail this initialization attempt.
+        use crate::java_exception::provenance::{ForeignExceptionProvenance, ForeignOperation};
+        // PklRootNode raises a catchable VmStackOverflowException. Only the
+        // embedding boundary turns a shallow overflow into a PklBugException.
+        let mut error = RuntimeError::new(ErrorKind::Cycle, "A stack overflow occurred.");
+        error.unavailable_origin = true;
+        // VmUtils.isPklBug counts guest roots, excluding the host entry.
+        let depth = self
+            .frames
+            .iter()
+            .filter_map(|frame| self.program.metadata.get(frame.block))
+            .filter(|meta| !meta.member.is_empty() || meta.source.is_some())
+            .take(100)
+            .count();
+        if depth < 100 {
+            let mut empty = None;
+            for &id in cycle {
+                let prototype = self.heap.get_class(id)?.prototype;
+                let no_methods = !self.heap.get(prototype)?.members.iter().any(|m| m.method);
+                if empty.is_some_and(|previous| previous != no_methods) {
+                    empty = None;
+                    break;
+                }
+                empty = Some(no_methods);
+            }
+            let operation = ForeignOperation::ClassMethodStackOverflow {
+                empty_methods: empty,
+            };
+            error.foreign_exception = Some(Arc::new(ForeignExceptionProvenance::new(operation)));
+        }
+        Err(error)
+    }
+
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     fn check_abstract_methods(
         &self,
@@ -12292,7 +12334,9 @@ impl Vm {
         let mut has_any_abstract = false;
         while let Some(cid) = current {
             if !seen.insert(cid) {
-                break;
+                let chain = heap_chain.as_deref().unwrap_or(&stack_chain[..stack_len]);
+                let cycle = chain.iter().skip_while(|&&id| id != cid);
+                return self.class_method_overflow(cycle);
             }
             let cls = self.heap.get_class(cid)?;
             let proto_obj = self.heap.get(cls.prototype)?;

@@ -28,6 +28,10 @@ pub enum ForeignOperation {
         uri: PklString,
     },
     ConstLambdaNullPointer,
+    ClassMethodStackOverflow {
+        /// Mixed cycles can exhaust the JVM stack at different method lookups.
+        empty_methods: Option<bool>,
+    },
     MissingModifierToken,
     SyntheticModuleParse(PklString),
     KeyValueHolderTypeVisitor {
@@ -125,6 +129,7 @@ impl ForeignExceptionProvenance {
                 "java.lang.IllegalArgumentException",
                 PklString::from("unsupported URI ").concat(uri),
             ),
+            ForeignOperation::ClassMethodStackOverflow { .. } => ("java.lang.StackOverflowError", "Stack overflow".into()),
             ForeignOperation::MissingModifierToken => ("java.util.NoSuchElementException", "No value present".into()),
             ForeignOperation::SyntheticModuleParse(message) => ("org.pkl.parser.ParserError", message.clone()),
             ForeignOperation::ConstLambdaNullPointer => (
@@ -178,7 +183,12 @@ impl ForeignExceptionProvenance {
     /// The caller must separately supply a complete, qualified JVM trace. This
     /// method does not derive a JVM trace from `origin` or authorize projection.
     pub fn throwable_with_trace(&self, stack_trace: Vec<JavaStackTraceElement>) -> JavaThrowable {
-        let mut throwable = JavaThrowable::new(self.class_name, Some(self.message.clone()));
+        let message = (!matches!(
+            self.operation,
+            ForeignOperation::ClassMethodStackOverflow { .. }
+        ))
+        .then(|| self.message.clone());
+        let mut throwable = JavaThrowable::new(self.class_name, message);
         throwable.stack_trace = stack_trace;
         throwable
     }
@@ -430,6 +440,12 @@ impl ForeignExceptionProvenance {
             ForeignOperation::ConstLambdaNullPointer
             | ForeignOperation::MissingModifierToken
             | ForeignOperation::SyntheticModuleParse(_) => Vec::new(),
+            ForeignOperation::ClassMethodStackOverflow { empty_methods } => {
+                // A mixed cycle has no stable deepest dispatch. Keep the cause without guessed frames.
+                empty_methods
+                    .map(class_method_overflow_frames)
+                    .unwrap_or_default()
+            }
             ForeignOperation::KeyValueHolderTypeVisitor { is_set } => {
                 let mut v = vec![
                     java_frame(
@@ -614,19 +630,50 @@ impl ForeignExceptionProvenance {
                 .and_then(|o| o.platform_metadata.as_ref()),
         )
         .into();
-        let diagnostic_str =
-            if matches!(self.operation, ForeignOperation::UnknownPklDataType { .. }) {
-                ordinary_diagnostic.clone()
-            } else {
-                self.origin
-                    .as_ref()
-                    .and_then(|origin| project_origin_diagnostic(origin, &self.message, profile))
-                    .unwrap_or_else(|| ordinary_diagnostic.clone())
-            };
+        let diagnostic_str = if matches!(
+            self.operation,
+            ForeignOperation::ClassMethodStackOverflow { .. }
+        ) {
+            crate::diagnostic::render_error_text(&self.message, &[], None)
+        } else if matches!(self.operation, ForeignOperation::UnknownPklDataType { .. }) {
+            ordinary_diagnostic.clone()
+        } else {
+            self.origin
+                .as_ref()
+                .and_then(|origin| project_origin_diagnostic(origin, &self.message, profile))
+                .unwrap_or_else(|| ordinary_diagnostic.clone())
+        };
         graph
             .render_pkl_bug(bug_id, &diagnostic_str, &release_info, &"\n".into())
             .unwrap_or(diagnostic_str)
     }
+}
+
+// Temurin 21 bounds Throwable traces at MaxJavaStackTraceDepth. The two uniform
+// paths recurse through VmClass.java:823 and either :873 or :878.
+fn class_method_overflow_frames(empty: bool) -> Vec<JavaStackTraceElement> {
+    const TRACE_LIMIT: usize = 1024;
+    let class = "org.pkl.core.runtime.VmClass";
+    let mut frames = Vec::with_capacity(TRACE_LIMIT);
+    frames.push(java_frame(
+        "org.pkl.core.util.EconomicMaps",
+        "isEmpty",
+        "EconomicMaps.java",
+        108,
+    ));
+    frames.push(java_frame(class, "collectAllMethods", "VmClass.java", 872));
+    let caller = if empty { 873 } else { 878 };
+    let recursion = [
+        java_frame(class, "getAllMethods", "VmClass.java", 823),
+        java_frame(class, "collectAllMethods", "VmClass.java", caller),
+    ];
+    frames.extend(
+        recursion
+            .into_iter()
+            .cycle()
+            .take(TRACE_LIMIT - frames.len()),
+    );
+    frames
 }
 
 fn project_origin_diagnostic(

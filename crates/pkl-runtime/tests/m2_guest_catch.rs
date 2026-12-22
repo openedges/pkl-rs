@@ -21,6 +21,44 @@ fn next(probe: &mut SourceProbe) -> SourceEvent {
 }
 
 #[test]
+fn guest_catches_overflow_before_the_evaluator_classifies_it() {
+    let source = r#"import "pkl:test"
+open class A extends B {}
+open class B extends A {}
+a = b
+b = a
+classes = List(test.catch(() -> A == A), B == B, A == A).toString()
+values = List(test.catch(() -> a), test.catch(() -> b)).toString()
+"#;
+    let mut probe = SourceProbe::new_expressions_text(
+        source,
+        "file:///overflow.pkl",
+        "overflow",
+        &["classes".to_owned(), "values".to_owned()],
+        "compact",
+        false,
+        false,
+        false,
+    )
+    .unwrap();
+    for (index, expected) in [
+        r#"List("A stack overflow occurred.", true, true)"#,
+        r#"List("A stack overflow occurred.", "A stack overflow occurred.")"#,
+    ]
+    .iter()
+    .enumerate()
+    {
+        probe.start_path(index as u32, 0, None).unwrap();
+        let event = next(&mut probe);
+        assert_eq!(event.kind, "value");
+        assert_eq!(
+            event.value.unwrap(),
+            expected.encode_utf16().collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
 fn ordinary_catch_returns_in_same_module_and_retains_successful_values() {
     let source = "import \"pkl:test\"\ninner = test.catch(() -> throw(\"inner\"))\ncaughtOuter = test.catch(() -> test.catch(() -> 1))\nnormal = test.catchOrNull(() -> 7)\nstable = 9\n";
     let expressions = ["inner", "caughtOuter", "normal", "stable", "inner"];
