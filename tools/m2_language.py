@@ -113,21 +113,24 @@ def source_paths(root=ROOT, profile=None):
     return m2_source_inputs.source_paths(root)
 
 
-def evidence_paths(directory):
-    """Enumerate actual evidence only; a child Cargo cache is never traversed."""
+def relative_evidence_paths(directory):
+    """Yield paths relative to the evidence root without traversing a child Cargo cache."""
+    report_path = directory / 'report.json'
     for current, directories, names in os.walk(directory, followlinks=False):
+        parent = Path(current)
+        relative = parent.relative_to(directory)
         for name in directories:
-            path = Path(current) / name
+            path = parent / name
             if path in (directory / 'build', directory / 'jvm-classpath/build'):
                 raise ValueError('Cargo build cache must stay outside the full language evidence')
             if path.is_symlink():
                 raise ValueError('evidence directory symlink is not permitted')
         for name in names:
-            path = Path(current) / name
+            path = parent / name
             if path.is_symlink() or not path.is_file():
                 raise ValueError('evidence must contain regular files')
-            if path != directory / 'report.json':
-                yield path
+            if path != report_path:
+                yield relative / name
 
 
 def classpath_result(case, directory, child):
@@ -434,8 +437,8 @@ def execute(output: Path, candidate: Path | None, workers=1, *, adapters=None,
         report['source_dependency_closure_established'] = False
     if cargo_target_dir is not None:
         report['cargo_target_dir'] = str(target_dir)
-    report['evidence_sha256'] = {str(path.relative_to(output)): oracle.sha256(path)
-                                 for path in sorted(evidence_paths(output))}
+    report['evidence_sha256'] = {str(path): oracle.sha256(output / path)
+                                 for path in sorted(relative_evidence_paths(output))}
     (output / 'report.json').write_bytes(contract.encoded(report))
     check_report(output)
     return report
@@ -544,7 +547,7 @@ def check_report(directory: Path):
     if not report['source_stability'] or not report['artifact_stability']:
         raise ValueError('sources or artifact changed during evidence acquisition')
     inventory = report['evidence_sha256']
-    observed = {str(path.relative_to(directory)) for path in evidence_paths(directory)}
+    observed = {str(path) for path in relative_evidence_paths(directory)}
     if not inventory or set(inventory) != observed:
         raise ValueError('evidence file coverage incomplete')
     for relative, expected in inventory.items():

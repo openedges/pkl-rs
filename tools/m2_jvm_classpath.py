@@ -139,21 +139,24 @@ def inventory(output):
     if output.is_symlink() or not output.is_dir():
         raise ValueError('unexpected evidence directory: ' + str(output))
     files = {}
+    report_path = output / 'report.json'
     for current, directories, names in os.walk(output, followlinks=False):
+        parent = Path(current)
+        relative = parent.relative_to(output)
         # The exact fresh Cargo cache is excluded before inspecting/traversing
         # it. Every other directory must be an actual evidence directory.
-        directories[:] = sorted(name for name in directories if Path(current) / name != output / 'build')
+        directories[:] = sorted(name for name in directories if parent / name != output / 'build')
         for name in directories:
-            path = Path(current) / name
+            path = parent / name
             if path.is_symlink() or not path.is_dir():
                 raise ValueError('unexpected evidence directory: ' + str(path))
         for name in sorted(names):
-            path = Path(current) / name
+            path = parent / name
             if path.is_symlink() or not path.is_file():
                 raise ValueError('unexpected evidence entry: ' + str(path))
-            if path == output / 'report.json':
+            if path == report_path:
                 continue
-            files[path.relative_to(output).as_posix()] = oracle.sha256(path)
+            files[(relative / name).as_posix()] = oracle.sha256(path)
     return files
 
 

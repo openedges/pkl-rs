@@ -25,21 +25,20 @@ PROVENANCE_ARCHIVES = frozenset(
 
 def glob_source_paths(root: Path, directory: str, pattern: str):
     """Exclude named provenance bundles before asking for entry metadata."""
-    pending = [root / directory]
+    pending = [(root / directory).relative_to(root).as_posix()]
     while pending:
         current = pending.pop()
         try:
-            entries = os.scandir(current)
+            entries = os.scandir(root / current)
         except FileNotFoundError:
             continue
         with entries as entries:
             for entry in entries:
-                path = Path(entry.path)
-                relative = path.relative_to(root).as_posix()
+                relative = f'{current}/{entry.name}'
                 if relative in PROVENANCE_ARCHIVES:
                     continue
                 if entry.is_dir(follow_symlinks=False):
-                    pending.append(path)
+                    pending.append(relative)
                 elif fnmatch.fnmatchcase(entry.name, pattern) and entry.is_file():
                     yield relative
 

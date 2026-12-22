@@ -159,7 +159,15 @@ class ParentChildTests(unittest.TestCase):
         cache.mkdir()
         (cache / 'not-evidence').write_bytes(b'must not be scanned')
         with self.assertRaisesRegex(ValueError, 'Cargo build cache'):
-            list(language.evidence_paths(self.output))
+            list(language.relative_evidence_paths(self.output))
+
+    def test_only_root_report_is_excluded_from_evidence(self):
+        for name in ('report.json', 'cases/nested/value.bin'):
+            path = self.output / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'')
+        self.assertEqual(set(language.relative_evidence_paths(self.output)),
+                         {Path('jvm-classpath/report.json'), Path('cases/nested/value.bin')})
 
 
 if __name__ == '__main__':

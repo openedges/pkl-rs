@@ -453,7 +453,10 @@ class MixedProfileFixture:
     def save_report(self):
         self.report['source_sha256']={name:compat.digest(data) for name,data in self.source_payloads.items()}
         (self.directory/'selection.json').write_bytes(compat.encoded(self.report['selection']))
-        self.report['evidence_sha256']={str(p.relative_to(self.directory)):compat.digest(p.read_bytes()) for p in m2_language.evidence_paths(self.directory)}
+        self.report['evidence_sha256'] = {
+            str(p): compat.digest((self.directory / p).read_bytes())
+            for p in m2_language.relative_evidence_paths(self.directory)
+        }
         (self.directory/'report.json').write_bytes(compat.encoded(self.report))
 
     def check(self, *, reject_child=False):
