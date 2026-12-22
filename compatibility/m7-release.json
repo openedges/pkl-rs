@@ -465,7 +465,7 @@
         },
         {
           "path": "crates/pkl-runtime/tests/m7_fuzz_and_gc_regressions.rs",
-          "sha256": "ac12a9c11bfc020862502ccba7e3288094307993333c14a5123e3dd2756f3b87",
+          "sha256": "31c833d5bf69f4715248c373a8728a66523ff9754762d8c22fa98b841e628f51",
           "symbol": "eval_single"
         }
       ],
@@ -547,7 +547,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/fast_int.rs",
-          "sha256": "797e2c3d0b14e9bbf5cc55b563b8a0a57bc88d3b3742cfa042f500e821fa0975",
+          "sha256": "5530d716ea9b9faaf11bd2198ddf81e7ea007dcdd2c7179a6cfa08c30a6016fa",
           "symbol": "FastIntOp"
         }
       ],
@@ -786,7 +786,7 @@
         },
         {
           "path": "crates/pkl-runtime/tests/m7_fuzz_and_gc_regressions.rs",
-          "sha256": "ac12a9c11bfc020862502ccba7e3288094307993333c14a5123e3dd2756f3b87",
+          "sha256": "31c833d5bf69f4715248c373a8728a66523ff9754762d8c22fa98b841e628f51",
           "symbol": "eval_single"
         }
       ],

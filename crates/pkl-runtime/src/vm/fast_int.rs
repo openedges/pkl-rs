@@ -58,6 +58,8 @@ enum FastExpr {
     Add(u16, u16),
     Sub(u16, u16),
     Mul(u16, u16),
+    // Both operands still count as child nodes for the tree depth limit.
+    ArgProduct(u8, u8),
     AddConst(u16, i32),
     SubConst(u16, i32),
     ArgAddConst(u8, i32),
@@ -204,7 +206,11 @@ impl FastIntTree {
                 FastIntOp::Mul => {
                     let r = stack.pop()?;
                     let l = stack.pop()?;
-                    let id = Self::push_node(nodes, FastExpr::Mul(l, r))?;
+                    let expr = match (nodes[l as usize], nodes[r as usize]) {
+                        (FastExpr::Arg(a), FastExpr::Arg(b)) => FastExpr::ArgProduct(a, b),
+                        _ => FastExpr::Mul(l, r),
+                    };
+                    let id = Self::push_node(nodes, expr)?;
                     stack.push(id);
                     pc += 1;
                 }
@@ -581,6 +587,15 @@ fn eval_tree_1(
                     None => TreeEval::Abort,
                 };
             }
+            FastExpr::ArgProduct(_, _) => {
+                if next_depth >= MAX_FAST_TREE_DEPTH {
+                    return TreeEval::DepthExceeded;
+                }
+                return match arg0.checked_mul(arg0) {
+                    Some(v) => TreeEval::Ok(v),
+                    None => TreeEval::Abort,
+                };
+            }
             FastExpr::Mul(l, r) => {
                 let lv = try_tree!(eval_tree_1(
                     nodes, root, l, arg0, captured, next_depth, budget
@@ -816,6 +831,15 @@ fn eval_tree_n(
                     nodes, root, r, args, captured, next_depth, budget
                 ));
                 return match lv.checked_sub(rv) {
+                    Some(v) => TreeEval::Ok(v),
+                    None => TreeEval::Abort,
+                };
+            }
+            FastExpr::ArgProduct(a, b) => {
+                if next_depth >= MAX_FAST_TREE_DEPTH {
+                    return TreeEval::DepthExceeded;
+                }
+                return match args[a as usize].checked_mul(args[b as usize]) {
                     Some(v) => TreeEval::Ok(v),
                     None => TreeEval::Abort,
                 };
@@ -1512,12 +1536,7 @@ impl FastIntBlock {
             {
                 Some(1)
             }
-            FastExpr::Mul(l, r)
-                if matches!(tree.nodes[l as usize], FastExpr::Arg(0))
-                    && matches!(tree.nodes[r as usize], FastExpr::Arg(1)) =>
-            {
-                Some(2)
-            }
+            FastExpr::ArgProduct(0, 1) => Some(2),
             _ => None,
         }
     }
@@ -2593,4 +2612,46 @@ pub(super) fn verify_fast_interp_invocation(
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_products_keep_overflow_and_depth_fallbacks() {
+        use FastIntOp::{LoadLocal, Mul, Return};
+        let ops = [LoadLocal(0), LoadLocal(0), Mul, Return];
+        let square = FastIntTree::lower(&ops, &[], 1, false).unwrap();
+        assert!(matches!(
+            square.execute(&[], &[3_037_000_500], 1),
+            TreeResult::Abort(1)
+        ));
+        let mut budget = 1;
+        let at_depth = |depth, budget: &mut usize| {
+            eval_tree_1(
+                &square.nodes,
+                square.root,
+                square.root,
+                -7,
+                &[],
+                depth,
+                budget,
+            )
+        };
+        assert!(matches!(
+            at_depth(MAX_FAST_TREE_DEPTH - 2, &mut budget),
+            TreeEval::Ok(49)
+        ));
+        assert!(matches!(
+            at_depth(MAX_FAST_TREE_DEPTH - 1, &mut budget),
+            TreeEval::DepthExceeded
+        ));
+        let ops = [LoadLocal(2), LoadLocal(0), Mul, Return];
+        let product = FastIntTree::lower(&ops, &[], 3, false).unwrap();
+        assert!(matches!(
+            product.execute(&[], &[i64::MIN, 0, -1], 1),
+            TreeResult::Abort(1)
+        ));
+    }
 }

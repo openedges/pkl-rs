@@ -523,6 +523,35 @@ fn wave2_recursive_typealias_constraint_depth_limit() {
 }
 
 #[test]
+fn integer_products_preserve_argument_indices_and_fold_operands() {
+    let res = eval_single(
+        "file:///products.pkl",
+        r#"function mix(a: Int, b: Int, c: Int, d: Int): Int = c * a + b * d
+squares = IntSeq(-2, 2).map((i) -> i * i)
+mixed = mix(3, 5, -7, 11)
+repeated = mix(-3, 5, -7, 11)
+product = IntSeq(1, 5).toList().fold(1, (acc, x) -> acc * x)
+reversed = IntSeq(1, 5).toList().fold(1, (acc, x) -> x * acc)
+left = IntSeq(1, 5).toList().fold(2, (acc, x) -> acc * acc)
+right = IntSeq(1, 5).toList().fold(2, (acc, x) -> x * x)
+"#,
+    );
+    assert_eq!(res.exit_code, 0);
+    assert!(res.stderr.is_empty());
+    assert_eq!(
+        res.stdout,
+        b"squares = List(4, 1, 0, 1, 4)
+mixed = 34
+repeated = 76
+product = 120
+reversed = 120
+left = 4294967296
+right = 25
+"
+    );
+}
+
+#[test]
 fn wave2_fast_int_deep_recursion_and_bool_return() {
     let res = eval_single(
         "file:///wave2_fast_int.pkl",
