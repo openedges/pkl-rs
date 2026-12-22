@@ -3,6 +3,9 @@
 For current scalar and lifecycle diagnostics, see the
 [interpreter contract](../TESTING.md#repeatable-jvm-stack-diagnostics)
 and [0.33.2 measurements](../reports/m2/0.33.2-interpreted-stacks.md).
+The [follow-up comparison](../reports/m2/0.33.2-upstream/README.md)
+separates the pinned results from proposed fixes to upstream keyword
+queries and indirect inheritance cycles.
 
 The [Pkl 0.33.2 follow-up](../reports/m7/0.33.2-follow-up.md) inventories 4,720 required cases and 11 optional unmapped cases. Inventory freshness, recorded observations, the development contract and strict completion are separate checks. Earlier checkpoints below use their original pins.
 
@@ -1988,7 +1991,11 @@ language coverage.
 
 The shared `evaluateLanguageSequence` development binding returns ordered
 `value\t...` or `error\t...` strings in Node and Wasm, preserving complete value
-and diagnostic payloads. Native acquisition uses the same runtime boundary.
+and diagnostic payloads. Its optional sixth argument supplies the measured
+interpreter platform as `["macOS", "27.3", "aarch64", "21.0.13.1"]` for
+the recorded host. Omit it for ordinary diagnostics. The binding exposes
+no exception-class field. Native acquisition uses the same runtime boundary
+and records the exception class separately.
 Rust collects between calls while retaining the module root. Dedicated native
 tests separately verify evaluator-owned class and alias roots, disposable object
 reclamation, isolated heaps, ordinary failed-property retries, and terminal

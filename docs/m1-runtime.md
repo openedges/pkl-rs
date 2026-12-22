@@ -137,7 +137,12 @@ python3 tools/m1_runtime.py --benchmark --output target/m1/runtime/new-measured-
 python3 tools/m1_runtime.py --benchmark --specialized --output target/m1/runtime/new-fused-run
 ```
 
-The final six successful cases compare complete Java and Rust channels as bytes:
+The reference profile uses the [fixed interpreter options](../TESTING.md#repeatable-jvm-stack-diagnostics)
+for the scalar probes. This makes the forcing-cycle stack reproducible
+on the measured Temurin host. The performance profile retains its optimizing
+JVM for the preflight and the measurements.
+
+The six successful cases compare complete Java and Rust channels as bytes:
 amendment/local/super, captured receiver, nested lexical lets, object cycles, and
 an unused erroneous property, plus mixed numeric arithmetic. Three error cases
 (first error, forcing cycle, and overflow before a later missing name) preserve diagnostic mismatches as

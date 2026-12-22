@@ -1076,8 +1076,11 @@ bug report, following the frame threshold in `VmUtils.isPklBug`. The projection
 uses the pinned JVM trace limit for uniform method lookup paths. With an
 unknown dispatch depth, mixed paths retain only the cause.
 
-The development probes can select the
+Native, Node and Wasm development probes can select the
 [measured Temurin interpreter profile](../reports/m2/0.33.2-interpreted-stacks.md).
+For ordered JS calls, `SequenceDiagnostics` validates the optional platform
+fields and selects the profile for that sequence only. The two bindings
+share the same runtime projection and retain the default when omitted.
 The VM projects plain alias reads into diagnostic frames before the regular
 stack compressor runs. For class identity queries it uses the ordered method
 tables and forwarding depth to locate the last recursive dispatch. Neither

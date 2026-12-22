@@ -1,0 +1,36 @@
+--- a/pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java
++++ b/pkl-core/src/main/java/org/pkl/core/runtime/VmUtils.java
+@@ -65,6 +65,7 @@
+ import org.pkl.core.runtime.VmObjectCursor.CursorOption;
+ import org.pkl.core.util.EconomicMaps;
+ import org.pkl.core.util.Pair;
++import org.pkl.parser.Lexer;
+ import org.pkl.parser.Parser;
+ import org.pkl.parser.ParserError;
+ import org.pkl.parser.syntax.Expr;
+@@ -1067,7 +1068,9 @@
+       var key = cursor.getKey();
+       var value = cursor.getValue();
+       if (value.isLocal()) {
+-        sb.append("local ").append(key).append(" = Undefined()\n\n");
++        sb.append("local ")
++            .append(Lexer.maybeQuoteIdentifier(key.toString()))
++            .append(" = Undefined()\n\n");
+       }
+     }
+     assert adjustedNode != null;
+--- a/pkl-core/src/main/java/org/pkl/core/ast/member/ClassNode.java
++++ b/pkl-core/src/main/java/org/pkl/core/ast/member/ClassNode.java
+@@ -186,9 +186,9 @@
+             .build();
+       }
+     } else {
+-      if (cachedClass == superclass) {
+-        throw exceptionBuilder()
+-            .evalError("classCannotExtendSelf", superclass.getDisplayName())
++      if (cachedClass.isSuperclassOf(superclass)) {
++        throw exceptionBuilder()
++            .evalError("classCannotExtendSelf", cachedClass.getDisplayName())
+             .withSourceSection(supertypeNode.getSourceSection())
+             .build();
+       }

@@ -1,0 +1,39 @@
+--- a/crates/pkl-runtime/src/vm/modules.rs
++++ b/crates/pkl-runtime/src/vm/modules.rs
+@@ -1024,3 +1024,3 @@
+-    /// VmUtils.buildSyntheticModuleText emits unquoted local names. Validate
++    /// Mirror the proposed VmUtils.buildSyntheticModuleText quoting. Validate
+     /// only exceptional spellings, without constructing a module on the hot path.
+     pub(crate) fn validate_synthetic_locals(&self, receiver: ObjectId) -> Result<(), RuntimeError> {
+@@ -1039,5 +1039,7 @@
+             }
+             let declaration = PklString::from("local ")
+-                .concat(&member.name)
++                .concat(&crate::diagnostic_names::quote_identifier(
++                    member.name.clone(),
++                ))
+                 .concat(&" = Undefined()".into());
+             let text = SourceText::from(declaration);
+--- a/crates/pkl-runtime/src/vm.rs
++++ b/crates/pkl-runtime/src/vm.rs
+@@ -12631,16 +12631,12 @@
+         };
+         let parent_class = self.heap.class_definition(parent)?;
+-        if id == parent {
++        if self.heap.is_subclass(parent, id) {
++            let class = self.heap.class_definition(id)?;
+             return Err(RuntimeError::new(
+                 ErrorKind::Type,
+                 PklString::from("Class `")
+-                    .concat(
+-                        parent_class
+-                            .module
+-                            .as_ref()
+-                            .unwrap_or(&self.program.module_name),
+-                    )
++                    .concat(class.module.as_ref().unwrap_or(&self.program.module_name))
+                     .concat(&"#".into())
+-                    .concat(&parent_class.name)
++                    .concat(&class.name)
+                     .concat(&"` cannot extend itself.".into()),
+             ));

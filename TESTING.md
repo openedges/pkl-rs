@@ -62,9 +62,20 @@ captures (lifecycle schema 4) require the pinned JVM with
 the native stack cost of a recursive call during evaluation. On the same host
 and source, the default JVM varied both the number of repetitions in
 `error-cycle` and the first printed frame in `super-mutual`. The interpreter,
-thread stack size and trace limit are fixed across each probe family. The
-other adapters and performance comparisons keep their own JVM settings.
+thread stack size and trace limit are fixed across each probe family.
+M1 runtime comparisons on the reference profile use the same options
+for the same reason. The M1 performance profile, including its correctness
+preflight, and the other adapters keep their own JVM settings.
 Never compare an interpreter timing to a benchmark baseline.
+
+The mandatory Node and Wasm scenario `m2-interpreted-class-cycle` replays
+the complete Java error in
+`tests/fixtures/m2-class-lifecycle-0332/super-mutual.stderr.bin` and checks
+both calls that follow it. Verify the fixture against both repetitions in
+`sequences/super-mutual/{0,1}/java/0.stderr.bin` from the pinned class
+acquisition. Matching an internal error still fails the class contract.
+The [isolated patch comparison](reports/m2/0.33.2-upstream/README.md)
+cannot replace the pinned checks.
 
 Run the repeatability check in a fresh output directory.
 
@@ -2095,8 +2106,9 @@ See [frontend](docs/m1-frontend.md), [runtime](docs/m1-runtime.md),
 [platform](docs/m1-platforms.md) contracts, plus the
 [closing lifecycle comparison](docs/m1-lifecycle.md). New lifecycle acquisitions
 require both protocol sequences and all four full diagnostic messages to match.
-The report check preserves historical mismatches. The runtime forcing cycle
-remains a separate diagnostic difference. Run both the strict platform
+The report check preserves historical mismatches. Check the runtime
+forcing cycle separately under the [interpreter profile](#repeatable-jvm-stack-diagnostics).
+Run both the strict platform
 comparison and the architecture contract. A green experiment job cannot
 establish release conformance.
 
