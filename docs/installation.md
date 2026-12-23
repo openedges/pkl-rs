@@ -1,6 +1,6 @@
 # Installation Guide
 
-This checkout targets Pkl 0.33.2. Build from source to try it locally. Versioned download and registry examples use the previous 0.33.1 release.
+The examples below use pkl-rs 0.33.2.
 
 This guide covers installing `pkl-rs` as standalone CLI tools (`pkl`, `pkldoc`), a Rust library (`crates/pkl`), a Node.js native addon (`@openedges/pkl-napi`), or a WebAssembly package (`@openedges/pkl-wasm`), as well as building from source.
 
@@ -41,7 +41,7 @@ Prebuilt archives are built by [.github/workflows/release.yml](../.github/workfl
 #### macOS / Linux
 
 ```sh
-VERSION=v0.33.1
+VERSION=v0.33.2
 ARCHIVE=pkl-darwin-arm64.tar.gz   # Adjust for your platform above
 
 curl -fSLO "https://github.com/openedges/pkl-rs/releases/download/${VERSION}/${ARCHIVE}"
@@ -58,7 +58,7 @@ pkl --version
 #### Windows (PowerShell)
 
 ```powershell
-$Version = "v0.33.1"
+$Version = "v0.33.2"
 $Archive = "pkl-win32-x64.zip"
 
 Invoke-WebRequest "https://github.com/openedges/pkl-rs/releases/download/$Version/$Archive" -OutFile $Archive
@@ -140,21 +140,21 @@ The public Rust evaluator API crate (`crates/pkl`) is published on crates.io as 
 
 ```toml
 [dependencies]
-pkl-lang = "0.33.1"
+pkl-lang = "0.33.2"
 ```
 
 Or install the CLI tools directly via Cargo:
 
 ```sh
-cargo install pkl-cli --version 0.33.1
-cargo install pkl-doc --version 0.33.1
+cargo install pkl-cli --version 0.33.2
+cargo install pkl-doc --version 0.33.2
 ```
 
 Git dependency consumption also works directly with zero `[patch.crates-io]` overrides:
 
 ```toml
 [dependencies]
-pkl-lang = { git = "https://github.com/openedges/pkl-rs.git", tag = "v0.33.1" }
+pkl-lang = { git = "https://github.com/openedges/pkl-rs.git", tag = "v0.33.2" }
 ```
 
 - **Minimum Supported Rust Version (MSRV)**: Rust `1.98` (workspace pinned to `1.98.1` in [rust-toolchain.toml](../rust-toolchain.toml), Rust 2024 edition).

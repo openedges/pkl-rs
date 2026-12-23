@@ -3,7 +3,7 @@
 A Rust implementation of [Apple Pkl](https://pkl-lang.org/) with one evaluation engine for native tools, Rust, WebAssembly and Node.js. Production evaluation runs without Java.
 
 > [!NOTE]
-> This working tree targets [Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2). See the [release decision](reports/m2/0.33.2-release.md) for five matching Java internal errors and the separate post-cycle lookup difference. Use [Build from Source](#build-from-source) to try the changes. Published installation examples below refer to the preceding release.
+> This release targets [Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2). See the [release decision](reports/m2/0.33.2-release.md) for five matching Java internal errors and the separate post-cycle lookup difference.
 
 ## Products & Capabilities
 
@@ -33,8 +33,8 @@ Download the archive for your platform from [GitHub Releases](https://github.com
 
 ```sh
 # Example: macOS Apple Silicon (replace version/target for your platform)
-curl -fSLO https://github.com/openedges/pkl-rs/releases/download/v0.33.1/pkl-darwin-arm64.tar.gz
-curl -fSLO https://github.com/openedges/pkl-rs/releases/download/v0.33.1/SHA256SUMS.txt
+curl -fSLO https://github.com/openedges/pkl-rs/releases/download/v0.33.2/pkl-darwin-arm64.tar.gz
+curl -fSLO https://github.com/openedges/pkl-rs/releases/download/v0.33.2/SHA256SUMS.txt
 shasum -a 256 --check --ignore-missing SHA256SUMS.txt
 tar -xzf pkl-darwin-arm64.tar.gz
 ./pkl --version
@@ -49,14 +49,14 @@ Supported prebuilt CLI targets:
 
 ```toml
 [dependencies]
-pkl-lang = "0.33.1"   # Imports as `use pkl::...;`
+pkl-lang = "0.33.2"   # Imports as `use pkl::...;`
 ```
 
 Or install CLI binaries from crates.io:
 
 ```sh
-cargo install pkl-cli --version 0.33.1
-cargo install pkl-doc --version 0.33.1
+cargo install pkl-cli --version 0.33.2
+cargo install pkl-doc --version 0.33.2
 ```
 
 ### Node.js (`@openedges/pkl-napi`) & WebAssembly (`@openedges/pkl-wasm`)
@@ -69,7 +69,7 @@ npm install @openedges/pkl-napi
 npm install @openedges/pkl-wasm
 ```
 
-*(GA `0.33.1` publishes under the npm `latest` dist-tag via [.github/workflows/release.yml](.github/workflows/release.yml); prereleases use `next`. To build local tarballs from source, see [docs/installation.md](docs/installation.md).)*
+*(GA `0.33.2` publishes under the npm `latest` dist-tag via [.github/workflows/release.yml](.github/workflows/release.yml); prereleases use `next`. To build local tarballs from source, see [docs/installation.md](docs/installation.md).)*
 
 ### Build from Source
 
