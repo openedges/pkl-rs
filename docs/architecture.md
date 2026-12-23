@@ -1999,6 +1999,8 @@ Milestone M6 connects the unchanged shared pure-Rust Apple Pkl 0.33.2 engine (`p
 
 ## M7 runtime optimization and memory reclamation architecture
 
+M7 thresholds apply to the advisory audit. The [0.33.2 release check](../TESTING.md#release-criteria) reads the M2 language and class evidence independently of benchmark results.
+
 Milestone M7 measures execution time and peak memory for native, N-API and Wasm workloads. The [Pkl 0.33.2 checkpoint](../reports/m7/pkl-0.33.2.md) records the local results. Earlier checkpoints are linked from the [M7 report](../reports/m7/README.md).
 
 ### 1. Pre-compiled `pkl:base` snapshot and VM dispatch specialization
@@ -2023,7 +2025,7 @@ Milestone M7 measures execution time and peak memory for native, N-API and Wasm 
 - **Honest workload-surface separation (`benchmarks/m7_workloads.json::native_image_targets`, `tools/m7_benchmark.py`, `tools/m7_manifest.py`)**:
   - All **15 CLI, server, and `pkldoc` workloads** (`cold-cli` and `steady-server`) are strictly gated at `<= 1.00x` execution time and `<= 1.00x` `os.wait4` peak RSS against pinned Official Apple Pkl `0.33.2` `native-image` (`vs_official_native_image`) after 100% raw-byte preflight verification, while continuing to record live Temurin 21 JVM (`vs_live_temurin_21`) and archived M0 GraalVM CE `25.0.1` (`vs_m0_graalvm_25_0_1`) separately. For `repl-session`, benign JLine history stderr from native-image `pkl repl` is validated and recorded honestly while Rust `pkl repl` remains strictly gated on `stderr == b""` and 100% raw-byte stdout parity.
   - All **19 embedded API (`persistent`, `fresh-evaluator`) and JS/Wasm (`napi`, `wasm-node`, `wasm-browser`) workloads** have no official native-image executable API and remain strictly gated against pinned JVM (Temurin `21.0.13.1+2-LTS`, archived M0 GraalVM CE `25.0.1` for Core 6, and the `2026-11-22` browser Wasm contract).
-  - `tools/m7_benchmark.py` supports `--baseline {both,native-image,jvm}` (default `both`), `--check-contract`, `--verify-report`, and `--verify-strict` (requiring `baseline_mode == "both"`, pinned lock SHA-256 verification, `<= 1.00x` thresholds without relaxation, and `15/15` passing `vs_official_native_image` + `34/34` passing `vs_live_temurin_21`). `tools/m7_manifest.py` promotes `native-image-reference` to `pinned_native_image_reference` (`status: "pinned-required-release-baseline"`).
+  - `tools/m7_benchmark.py` supports `--baseline {both,native-image,jvm}` (default `both`), `--check-contract`, `--verify-report`, and `--verify-strict` (requiring `baseline_mode == "both"`, pinned lock SHA-256 verification, `<= 1.00x` thresholds without relaxation, and `15/15` passing `vs_official_native_image` + `34/34` passing `vs_live_temurin_21`). `tools/m7_manifest.py` promotes `native-image-reference` to `pinned_native_image_reference` (`status: "pinned-benchmark-baseline"`).
 
 ### 5. Post-`0.33.1` Engine, Native, and JS/Wasm Scale Optimizations (`2026-12-02`)
 - **Persistent strict `Map` (`crates/pkl-runtime/src/strict_map.rs`), `ObjectCold` slimming, and inline SSO `PklString`**: Replaced dense per-map object arrays with a persistent 32-way HAMT + copy-on-write `PersistentVec` index (`Object::map_index`), retaining full insertion order, post-`remove()` key order, `...map` spread, `for`-generator, and strict value type-check replacement parity while eliminating O(N) map copy storms on `Map.put` chains. Slimmed `ObjectCold` from `1,272 B` to `792 B` and added zero-size-growth inline SSO for short `PklString` values.

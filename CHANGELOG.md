@@ -8,6 +8,7 @@ This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Pkl 0.33.2
 
+- Document [known Java 0.33.2 errors](reports/m2/0.33.2-release.md) when querying quoted keyword locals or evaluating mutual inheritance. Both errors remain visible in Rust. On a subsequent missing-property lookup in the cycle, Rust returns an error where Java timed out.
 - Correct Protobuf error frames for 0.33.2 and report an unresolved Protobuf type with a diagnostic and hint.
 - Reduce repeated `Dynamic.toMap()` allocations and speed up typed member lookup. See the [sixth release review](reports/m7/0.33.2-remediation.md) for measurements and remaining limits.
 

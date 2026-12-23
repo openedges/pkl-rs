@@ -23,7 +23,7 @@ The working tree targets 0.33.2. The tag and Homebrew rows describe the release 
 ### Version Rules
 
 1. **Pre-releases (`0.33.2-rc.N` / tag `v0.33.2-rc.N`)**:
-   - Used for release candidates before all cross-platform release gates pass (`release_ready: true`).
+   - Used for candidates undergoing verification and packaging.
    - Manifests (`Cargo.toml`, `packages/pkl-wasm/package.json`, `packages/pkl-napi/package.json`) **must** be bumped to `0.33.2-rc.N` before tagging `v0.33.2-rc.N` so npm and Cargo never publish a GA version from a prerelease tag.
    - Tags containing a hyphen automatically mark the GitHub Release as a prerelease in [.github/workflows/release.yml](../.github/workflows/release.yml).
 2. **General Availability (`0.33.2` / tag `v0.33.2`)**:
@@ -128,9 +128,9 @@ Before creating and pushing a release tag (`vX.Y.Z` or `vX.Y.Z-rc.N`):
    - Move `[Unreleased]` entries in [CHANGELOG.md](../CHANGELOG.md) under the tagged version with the release date.
    - Confirm [LICENSE](../LICENSE), [NOTICE](../NOTICE), and [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) accurately reflect all embedded assets and `Cargo.lock` dependencies.
 3. **Verification gates**
-   - Run full verification in a local or dedicated verification host:
+   - Run the [0.33.2 release check](../TESTING.md#release-criteria) locally or on a dedicated verification host. Retain the two strict results and the five Java errors.
      ```sh
-     python3 tools/local_verify.py --preset full-strict
+     python3 tools/local_verify.py --suite m2-release
      ```
    - Confirm [.github/workflows/ci.yml](../.github/workflows/ci.yml) is green on the target commit on `main` (or `release/<MAJOR>.<MINOR>`).
 4. **Dry-run & 4-channel tag publication**

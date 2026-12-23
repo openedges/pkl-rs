@@ -5,7 +5,9 @@ For current scalar and lifecycle diagnostics, see the
 and [0.33.2 measurements](../reports/m2/0.33.2-interpreted-stacks.md).
 The [follow-up comparison](../reports/m2/0.33.2-upstream/README.md)
 separates the pinned results from proposed fixes to upstream keyword
-queries and indirect inheritance cycles.
+queries and indirect inheritance cycles. The [0.33.2 decision record](../reports/m2/0.33.2-release.md)
+lists the five strict failures accepted for release and the separate
+post-cycle timeout.
 
 The [Pkl 0.33.2 follow-up](../reports/m7/0.33.2-follow-up.md) inventories 4,720 required cases and 11 optional unmapped cases. Inventory freshness, recorded observations, the development contract and strict completion are separate checks. Earlier checkpoints below use their original pins.
 

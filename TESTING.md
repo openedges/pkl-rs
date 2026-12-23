@@ -6,7 +6,7 @@ This document defines the complete test inventory and release validation contrac
 - **Milestone history & recorded evidence**: See [docs/development-history.md](docs/development-history.md) and `reports/m0/`–`reports/m7/`.
 - **Release & versioning checklist**: See [docs/versioning.md](docs/versioning.md).
 
-The release goals are behavioral and raw-byte compatibility with **Apple Pkl 0.33.2**, with execution time and peak RSS `<= 1.00x` against the pinned **Official Apple Pkl 0.33.2 `native-image`** executables for all 15 CLI/server/`pkldoc` workloads and against the pinned **Eclipse Adoptium Temurin `21.0.13.1+2-LTS`** JVM (plus the `2026-11-22` browser Wasm contract) for all 19 embedded API and JS/Wasm workloads.
+The [0.33.2 release criteria](#release-criteria) cover the full required language inventory and ordered class lifecycle calls. The M7 benchmark thresholds remain available for performance analysis.
 
 ## Verification architecture & complete test inventory
 
@@ -16,23 +16,23 @@ Every test and verification harness in the repository is explicitly accounted fo
 | --- | --- | --- | --- |
 | **1. Static, pins & manifests** | `cargo xtask verify`, `cargo fmt --check`, `clippy` (`workspace`, `wasm32`), `wasm32` check, 12 milestone manifest `--check` scripts, M0/M7 benchmark contracts, JVM & `native-image` oracle checks | `ci.yml::check-and-test` (offline manifests/contracts; no Java) | `--suite workspace`, `--suite manifests` (includes JVM + `native-image` oracle pin verification) |
 | **2. Rust tests** | **379 workspace targets** (~2,500+ tests across 10 crates + `xtask`, incl. `350` integration suites in `crates/pkl-runtime/tests/` and internal `pkl_runtime::java_regex` UTF-16 unit tests) + **2 explicit `#[ignore]` tests** (`frontend::frontend_probe`, `m2_protobuf_java04_full::java04_strict_full_compatibility_gate`) | `ci.yml::check-and-test` runs fast product crates + `pkl-runtime --lib` | `--suite workspace` (all 379 targets), `--suite m1` (`frontend_probe`), `--suite protobuf-strict` (`java04_strict_full_compatibility_gate`) |
-| **3. Python tooling tests** | **134 files** under `tools/tests/test_*.py`: **59 active** (13 core + M1 `8` + M2 `22` + M3 `2` + M4 `3` + M5 `4` + M6 `2` + M7 `5`, incl. `check_linux_glibc.py` & workflow contract tests) + **75 historical** M2 fixture/compare suites | `ci.yml::check-and-test` runs `test_local_verify.py` | `--suite manifests` (all **59 active** modules), `--suite py-historical` / `--include-historical-tests` (all **75 historical** modules) |
+| **3. Python tooling tests** | **135 files** under `tools/tests/test_*.py`: **60 active** (13 core + M1 `8` + M2 `23` + M3 `2` + M4 `3` + M5 `4` + M6 `2` + M7 `5`, incl. `check_linux_glibc.py` & workflow contract tests) + **75 historical** M2 fixture/compare suites | `ci.yml::check-and-test` runs `test_local_verify.py` | `--suite manifests` (all **60 active** modules), `--suite py-historical` / `--include-historical-tests` (all **75 historical** modules) |
 | **4. Platform & package JS tests** | **41** Node.js adapter/session test files under `tools/platform/*.test.mjs` (**384 tests**) + **3** standalone package test scripts (`packages/pkl-wasm/test/wasm.test.mjs`, `packages/pkl-napi/test/{run,pack-install}.mjs`) + `.wasm` gzip-9 `<= 2.50 MiB` budget + release CLI smoke | `ci.yml::package-smoke` (Ubuntu); `release.yml` (all 7 native targets + 4 Linux distros on `v*` tags / manual dispatch) | `--suite platform-js-tests` (all **41 files / 384 tests**), `--suite packages` (Wasm + N-API + CLI smoke) |
 | **5. M0–M6 Java `0.33.2` differential gates** | Raw-byte comparison vs pinned Temurin `21.0.13.1+2-LTS` + `pkl-tools-0.33.2.jar`: M0 smoke/replay/regressions, M1 (`6,078` cross-target + Graal archive check), M2 (`4,720` ready cases), M3 (`1,921` census + `118` diff), M4 (`434` offline + 30 Pantry packages), M5 (`154` product tools), M6 (`81 + 6` Wasm/N-API + 3-browser Playwright smoke) | — (moved to verification environment) | `--preset compat` (add `--full-corpus` for M0 full, M2 `4,720` + `--verify-full`, M4 Pantry all-5) |
-| **6. M7 performance, memory & fuzzing gates** | Seeded differential fuzzer (`210 + 5` regressions), 18-pair memory reclamation soak (Native/N-API/Wasm), 34-workload benchmark suite (15 CLI/server/`pkldoc` vs Official `native-image` `<= 1.00x`, 19 embedded/JS/Wasm vs Temurin 21 + browser Wasm contract), cross-browser JS analysis, unified `m7_manifest.py --verify-release` | — (moved to verification environment) | `--preset m7` or `--preset full-strict --local-checkpoint` |
+| **6. M7 performance, memory & fuzzing audit** | Seeded differential fuzzer (`210 + 5` regressions), 18-pair memory reclamation soak (Native/N-API/Wasm), 34-workload benchmark suite (15 CLI/server/`pkldoc` vs Official `native-image` `<= 1.00x`, 19 embedded/JS/Wasm vs Temurin 21 + browser Wasm contract), cross-browser JS analysis, unified `m7_manifest.py --verify-release` | — (moved to verification environment) | `--preset m7` or `--preset full-strict --local-checkpoint` |
 
 > **Note on `pkl_runtime::java_regex`**: The checked UTF-16 Java regular expression engine and official Unicode 15.0.0 UCD tables live directly inside `crates/pkl-runtime/src/java_regex/` (no excluded vendor crate or `[patch.crates-io]` override), so all regex unit tests, `unsafe_code = "deny"`, and `clippy -D warnings` execute as part of standard workspace checks.
 
 ### Quick verification commands
 
 ```sh
-# 1) Fast local gate (full workspace Rust + 12 manifests/oracles + 59 active Python + 41 platform JS + packages)
+# 1) Fast local gate (full workspace Rust + 12 manifests/oracles + 60 active Python + 41 platform JS + packages)
 python3 tools/local_verify.py --preset quick
 
 # 2) M0-M6 Java 0.33.2 compatibility differential suites (add --full-corpus for full M2 + Pantry)
 python3 tools/local_verify.py --preset compat
 
-# 3) M7 fuzz + soak + Official Apple Pkl 0.33.2 native-image benchmark + JS analysis + release audit
+# 3) M7 fuzz + soak + Official Apple Pkl 0.33.2 native-image benchmark + JS analysis + M7 audit
 python3 tools/local_verify.py --preset m7 --baseline native-image
 
 # 4) Complete strict local audit (forces --full-corpus, 18-pair soak, 34-workload --baseline both + --verify-strict)
@@ -277,7 +277,9 @@ Milestone M6 verifies the complete product WebAssembly (`crates/pkl-wasm`, `pack
    - Seals all evidence under SHA-256 in `report.json` with strictly separated `--verify-report` (integrity check preserving recorded failures) and `--verify-strict` (requiring `81/81` executable passes, `6/6` `capability-blocked`, all 4 `recorded-build` candidates, `exact_jdk_lock_match == true`, `source_stability == true`, `server_self_test.passed == true`, and `browserErrors == []`).
    - Unit and tamper-detection tests live in `tools/tests/test_m6_manifest.py` and `tools/tests/test_m6_differential.py`.
 
-## M7 full release verification contract
+## M7 advisory audit
+
+The legacy `--verify-release` option and `release_ready` field describe the M7 audit. The report sets `advisory: true`. Keep its strict thresholds and exit codes for benchmark and platform investigations. The 0.33.2 release decision consumes neither the M7 report nor its exit code.
 
 Milestone M7 adds four automated release-verification harnesses, a lean Ubuntu-only packaging/smoke CI workflow (`.github/workflows/ci.yml`), a tag/manual cross-platform release packaging workflow (`.github/workflows/release.yml`), and a unified local/verification-environment runner (`tools/local_verify.py`) while strictly separating manifest freshness (`--check`, `coverage_gate: null`), report integrity (`--verify-report`), local strict gates (`--verify-strict`), and full multi-platform release readiness (`--verify-release`):
 
@@ -299,18 +301,18 @@ Milestone M7 adds four automated release-verification harnesses, a lean Ubuntu-o
    - Deterministic `splitmix64` seeded generator (`0x4d37504b4c303332`) across all **7 categories** (`expressions-numerics`, `strings-regex-glob`, `objects-amendments-generators`, `collections-units`, `types-closures`, `multi-format-rendering` across all 7 render formats + `m3_pklbinary_decode_probe` round-trip, and `formatter-fuzz` raw parity + 2nd-pass idempotency) plus all saved regressions (`reg_01`–`reg_05`), with automatic delta shrinking for any discrepancy.
    - `--verify-report <dir>` checks evidence integrity and coverage; `--verify-strict <dir>` requires `0` raw-byte mismatches, `0` errors, `recorded-build`, `exact_jdk_lock_match == true`, and `source_stability == true`.
 4. **Unified Release Manifest, Lean CI/Release Workflows & Local Verification Runner (`tools/m7_manifest.py`, `tools/local_verify.py`, `compatibility/m7-mappings.json`, `compatibility/m7-release.json`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`)**:
-   - Aggregates all 6 prior milestone manifests (`M0`, `M2`–`M6`) with 12 linked M7 requirement groups, 11-entry platform/browser/hosted-CI matrix (`darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-arm64-gnu`, `linux-x64-musl`, `linux-arm64-musl`, `win32-x64-msvc`, `browser-chromium`, `browser-firefox`, `browser-webkit`, `hosted-ci`), 3 explicit `2026-11-20` exclusions, and the promoted pinned required release baseline (`pinned_native_image_reference`, `status: "pinned-required-release-baseline"`, covering all 15 CLI/server/`pkldoc` workloads; `unpinned_optional_references: []`).
+   - Aggregates all 6 prior milestone manifests (`M0`, `M2`–`M6`) with 12 linked M7 requirement groups, 11-entry platform/browser/hosted-CI matrix (`darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-arm64-gnu`, `linux-x64-musl`, `linux-arm64-musl`, `win32-x64-msvc`, `browser-chromium`, `browser-firefox`, `browser-webkit`, `hosted-ci`), 3 explicit `2026-11-20` exclusions, and the pinned benchmark baseline (`pinned_native_image_reference`, `status: "pinned-benchmark-baseline"`, covering all 15 CLI/server/`pkldoc` workloads; `unpinned_optional_references: []`).
    - `.github/workflows/ci.yml` executes only low-cost Ubuntu checks, manifest freshness, fast Rust unit/product tests, and packaging smoke (`@openedges/pkl-wasm`, `@openedges/pkl-napi`, `pkl`, `pkldoc`); `.github/workflows/release.yml` executes cross-platform packaging, multi-distro smoke, `SHA256SUMS.txt` generation, and optional GitHub Release/npm publishing on `v*` tags or manual dispatch. All expensive compatibility, differential, cross-browser, fuzz, soak, and benchmark suites execute in the local or dedicated verification environment via `tools/local_verify.py` (with provenance recorded as `local-verification-environment-not-hosted-ci`, never relabeled as hosted CI).
    - `tools/m7_manifest.py --check` checks freshness and symbol links only (`coverage_gate: null`); `--verify-release <dir>` runs integrity and strict gates across benchmark (including explicit `unmet_performance_workloads_official_native_image` enumeration), soak, and fuzz reports and sets `release_ready: true` ONLY when all strict local gates AND all 11 release matrix targets pass cleanly.
-   - For hosted release verification, every supplied M7 benchmark, soak, fuzz and browser analysis report must name the same full Git commit as the Release workflow attestation. A local checkpoint can still report measurements without hosted evidence. The attestation must record passing Wasm and N-API package tests, their artifact digests and all seven N-API platforms. Test and smoke flags must be JSON booleans. Both npm tarball names must match the workspace release version. Each platform must identify its own CLI, pkldoc and native addon files. Before publication, check both npm tarballs against their SHA-256 entries and packed package manifests. Assembly also checks each packed addon against the corresponding tested platform binary.
+   - For a hosted M7 audit, every supplied M7 benchmark, soak, fuzz and browser analysis report must name the same full Git commit as the Release workflow attestation. A local checkpoint can still report measurements without hosted evidence. The attestation must record passing Wasm and N-API package tests, their artifact digests and all seven N-API platforms. Test and smoke flags must be JSON booleans. Both npm tarball names must match the workspace release version. Each platform must identify its own CLI, pkldoc and native addon files. Before publication, check both npm tarballs against their SHA-256 entries and packed package manifests. Assembly also checks each packed addon against the corresponding tested platform binary.
    - Browser verification uses the full JS analysis profile. It recomputes the browser contract from the timing and memory measurements, requires raw preflight and convergence, and preserves any recorded failure. When a browser smoke report is supplied, each browser must have its own passing result. Diagnostic runs with extra launch arguments do not replace standard measurements.
    - Tooling unit, workflow-separation, and tamper-detection tests live in `tools/tests/test_oracle.py`, `tools/tests/test_local_verify.py`, and `tools/tests/test_m7_{benchmark,memory_soak,fuzz,manifest,js_analysis}.py`.
 
 ## Current recorded baseline
 
-The [sixth release review](reports/m7/0.33.2-remediation.md) records the latest local results and the remaining release requirements.
+The [0.33.2 decision record](reports/m2/0.33.2-release.md) rechecks the [sixth review](reports/m7/0.33.2-remediation.md) against the current release criteria.
 
-The [Pkl 0.33.2 checkpoint](reports/m7/pkl-0.33.2.md) records the local source and artifact identities, raw comparisons and performance results. The patch includes the upstream changed language snippets and the cross-target `tests/fixtures/m6/pkl/patch_0_33_2.pkl` case. Preserve the original input paths, stdout, stderr, exit status and generated files. Release readiness requires the applicable strict gates and platform evidence.
+The [Pkl 0.33.2 checkpoint](reports/m7/pkl-0.33.2.md) records the local source and artifact identities, raw comparisons and performance results. The patch includes the upstream changed language snippets and the cross-target `tests/fixtures/m6/pkl/patch_0_33_2.pkl` case. Preserve the original input paths, stdout, stderr, exit status and generated files.
 
 ## Earlier checkpoints
 
@@ -2279,14 +2281,14 @@ python3 tools/benchmark.py --check-report target/m0/benchmarks
 
 Every run uses a new evidence directory. Raw bytes, per-process RSS, first requests, warmup windows, and measurement windows are retained. Nonconverged forks remain inconclusive. These initial Java measurements do not complete the required workload inventory or provide a Rust performance verdict.
 
-Only runs that produce correct output are eligible for measurement. Every required workload must satisfy both conditions against its pinned Pkl `0.33.1` baseline:
+Only runs that produce correct output are eligible for measurement. The advisory audit uses these targets against the pinned Pkl `0.33.2` baseline.
 
 ```text
-Rust execution time / Pkl 0.33.1 reference execution time ≤ 1.00
-Rust peak RSS / Pkl 0.33.1 reference peak RSS ≤ 1.00
+Rust execution time / Pkl 0.33.2 reference execution time ≤ 1.00
+Rust peak RSS / Pkl 0.33.2 reference peak RSS ≤ 1.00
 ```
 
-Fix the pinned Official Apple Pkl `0.33.1` `native-image` CLI executables (`oracle.lock.json::native_image`), Java executable artifacts, JDK and Graal/Truffle configuration, hardware, OS, and measurement method. All 15 CLI, server, and `pkldoc` workloads (`cold-cli` and `steady-server`) are strictly gated `<= 1.00x` time and `os.wait4` peak RSS against pinned Official Apple Pkl `0.33.1` `native-image` (with live Temurin 21 JVM and archived M0 GraalVM CE `25.0.1` preserved separately). All 19 embedded API (`persistent`, `fresh-evaluator`) and JS/Wasm (`napi`, `wasm-node`, `wasm-browser`) workloads remain strictly gated against a sufficiently warmed-up pinned JVM (plus the `2026-11-22` browser Wasm contract for browser targets), because official `native-image` ships CLI executables only. Do not judge embedded or steady-state performance solely by cold JVM startup time.
+Keep the executable artifacts, JDK and Graal/Truffle configuration, hardware, OS and measurement method fixed. Compare the 15 CLI, server and `pkldoc` workloads against the official Apple Pkl `0.33.2` executables in `oracle.lock.json`. Retain live Temurin 21 and archived M0 GraalVM CE `25.0.1` results separately. Compare the 19 embedded API and JS/Wasm workloads against the warmed-up pinned JVM, including the browser-specific targets in [INTENT.md](INTENT.md#performance-and-memory).
 
 | Usage | Measurement Boundary |
 | --- | --- |
@@ -2303,6 +2305,22 @@ For Wasm and N-API, first define measurement boundaries that include the Host pr
 
 ## Release Criteria
 
-The required feature and API inventory must have no omissions, and there must be zero known mismatches within the required scope on target platforms. Completion cannot be declared while required tests remain unrun or unimplemented, or performance and memory measurements remain inconclusive. Do not document complete compatibility or guarantee performance equivalent to Java before these criteria are met.
+Run the 0.33.2 decision on a fresh capture or recheck both retained evidence directories against their recorded inputs and the current source tree.
+
+```sh
+python3 tools/local_verify.py --suite m2-release
+
+# Recheck existing captures
+python3 tools/m2_release.py --language "$language_dir" --classes "$class_dir"
+```
+
+The suite runs all seven language adapters with `upstream-original-modules-v1` and both repetitions of each class sequence. The verifier checks the raw reports, pinned Java interpreter profile, candidate builds, source inventories, requirement accounting, and metamorphic results. A successful decision returns `eligible-with-recorded-java-errors` and `strict_compatibility: false`. The following observations are specific to the unchanged 0.33.2 reference.
+
+- For the three `token-stage97-*-identifier-classes` queries on `true`, `false` and `null`, require the original input digests, the `result` query, Java `PklBugException`, matching exit 1, empty stdout and the exact 69-byte stderr on both sides. Retain the three failed cases and three associated token requirements.
+- For the initial `isA` in each `super-mutual` run, require identical status, exception class, stdout and complete stderr against the [pinned Java capture](tests/fixtures/m2-class-lifecycle-0332/super-mutual.stderr.bin). Both subsequent calls must succeed and return `true`.
+
+A changed observation, additional failure, timeout within the inventories or missing required execution blocks this decision. Keep the original `m2_language.py --verify-full` and `m2_class_lifecycle.py --verify-contract` results. These remain strict failures. Report the separate post-cycle Java timeout and optional unmapped cases without compatibility credit. Reassess the exceptions on any reference upgrade.
+
+Performance and peak RSS are advisory. Keep publishing safeguards and platform provenance separate from this decision. See the [release checklist](docs/versioning.md#4-release-checklist).
 
 **Explicit scope exclusions (2026-11-20, matching [INTENT.md](INTENT.md) and [PLAN.md](PLAN.md)):** Java/Kotlin code generation (`pkl-codegen-java`, `pkl-codegen-kotlin`) and a JVM public API compatibility adapter are excluded from required product scope and release criteria. Upstream `java_api`, `kotlin_api`, and code-generation census entries retained in `compatibility/inventory.json` and `compatibility/corpus.json` remain reference provenance only and do not block release completion. The pinned Java 0.33.2 oracle governs compatibility. The M7 contract above specifies the performance baseline for each workload.

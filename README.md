@@ -3,7 +3,7 @@
 A Rust implementation of [Apple Pkl](https://pkl-lang.org/) with one evaluation engine for native tools, Rust, WebAssembly and Node.js. Production evaluation runs without Java.
 
 > [!NOTE]
-> This working tree targets [Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2). See the [sixth release review](reports/m7/0.33.2-remediation.md) for open compatibility and performance checks. Use [Build from Source](#build-from-source) to try the changes. Published installation examples below refer to the preceding release.
+> This working tree targets [Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2). See the [release decision](reports/m2/0.33.2-release.md) for five matching Java internal errors and the separate post-cycle lookup difference. Use [Build from Source](#build-from-source) to try the changes. Published installation examples below refer to the preceding release.
 
 ## Products & Capabilities
 
@@ -175,6 +175,9 @@ Unified local verification runner (covering Rust workspace, manifests, Python un
 ```sh
 python3 tools/local_verify.py --list
 python3 tools/local_verify.py --preset quick
+python3 tools/local_verify.py --suite m2-release
+
+# Broader audit including strict compatibility and benchmarks
 python3 tools/local_verify.py --preset full-strict --local-checkpoint
 ```
 

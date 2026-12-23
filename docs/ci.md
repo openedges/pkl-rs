@@ -38,14 +38,15 @@ Every verification layer omitted from minimal GitHub CI is covered without silen
 | Suite ID | Scope & Exact Coverage | External Prereqs |
 | --- | --- | --- |
 | `workspace` | `xtask verify`, `cargo fmt --check`, `clippy` (workspace, `wasm32`), `wasm32` check, and full `cargo test --workspace --locked` (**379 targets** / ~2,500+ tests, including internal `pkl_runtime::java_regex` unit and UTF-16 authority tests) | Rust `1.98.1` |
-| `manifests` | All **12** milestone manifest `--check` scripts, M0/M7 benchmark contracts, JVM & `native-image` oracle verification, and all **59 active** Python unit test modules (`tools/tests/`, dynamically discovered) | Python `3.10+`, JVM + `native-image` oracles |
+| `manifests` | All **12** milestone manifest `--check` scripts, M0/M7 benchmark contracts, JVM & `native-image` oracle verification, and all **60 active** Python unit test modules (`tools/tests/`, dynamically discovered) | Python `3.10+`, JVM + `native-image` oracles |
 | `platform-js-tests` | All **41** Node.js platform/adapter/transport unit test files under `tools/platform/*.test.mjs` (**384 tests**, dynamically discovered) | Node `26+` |
 | `packages` | Standalone `@openedges/pkl-wasm` build + gzip-9 `<= 2.50 MiB` + `wasm.test.mjs` (`npm pack`), `@openedges/pkl-napi` build + `run.mjs` + `pack-install.mjs`, and release `pkl`/`pkldoc` CLI smoke | Node `26+`, `wasm-bindgen 0.2.108` |
-| `py-historical` | Opt-in (`--include-historical-tests`): all **75 historical** M2 fixture/compare Python modules (`59 + 75 = 134/134` files in `tools/tests/`; preserves 2 Stage-65 stale-`oracle.lock.json` modules honestly) | Python `3.10+`, JVM oracle |
+| `py-historical` | Opt-in (`--include-historical-tests`): all **75 historical** M2 fixture/compare Python modules (`60 + 75 = 135/135` files in `tools/tests/`; preserves 2 Stage-65 stale-`oracle.lock.json` modules honestly) | Python `3.10+`, JVM oracle |
 | `protobuf-strict` | Opt-in: explicit `#[ignore]` Rust `java04_strict_full_compatibility_gate` with `PKL_PROTOBUF_CAPTURE_DIR` (tracks 18 upstream `REFERENCE-NONPASS` slots; contracted exit `101`) | Rust `1.98.1` |
 | `m0` | Pinned Java oracle smoke, smoke corpus record/check, independent Java replay `compare`/`check`, and selected regressions (`--full-corpus` adds all discovered command cases) | JVM oracle |
 | `m1` | M1 contracts, semantics, retained Graal archive SHA-256 verify + extract + `m1_graal.py --check-report`, frontend (invokes `#[ignore]` `frontend_probe`), runtime, Host, lifecycle, and native/Node/Chromium `m1_platforms.py --verify-contract` | JVM oracle, Playwright Chromium |
-| `m2` | M2 language differential (6 fast adapters or `--full-corpus` all 7 = 4,695 ready cases + `--verify-full`), class lifecycle record/verify, identifier tables, development contract verify | JVM oracle |
+| `m2-release` | [0.33.2 release decision](../TESTING.md#release-criteria) covering all seven language adapters and both runs of each class sequence | JVM oracle |
+| `m2` | M2 language differential (6 fast adapters or `--full-corpus` all 7 = 4,720 ready cases + `--verify-full`), class lifecycle record/verify, identifier tables, development contract verify | JVM oracle |
 | `m3` | M3 1,921-item mechanical coverage probe + 3-lane raw-byte differential (`118` cases, `--verify-report` + `--verify-strict`) | JVM oracle |
 | `m4` | M4 offline differential (lanes 1–3 [`86` cases] or `--full-corpus` all 5 Pantry 29-package lanes [`432` cases] + `--verify-coverage`) + `--verify-strict` | JVM oracle |
 | `m5` | M5 5-lane offline differential (`154` cases: Rust API/CLI, REPL, server, formatter, `pkldoc`) + `--verify-report` + `--verify-strict` + `--verify-coverage` | JVM oracle |
@@ -54,26 +55,29 @@ Every verification layer omitted from minimal GitHub CI is covered without silen
 | `m7-soak` | M7 memory reclamation soak (native 6-pair or `--all-soak-targets` all 18 Native/N-API/Wasm pairs + `--verify-strict`) | Node `26+` (for all-18) |
 | `m7-bench` | M7 benchmark suite (`--baseline native-image|both|jvm`, `--bench-profile full|quick`, `--verify-report`, optional `--strict-bench`) | Official `native-image` (+ JVM for `both`/`jvm`) |
 | `m7-js` | M7 cross-browser + Node JS/Wasm performance and memory decomposition (`m7_js_analysis.py`) | JVM oracle, Playwright |
-| `m7-release` | Unified `m7_manifest.py` release audit wired automatically to `m7-bench`/`m7-soak`/`m7-fuzz` outputs (or explicit `--release-dir`, optional `--local-checkpoint`) | M7 outputs |
+| `m7-release` | Advisory `m7_manifest.py` audit wired automatically to `m7-bench`/`m7-soak`/`m7-fuzz` outputs (or explicit `--release-dir`, optional `--local-checkpoint`) | M7 outputs |
 
 > **Note on `pkl_runtime::java_regex`**: The checked UTF-16 Java regular expression engine and official Unicode 15.0.0 UCD tables live directly inside `crates/pkl-runtime/src/java_regex/` (with zero `[patch.crates-io]` overrides or excluded vendor crates), so all regex unit tests, `unsafe_code = "deny"` lints, and `clippy -D warnings` run automatically inside standard workspace checks.
 
 ### Presets and usage
 
 ```sh
-# List all 18 suites, discovered test counts (59 active + 75 historical Python, 41 platform JS), and presets
+# List all 19 suites, discovered test counts (60 active + 75 historical Python, 41 platform JS), and presets
 python3 tools/local_verify.py --list
 
 # Preview commands without executing
 python3 tools/local_verify.py --preset full-strict --dry-run
 
-# Quick local gate: workspace (379 targets) + manifests (12 checks + 59 active Python tests) + platform-js-tests (41 files / 384 tests) + packages
+# Quick local gate: workspace (379 targets) + manifests (12 checks + 60 active Python tests) + platform-js-tests (41 files / 384 tests) + packages
 python3 tools/local_verify.py --preset quick
 
-# Compatibility differential suites (M0-M6; add --full-corpus for M2 4,695 + M4 Pantry all-5)
+# Compatibility differential suites (M0-M6; add --full-corpus for M2 4,720 + M4 Pantry all-5)
 python3 tools/local_verify.py --preset compat
 
-# M7 fuzz + soak + benchmark (official native-image or both) + JS analysis + release audit
+# 0.33.2 release decision
+python3 tools/local_verify.py --suite m2-release
+
+# M7 fuzz + soak + benchmark (official native-image or both) + JS analysis + advisory audit
 python3 tools/local_verify.py --preset m7 --baseline native-image
 
 # Full strict local gate (forces --full-corpus, --all-soak-targets, --baseline both, --strict-bench)
@@ -88,7 +92,7 @@ Each run creates a fresh timestamped output directory under `target/local-verify
 
 ## 3. Local checkpoint acceptance
 
-Hosted CI is an automation and packaging/release pipeline, not the sole transport for compatibility or performance evidence. A checkpoint may close with recorded local verification of its applicable contract by recording exact commit, source/build identities, oracle settings, commands, host/runtime versions, raw results, known failures, and unexecuted platform coverage. Never relabel local evidence as hosted CI, and never claim `release_ready: true` while required OS, browser, or hosted-CI targets remain unverified.
+Hosted CI is an automation and packaging/release pipeline, not the sole transport for compatibility or performance evidence. A checkpoint may close with recorded local verification of its applicable contract by recording exact commit, source/build identities, oracle settings, commands, host/runtime versions, raw results, known failures, and unexecuted platform coverage. Never relabel local evidence as hosted CI, and never claim M7 `release_ready: true` while required OS, browser, or hosted-CI targets remain unverified.
 
 ## 4. Historical M0/M1 CI verification record
 
