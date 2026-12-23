@@ -1,6 +1,6 @@
 # Development History
 
-See the [fourth Pkl 0.33.2 release review](../reports/m7/0.33.2-release-review-4.md) for the current local checkpoint. Earlier measurements below retain their original reference versions.
+See the [fifth Pkl 0.33.2 release review](../reports/m7/0.33.2-release-review-5.md) for the current local checkpoint. Earlier measurements below retain their original reference versions.
 
 This document preserves the chronological milestone history (M0–M7), recorded verification checkpoints, key scope/contract decisions, and canonical evidence archive links for `pkl-rs`.
 
