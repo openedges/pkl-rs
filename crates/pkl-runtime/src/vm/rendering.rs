@@ -3802,8 +3802,11 @@ impl Vm {
             }
         }
         let mut nested_children = Vec::new();
+        let mut next_slot = 0;
         visible.retain(|(_, member)| {
-            let Some(cached) = fast_lookup_member_cached(obj, &member.name, false) else {
+            let slot = next_slot;
+            next_slot += 1;
+            let Some(cached) = fast_indexed_member(obj, slot, &member.name, false) else {
                 return true;
             };
             if let Value::Object(child_id) = cached
@@ -4682,7 +4685,8 @@ impl Vm {
                     scratch.truncate(base);
                     return None;
                 }
-                let Some(val) = fast_lookup_member_cached(obj, &m.name, false) else {
+                let Some(val) = fast_indexed_member(obj, scratch.len() - base, &m.name, false)
+                else {
                     scratch.truncate(base);
                     return None;
                 };

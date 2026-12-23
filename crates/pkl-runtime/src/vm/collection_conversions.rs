@@ -485,10 +485,43 @@ impl Vm {
         {
             return Ok(None);
         }
-        let mut map_index = crate::strict_map::MapIndex::default();
-        let mut all_str_keys = true;
+        // Recheck completed slots by reference. Equal values can have distinct identities.
         let mut all_str_vals = true;
         let mut all_int_vals = true;
+        let reusable = obj.collection_kind == CollectionKind::Dynamic
+            && obj.members.len() == obj.cache_slots.len()
+            && !obj.has_evaluating_keys()
+            && !obj.cache_index.is_rehash_incomplete();
+        if reusable
+            && let Some((last, previous)) = self.last_dynamic_map
+            && source == last
+            && let Ok(map) = self.heap.get(previous)
+            && map.length == obj.members.len()
+            && map.map_index().entries().enumerate().all(|(i, entry)| {
+                let member = &obj.members[i];
+                let Some(current) = fast_indexed_member(obj, i, &member.name, false) else {
+                    return false;
+                };
+                all_str_vals &= matches!(current, Value::String(_));
+                all_int_vals &= matches!(current, Value::Int(_));
+                current
+                    .reference()
+                    .is_some_and(|r| Some(r) == entry.value.reference())
+                    && std::mem::discriminant(current) == std::mem::discriminant(&entry.value)
+            })
+        {
+            let index = map.map_index().clone();
+            return Ok(Some(self.allocate_converted_map(
+                index,
+                true,
+                all_str_vals,
+                all_int_vals,
+            )));
+        }
+        let mut map_index = crate::strict_map::MapIndex::default();
+        let mut all_str_keys = true;
+        all_str_vals = true;
+        all_int_vals = true;
         for (idx, member) in obj.members.iter().enumerate() {
             if member.local || member.method {
                 continue;
@@ -542,6 +575,27 @@ impl Vm {
         if map_index.len() == 0 {
             return Ok(Some(self.empty_strict_collection(CollectionKind::Map)));
         }
+        let remember = reusable
+            && all_str_keys
+            && map_index.len() == obj.members.len()
+            && obj
+                .collection_members
+                .iter()
+                .all(|m| m.kind == CollectionMemberKind::Property);
+        let map = self.allocate_converted_map(map_index, all_str_keys, all_str_vals, all_int_vals);
+        if remember {
+            self.last_dynamic_map = Some((source, map));
+        }
+        Ok(Some(map))
+    }
+
+    fn allocate_converted_map(
+        &mut self,
+        map_index: crate::strict_map::MapIndex,
+        all_str_keys: bool,
+        all_str_vals: bool,
+        all_int_vals: bool,
+    ) -> ObjectId {
         let length = map_index.len();
         self.heap
             .note_external_allocation(length.saturating_mul(std::mem::size_of::<Value>() * 2));
@@ -563,7 +617,7 @@ impl Vm {
                     .insert((map_id, FastStrictTypeKey::MapStrInt), ());
             }
         }
-        Ok(Some(map_id))
+        map_id
     }
 
     #[cfg_attr(target_arch = "wasm32", inline(never))]
@@ -1244,6 +1298,62 @@ lazyResult = copy(new Dynamic { first = throw("first"); last = throw("last") })
             panic!("expected the first property to fail")
         };
         assert!(error.message.contains("first"));
+    }
+
+    #[test]
+    fn repeated_to_map_shares_storage_only_while_the_same_slots_are_current() {
+        let parsed = crate::parser::parse_module(
+            r#"obj = new Dynamic { Aa = "old"; BB = null }
+first = obj.toMap()
+second = obj.toMap()"#,
+        )
+        .unwrap();
+        let program = compile_module(&crate::resolver::resolve_module(&parsed).unwrap()).unwrap();
+        let mut vm = Vm::new(program.clone());
+        vm.start(program.entry, vec![]).unwrap();
+        let module = result(&mut vm).as_object().unwrap();
+        let mut get = |name| {
+            vm.start_member(module, name).unwrap();
+            let VmPoll::Ready(Ok(Value::Object(id))) = vm.poll(100_000) else {
+                panic!("expected object {name}");
+            };
+            id
+        };
+        let source = get("obj");
+        let first = get("first");
+        let second = get("second");
+        assert_ne!(first, second);
+        assert!(std::ptr::eq(
+            vm.heap.get(first).unwrap().map_index().entry(0).unwrap(),
+            vm.heap.get(second).unwrap().map_index().entry(0).unwrap(),
+        ));
+
+        // A new value with the same text must keep its own boxed identity.
+        let replacement = Value::string("old");
+        let key = Value::string("Aa");
+        let obj = vm.heap.get_mut(source).unwrap();
+        let slot = obj
+            .cache_slots
+            .iter_mut()
+            .find(|s| s.key.name == "Aa")
+            .unwrap();
+        slot.value = replacement.clone();
+        let third = vm.try_fast_to_map_sync(source, true).unwrap().unwrap();
+        assert_eq!(
+            vm.map_value(third, &key).unwrap().unwrap().reference(),
+            replacement.reference()
+        );
+        assert_ne!(
+            vm.map_value(first, &key).unwrap().unwrap().reference(),
+            replacement.reference()
+        );
+        assert_eq!(
+            vm.map_value(third, &Value::string("BB")).unwrap(),
+            Some(Value::Null)
+        );
+        vm.collect(&[]);
+        assert!(vm.heap.get(source).is_err());
+        assert!(vm.heap.get(third).is_err());
     }
 
     #[test]

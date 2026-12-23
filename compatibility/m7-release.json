@@ -253,7 +253,7 @@
       "description": "Whole-language requirements, executable differential cases and unmapped cases",
       "manifest": "compatibility/m2-language.json",
       "milestone": "M2",
-      "sha256": "fe006e1ab432558f0cd8da2922fd3d5d27317bffe1c5fb489aad6b64d39fb5db"
+      "sha256": "4783360c02fca6c18e0ba680c2bd3a1cc81223c0ab2b5944c19ee59eee5a5a00"
     },
     {
       "bytes": 112055,
@@ -517,7 +517,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/base_snapshot.rs",
-          "sha256": "6164608187b9a68eb30db6974822148dbcf2a0e7ce2eaa6c27b935ab5a9c764e",
+          "sha256": "6daacf90e724c468350c6c9fe13beb5d111fa9caec1eda56393974693413cc94",
           "symbol": "BaseSnapshot"
         }
       ],
@@ -807,7 +807,7 @@
   "sources": {
     "benchmarks/m7_workloads.json": "90d13d0315aa2571fdc3bec2518949b55cb5d80a1b6f2dae21361f24cfefe57c",
     "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
-    "compatibility/m2-language.json": "fe006e1ab432558f0cd8da2922fd3d5d27317bffe1c5fb489aad6b64d39fb5db",
+    "compatibility/m2-language.json": "4783360c02fca6c18e0ba680c2bd3a1cc81223c0ab2b5944c19ee59eee5a5a00",
     "compatibility/m3-stdlib-output.json": "965ca884aa463eee9c0950d9c336f1656058df099f4f53f9ca55a0b4d5be8fbc",
     "compatibility/m4-io-packages.json": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01",
     "compatibility/m5-product-tools.json": "b92d5c00e50cddfb55d3236128eba789d793906e89ba4f3cf047a39882f1f45c",

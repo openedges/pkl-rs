@@ -2498,6 +2498,8 @@ pub struct Vm {
     type_parent_defaults: Arc<crate::heap::FastMap<(usize, usize), Value>>,
     /// Verified nominal types for immutable strict List/Set/Map values (`len >= 4`).
     verified_strict_collections: crate::heap::FastMap<(ObjectId, FastStrictTypeKey), ()>,
+    // Weak handles only. Each conversion still produces a fresh Map.
+    last_dynamic_map: Option<(ObjectId, ObjectId)>,
     /// Static call targets own code state, never captured receivers/environments.
     executable_roots: ExecutableRoots,
     code_arenas: Vec<query_lifecycle::CodeArena>,
@@ -2625,6 +2627,7 @@ impl Vm {
             resolved_property_types: crate::heap::FastMap::default(),
             type_parent_defaults: empty_type_parent_defaults_arc(),
             verified_strict_collections: crate::heap::FastMap::default(),
+            last_dynamic_map: None,
             executable_roots: ExecutableRoots::new(),
             code_arenas: Vec::new(),
             declaration_roots_dirty: true,
@@ -4785,6 +4788,7 @@ impl Vm {
         self.resolved_property_types.clear();
         self.type_parent_defaults = empty_type_parent_defaults_arc();
         self.verified_strict_collections.clear();
+        self.last_dynamic_map = None;
         self.executable_roots.clear();
         self.code_arenas = Vec::new();
         self.declaration_roots_dirty = true;
@@ -4954,6 +4958,7 @@ impl Vm {
     #[cfg_attr(target_arch = "wasm32", inline(never))]
     pub fn collect(&mut self, external_roots: &[Value]) -> HeapStats {
         self.gc_epoch = self.gc_epoch.wrapping_add(1);
+        self.last_dynamic_map = None;
         self.last_warm_module = None;
         let mut roots = Vec::with_capacity(external_roots.len() + 64);
         roots.extend_from_slice(external_roots);
@@ -7432,6 +7437,37 @@ impl Vm {
                         None
                     }
                 };
+            // None defers to the VM. A valid lookup may still miss the key.
+            let map_value = |depth: usize, key: &Value| {
+                let env = get_member_env().filter(|env| !env.restore_for_bindings)?;
+                let idx = depth
+                    .checked_add(1)
+                    .and_then(|off| env.locals.len().checked_sub(off))?;
+                let Value::Object(map_id) = &env.locals[idx] else {
+                    return None;
+                };
+                let map_obj = self.heap.get(*map_id).ok()?;
+                if map_obj.collection_kind != crate::heap::CollectionKind::Map
+                    || map_obj.parent.is_some()
+                    || map_obj.has_object_collection_key
+                    || map_obj.instance_class.is_some()
+                    || map_obj.pair().is_some()
+                    || map_obj.reference().is_some()
+                    || map_obj.foreign_map_entry().is_some()
+                {
+                    return None;
+                }
+                let hash = equality::java_hash_on_heap(&self.heap, key).ok()?;
+                let map_index = map_obj.map_index();
+                for slot in map_index.candidates(hash) {
+                    if let Some(entry) = map_index.entry(slot)
+                        && equality::same_key(&self.heap, key, &entry.key)
+                    {
+                        return Some(Some(&entry.value));
+                    }
+                }
+                Some(None)
+            };
             let val = match core_len {
                 1 => match ops[0]?.1 {
                     Instruction::Constant(v) => Some(TrivialVal::Val(box_val(v))),
@@ -7494,37 +7530,7 @@ impl Vm {
                         Instruction::Constant(key),
                         Instruction::Subscript { .. },
                     ) if matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_)) => {
-                        get_member_env()
-                            .filter(|env| !env.restore_for_bindings)
-                            .and_then(|env| {
-                                let idx = depth
-                                    .checked_add(1)
-                                    .and_then(|off| env.locals.len().checked_sub(off))?;
-                                let Value::Object(map_id) = &env.locals[idx] else {
-                                    return None;
-                                };
-                                let map_obj = self.heap.get(*map_id).ok()?;
-                                if map_obj.collection_kind != crate::heap::CollectionKind::Map
-                                    || map_obj.parent.is_some()
-                                    || map_obj.has_object_collection_key
-                                    || map_obj.instance_class.is_some()
-                                    || map_obj.pair().is_some()
-                                    || map_obj.reference().is_some()
-                                    || map_obj.foreign_map_entry().is_some()
-                                {
-                                    return None;
-                                }
-                                let hash = equality::java_hash_on_heap(&self.heap, key).ok()?;
-                                let map_index = map_obj.map_index();
-                                for slot in map_index.candidates(hash) {
-                                    if let Some(entry) = map_index.entry(slot)
-                                        && equality::same_key(&self.heap, key, &entry.key)
-                                    {
-                                        return Some(TrivialVal::Val(entry.value.clone()));
-                                    }
-                                }
-                                None
-                            })
+                        map_value(*depth, key)?.cloned().map(TrivialVal::Val)
                     }
                     _ => None,
                 },
@@ -7547,46 +7553,14 @@ impl Vm {
                     ) if method_name.as_utf8_bytes() == Some(b"getOrNull")
                         && matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_)) =>
                     {
-                        get_member_env()
-                            .filter(|env| !env.restore_for_bindings)
-                            .and_then(|env| {
-                                let idx = depth
-                                    .checked_add(1)
-                                    .and_then(|off| env.locals.len().checked_sub(off))?;
-                                let Value::Object(map_id) = &env.locals[idx] else {
-                                    return None;
-                                };
-                                let map_obj = self.heap.get(*map_id).ok()?;
-                                if map_obj.collection_kind != crate::heap::CollectionKind::Map
-                                    || map_obj.parent.is_some()
-                                    || map_obj.has_object_collection_key
-                                    || map_obj.instance_class.is_some()
-                                    || map_obj.pair().is_some()
-                                    || map_obj.reference().is_some()
-                                    || map_obj.foreign_map_entry().is_some()
-                                {
-                                    return None;
-                                }
-                                let hash = equality::java_hash_on_heap(&self.heap, key).ok()?;
-                                let map_index = map_obj.map_index();
-                                for slot in map_index.candidates(hash) {
-                                    if let Some(entry) = map_index.entry(slot)
-                                        && equality::same_key(&self.heap, key, &entry.key)
-                                    {
-                                        if !entry.value.is_null() {
-                                            return Some(TrivialVal::Val(entry.value.clone()));
-                                        }
-                                        break;
-                                    }
-                                }
-                                match default_instr {
-                                    Instruction::Constant(v) => Some(TrivialVal::Val(box_val(v))),
-                                    Instruction::MakeList { length: 0 } => {
-                                        Some(TrivialVal::EmptyList)
-                                    }
-                                    _ => None,
-                                }
-                            })
+                        match map_value(*depth, key)? {
+                            Some(v) if !v.is_null() => Some(TrivialVal::Val(v.clone())),
+                            _ => match default_instr {
+                                Instruction::Constant(v) => Some(TrivialVal::Val(box_val(v))),
+                                Instruction::MakeList { length: 0 } => Some(TrivialVal::EmptyList),
+                                _ => None,
+                            },
+                        }
                     }
                     _ => None,
                 },
@@ -7614,40 +7588,10 @@ impl Vm {
                     ) if method_name.as_utf8_bytes() == Some(b"getOrNull")
                         && matches!(key, Value::String(_) | Value::Int(_) | Value::Bool(_)) =>
                     {
-                        get_member_env()
-                            .filter(|env| !env.restore_for_bindings)
-                            .and_then(|env| {
-                                let idx = depth
-                                    .checked_add(1)
-                                    .and_then(|off| env.locals.len().checked_sub(off))?;
-                                let Value::Object(map_id) = &env.locals[idx] else {
-                                    return None;
-                                };
-                                let map_obj = self.heap.get(*map_id).ok()?;
-                                if map_obj.collection_kind != crate::heap::CollectionKind::Map
-                                    || map_obj.parent.is_some()
-                                    || map_obj.has_object_collection_key
-                                    || map_obj.instance_class.is_some()
-                                    || map_obj.pair().is_some()
-                                    || map_obj.reference().is_some()
-                                    || map_obj.foreign_map_entry().is_some()
-                                {
-                                    return None;
-                                }
-                                let hash = equality::java_hash_on_heap(&self.heap, key).ok()?;
-                                let map_index = map_obj.map_index();
-                                for slot in map_index.candidates(hash) {
-                                    if let Some(entry) = map_index.entry(slot)
-                                        && equality::same_key(&self.heap, key, &entry.key)
-                                    {
-                                        if !entry.value.is_null() {
-                                            return Some(TrivialVal::Val(entry.value.clone()));
-                                        }
-                                        break;
-                                    }
-                                }
-                                Some(TrivialVal::EmptyMap)
-                            })
+                        match map_value(*depth, key)? {
+                            Some(v) if !v.is_null() => Some(TrivialVal::Val(v.clone())),
+                            _ => Some(TrivialVal::EmptyMap),
+                        }
                     }
                     _ => None,
                 },
@@ -12847,6 +12791,7 @@ impl Vm {
             if !self.verified_strict_collections.is_empty() {
                 self.verified_strict_collections.clear();
             }
+            self.last_dynamic_map = None;
             if let Some(unit_id) = module_unit {
                 self.heap.register_module(unit_id, receiver);
             }

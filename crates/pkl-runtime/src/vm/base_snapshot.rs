@@ -151,6 +151,7 @@ impl Vm {
             resolved_property_types: crate::heap::FastMap::default(),
             type_parent_defaults: snap.type_parent_defaults.clone(),
             verified_strict_collections: crate::heap::FastMap::default(),
+            last_dynamic_map: None,
             executable_roots: snap.executable_roots.clone(),
             schema_roots: Vec::new(),
             code_arenas: Vec::new(),
