@@ -1408,20 +1408,20 @@ fn protobuf_empty_wrapper_frames(
         "org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer",
         "requiresWrapper",
         "RendererNodes.java",
-        449,
+        457,
     )];
     if is_map {
         v.push(java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer",
             "startMaplike",
             "RendererNodes.java",
-            234,
+            242,
         ));
         v.push(java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer",
             "startMap",
             "RendererNodes.java",
-            273,
+            281,
         ));
         v.push(java_frame(
             "org.pkl.core.stdlib.AbstractRenderer",
@@ -1440,13 +1440,13 @@ fn protobuf_empty_wrapper_frames(
             "org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer",
             "startWrapper",
             "RendererNodes.java",
-            434,
+            442,
         ));
         v.push(java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer",
             "startList",
             "RendererNodes.java",
-            253,
+            261,
         ));
         v.push(java_frame(
             "org.pkl.core.stdlib.AbstractRenderer",
@@ -1472,37 +1472,37 @@ fn protobuf_empty_wrapper_frames(
             "org.pkl.core.stdlib.AbstractRenderer",
             "visit",
             "AbstractRenderer.java",
-            119,
+            123,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer",
             "visitDocument",
             "RendererNodes.java",
-            156,
+            164,
         ),
         java_frame(
             "org.pkl.core.stdlib.AbstractRenderer",
             "renderDocument",
             "AbstractRenderer.java",
-            94,
+            98,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodes$renderDocument",
             "eval",
             "RendererNodes.java",
-            93,
+            98,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodesFactory$renderDocumentNodeGen",
             "executeAndSpecialize",
             "RendererNodesFactory.java",
-            91,
+            107,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodesFactory$renderDocumentNodeGen",
             "executeGeneric",
             "RendererNodesFactory.java",
-            82,
+            96,
         ),
         java_frame(
             "org.pkl.core.ast.member.FunctionNode",
@@ -1581,68 +1581,46 @@ fn protobuf_listing_or_mapping_root_frames(
     origin: Option<&ForeignOrigin>,
     profile: crate::evaluation::frontend::DiagnosticProfile,
 ) -> Vec<JavaStackTraceElement> {
-    let (top_method, top_line, declaring_class, line_number) = if key_mismatch {
-        (
-            "doEagerCheck",
-            1865,
-            "org.pkl.core.ast.type.TypeNode$MappingTypeNode",
-            1634,
-        )
-    } else if is_mapping {
-        (
+    let base = "org.pkl.core.ast.type.TypeNode$ListingOrMappingTypeNode";
+    let mut v = Vec::new();
+    if key_mismatch {
+        v.push(java_frame(base, "putStackFrame", "TypeNode.java", 1918));
+        v.push(java_frame(base, "doEagerCheck", "TypeNode.java", 1892));
+    } else {
+        v.push(java_frame(
+            base,
             "getValueTypeCastNode",
-            1730,
+            "TypeNode.java",
+            1755,
+        ));
+    }
+    let (class, line) = if is_mapping {
+        (
             "org.pkl.core.ast.type.TypeNode$MappingTypeNode",
-            1642,
+            if key_mismatch { 1675 } else { 1683 },
         )
     } else {
-        (
-            "getValueTypeCastNode",
-            1730,
-            "org.pkl.core.ast.type.TypeNode$ListingTypeNode",
-            1572,
-        )
+        ("org.pkl.core.ast.type.TypeNode$ListingTypeNode", 1625)
     };
-    let mut v = vec![
-        JavaStackTraceElement {
-            class_loader_name: None,
-            module_name: None,
-            module_version: None,
-            declaring_class: "org.pkl.core.ast.type.TypeNode$ListingOrMappingTypeNode".into(),
-            method_name: top_method.into(),
-            file_name: Some("TypeNode.java".into()),
-            line_number: top_line,
-            omit_class_loader_name: true,
-            omit_module_version: true,
-        },
-        JavaStackTraceElement {
-            class_loader_name: None,
-            module_name: None,
-            module_version: None,
-            declaring_class: declaring_class.into(),
-            method_name: "executeLazily".into(),
-            file_name: Some("TypeNode.java".into()),
-            line_number,
-            omit_class_loader_name: true,
-            omit_module_version: true,
-        },
+    v.extend([
+        java_frame(class, "executeLazily", "TypeNode.java", line),
         java_frame(
             "org.pkl.core.ast.type.TypeNode",
             "execute",
             "TypeNode.java",
-            102,
+            132,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer",
             "computeName",
             "RendererNodes.java",
-            356,
+            364,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer",
             "visitProperty",
             "RendererNodes.java",
-            385,
+            393,
         ),
         java_frame(
             "org.pkl.core.stdlib.AbstractRenderer",
@@ -1652,39 +1630,15 @@ fn protobuf_listing_or_mapping_root_frames(
         ),
         java_frame(
             "org.pkl.core.stdlib.AbstractRenderer",
-            "lambda$visitTyped$0",
-            "AbstractRenderer.java",
-            200,
-        ),
-        java_frame(
-            "org.pkl.core.runtime.VmObject",
-            "lambda$iterateAlreadyForcedMemberValues$0",
-            "VmObject.java",
-            132,
-        ),
-        java_frame(
-            "org.pkl.core.runtime.VmObject",
-            "iterateMembers",
-            "VmObject.java",
-            148,
-        ),
-        java_frame(
-            "org.pkl.core.runtime.VmObject",
-            "iterateAlreadyForcedMemberValues",
-            "VmObject.java",
-            124,
-        ),
-        java_frame(
-            "org.pkl.core.stdlib.AbstractRenderer",
             "visitTyped",
             "AbstractRenderer.java",
-            196,
+            204,
         ),
         java_frame(
             "org.pkl.core.runtime.VmTyped",
             "accept",
             "VmTyped.java",
-            180,
+            188,
         ),
         java_frame(
             "org.pkl.core.runtime.VmValueVisitor",
@@ -1696,37 +1650,37 @@ fn protobuf_listing_or_mapping_root_frames(
             "org.pkl.core.stdlib.AbstractRenderer",
             "visit",
             "AbstractRenderer.java",
-            119,
+            123,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer",
             "visitDocument",
             "RendererNodes.java",
-            156,
+            164,
         ),
         java_frame(
             "org.pkl.core.stdlib.AbstractRenderer",
             "renderDocument",
             "AbstractRenderer.java",
-            94,
+            98,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodes$renderDocument",
             "eval",
             "RendererNodes.java",
-            93,
+            98,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodesFactory$renderDocumentNodeGen",
             "executeAndSpecialize",
             "RendererNodesFactory.java",
-            91,
+            107,
         ),
         java_frame(
             "org.pkl.core.stdlib.protobuf.RendererNodesFactory$renderDocumentNodeGen",
             "executeGeneric",
             "RendererNodesFactory.java",
-            82,
+            96,
         ),
         java_frame(
             "org.pkl.core.ast.member.FunctionNode",
@@ -1786,7 +1740,7 @@ fn protobuf_listing_or_mapping_root_frames(
             "org.pkl.core.ast.member.TypeCheckedPropertyNodeGen",
             "executeImpl",
             "TypeCheckedPropertyNodeGen.java",
-            75,
+            77,
         ),
         java_frame(
             "org.pkl.core.ast.PklRootNode",
@@ -1794,7 +1748,7 @@ fn protobuf_listing_or_mapping_root_frames(
             "PklRootNode.java",
             70,
         ),
-    ];
+    ]);
     v.extend(protobuf_caller_frames(origin, profile));
     v
 }
@@ -1870,7 +1824,7 @@ fn protobuf_caller_frames(
                 "org.pkl.core.ast.expression.member.ReadPropertyNodeGen",
                 "executeGeneric",
                 "ReadPropertyNodeGen.java",
-                87,
+                95,
             ),
             java_frame(
                 "org.pkl.core.ast.expression.member.InvokeMethodVirtualNodeGen",
@@ -1894,7 +1848,7 @@ fn protobuf_caller_frames(
                 "org.pkl.core.ast.member.TypeCheckedPropertyNodeGen",
                 "executeImpl",
                 "TypeCheckedPropertyNodeGen.java",
-                75,
+                77,
             ),
             java_frame(
                 "org.pkl.core.ast.PklRootNode",
@@ -1906,7 +1860,7 @@ fn protobuf_caller_frames(
                 "com.oracle.truffle.api.impl.DefaultCallTarget",
                 "call",
                 "DefaultCallTarget.java",
-                97,
+                98,
             ),
             java_frame(
                 "com.oracle.truffle.api.nodes.IndirectCallNode$1",
@@ -1930,25 +1884,25 @@ fn protobuf_caller_frames(
                 "org.pkl.core.runtime.VmUtils",
                 "readMemberOrNull",
                 "VmUtils.java",
-                294,
+                351,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readMember",
                 "VmUtils.java",
-                274,
+                329,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readBytesProperty",
                 "VmUtils.java",
-                226,
+                279,
             ),
             java_frame(
                 "org.pkl.core.EvaluatorImpl",
                 "lambda$evaluateOutputBytes$0",
                 "EvaluatorImpl.java",
-                171,
+                172,
             ),
             java_frame(
                 "org.pkl.core.EvaluatorImpl",
@@ -1972,7 +1926,7 @@ fn protobuf_caller_frames(
                 "org.pkl.core.EvaluatorImpl",
                 "evaluateOutputBytes",
                 "EvaluatorImpl.java",
-                167,
+                168,
             ),
         ]);
     } else {
@@ -1981,7 +1935,7 @@ fn protobuf_caller_frames(
                 "com.oracle.truffle.api.impl.DefaultCallTarget",
                 "call",
                 "DefaultCallTarget.java",
-                97,
+                98,
             ),
             java_frame(
                 "com.oracle.truffle.api.nodes.IndirectCallNode$1",
@@ -2005,25 +1959,25 @@ fn protobuf_caller_frames(
                 "org.pkl.core.runtime.VmUtils",
                 "readMemberOrNull",
                 "VmUtils.java",
-                294,
+                351,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readMember",
                 "VmUtils.java",
-                274,
+                329,
             ),
             java_frame(
                 "org.pkl.core.runtime.VmUtils",
                 "readTextProperty",
                 "VmUtils.java",
-                217,
+                270,
             ),
             java_frame(
                 "org.pkl.core.EvaluatorImpl",
                 "lambda$evaluateOutputText$0",
                 "EvaluatorImpl.java",
-                162,
+                163,
             ),
             java_frame(
                 "org.pkl.core.EvaluatorImpl",
@@ -2047,27 +2001,35 @@ fn protobuf_caller_frames(
                 "org.pkl.core.EvaluatorImpl",
                 "evaluateOutputText",
                 "EvaluatorImpl.java",
-                158,
+                159,
             ),
         ]);
     }
 
     match profile {
         DiagnosticProfile::CliBundledSettings => {
+            if !is_output_bytes {
+                frames.push(java_frame(
+                    "org.pkl.core.EvaluatorImpl",
+                    "evaluateExpressionString",
+                    "EvaluatorImpl.java",
+                    264,
+                ));
+            }
             frames.extend([
                 java_frame(
                     "org.pkl.cli.CliEvaluator",
                     "writeOutput",
                     "CliEvaluator.kt",
-                    205,
+                    if is_output_bytes { 213 } else { 205 },
                 ),
-                java_frame("org.pkl.cli.CliEvaluator", "doRun", "CliEvaluator.kt", 105),
-                java_frame("org.pkl.commons.cli.CliCommand", "run", "CliCommand.kt", 48),
+                java_frame("org.pkl.cli.CliEvaluator", "doRun", "CliEvaluator.kt", 106),
+                java_frame("org.pkl.commons.cli.CliCommand", "run", "CliCommand.kt", 50),
                 java_frame(
                     "org.pkl.cli.commands.EvalCommand",
                     "run",
                     "EvalCommand.kt",
-                    100,
+                    106,
                 ),
                 java_frame(
                     "org.pkl.thirdparty.clikt.core.CoreCliktCommandKt",
@@ -2102,7 +2064,7 @@ fn protobuf_caller_frames(
                         "org.pkl.core.EvaluatorImpl",
                         "evaluateExpressionString",
                         "EvaluatorImpl.java",
-                        261,
+                        264,
                     ),
                     java_frame(
                         "M2PowerAssertionOracle",

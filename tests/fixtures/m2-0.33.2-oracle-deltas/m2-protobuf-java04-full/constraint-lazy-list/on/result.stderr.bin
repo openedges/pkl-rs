@@ -1,0 +1,62 @@
+An unexpected error has occurred. Would you mind filing a bug report?
+Cmd+Double-click the link below to open an issue.
+Please copy and paste the entire error output into the issue's description.
+
+https://github.com/apple/pkl/issues/new
+
+java.lang.NullPointerException%3A%20Cannot%20invoke%20%22com.oracle.truffle.api.nodes.RootNode.getName%28%29%22%20because%20the%20return%20value%20of%20%22org.pkl.core.ast.type.TypeNode%24ListingOrMappingTypeNode.getRootNode%28%29%22%20is%20null
+
+–– Pkl Error ––
+Cannot invoke "com.oracle.truffle.api.nodes.RootNode.getName()" because the return value of "org.pkl.core.ast.type.TypeNode$ListingOrMappingTypeNode.getRootNode()" is null
+
+50 | external function renderDocument(value: Any): String
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.protobuf#Renderer.renderDocument (https://github.com/apple/pkl/blob/0.33.2/stdlib/protobuf.pkl#L50)
+
+133 | renderer.renderDocument(value)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+at pkl.base#Module.output.text (https://github.com/apple/pkl/blob/0.33.2/stdlib/base.pkl#L133)
+
+Pkl 0.33.2 (macOS 27.3, Java 21.0.13.1)
+
+java.lang.NullPointerException: Cannot invoke "com.oracle.truffle.api.nodes.RootNode.getName()" because the return value of "org.pkl.core.ast.type.TypeNode$ListingOrMappingTypeNode.getRootNode()" is null
+	at org.pkl.core.ast.type.TypeNode$ListingOrMappingTypeNode.getValueTypeCastNode(TypeNode.java:1755)
+	at org.pkl.core.ast.type.TypeNode$ListingTypeNode.executeLazily(TypeNode.java:1625)
+	at org.pkl.core.ast.type.TypeNode.execute(TypeNode.java:132)
+	at org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer.computeName(RendererNodes.java:364)
+	at org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer.visitProperty(RendererNodes.java:393)
+	at org.pkl.core.stdlib.AbstractRenderer.doVisitProperty(AbstractRenderer.java:352)
+	at org.pkl.core.stdlib.AbstractRenderer.visitTyped(AbstractRenderer.java:204)
+	at org.pkl.core.runtime.VmTyped.accept(VmTyped.java:188)
+	at org.pkl.core.runtime.VmValueVisitor.visit(VmValueVisitor.java:69)
+	at org.pkl.core.stdlib.AbstractRenderer.visit(AbstractRenderer.java:123)
+	at org.pkl.core.stdlib.protobuf.RendererNodes$ProtobufRenderer.visitDocument(RendererNodes.java:164)
+	at org.pkl.core.stdlib.AbstractRenderer.renderDocument(AbstractRenderer.java:98)
+	at org.pkl.core.stdlib.protobuf.RendererNodes$renderDocument.eval(RendererNodes.java:98)
+	at org.pkl.core.stdlib.protobuf.RendererNodesFactory$renderDocumentNodeGen.executeAndSpecialize(RendererNodesFactory.java:107)
+	at org.pkl.core.stdlib.protobuf.RendererNodesFactory$renderDocumentNodeGen.executeGeneric(RendererNodesFactory.java:96)
+	at org.pkl.core.ast.member.FunctionNode.executeImpl(FunctionNode.java:145)
+	at org.pkl.core.ast.PklRootNode.execute(PklRootNode.java:70)
+	at com.oracle.truffle.api.impl.DefaultCallTarget.call(DefaultCallTarget.java:119)
+	at com.oracle.truffle.api.impl.DefaultDirectCallNode.call(DefaultDirectCallNode.java:59)
+	at org.pkl.core.ast.expression.member.InvokeMethodVirtualNode.evalCached(InvokeMethodVirtualNode.java:128)
+	at org.pkl.core.ast.expression.member.InvokeMethodVirtualNodeGen.executeAndSpecialize(InvokeMethodVirtualNodeGen.java:277)
+	at org.pkl.core.ast.expression.member.InvokeMethodVirtualNodeGen.executeGeneric(InvokeMethodVirtualNodeGen.java:198)
+	at org.pkl.core.ast.expression.ternary.IfElseNode.executeGeneric(IfElseNode.java:48)
+	at org.pkl.core.ast.member.TypeCheckedPropertyNode.evalTypedObjectCached(TypeCheckedPropertyNode.java:54)
+	at org.pkl.core.ast.member.TypeCheckedPropertyNodeGen.executeImpl(TypeCheckedPropertyNodeGen.java:77)
+	at org.pkl.core.ast.PklRootNode.execute(PklRootNode.java:70)
+	at com.oracle.truffle.api.impl.DefaultCallTarget.call(DefaultCallTarget.java:98)
+	at com.oracle.truffle.api.nodes.IndirectCallNode$1.call(IndirectCallNode.java:96)
+	at org.pkl.core.runtime.VmUtils.doReadMember(VmUtils.java:468)
+	at org.pkl.core.runtime.VmUtils.readMemberOrNull(VmUtils.java:386)
+	at org.pkl.core.runtime.VmUtils.readMemberOrNull(VmUtils.java:351)
+	at org.pkl.core.runtime.VmUtils.readMember(VmUtils.java:329)
+	at org.pkl.core.runtime.VmUtils.readTextProperty(VmUtils.java:270)
+	at org.pkl.core.EvaluatorImpl.lambda$evaluateOutputText$0(EvaluatorImpl.java:163)
+	at org.pkl.core.EvaluatorImpl.lambda$doEvaluate$0(EvaluatorImpl.java:472)
+	at org.pkl.core.EvaluatorImpl.doEvaluate(EvaluatorImpl.java:390)
+	at org.pkl.core.EvaluatorImpl.doEvaluate(EvaluatorImpl.java:468)
+	at org.pkl.core.EvaluatorImpl.evaluateOutputText(EvaluatorImpl.java:159)
+	at org.pkl.core.EvaluatorImpl.evaluateExpressionString(EvaluatorImpl.java:264)
+	at M2PowerAssertionOracle.main(M2PowerAssertionOracle.java:155)

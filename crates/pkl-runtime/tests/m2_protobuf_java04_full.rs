@@ -248,9 +248,9 @@ fn native(input: &Path, power: bool) -> Observation {
     };
     probe.set_platform_metadata(Some(PlatformMetadata {
         os_name: "macOS".into(),
-        os_version: "27.0".into(),
+        os_version: "27.3".into(),
         cpu_architecture: "aarch64".into(),
-        java_version: "21.0.12.1".into(),
+        java_version: "21.0.13.1".into(),
     }));
     let operation = (|| -> Result<(), String> {
         probe
@@ -475,7 +475,9 @@ fn compare(expected: &Path, name: &str, actual: &[u8], row: &str, failures: &mut
             return;
         }
     };
-    let reference = if historical_0_32_0::is_live_0_33_0_path(expected) {
+    let reference = if historical_0_32_0::is_live_0_33_2_path(expected) {
+        raw
+    } else if historical_0_32_0::is_live_0_33_0_path(expected) {
         if name.ends_with(".code-units.bin") {
             historical_0_32_0::project_0_33_0_utf16be_bytes(&raw)
         } else if name.ends_with(".bin") {
@@ -612,6 +614,7 @@ fn compare_java04(gate: Gate) {
     let mut regular = 0usize;
     let mut pre_renderer = 0usize;
     let mut nonpasses = 0usize;
+    let mut matched_internal_errors = 0usize;
     let mut renderer_matches = 0usize;
     let mut pre_renderer_matches = 0usize;
     let mut native_terminal_count = 0usize;
@@ -680,11 +683,13 @@ fn compare_java04(gate: Gate) {
         let policy = policy.as_str();
         assert!(matches!(mode, "on" | "off") && seen.insert((case, mode)));
         let input = root.join(case);
-        let frozen_expected = input.join(mode);
-        let expected = historical_0_32_0::oracle_0_33_0_path(&format!(
-            "m2-protobuf-java04-full/{case}/{mode}"
-        ))
-        .unwrap_or_else(|| frozen_expected.clone());
+        let relative = format!("m2-protobuf-java04-full/{case}/{mode}");
+        let expected = if policy.ends_with("-nonpass") {
+            historical_0_32_0::oracle_0_33_2_path(&relative)
+                .expect("missing current Java04 nonpass evidence")
+        } else {
+            historical_0_32_0::oracle_0_33_0_path(&relative).unwrap_or_else(|| input.join(mode))
+        };
         assert_eq!(
             authored_line(&input, "uri.txt"),
             format!("file:///stage145-protobuf/{case}/main.pkl")
@@ -693,7 +698,6 @@ fn compare_java04(gate: Gate) {
             save_capture(folder, case, mode, actual);
         }
         let label = format!("{case}/{mode}");
-        let before = failures.len();
         let native_terminal = matches!(
             actual.channels.get("result.status.bin").map(Vec::as_slice),
             Some(b"success\n" | b"error\n" | b"oracle-error\n" | b"unsupported-or-api-error\n")
@@ -712,6 +716,7 @@ fn compare_java04(gate: Gate) {
             }
             other => panic!("unknown ledger policy {other}"),
         }
+        let comparison_start = failures.len();
         if policy == "no-complete-reference-nonpass" {
             // Raw process channels are retained; absent result/effect channels
             // are not replaced with empty successful reference observations.
@@ -726,8 +731,13 @@ fn compare_java04(gate: Gate) {
             }
             // No Java exception-class string is fabricated for Rust. Both raw
             // class channels remain provenance, outside the result projection.
-            let _ = bytes(&frozen_expected, "result.error-class.bin");
-            let _ = bytes(&frozen_expected, "result.error-class.code-units.bin");
+            let classes = if historical_0_32_0::is_live_0_33_2_path(&expected) {
+                expected.clone()
+            } else {
+                input.join(mode)
+            };
+            let _ = bytes(&classes, "result.error-class.bin");
+            let _ = bytes(&classes, "result.error-class.code-units.bin");
             let count = authored_line(&expected, "events.count.bin")
                 .parse::<usize>()
                 .unwrap();
@@ -748,7 +758,10 @@ fn compare_java04(gate: Gate) {
                 }
             }
         }
-        let matched = failures.len() == before;
+        let matched = policy != "no-complete-reference-nonpass"
+            && failures.len() == comparison_start
+            && actual.harness_failure.is_none();
+        matched_internal_errors += usize::from(policy == "internal-reference-nonpass" && matched);
         let coverage = policy == "compare-regular" && matched;
         let pre_renderer_match = policy == "compare-pre-renderer" && matched;
         renderer_matches += usize::from(coverage);
@@ -771,9 +784,9 @@ fn compare_java04(gate: Gate) {
         reference_nonpasses: nonpasses,
     };
     let strict_compatible = totals.strict(failures.is_empty());
-    let experiment_contract_pass = totals.completed_reference();
+    let experiment_contract_pass = totals.completed_reference() && matched_internal_errors == 14;
     let summary = format!(
-        "{{\n  \"mode\": \"{mode}\",\n  \"observations_attempted\": {},\n  \"native_terminal_count\": {native_terminal_count},\n  \"harness_failure_count\": {harness_failure_count},\n  \"regular_renderer_slots\": {regular},\n  \"regular_renderer_matches\": {renderer_matches},\n  \"pre_renderer_slots\": {pre_renderer},\n  \"pre_renderer_reference_matches\": {pre_renderer_matches},\n  \"reference_nonpasses\": {nonpasses},\n  \"strict_compatible\": {strict_compatible},\n  \"experiment_contract_pass\": {experiment_contract_pass},\n  \"java_exception_class_projected\": false,\n  \"full_compatibility_qualified\": false\n}}\n",
+        "{{\n  \"mode\": \"{mode}\",\n  \"observations_attempted\": {},\n  \"native_terminal_count\": {native_terminal_count},\n  \"harness_failure_count\": {harness_failure_count},\n  \"regular_renderer_slots\": {regular},\n  \"regular_renderer_matches\": {renderer_matches},\n  \"pre_renderer_slots\": {pre_renderer},\n  \"pre_renderer_reference_matches\": {pre_renderer_matches},\n  \"reference_nonpasses\": {nonpasses},\n  \"matched_internal_errors\": {matched_internal_errors},\n  \"strict_compatible\": {strict_compatible},\n  \"experiment_contract_pass\": {experiment_contract_pass},\n  \"java_exception_class_projected\": false,\n  \"full_compatibility_qualified\": false\n}}\n",
         seen.len(),
     );
     if let Some(folder) = &capture {

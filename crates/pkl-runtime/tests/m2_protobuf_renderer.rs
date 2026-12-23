@@ -144,7 +144,7 @@ output {
             || stderr.contains("detached Mapping alternative")
     );
 
-    // Verify foreign exception provenance frames for detached mapping (1642) vs listing (1572)
+    // Verify foreign exception provenance frames for detached mapping (1683) vs listing (1625)
     let prov = pkl_runtime::java_exception::provenance::ForeignExceptionProvenance::new(
         pkl_runtime::java_exception::provenance::ForeignOperation::ProtobufListingOrMappingRootNullPointer {
             is_mapping: true,
@@ -156,7 +156,7 @@ output {
     assert!(
         bug.contains("TypeNode$ListingOrMappingTypeNode.getRootNode()")
             && bug.contains("TypeNode$MappingTypeNode.executeLazily")
-            && bug.contains("TypeNode.java:1642")
+            && bug.contains("TypeNode.java:1683")
     );
 
     let prov_listing = pkl_runtime::java_exception::provenance::ForeignExceptionProvenance::new(
@@ -169,7 +169,7 @@ output {
         .to_java_utf8();
     assert!(
         bug_listing.contains("TypeNode$ListingTypeNode.executeLazily")
-            && bug_listing.contains("TypeNode.java:1572")
+            && bug_listing.contains("TypeNode.java:1625")
     );
 }
 #[test]
@@ -475,12 +475,14 @@ nested = null
     let HostPoll::Ready(Err(error)) = outcome else {
         panic!("imported parameterized alias TypeVariable must be rejected: {outcome:?}");
     };
-    assert_eq!(error.kind, ErrorKind::Unsupported);
-    assert!(
-        error
-            .message
-            .contains("Failed to resolve type required for rendering protobuf."),
-        "{error:?}"
+    assert_eq!(error.kind, ErrorKind::Type);
+    assert_eq!(
+        error.message,
+        "Failed to resolve type required for rendering protobuf."
+    );
+    assert_eq!(
+        error.hint,
+        Some("Consider adding a type annotation.".into())
     );
     s.close();
     assert_eq!(s.collect(&[]).slots, 0);
@@ -517,12 +519,14 @@ nested = null
     let HostPoll::Ready(Err(error)) = event(&mut s, true) else {
         panic!("constrained union alternative must fail after constraint passes")
     };
-    assert_eq!(error.kind, ErrorKind::Unsupported);
-    assert!(
-        error
-            .message
-            .contains("Failed to resolve type required for rendering protobuf."),
-        "{error:?}"
+    assert_eq!(error.kind, ErrorKind::Type);
+    assert_eq!(
+        error.message,
+        "Failed to resolve type required for rendering protobuf."
+    );
+    assert_eq!(
+        error.hint,
+        Some("Consider adding a type annotation.".into())
     );
     assert!(
         !error.message.contains("ListingOrMappingTypeNode"),
@@ -590,8 +594,8 @@ output {
     assert!(
         stderr.contains("RootNode.getCallTarget()")
             && stderr
-                .contains("TypeNode$ListingOrMappingTypeNode.doEagerCheck(TypeNode.java:1865)")
-            && stderr.contains("TypeNode$MappingTypeNode.executeLazily(TypeNode.java:1634)")
+                .contains("TypeNode$ListingOrMappingTypeNode.doEagerCheck(TypeNode.java:1892)")
+            && stderr.contains("TypeNode$MappingTypeNode.executeLazily(TypeNode.java:1675)")
             && !stderr.contains("M2PowerAssertionOracle"),
         "unexpected stderr:\n{stderr}"
     );
@@ -615,13 +619,13 @@ output {
         cli_stderr.contains("An unexpected error has occurred.")
             && cli_stderr.contains("RootNode.getCallTarget()")
             && cli_stderr
-                .contains("TypeNode$ListingOrMappingTypeNode.doEagerCheck(TypeNode.java:1865)")
+                .contains("TypeNode$ListingOrMappingTypeNode.doEagerCheck(TypeNode.java:1892)")
             && cli_stderr
                 .contains("https://github.com/apple/pkl/blob/0.33.2/stdlib/protobuf.pkl#L50")
             && cli_stderr.contains("https://github.com/apple/pkl/blob/0.33.2/stdlib/base.pkl#L137")
             && cli_stderr
-                .contains("org.pkl.core.EvaluatorImpl.evaluateOutputBytes(EvaluatorImpl.java:167)")
-            && cli_stderr.contains("org.pkl.cli.CliEvaluator.writeOutput(CliEvaluator.kt:205)")
+                .contains("org.pkl.core.EvaluatorImpl.evaluateOutputBytes(EvaluatorImpl.java:168)")
+            && cli_stderr.contains("org.pkl.cli.CliEvaluator.writeOutput(CliEvaluator.kt:213)")
             && cli_stderr.contains("org.pkl.cli.Main.main(Main.kt:26)")
             && !cli_stderr.contains("M2PowerAssertionOracle"),
         "end-to-end CLI bug projection mismatch:\n{cli_stderr}"
@@ -635,7 +639,7 @@ output {
         )
         .to_java_utf8();
     assert!(
-        cli_bug.contains("TypeNode$ListingOrMappingTypeNode.doEagerCheck(TypeNode.java:1865)")
+        cli_bug.contains("TypeNode$ListingOrMappingTypeNode.doEagerCheck(TypeNode.java:1892)")
             && cli_bug.contains("org.pkl.cli.CliEvaluator.writeOutput")
             && cli_bug.contains("org.pkl.cli.Main.main(Main.kt:26)")
             && !cli_bug.contains("M2PowerAssertionOracle"),
@@ -714,7 +718,7 @@ res = new protobuf.Renderer {}.renderDocument(List(1))
     let generic_err = run_probe("file:///m3-protobuf/document-list/main.pkl");
     assert!(
         generic_err
-            .contains("org.pkl.core.EvaluatorImpl.evaluateOutputText(EvaluatorImpl.java:158)")
+            .contains("org.pkl.core.EvaluatorImpl.evaluateOutputText(EvaluatorImpl.java:159)")
             && !generic_err.contains("M2PowerAssertionOracle"),
         "non-stage145 public evaluator must not fabricate M2PowerAssertionOracle:\n{generic_err}"
     );
@@ -739,7 +743,7 @@ fn protobuf_foreign_caller_framing_is_generalized_for_api_and_cli() {
         .project_pkl_bug(&PklString::from("ordinary\n"))
         .to_java_utf8();
     assert!(
-        api_bug.contains("org.pkl.core.EvaluatorImpl.evaluateOutputText(EvaluatorImpl.java:158)")
+        api_bug.contains("org.pkl.core.EvaluatorImpl.evaluateOutputText(EvaluatorImpl.java:159)")
             && !api_bug.contains("M2PowerAssertionOracle"),
         "generic API trace must not fabricate M2PowerAssertionOracle:\n{api_bug}"
     );
@@ -800,8 +804,8 @@ fn protobuf_foreign_caller_framing_is_generalized_for_api_and_cli() {
         )
         .to_java_utf8();
     assert!(
-        cli_bug.contains("org.pkl.core.EvaluatorImpl.evaluateOutputBytes(EvaluatorImpl.java:167)")
-            && cli_bug.contains("org.pkl.cli.CliEvaluator.writeOutput(CliEvaluator.kt:205)")
+        cli_bug.contains("org.pkl.core.EvaluatorImpl.evaluateOutputBytes(EvaluatorImpl.java:168)")
+            && cli_bug.contains("org.pkl.cli.CliEvaluator.writeOutput(CliEvaluator.kt:213)")
             && cli_bug.contains("org.pkl.cli.Main.main(Main.kt:26)")
             && !cli_bug.contains("M2PowerAssertionOracle"),
         "CLI profile trace mismatch:\n{cli_bug}"

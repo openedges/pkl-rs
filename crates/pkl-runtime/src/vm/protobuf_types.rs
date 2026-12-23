@@ -547,7 +547,7 @@ impl Vm {
                 unreachable!("collection value is an object")
             };
             // MappingTypeNode.executeLazily eagerly checks all mapping keys
-            // before checking isValueTypeKnownSubtypeOf (TypeNode.java:1634).
+            // before checking isValueTypeKnownSubtypeOf (TypeNode.java:1675).
             if kind == CollectionKind::Mapping
                 && let Some(key_ty) = &key_ty
                 && !key_ty.noop()
@@ -567,7 +567,7 @@ impl Vm {
                             && !key_ty.accepts(&member.key, &self.heap)
                         {
                             // Detached MappingTypeNode fails inside doEagerCheck's
-                            // catch block at getRootNode().getCallTarget() (TypeNode.java:1865).
+                            // catch block at getRootNode().getCallTarget() (TypeNode.java:1918).
                             return Err(RuntimeError::foreign(
                                 crate::java_exception::provenance::ForeignOperation::ProtobufMappingKeyRootNullPointer,
                                 "Cannot invoke \"com.oracle.truffle.api.nodes.RootNode.getCallTarget()\" because the return value of \"org.pkl.core.ast.type.TypeNode$ListingOrMappingTypeNode.getRootNode()\" is null",

@@ -101,6 +101,16 @@ oracle error. The current development gate rejects a cycle mismatch.
 Retain older captures for integrity checks or use their captured verifier
 to reproduce their historical verdict. Never upgrade the recorded profile.
 
+### Protobuf Java04 diagnostics
+
+The development contract in `m2_protobuf_java04_full` requires all 240
+regular results, eight pre-renderer results and the exact shared channels
+of 14 internal errors. The latter use [current Java captures](tests/fixtures/m2-0.33.2-oracle-deltas/README.md)
+without projections. The four uncaught process failures have no terminal
+result or complete event stream. All 18 remain reference nonpasses in
+`java04_strict_full_compatibility_gate`. Java exception classes are kept
+as evidence outside the shared result channels.
+
 ### Test layers and their claims
 
 | Layer | Required observation | Existing entry points |

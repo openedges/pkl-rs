@@ -156,10 +156,13 @@ impl Vm {
     }
     fn protobuf_type_name(&mut self, ty: &TypeCheck) -> Result<PklString, RuntimeError> {
         let Some(class) = self.protobuf_type_class(ty)? else {
-            return Err(RuntimeError::new(
-                ErrorKind::Unsupported,
-                "Failed to resolve type required for rendering protobuf.\n\nConsider adding a type annotation.\nInternal TypeNode diagnostic value projection remains unresolved.",
-            ));
+            // A bare TypeNode has no renderable program value.
+            let mut error = RuntimeError::new(
+                ErrorKind::Type,
+                "Failed to resolve type required for rendering protobuf.",
+            );
+            error.hint = Some("Consider adding a type annotation.".into());
+            return Err(error);
         };
         Ok(protobuf_escape_name(&self.heap.class_simple_name(class)?))
     }
