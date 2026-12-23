@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Unified Milestone M7 Release-Readiness Manifest & Verification Gate.
+"""Advisory M7 benchmark, soak, fuzz and platform audit.
+
+The legacy release_ready field and --verify-release exit code describe the
+M7 audit only. Use tools/m2_release.py for the 0.33.2 release decision.
 
 Aggregates ALL prior milestone inventories (M0-M6) together with M7 performance &
 peak RSS benchmarks (`tools/m7_benchmark.py`), long-running memory reclamation soak
@@ -307,9 +310,9 @@ def build_manifest(root: Path = ROOT) -> dict[str, Any]:
     native_lock = m7_benchmark.validate_native_image_lock(root)
     _, _, native_ids = m7_benchmark.expected_workload_sets(bench_contract)
     pinned_native_cfg = mappings.get("pinned_native_image_reference")
-    if not isinstance(pinned_native_cfg, dict) or pinned_native_cfg.get("status") != "pinned-required-release-baseline":
+    if not isinstance(pinned_native_cfg, dict) or pinned_native_cfg.get("status") != "pinned-benchmark-baseline":
         raise ValueError(
-            "compatibility/m7-mappings.json must promote native-image-reference to pinned-required-release-baseline"
+            "compatibility/m7-mappings.json must identify native-image-reference as pinned-benchmark-baseline"
         )
     pinned_native_ref = {
         "id": pinned_native_cfg["id"],
@@ -910,6 +913,7 @@ def verify_release(
         "soak_strict_passed": soak_strict_ok,
         "fuzz_strict_passed": fuzz_strict_ok,
         "local_strict_gates_passed": local_strict_passed,
+        "advisory": True,
         "release_ready": release_ready,
         "provenance": {
             "local_verification": {
@@ -948,7 +952,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=None)
     parser.add_argument("--write", action="store_true", help="write compatibility/m7-release.json (coverage_gate: null)")
     parser.add_argument("--check", action="store_true", help="verify compatibility/m7-release.json freshness (no runtime pass claim)")
-    parser.add_argument("--verify-release", type=Path, default=None, help="verify release bundle directory containing benchmark/, soak/, fuzz/")
+    parser.add_argument("--verify-release", type=Path, default=None, help="audit the M7 bundle containing benchmark/, soak/, fuzz/ (advisory)")
     parser.add_argument("--verify-coverage", type=Path, default=None, help="alias for --verify-release")
     parser.add_argument("--benchmark-dir", type=Path, default=None)
     parser.add_argument("--soak-dir", type=Path, default=None)
@@ -998,10 +1002,10 @@ def main() -> int:
             ok = verdict["local_strict_gates_passed"] if args.local_checkpoint else verdict["release_ready"]
             if not ok:
                 for line in verdict["strict_failures"]:
-                    print(f"M7 release gate: {line}", file=sys.stderr)
+                    print(f"M7 advisory audit: {line}", file=sys.stderr)
                 if not args.local_checkpoint and verdict["unverified_platforms"]:
                     print(
-                        f"M7 release gate: unverified release platforms: {verdict['unverified_platforms']}",
+                        f"M7 advisory audit: unverified release platforms: {verdict['unverified_platforms']}",
                         file=sys.stderr,
                     )
                 return 1

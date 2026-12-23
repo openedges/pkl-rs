@@ -35,7 +35,7 @@ class M7ManifestTests(unittest.TestCase):
         self.assertEqual(counts["excluded_scope_entries"], 3)
         ni_ref = manifest["pinned_native_image_reference"]
         self.assertEqual(ni_ref["id"], "native-image-reference")
-        self.assertEqual(ni_ref["status"], "pinned-required-release-baseline")
+        self.assertEqual(ni_ref["status"], "pinned-benchmark-baseline")
         self.assertEqual(ni_ref["required_workload_count"], 15)
         self.assertIn("Darwin-arm64", ni_ref["pinned_platforms"])
 
@@ -111,6 +111,7 @@ class M7ManifestTests(unittest.TestCase):
                 mock.patch("m7_fuzz.verify_report", return_value=fake_fuzz_pass),
             ):
                 verdict = m7_manifest.verify_release(m7_manifest.ROOT, bundle_dir=bundle)
+                self.assertTrue(verdict["advisory"])
                 self.assertTrue(verdict["integrity_passed"])
                 self.assertIsNone(verdict["provenance"]["local_verification"]["git_head"])
                 self.assertTrue(verdict["local_strict_gates_passed"])
@@ -119,7 +120,7 @@ class M7ManifestTests(unittest.TestCase):
                 self.assertEqual(verdict["unmet_performance_workloads_official_native_image"], [])
                 self.assertEqual(
                     verdict["pinned_native_image_reference"]["status"],
-                    "pinned-required-release-baseline",
+                    "pinned-benchmark-baseline",
                 )
                 # Linux/Windows/Firefox/WebKit/hosted-CI are unverified -> release_ready MUST be False!
                 self.assertFalse(verdict["release_ready"])

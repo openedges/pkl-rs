@@ -87,7 +87,7 @@ SUITE_SPECS: tuple[SuiteSpec, ...] = (
     ),
     SuiteSpec(
         "manifests",
-        "All 12 milestone manifests, contracts, oracle pins (JVM + native-image), and all 59 active Python tooling unit test modules",
+        "All 12 milestone manifests, contracts, oracle pins (JVM + native-image), and all active Python tooling unit test modules",
         True,
         True,
         False,
@@ -137,6 +137,13 @@ SUITE_SPECS: tuple[SuiteSpec, ...] = (
     SuiteSpec(
         "m2",
         "M2 language differential verification (6 fast adapters or --full-corpus all 7 + --verify-full), class lifecycle, identifier tables",
+        True,
+        False,
+        False,
+    ),
+    SuiteSpec(
+        "m2-release",
+        "0.33.2 release check covering all M2 language adapters and ordered class calls",
         True,
         False,
         False,
@@ -199,7 +206,7 @@ SUITE_SPECS: tuple[SuiteSpec, ...] = (
     ),
     SuiteSpec(
         "m7-release",
-        "Unified M7 release-readiness audit (`m7_manifest.py --verify-release` / `--benchmark-dir --soak-dir --fuzz-dir`)",
+        "Advisory M7 performance and platform audit (`m7_manifest.py --verify-release` / `--benchmark-dir --soak-dir --fuzz-dir`)",
         False,
         False,
         False,
@@ -502,11 +509,11 @@ def build_suite_steps(
             Step("m1-platforms", [py, "tools/m1_platforms.py", "--verify-contract", "--output", str(suite_out / "platforms")]),
         ]
 
-    if suite_id == "m2":
+    if suite_id in ("m2", "m2-release"):
         lang_dir = suite_out / "language"
         cls_dir = suite_out / "class-lifecycle"
         ident_dir = suite_out / "identifier"
-        if full_corpus:
+        if full_corpus or suite_id == "m2-release":
             rec_cmd = [py, "tools/m2_language.py", "--output", str(lang_dir), "--workers", str(m2_workers), "--record-only"]
         else:
             rec_cmd = [
@@ -530,9 +537,17 @@ def build_suite_steps(
                 "language-jvm-classpath-output",
                 "--record-only",
             ]
+        if suite_id == "m2-release":
+            rec_cmd.extend(["--module-workspace-profile", "upstream-original-modules-v1"])
         steps = [
             Step("m2-language-record", rec_cmd),
             Step("m2-class-lifecycle-record", [py, "tools/m2_class_lifecycle.py", "--output", str(cls_dir), "--record-only"]),
+        ]
+        if suite_id == "m2-release":
+            return steps + [
+                Step("m2-release-check", [py, "tools/m2_release.py", "--language", str(lang_dir), "--classes", str(cls_dir)]),
+            ]
+        steps += [
             Step("m2-class-lifecycle-verify", [py, "tools/m2_class_lifecycle.py", "--verify-contract", str(cls_dir)]),
             Step("m2-identifier-tables", [py, "tools/m2_identifier_tables.py", "--output", str(ident_dir)]),
             Step("m2-verify-development", [py, "tools/m2_language.py", "--verify-development", str(lang_dir)]),

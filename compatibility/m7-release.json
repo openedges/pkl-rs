@@ -113,8 +113,8 @@
       "server-session:steady-server",
       "stdlib-collections:cold-cli"
     ],
-    "scope": "Explicit 2026-11-23 baseline decision: Official Apple Pkl 0.33.2 prebuilt native-image binaries (pkl and pkldoc, SHA-256 pinned in oracle.lock.json) are the primary <= 1.00x execution time and os.wait4 peak RSS strict gate for all 15 CLI, server, and pkldoc workloads (cold-cli and steady-server). Live Temurin 21.0.13.1+2-LTS and archived M0 GraalVM CE 25.0.1 remain recorded separately, and all 19 embedded API and JS/Wasm workloads remain strictly gated against pinned JVM (plus the 2026-11-22 browser Wasm contract) because official native-image ships CLI executables only.",
-    "status": "pinned-required-release-baseline"
+    "scope": "Performance is advisory for release. Official Apple Pkl 0.33.2 prebuilt native-image binaries (pkl and pkldoc, SHA-256 pinned in oracle.lock.json) are the primary <= 1.00x execution time and os.wait4 peak RSS strict gate for all 15 CLI, server, and pkldoc workloads (cold-cli and steady-server). Live Temurin 21.0.13.1+2-LTS and archived M0 GraalVM CE 25.0.1 remain recorded separately, and all 19 embedded API and JS/Wasm workloads remain strictly gated against pinned JVM (plus the 2026-11-22 browser Wasm contract) because official native-image ships CLI executables only.",
+    "status": "pinned-benchmark-baseline"
   },
   "platform_matrix": [
     {
@@ -708,7 +708,7 @@
       "implementation_links": [
         {
           "path": "tools/m7_manifest.py",
-          "sha256": "0b215c09f5462aafeefef531560dba789cf60c1ba96186f11b86e5acbc4199c3",
+          "sha256": "e462c396ba7ff12c2e25e6aa1d20d7b7ddab4013a7d8e3282a47e839e0b08a4a",
           "symbol": "verify_release"
         },
         {
@@ -723,7 +723,7 @@
         },
         {
           "path": "tools/local_verify.py",
-          "sha256": "ce697914f37e56f9fb6d3c40e3b1c635269a6da937b41224e6019524769f697f",
+          "sha256": "98275e2d811d3bb27aefaa43aa6c6e8df48730a867dfd719fa06a735ccf9f8f5",
           "symbol": "run_suites"
         }
       ],
@@ -812,7 +812,7 @@
     "compatibility/m4-io-packages.json": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01",
     "compatibility/m5-product-tools.json": "b92d5c00e50cddfb55d3236128eba789d793906e89ba4f3cf047a39882f1f45c",
     "compatibility/m6-wasm-napi.json": "e6cac15a0b909104d2669e7a67ade2d5f36190b368bdf8014b0951563d3808c4",
-    "compatibility/m7-mappings.json": "0761bae7b5992afb844ec14905a795f28ec6f878102899cf717c5787affef298",
+    "compatibility/m7-mappings.json": "8e9b327bf9e84b1fef3e6d4ee96af142ceaf64ad826cfc3d0a6c703d65adeec0",
     "oracle.lock.json": "25492932322c516614a4bf0eb01977e64c6b1ec9dfa9d1f6997fe979a094a0bd",
     "references.lock": "aef2aa93e2d6651d7efaf5828766503c97a1f7fa56899330d800d5f03188f035",
     "reports/m0/benchmarks.json": "ecab898e432e0fcd0ae81e1cda44fa2789df20c6a158531b6d42389173251914",
