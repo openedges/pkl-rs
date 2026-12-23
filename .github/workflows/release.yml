@@ -312,9 +312,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
-          key: cargo-rel-${{ matrix.target_label }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-rel-${{ matrix.target_label }}-
+            target/release
+          key: cargo-rel-build-${{ matrix.target_label }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-rel-build-${{ matrix.target_label }}-
       - name: Build and smoke-test release pkl and pkldoc binaries
         shell: bash
         run: |
@@ -389,9 +389,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             .cache/m1-tools
-            target
-          key: cargo-rel-wasm-wbg-0.2.108-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-rel-wasm-
+            target/wasm-release
+            target/wasm32-unknown-unknown/wasm-release
+          key: cargo-rel-build-wasm-wbg-0.2.108-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-rel-build-wasm-
       - name: Install pinned wasm-bindgen-cli 0.2.108
         run: |
           if [ ! -x .cache/m1-tools/bin/wasm-bindgen ]; then

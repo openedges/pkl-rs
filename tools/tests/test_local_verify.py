@@ -68,6 +68,19 @@ class LocalVerifyAndWorkflowContractTests(unittest.TestCase):
         self.assertIn("'release/**'", ci_text)
         self.assertIn("check_release_version.py", ci_text)
 
+    def test_release_caches_exclude_staged_uploads(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        for job in ("package-macos-windows", "package-wasm"):
+            with self.subTest(job=job):
+                body = workflow.split(f"  {job}:\n", 1)[1].split("\n  package-", 1)[0]
+                cache = body.split("uses: actions/cache@", 1)[1].split("key:", 1)[0]
+                # A cached target/ also restores tarballs from earlier releases.
+                paths = cache.split("path: |", 1)[1].split()
+                self.assertTrue(paths)
+                for path in paths:
+                    self.assertFalse(Path("target/release-stage").is_relative_to(path), path)
+                    self.assertFalse(Path(path).is_relative_to("target/release-stage"), path)
+
     def test_release_workflow_triggers_only_on_tags_or_dispatch_and_covers_all_7_napi_targets(self) -> None:
         rel_text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         # Never triggers on pull_request or branch pushes without tag filter.
