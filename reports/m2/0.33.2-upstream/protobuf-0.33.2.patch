@@ -1,0 +1,11 @@
+--- a/pkl-core/src/main/java/org/pkl/core/stdlib/protobuf/RendererNodes.java
++++ b/pkl-core/src/main/java/org/pkl/core/stdlib/protobuf/RendererNodes.java
+@@ -130,7 +130,7 @@
+     if (clazz == null) {
+       throw new VmExceptionBuilder()
+           .evalError("cannotResolveTypeForProtobuf")
+-          .withProgramValue("Value", value)
++          // An unresolved TypeNode cannot be rendered as a Pkl value.
+           .build();
+     }
+     var name =

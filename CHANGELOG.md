@@ -8,6 +8,9 @@ This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) 
 
 ### Pkl 0.33.2
 
+- Correct Protobuf error frames for 0.33.2 and report an unresolved Protobuf type with a diagnostic and hint.
+- Reduce repeated `Dynamic.toMap()` allocations and speed up typed member lookup. See the [sixth release review](reports/m7/0.33.2-remediation.md) for measurements and remaining limits.
+
 - Target [Apple Pkl 0.33.2](https://github.com/apple/pkl/releases/tag/0.33.2) across Rust, CLI, N-API and Wasm. Refresh the embedded standard library and Java and native reference pins.
 - **Breaking change** — `pkl.reflect#Module.uri` percent-encodes non-ASCII characters. Existing escapes are preserved.
 - Apply the allowlist to both a JAR entry and its archive. Verify archive containment under `rootDir` on the native host. Keep netrc macro comments inside the macro.

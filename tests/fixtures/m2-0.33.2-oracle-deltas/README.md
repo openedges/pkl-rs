@@ -32,4 +32,5 @@ The process-only rows store stdout and stderr from Java exit 1.
 The 284 files have aggregate SHA-256
 `8493ed5e04e755ba91b876cd3c05ccb7aa88a2290c1c968bf41b0b9d8d590076`
 using the same digest format with paths relative to this supplement's
-`m2-protobuf-java04-full/` directory, sorted by path.
+`m2-protobuf-java04-full/` directory. Order the paths by component, as in
+`sorted(Path(root).rglob("*.bin"))`, so `events/` precedes `events.count.bin`.

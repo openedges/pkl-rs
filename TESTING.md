@@ -308,7 +308,7 @@ Milestone M7 adds four automated release-verification harnesses, a lean Ubuntu-o
 
 ## Current recorded baseline
 
-The [fifth release review](reports/m7/0.33.2-release-review-5.md) records the latest local results and the remaining release requirements.
+The [sixth release review](reports/m7/0.33.2-remediation.md) records the latest local results and the remaining release requirements.
 
 The [Pkl 0.33.2 checkpoint](reports/m7/pkl-0.33.2.md) records the local source and artifact identities, raw comparisons and performance results. The patch includes the upstream changed language snippets and the cross-target `tests/fixtures/m6/pkl/patch_0_33_2.pkl` case. Preserve the original input paths, stdout, stderr, exit status and generated files. Release readiness requires the applicable strict gates and platform evidence.
 
