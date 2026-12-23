@@ -3648,7 +3648,7 @@
         },
         {
           "path": "crates/pkl-runtime/src/vm/rendering.rs",
-          "sha256": "4b4672448b78bccfad4762009bd8d73a86207a5e007bb97dfa47b9d3ca08696e",
+          "sha256": "2644de8c0764ef728ab97fc8f5aa3dfa4ec6d73ea769e2f095325b2f4c998c1b",
           "symbol": "PcfRenderer"
         }
       ]
@@ -3750,12 +3750,12 @@
       "implementation_links": [
         {
           "path": "crates/pkl-runtime/src/vm/protobuf_rendering.rs",
-          "sha256": "d8fb6b4f278d13cbedaca2290dc4c8dde325babde5b8e84c4130fd75296daf1b",
+          "sha256": "80f9e13daed891307454892cf0b6d765c957bf9908e62cf91f87c7a56ff3aa38",
           "symbol": "protobuf"
         },
         {
           "path": "crates/pkl-runtime/src/vm/protobuf_types.rs",
-          "sha256": "57b1b927708bc90663af4f1b328d654fbc1fa2b18e1053aa6f77650d6b0d54f7",
+          "sha256": "4dd2d73eb73e2772fd505bf97063c7ecb9f0745ec16cc956677eb0299655979c",
           "symbol": "protobuf"
         }
       ]

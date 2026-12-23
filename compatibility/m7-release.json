@@ -279,7 +279,7 @@
       "description": "Standard library, builtin and renderer census and output and binary differential cases",
       "manifest": "compatibility/m3-stdlib-output.json",
       "milestone": "M3",
-      "sha256": "965ca884aa463eee9c0950d9c336f1656058df099f4f53f9ca55a0b4d5be8fbc"
+      "sha256": "69350238ad080d88a13bba339e606b668bcbb0c178c620c12fc6250f2c065831"
     },
     {
       "bytes": 41870,
@@ -808,7 +808,7 @@
     "benchmarks/m7_workloads.json": "90d13d0315aa2571fdc3bec2518949b55cb5d80a1b6f2dae21361f24cfefe57c",
     "compatibility/inventory.json": "7ed6a863630703b0c44eb5b1355f3b53d3fd974793951ac6b40e1ce38c87e13c",
     "compatibility/m2-language.json": "4783360c02fca6c18e0ba680c2bd3a1cc81223c0ab2b5944c19ee59eee5a5a00",
-    "compatibility/m3-stdlib-output.json": "965ca884aa463eee9c0950d9c336f1656058df099f4f53f9ca55a0b4d5be8fbc",
+    "compatibility/m3-stdlib-output.json": "69350238ad080d88a13bba339e606b668bcbb0c178c620c12fc6250f2c065831",
     "compatibility/m4-io-packages.json": "42bd16f931f59d59c56196aae3d35c0270e910aa0508b83b9deebf45f140bf01",
     "compatibility/m5-product-tools.json": "b92d5c00e50cddfb55d3236128eba789d793906e89ba4f3cf047a39882f1f45c",
     "compatibility/m6-wasm-napi.json": "e6cac15a0b909104d2669e7a67ade2d5f36190b368bdf8014b0951563d3808c4",
